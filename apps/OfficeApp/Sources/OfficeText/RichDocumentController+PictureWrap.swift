@@ -583,6 +583,22 @@ extension RichDocumentController {
         _restack(index, id) { _, count in min(max(place, 0), count - 1) }
     }
 
+    /// A new floating object goes over every one already in the document, as Word stacks a shape it inserts: its
+    /// `relativeHeight` becomes 1024 over the highest (all new shapes are written with the same height, so they tied).
+    func _onTopOfTheStack(_ image: ImageAttachment) -> ImageAttachment {
+        guard image.float != nil, let xml = image.sourceXML, let mine = String._relativeHeight(xml) else { return image }
+        var top: Int64? = nil
+        for p in document.paragraphs {
+            for o in [p.image].compactMap({ $0 }) + Array(p.inlineImages.values) where o.float != nil {
+                if let h = o.sourceXML.flatMap(String._relativeHeight) { top = max(top ?? h, h) }
+            }
+        }
+        guard let top, top >= mine, let patched = String._withRelativeHeight(xml, top + 1024) else { return image }
+        var new = image
+        new.sourceXML = patched
+        return new
+    }
+
     private func _stackLayer(_ index: Int, _ id: String?) -> (order: [(index: Int, id: String?, height: Int64)], top: Int64)? {
         guard let me = _floating(index, id) else { return nil }
         let behind = me.sourceXML?.containsSubstring("behindDoc=\"1\"") == true

@@ -35,6 +35,8 @@ final class WordSelectionPaneTests: XCTestCase {
         let list = c.floatingObjects
         XCTAssertEqual(list.count, 3)
         XCTAssertEqual(heights(c), heights(c).sorted(by: >), "front first")
+        XCTAssertEqual(Set(heights(c)).count, 3, "each new shape goes over the last one, not level with it")
+        XCTAssertEqual(list.map(\.name), ["Rectangle 3", "Rectangle 2", "Rectangle 1"], "the one drawn last is in front")
         XCTAssertFalse(list.contains { $0.name.isEmpty }, "each shape has its docPr name")
 
         // Opened from Home > Select > Selection Pane.

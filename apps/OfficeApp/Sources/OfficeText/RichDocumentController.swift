@@ -1492,6 +1492,7 @@ public final class RichDocumentController: ChangeNotifier {
     /// Insert a picture as a paragraph of its own at the caret; the text
     /// after the caret continues below it.
     public func insertImage(_ image: ImageAttachment) {
+        let image = _onTopOfTheStack(image)
         edit {
             if hasSelection { _deleteSelectionOps() }
             let pos = selection.focus
