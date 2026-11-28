@@ -141,4 +141,21 @@ final class WordDesignTests: XCTestCase {
         XCTAssertTrue(x.containsSubstring("w:fill=\"D9E2F3\""), x)
         XCTAssertTrue(x.containsSubstring("<w:color w:val=\"44546A\""), x)
     }
+
+    /// A design change is not a save: a new document made from a saved default (Set as Default) has no
+    /// properties part until it is saved, so the Properties dialog's Esc and the first save's created time
+    /// are as for any blank document.
+    func testDefaultDesignAddsNoPropertiesPart() throws {
+        var plain = RichDocument()
+        plain.styles = OfficeStyles.sheet
+        let line = WordDesign.encodeDefault(of: plain)
+        let blank = WordDesign.blank(defaultLine: line)
+        XCTAssertFalse(blank.keptParts.keys.contains { $0.hasPrefix("docProps/") })
+        XCTAssertFalse(blank.keptRootRels.contains { $0.target.hasPrefix("docProps/") })
+        // A document that has properties keeps them through a design change.
+        var titled = plain
+        titled.setProperty("title", "Plan")
+        let changed = try WordDesign.applying(XCTUnwrap(WordDesign.decodeDefault(line)), to: titled, page: .letter)
+        XCTAssertEqual(changed.property("title"), "Plan")
+    }
 }

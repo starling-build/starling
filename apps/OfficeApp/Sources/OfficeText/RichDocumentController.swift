@@ -80,7 +80,7 @@ public struct PropertyParts: Equatable, Sendable {
         types = doc.keptPartTypes.filter { $0.key.hasPrefix("docProps/") }
         rels = doc.keptRootRels.filter { $0.target.hasPrefix("docProps/") }
     }
-    func put(into doc: inout RichDocument) {
+    public func put(into doc: inout RichDocument) {
         for k in doc.keptParts.keys where k.hasPrefix("docProps/") { doc.keptParts[k] = nil }
         for k in doc.keptPartTypes.keys where k.hasPrefix("docProps/") { doc.keptPartTypes[k] = nil }
         doc.keptRootRels.removeAll { $0.target.hasPrefix("docProps/") }

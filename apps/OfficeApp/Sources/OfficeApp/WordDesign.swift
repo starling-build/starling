@@ -573,6 +573,11 @@ public enum WordDesign {
                 entries[i] = ZipEntry(name: entries[i].name, data: Data(unbake(String(decoding: entries[i].data, as: UTF8.self), old: oldSpacing).utf8))
             }
         }
-        return try DocxFormat.read(Zip.write(entries)).document
+        // The round trip is a save, and a save gives a document without properties its core and extended
+        // parts (created now). A design change is not a save: keep the document's own properties, so a new
+        // document made from a saved default has none until it is saved, as in Word.
+        var out = try DocxFormat.read(Zip.write(entries)).document
+        PropertyParts(doc).put(into: &out)
+        return out
     }
 }
