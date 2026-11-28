@@ -265,6 +265,40 @@ final class ChartPartPatcherTests: XCTestCase {
         XCTAssertFalse(back2.categoryGrid); XCTAssertFalse(back2.categoryAxisDeleted); XCTAssertFalse(back2.titleOverlay)
     }
 
+    /// Gridlines added to a file chart carry a line: the chart's own gridlines' look, else Office's light grey one.
+    /// (PowerPoint prints a bare `c:majorGridlines` as a dark 0.5 pt line: chart-fonts slide 2.)
+    func testAddedGridlinesTakeTheChartsGridlineLook() throws {
+        func gridlines(_ xml: String) -> [String] {
+            xml.components(separatedBy: "<c:majorGridlines").dropFirst().map { $0.components(separatedBy: "</c:majorGridlines>")[0] }
+        }
+        let c = Chart(type: .column, categories: ["a", "b"], series: [ChartSeries(name: "S", values: [1, 2])])
+        let xml = part(c).replacingOccurrences(of: "<a:lumMod val=\"15000\"/><a:lumOff val=\"85000\"/>", with: "<a:lumMod val=\"25000\"/><a:lumOff val=\"75000\"/>")
+        let old = try XCTUnwrap(readBack(xml))
+        XCTAssertTrue(old.valueGrid); XCTAssertFalse(old.categoryGrid)
+        var new = old
+        ChartElements.setGrid(&new, lines: .vertical, true)
+        let r = try XCTUnwrap(ChartPartPatcher.patch(xml, old: old, new: new))
+        let both = gridlines(r.xml)
+        XCTAssertEqual(both.count, 2)
+        XCTAssertEqual(both[0], both[1], "the category gridlines look like the value ones")
+        XCTAssertTrue(both[1].contains("<a:lumMod val=\"25000\"/>"))
+        // No gridlines to copy: Office's new ones, 0.75 pt in the text colour at 15 %.
+        var none = old
+        none.valueGrid = false
+        let bare = try XCTUnwrap(ChartPartPatcher.patch(xml, old: old, new: none))
+        XCTAssertTrue(gridlines(bare.xml).isEmpty)
+        let backBare = try XCTUnwrap(readBack(bare.xml))
+        var both2 = backBare
+        both2.valueGrid = true; both2.categoryGrid = true
+        let r2 = try XCTUnwrap(ChartPartPatcher.patch(bare.xml, old: backBare, new: both2))
+        let lines = gridlines(r2.xml)
+        XCTAssertEqual(lines.count, 2)
+        for l in lines {
+            XCTAssertTrue(l.contains("<a:ln") && l.contains("w=\"9525\"") && l.contains("<a:schemeClr val=\"tx1\"><a:lumMod val=\"15000\"/><a:lumOff val=\"85000\"/>"), l)
+        }
+        XCTAssertTrue(try XCTUnwrap(readBack(r2.xml)).categoryGrid)
+    }
+
     /// A fresh chart's own writer keeps the same three.
     func testFreshChartWritesCategoryGridAndOverlay() throws {
         var c = Chart(type: .column, categories: ["a", "b"], series: [ChartSeries(name: "S", values: [1, 2])])

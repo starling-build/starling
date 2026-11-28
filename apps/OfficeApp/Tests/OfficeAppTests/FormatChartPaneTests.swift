@@ -91,12 +91,21 @@ final class FormatChartPaneTests: XCTestCase {
         c.valueMax = 8; c.valueStep = 2; c.categoryReversed = true
         ChartFormat.setSize(&c, ChartFormat.legend, 20); ChartFormat.setSize(&c, ChartFormat.categoryAxis, 16)
         d.setChart(fresh, c)
+        for t in [ChartType.line, .area] {
+            _ = d.addSlide(.blank)
+            let s = d.addChart(t)
+            var g = try XCTUnwrap(s.chart)
+            E.setGrid(&g, lines: .vertical, true)
+            d.setChart(s, g)
+        }
         let labels = [
             "1 kept bar: Series 1 fill red C00000; Series 2 black 2 pt border; value axis 0 to 6, major unit 1.5, values in reverse order",
             "2 kept bar: categories in reverse order; legend at bottom; both axis titles; data labels Inside End; horizontal gridlines (category, Primary Major Horizontal); text sizes: chart 14, title 28, legend 9, value axis labels 16, category axis labels 8",
             "3 kept column: Switch Row/Column (categories are now Series 1-3, four series Category 1-4)",
             "4 kept column: Select Data: Series 2 removed, then Series 3 moved up (order: Series 3, Series 1; colours kept)",
             "5 new column: Series 2 fill green 00B050; Series 1 blue 0020C0 3 pt border; value axis max 8, major unit 2; legend 20 pt, category axis labels 16 pt; categories in reverse order (Category 4 at the left)",
+            "6 new line: vertical gridlines (category, Primary Major Vertical) added",
+            "7 new area: vertical gridlines (category, Primary Major Vertical) added",
         ]
         for (k, t) in labels.enumerated() {
             d.select(k)
@@ -114,7 +123,8 @@ final class FormatChartPaneTests: XCTestCase {
             XCTAssertFalse(sers.isEmpty, name)
             for ser in sers { XCTAssertTrue(ser.components(separatedBy: "</c:ser>")[0].containsSubstring("<a:ln"), name) }
         }
-        XCTAssertEqual(back.slides.map { $0.shapes.compactMap(\.chart).map(\.type) }, [[.bar], [.bar], [.column], [.column], [.column]])
+        XCTAssertEqual(back.slides.map { $0.shapes.compactMap(\.chart).map(\.type) }, [[.bar], [.bar], [.column], [.column], [.column], [.line], [.area]])
+        XCTAssertTrue(back.slides[5...].allSatisfy { $0.shapes.compactMap(\.chart).first?.categoryGrid == true })
         XCTAssertEqual(back.slides[4].shapes.compactMap(\.chart).first?.series[1].color, Color(0xFF00_B050))
         let sized = try XCTUnwrap(back.slides[1].shapes.compactMap(\.chart).first)
         XCTAssertEqual([sized.textSize, sized.titleSize, sized.legendSize, sized.valueLabelSize, sized.categoryLabelSize], [14, 28, 9, 16, 8])

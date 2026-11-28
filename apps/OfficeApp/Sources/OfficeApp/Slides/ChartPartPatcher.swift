@@ -176,7 +176,7 @@ enum ChartPartPatcher {
             if !on { ax.children.removeAll { $0.name == "c:majorGridlines" }; continue }
             guard ax.first("c:majorGridlines") == nil else { continue }
             let at = (ax.children.firstIndex { $0.name == "c:axPos" }).map { $0 + 1 } ?? ax.children.count
-            ax.children.insert(ChartPartType.node("c:majorGridlines", [:]), at: at)
+            ax.children.insert(newGridlines(plot), at: at)
         }
     }
 
@@ -186,7 +186,24 @@ enum ChartPartPatcher {
         if !on { ax.children.removeAll { $0.name == "c:majorGridlines" }; return }
         guard ax.first("c:majorGridlines") == nil else { return }
         let at = (ax.children.firstIndex { $0.name == "c:axPos" }).map { $0 + 1 } ?? ax.children.count
-        ax.children.insert(ChartPartType.node("c:majorGridlines", [:]), at: at)
+        ax.children.insert(newGridlines(plot), at: at)
+    }
+
+    /// Gridlines added to an axis look like the ones the chart already has, else Office's own new ones: a 0.75 pt
+    /// line in the text colour at 15 %. (A bare `c:majorGridlines` PowerPoint prints as a dark 0.5 pt line.)
+    static func newGridlines(_ plot: XNode) -> XNode {
+        let had = plot.children.lazy.compactMap { $0.first("c:majorGridlines")?.first("c:spPr") }.first
+        let node = ChartPartType.node("c:majorGridlines", [:])
+        if let had { node.children.append(SmartArtData.copy(had)) }
+        else {
+            func n(_ name: String, _ attrs: [String: String] = [:], _ kids: [XNode] = []) -> XNode {
+                let x = ChartPartType.node(name, attrs); x.children = kids; return x
+            }
+            let ink = n("a:schemeClr", ["val": "tx1"], [n("a:lumMod", ["val": "15000"]), n("a:lumOff", ["val": "85000"])])
+            let ln = n("a:ln", ["w": "9525", "cap": "flat", "cmpd": "sng", "algn": "ctr"], [n("a:solidFill", [:], [ink]), n("a:round")])
+            node.children.append(n("c:spPr", [:], [ln, n("a:effectLst")]))
+        }
+        return node
     }
 
     /// The category axis deleted (no labels and no room for them) or shown again; the rest of it kept.
