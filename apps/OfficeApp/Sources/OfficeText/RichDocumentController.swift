@@ -521,6 +521,10 @@ public final class RichDocumentController: ChangeNotifier {
     /// the last save to know whether the document is dirty.
     public private(set) var revision = 0
 
+    /// The Navigation pane's search (W-ED-5): while set, every match is washed yellow in the document, as Word does.
+    public var highlightPattern: TextPattern? { didSet { _highlightCache = nil; notifyListeners() } }
+    var _highlightCache: (revision: Int, hits: [RichSelection])?
+
     /// The last paste, while nothing else has changed the document since: what the Paste Options button
     /// offers to redo another way (see RichDocumentController+PasteOptions.swift).
     var _lastPaste: PasteRecord?
