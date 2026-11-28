@@ -6,8 +6,59 @@
 // previous slide, end show), or an address (https:, mailto:, a file).
 
 import Flutter
+import Foundation
+
+/// A sound an action plays (`a:snd` in `a:hlinkClick` / `a:hlinkMouseOver`): the file's name and its bytes.
+struct ActionSound: Equatable {
+    var name: String
+    var data: Data
+}
+
+/// What an action does besides going somewhere (Action Settings): a sound, stopping the sound that plays
+/// (`endSnd`), and the click's highlight (`highlightClick`).
+struct ActionExtra: Equatable {
+    var sound: ActionSound? = nil
+    var stopSound = false
+    var highlight = false
+    var isEmpty: Bool { sound == nil && !stopSound && !highlight }
+}
+
+/// A shape's extras for its click action and its mouse-over action.
+struct LinkExtras: Equatable {
+    var click = ActionExtra()
+    var hover = ActionExtra()
+    /// nil when neither has any, so a shape without them compares equal to one read without them.
+    static func make(click: ActionExtra, hover: ActionExtra) -> LinkExtras? {
+        click.isEmpty && hover.isEmpty ? nil : LinkExtras(click: click, hover: hover)
+    }
+}
+
+/// A shape's two actions (Action Settings' Mouse Click and Mouse Over tabs), with their tips and extras.
+struct ShapeActions: Equatable {
+    var click: String? = nil
+    var clickTip: String? = nil
+    var hover: String? = nil
+    var hoverTip: String? = nil
+    var extras: LinkExtras? = nil
+}
 
 enum SlideLinks {
+    /// The action of a click that only plays a sound or highlights (PowerPoint's "None" with a sound).
+    static let noAction = "action:ppaction://noaction"
+    static let jump = "action:ppaction://hlinkshowjump?jump="
+    /// Run program (`ppaction://program`) and Other File (`ppaction://hlinkfile`): an action with an outside target,
+    /// kept as "action:<action>\n<target>".
+    static let program = "ppaction://program"
+    static let file = "ppaction://hlinkfile"
+
+    static func withTarget(_ action: String, _ target: String) -> String { "action:" + action + "\n" + target }
+
+    /// The action and outside target of a link made by `withTarget`; nil for any other link.
+    static func split(_ link: String) -> (action: String, target: String)? {
+        guard link.hasPrefix("action:"), let nl = link.firstIndex(of: "\n") else { return nil }
+        return (String(link[link.index(link.startIndex, offsetBy: 7) ..< nl]), String(link[link.index(after: nl)...]))
+    }
+
     /// The jumps PowerPoint lists over the slides in Place in This Document.
     static let relativePlaces: [HyperlinkPlace] = [
         HyperlinkPlace(id: "action:ppaction://hlinkshowjump?jump=firstslide", title: "First Slide", kind: "Jump"),

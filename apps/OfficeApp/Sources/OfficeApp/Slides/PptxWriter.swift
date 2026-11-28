@@ -109,7 +109,8 @@ enum PptxWriter {
         var ids = ""
         var media = MediaParts()
         PptxText.setSlideParts(state.slides)
-        defer { PptxText.slideParts = [:] }
+        PptxText.hlink = theme.hlink
+        defer { PptxText.slideParts = [:]; PptxText.hlink = nil }
         for (i, slide) in state.slides.enumerated() {
             let part = "ppt/slides/slide\(i + 1).xml"
             let layout = slide.layoutPart.flatMap { lp in layoutParts.values.contains(lp) ? lp : nil }
@@ -229,7 +230,8 @@ enum PptxWriter {
         var ids = ""
         var media = MediaParts()
         PptxText.setSlideParts(state.slides)
-        defer { PptxText.slideParts = [:] }
+        PptxText.hlink = theme.hlink
+        defer { PptxText.slideParts = [:]; PptxText.hlink = nil }
         for (i, slide) in state.slides.enumerated() {
             let part = "ppt/slides/slide\(i + 1).xml"
             let layout = slide.layoutPart.flatMap { p.parts[$0] != nil ? $0 : nil } ?? layoutFor(slide.layout)
@@ -412,6 +414,7 @@ enum PptxWriter {
         timing = timing.isEmpty ? MediaTiming.write(clips) : MediaTiming.merge(clips, into: timing)
         rels += w.rels
         rels += links.rels
+        for s in links.sounds { b.addBinary(s.part, s.data) }
         // The colour map as read when the slide was; a slide of ours maps
         // through the master.
         let clrMapOvr = slide.clrMapOvrXML.map { $0.containsSubstring("overrideClrMapping") ? $0 : "" }
@@ -1603,8 +1606,8 @@ private struct SlideXML {
         let fillChanged = read.fill != s.fill || read.fillScheme != s.fillScheme
         let lineChanged = read.outline != s.outline || read.outlineScheme != s.outlineScheme || read.outlineWidth != s.outlineWidth
         let clickChanged = read.link != s.link || read.linkTip != s.linkTip
-            || read.hoverLink != s.hoverLink || read.hoverLinkTip != s.hoverLinkTip
-        let click = clickChanged ? (PptxText.links?.xml(click: s.link, s.linkTip, hover: s.hoverLink, s.hoverLinkTip) ?? "") : ""
+            || read.hoverLink != s.hoverLink || read.hoverLinkTip != s.hoverLinkTip || read.linkExtras != s.linkExtras
+        let click = clickChanged ? (PptxText.links?.xml(click: s.link, s.linkTip, hover: s.hoverLink, s.hoverLinkTip, extras: s.linkExtras, onShape: true) ?? "") : ""
         let fit: String? = {
             guard read.autofit != s.autofit || read.fontScale != s.fontScale else { return nil }
             if s.autofit {
@@ -1621,7 +1624,7 @@ private struct SlideXML {
             if let c = node.descendant("p:cNvPr") {
                 if read.name != s.name { c.attrs["name"] = s.name }
                 if clickChanged {
-                    c.children.removeAll { $0.name == "a:hlinkClick" || $0.name == "a:hlinkMouseOver" }
+                    c.children.removeAll { $0.name == "a:hlinkClick" || $0.name == "a:hlinkHover" || $0.name == "a:hlinkMouseOver" }
                     c.children.insert(contentsOf: _fragment(click), at: 0)
                 }
             }
@@ -1920,13 +1923,57 @@ final class PptxLinks {
     /// Source slide part → the part it is written as, for jumps to a slide.
     var slideParts: [String: String] = [:]
     private var ids: [String: String] = [:]
+    /// The sounds the actions play (`a:snd`), as media parts the slide writes beside it.
+    var sounds: [(part: String, data: Data)] = []
 
-    /// `tag` is a:hlinkClick (a click) or a:hlinkMouseOver (the pointer passing over).
-    func xml(_ link: String?, _ tip: String?, tag: String = "a:hlinkClick") -> String {
+    /// The relationship to `target`, made once per slide.
+    private func _rel(_ type: String, _ target: String, external: Bool) -> String {
+        let key = type + "|" + target
+        if let known = ids[key] { return known }
+        let id = "rIdL\(rels.count + 1)"
+        rels.append(Rel(id: id, type: type, target: target, external: external))
+        ids[key] = id
+        return id
+    }
+
+    /// `endSnd`, `highlightClick` and the `a:snd` child of an action.
+    private func _extra(_ e: ActionExtra?) -> (attrs: String, children: String) {
+        guard let e, !e.isEmpty else { return ("", "") }
+        var attrs = ""
+        if e.stopSound { attrs += " endSnd=\"1\"" }
+        if e.highlight { attrs += " highlightClick=\"1\"" }
+        guard let s = e.sound else { return (attrs, "") }
+        let ext = s.name.lastIndex(of: ".").map { String(s.name[s.name.index(after: $0)...]).lowercased() } ?? "wav"
+        let part: String
+        if let known = sounds.first(where: { $0.data == s.data }) { part = known.part } else {
+            part = "ppt/media/\(partStem)_audio\(sounds.count + 1).\(ext.isEmpty ? "wav" : ext)"
+            sounds.append((part, s.data))
+        }
+        let id = _rel(RT.audio, Pptx.relative(part, from: self.part), external: false)
+        return (attrs, "<a:snd r:embed=\"\(id)\" name=\"\(PptxXML.escape(s.name, attribute: true))\"/>")
+    }
+
+    /// The slide's file name without its extension ("slide3"), naming its sound parts.
+    private var partStem: String {
+        let file = part.split(separator: "/").last.map(String.init) ?? "slide"
+        return file.split(separator: ".").first.map(String.init) ?? file
+    }
+
+    /// `tag` is a:hlinkClick (a click), or a:hlinkHover / a:hlinkMouseOver (the pointer passing over a shape / a run).
+    func xml(_ link: String?, _ tip: String?, tag: String = "a:hlinkClick", extra: ActionExtra? = nil) -> String {
         guard let link, !link.isEmpty else { return "" }
         let tipAttr = tip.map { " tooltip=\"\(PptxXML.escape($0, attribute: true))\"" } ?? ""
+        let (extraAttrs, children) = _extra(extra)
+        func element(_ head: String) -> String {
+            children.isEmpty ? "<\(tag) \(head)\(tipAttr)\(extraAttrs)/>" : "<\(tag) \(head)\(tipAttr)\(extraAttrs)>\(children)</\(tag)>"
+        }
+        // An action with an outside target (a program, another file): the target as a relationship.
+        if let outside = SlideLinks.split(link) {
+            let id = _rel(RT.hyperlink, outside.target, external: true)
+            return element("r:id=\"\(id)\" action=\"\(PptxXML.escape(outside.action, attribute: true))\"")
+        }
         if link.hasPrefix("action:") {
-            return "<\(tag) r:id=\"\" action=\"\(PptxXML.escape(String(link.dropFirst(7)), attribute: true))\"\(tipAttr)/>"
+            return element("r:id=\"\" action=\"\(PptxXML.escape(String(link.dropFirst(7)), attribute: true))\"")
         }
         var type = RT.hyperlink, target = link, external = true, action = ""
         if link.hasPrefix("slide:") {
@@ -1934,25 +1981,24 @@ final class PptxLinks {
             type = RT.slide; target = Pptx.relative(new, from: part); external = false
             action = " action=\"ppaction://hlinksldjump\""
         }
-        let key = type + "|" + target
-        let id: String
-        if let known = ids[key] { id = known } else {
-            id = "rIdL\(rels.count + 1)"
-            rels.append(Rel(id: id, type: type, target: target, external: external))
-            ids[key] = id
-        }
-        return "<\(tag) r:id=\"\(id)\"\(action)\(tipAttr)/>"
+        let id = _rel(type, target, external: external)
+        return element("r:id=\"\(id)\"\(action)")
     }
 
     /// A click action, then a mouse-over one (the schema's order, in a:rPr and p:cNvPr alike).
-    func xml(click: String?, _ clickTip: String?, hover: String?, _ hoverTip: String?) -> String {
-        xml(click, clickTip) + xml(hover, hoverTip, tag: "a:hlinkMouseOver")
+    /// A shape's mouse-over action is a:hlinkHover (p:cNvPr), a text run's a:hlinkMouseOver (a:rPr): PowerPoint writes each so.
+    func xml(click: String?, _ clickTip: String?, hover: String?, _ hoverTip: String?, extras: LinkExtras? = nil,
+             onShape: Bool = false) -> String {
+        xml(click, clickTip, extra: extras?.click)
+            + xml(hover, hoverTip, tag: onShape ? "a:hlinkHover" : "a:hlinkMouseOver", extra: extras?.hover)
     }
 }
 
 enum PptxText {
     nonisolated(unsafe) static var links: PptxLinks? = nil
     nonisolated(unsafe) static var slideParts: [String: String] = [:]
+    /// The deck's hyperlink colour while it is written: linked text in it was drawn so for the link, and says no colour of its own.
+    nonisolated(unsafe) static var hlink: Color? = nil
     static func setSlideParts(_ slides: [SlideState]) {
         slideParts = [:]
         for (i, s) in slides.enumerated() { slideParts[s.sourcePart ?? "new:\(s.id)"] = "ppt/slides/slide\(i + 1).xml" }
@@ -1965,7 +2011,7 @@ enum PptxText {
     }
     /// The end of a `p:cNvPr`: a click action on the shape is its child.
     static func cNvPrEnd(_ s: ShapeState) -> String {
-        let l = links?.xml(click: s.link, s.linkTip, hover: s.hoverLink, s.hoverLinkTip) ?? ""
+        let l = links?.xml(click: s.link, s.linkTip, hover: s.hoverLink, s.hoverLinkTip, extras: s.linkExtras, onShape: true) ?? ""
         return l.isEmpty ? "/>" : ">" + l + "</p:cNvPr>"
     }
     static func hex(_ c: Color) -> String { String(printf: "%06X", UInt32(truncatingIfNeeded: c.value & 0xFFFFFF)) }
@@ -2061,7 +2107,8 @@ enum PptxText {
         case .normal: break
         }
         a += " dirty=\"0\""
-        let color = c.color ?? s.color
+        // (Linked text in the theme's link colour has it from the link, which PowerPoint draws so: the run's own is the box's.)
+        let color = c.link != nil && c.color != nil && c.color == PptxText.hlink ? s.color : c.color ?? s.color
         let font = PptxXML.escape(c.fontFamily ?? s.font ?? "Calibri", attribute: true)
         var shadow = ""
         if let sh = c.shadow {

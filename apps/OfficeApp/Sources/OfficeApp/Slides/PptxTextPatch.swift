@@ -276,7 +276,8 @@ enum PptxTextPatch {
         if o.fontSize != w.fontSize {
             if let z = w.fontSize { rPr.attrs["sz"] = String(Int((z * 100).rounded())) } else { rPr.attrs["sz"] = nil }
         }
-        if o.color != w.color {
+        // (Text linked here took the theme's link colour for the link: it is drawn so from the link, and the run keeps its own fill.)
+        if o.color != w.color, !(w.link != nil && w.color != nil && w.color == PptxText.hlink) {
             rPr.children.removeAll { fills.contains($0.name) }
             if let c = w.color {
                 let fill = XNode(name: "a:solidFill", attrs: [:])

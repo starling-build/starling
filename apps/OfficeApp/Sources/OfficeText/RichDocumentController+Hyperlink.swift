@@ -1,6 +1,9 @@
 // Copyright the Starling authors
 // SPDX-License-Identifier: Apache-2.0
 
+import Flutter
+import FlutterSwiftBridge
+
 /// Insert Hyperlink (U-LINK-1): address or in-document target, display
 /// text and screen tip, applied as ONE undo step.
 
@@ -43,13 +46,29 @@ extension RichDocumentController {
     /// text of the whole linked stretch.
     public var currentLinkTip: String? { currentCharStyle.linkTip }
 
+    /// A caret inside a link selects the whole link (as Edit Hyperlink does, so the dialog shows its text). False when it is not in one.
+    @discardableResult public func selectLinkAtCaret() -> Bool {
+        guard selection.isCollapsed else { return false }
+        let pos = selection.focus
+        guard pos.paragraph < document.paragraphs.count else { return false }
+        let para = document.paragraphs[pos.paragraph]
+        guard let link = para.style(at: pos.offset).link else { return false }
+        var start = pos.offset, end = pos.offset
+        while start > 0, para.style(at: start).link == link { start -= 1 }
+        while end < para.length, para.style(at: end + 1).link == link { end += 1 }
+        guard end > start else { return false }
+        selection = RichSelection(anchor: RichPosition(paragraph: pos.paragraph, offset: start), focus: RichPosition(paragraph: pos.paragraph, offset: end))
+        return true
+    }
+
     /// Link the selection (or insert the link where the caret is).
     /// `address` is a URL, or "#name" for a bookmark; `target` names a heading or bookmark
     /// instead, making the heading's bookmark when it has none. `text` replaces
     /// the selected text when it differs. One undo undoes all of it.
     /// Returns false when there is nothing to link to.
     @discardableResult
-    public func applyHyperlink(address: String, target: LinkTarget? = nil, text: String? = nil, tip: String? = nil) -> Bool {
+    /// `color`: the colour the linked text takes (Slides: the theme's hyperlink colour, which PowerPoint draws a link in over the text's own).
+    public func applyHyperlink(address: String, target: LinkTarget? = nil, text: String? = nil, tip: String? = nil, color: Color? = nil) -> Bool {
         var address = address
         let tip = (tip?.isEmpty ?? true) ? nil : tip
         guard !address.isEmpty || target != nil else { return false }
@@ -85,7 +104,7 @@ extension RichDocumentController {
                 let start = RichPosition(paragraph: end.paragraph, offset: max(0, end.offset - shown.utf16.count))
                 selection = RichSelection(anchor: start, focus: end)
             }
-            applyCharStyle { $0.link = address; $0.linkTip = tip }
+            applyCharStyle { $0.link = address; $0.linkTip = tip; if let color { $0.color = color } }
             selection = RichSelection(caret: selection.focus)
         }
         return true

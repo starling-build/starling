@@ -146,7 +146,8 @@ final class PptxLinkTests: XCTestCase {
             let xml = String(data: try XCTUnwrap(out.parts["ppt/slides/slide\(n).xml"]), encoding: .utf8)!
             let rels = String(data: try XCTUnwrap(out.parts["ppt/slides/_rels/slide\(n).xml.rels"]), encoding: .utf8)!
             XCTAssertEqual(xml.components(separatedBy: "<a:hlinkClick").count - 1, 4, "slide \(n)")
-            XCTAssertEqual(xml.components(separatedBy: "<a:hlinkMouseOver").count - 1, 2, "slide \(n)")
+            // The copy's shapes are written afresh, so a shape's mouse-over there is PowerPoint's a:hlinkHover.
+            XCTAssertEqual(xml.components(separatedBy: "<a:hlinkMouseOver").count + xml.components(separatedBy: "<a:hlinkHover").count - 2, 2, "slide \(n)")
             for id in xml.components(separatedBy: "r:id=\"").dropFirst().map({ String($0.prefix { $0 != "\"" }) }) where !id.isEmpty {
                 XCTAssertTrue(rels.contains("Id=\"\(id)\""), "\(id) on slide \(n)")
             }
@@ -204,7 +205,7 @@ final class PptxLinkTests: XCTestCase {
         let (xml, rels) = try save(state, theme, pkg, slide: 1)
         XCTAssertTrue(rels.contains("https://example.com/made"), rels)
         XCTAssertTrue(xml.range(of: "name=\"Made\"><a:hlinkClick r:id=\"rIdL") != nil, xml)
-        XCTAssertTrue(xml.contains("action=\"ppaction://hlinksldjump\"/><a:hlinkMouseOver r:id=\"rIdL"), xml)
+        XCTAssertTrue(xml.contains("action=\"ppaction://hlinksldjump\"/><a:hlinkHover r:id=\"rIdL"), xml)
         XCTAssertTrue(xml.contains("tooltip=\"made tip\"/></p:cNvPr>"), xml)
     }
 

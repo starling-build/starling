@@ -2206,7 +2206,8 @@ public final class RichDocumentController: ChangeNotifier {
 
     /// Link the selection to `url`; with nothing selected, insert the URL
     /// as the link's text, as Word does. nil removes the link.
-    public func setLink(_ url: String?) {
+    /// `linkColor`: removing a link also drops this colour from the text (the one a link was drawn in), so it shows its own again.
+    public func setLink(_ url: String?, linkColor: Color? = nil) {
         if selection.isCollapsed {
             guard let url, !url.isEmpty else {
                 // Remove the link from the run the caret is in.
@@ -2219,7 +2220,7 @@ public final class RichDocumentController: ChangeNotifier {
                 edit {
                     let old = para.runs
                     var p = para
-                    p.applyStyle(start ..< end) { $0.link = nil }
+                    p.applyStyle(start ..< end) { $0.link = nil; if linkColor != nil, $0.color == linkColor { $0.color = nil } }
                     perform(.setRuns(pos.paragraph, old: old, new: p.runs))
                 }
                 return
@@ -2233,7 +2234,8 @@ public final class RichDocumentController: ChangeNotifier {
             }
             return
         }
-        applyCharStyle { $0.link = (url?.isEmpty ?? true) ? nil : url }
+        let off = url?.isEmpty ?? true
+        applyCharStyle { $0.link = off ? nil : url; if off, linkColor != nil, $0.color == linkColor { $0.color = nil } }
     }
 
     /// Returns the state it set, for the keyboard's announcement.

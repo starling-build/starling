@@ -211,15 +211,16 @@ final class HyperlinkDialogState: State<StatefulWidget> {
         }
         page.append(gap)
         page.append(Row(crossAxisAlignment: .center, children: [label("Screen tip"), field(_tip, "link-tip")]))
-        if h.canRemove {
-            page.append(gap)
-            page.append(Button(onPressed: { [weak self] in self?._w.hooks.remove(); self?._w.onClose() },
-                               child: Text("Remove Link")))
-        }
-        if !status.isEmpty {
-            page.append(gap)
-            page.append(Text(status, style: fluent.typography.body?.copyWith(color: fluent.resources.textFillColorSecondary)))
-        }
+        // One size whatever it shows: Remove Link (Edit Hyperlink only) and the message line keep their room when empty,
+        // so the centred dialog does not move as a message appears or between Insert and Edit.
+        page.append(gap)
+        page.append(SizedBox(width: nil, height: Chrome.fieldHeight, child: h.canRemove
+            ? Align(alignment: Alignment.centerLeft, child: Button(onPressed: { [weak self] in self?._w.hooks.remove(); self?._w.onClose() },
+                                                                    child: Text("Remove Link")))
+            : nil))
+        page.append(gap)
+        page.append(SizedBox(width: nil, height: 20, child: status.isEmpty ? nil
+            : Text(status, style: fluent.typography.body?.copyWith(color: fluent.resources.textFillColorSecondary), maxLines: 1)))
         return DialogShell(title: h.canRemove ? "Edit Hyperlink" : "Insert Hyperlink", page: Column(crossAxisAlignment: .stretch, children: page),
                            okLabel: "OK", cancelLabel: "Cancel", width: 520,
                            onOK: { [weak self] in self?.ok() }, onCancel: { [weak self] in self?._w.onClose() })
