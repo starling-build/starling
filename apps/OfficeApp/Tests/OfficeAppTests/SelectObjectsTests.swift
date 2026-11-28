@@ -120,8 +120,11 @@ final class SelectObjectsTests: XCTestCase {
         ui.pump()
         XCTAssertEqual(picked(), [ids[2]], "a click takes the one under it")
         XCTAssertEqual(c.selectedInlineImage?.id, ids[2])
+        // Framed with handles where it is drawn (its character in the line has no box: the Mac drew no frame).
+        XCTAssertEqual(editor._framedObjects(), [rects[2]])
         ui.drag(from: box.localToGlobal(Offset(rects[0].left - 8, rects[0].top - 8)), to: box.localToGlobal(Offset(rects[2].right + 8, rects[2].bottom + 8)), kind: .mouse)
         ui.pump()
         XCTAssertEqual(picked(), ids, "all three")
+        XCTAssertEqual(editor._framedObjects(), rects, "each one framed")
     }
 }
