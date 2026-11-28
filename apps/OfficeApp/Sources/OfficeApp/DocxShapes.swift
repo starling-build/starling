@@ -2141,17 +2141,7 @@ extension DocxFormat {
                             if let n = cellChar.fontSize { mathSize = n }
                             // An inline equation takes the style's size, not the mark's (xb jpn 6fca0f: style 12, mark 11, Word draws 12). A display equation (m:oMathPara) takes the style's too in compatibility mode 14 and up (ce4069f1 mode 14, 8b9d4558 mode 15), and the mark's below that (zh-8186c98d mode 12: mark 15, Word draws 15).
                             if child.name == "m:oMathPara", notes.compatMode < 14, let n = markStyle?.fontSize { mathSize = n }
-                            var whole: (Double, Double)? = nil
-                            var inkWhole: (Double, Double)? = nil
-                            if let m = WriterMath.register(piece, for: att.id, size: mathSize, natural: { whole = $0 }, ink: { inkWhole = $0 }) {
-                                if piece.name == "m:oMath", let w = whole { att.naturalExtent = (w.0, w.1); att.mathSize = mathSize 
-                                    if let k = inkWhole, frag.xml.containsSubstring("<m:f>"), !["<m:rad", "<m:nary", "<m:m>", "<m:eqArr>", "<m:limLow>", "<m:limUpp>"].contains(where: { frag.xml.containsSubstring($0) }) { att.naturalInk = (k.0, k.1) }
-                                    att.stackedEquation = ["<m:f>", "<m:f ", "<m:rad>", "<m:rad ", "<m:nary>", "<m:nary ", "<m:m>", "<m:eqArr>", "<m:limLow>", "<m:limUpp>"].contains { frag.xml.containsSubstring($0) }
-                                }
-                                att.width = m.width
-                                att.height = m.height
-                                att.baseline = m.baseline
-                            }
+                            WriterMath.measure(&att, piece, xml: frag.xml, size: mathSize)
                             addInline(att)
                         }
                     }
