@@ -1850,6 +1850,7 @@ final class DeckController: ChangeNotifier {
         }
         if drawing == nil, doc.drawing != nil { model.apply(after) }   // (drops the data's tie to the drawing)
         let final = model.xml
+        for (name, xml) in doc.parts { p.parts[name] = Data(xml.utf8) }
         p.parts[doc.dataPart] = Data(final.utf8)
         if let dp = doc.drawingPart {
             if let drawing { p.parts[dp] = Data(drawing.utf8) } else { p.parts[dp] = nil }
@@ -1870,6 +1871,62 @@ final class DeckController: ChangeNotifier {
         return true
     }
     private var _smartArtEdit: (key: String, at: Int)? = nil
+
+    /// The part the selected diagram's frame names by relationship `key` (`r:cs` colours, `r:qs` style, `r:lo` layout).
+    private func _smartArtPart(_ shape: SlideShape, _ key: String) -> String? {
+        guard case .opaque(let obj) = shape.kind, let doc = obj.diagram, let package,
+              let el = XNode.parse(Data(obj.xml.utf8)), let rid = el.descendant("dgm:relIds")?[key] else { return nil }
+        return package.rels(doc.slidePart).first { $0.id == rid }?.target
+    }
+
+    /// The colours the selected SmartArt has, when they are one of the Design tab's.
+    var smartArtColors: SmartArtCatalog.Colors? {
+        guard let d = selectedSmartArt?.opaque?.diagram, let id = SmartArtData(d.data)?.docProperty("csTypeId") else { return nil }
+        return SmartArtCatalog.colors.first { $0.uniqueId == id }
+    }
+
+    /// The style the selected SmartArt has, when it is one of the Design tab's.
+    var smartArtStyle: SmartArtCatalog.Style? {
+        guard let d = selectedSmartArt?.opaque?.diagram, let id = SmartArtData(d.data)?.docProperty("qsTypeId") else { return nil }
+        return SmartArtCatalog.styles.first { $0.uniqueId == id }
+    }
+
+    /// Change Colors: the selected SmartArt drawn in `colors`. One undo step.
+    @discardableResult
+    func setSmartArtColors(_ colors: SmartArtCatalog.Colors) -> Bool {
+        _replaceSmartArtPart("r:cs", SmartArtCatalog.colorsXML(colors),
+                             properties: ["csTypeId": colors.uniqueId, "csCatId": colors.category])
+    }
+
+    /// SmartArt Styles: the selected SmartArt drawn in `style`. One undo step.
+    @discardableResult
+    func setSmartArtStyle(_ style: SmartArtCatalog.Style) -> Bool {
+        _replaceSmartArtPart("r:qs", SmartArtCatalog.styleXML(style), properties: ["qsTypeId": style.uniqueId, "qsCatId": "simple"])
+    }
+
+    /// The selected diagram with the part its frame names by `key` replaced, the data naming the new definition, and
+    /// the diagram laid out afresh (PowerPoint's cached drawing holds the old colours, so it goes).
+    private func _replaceSmartArtPart(_ key: String, _ xml: String, properties: [String: String]) -> Bool {
+        guard let shape = selectedSmartArt, case .opaque(var obj) = shape.kind, let doc = obj.diagram,
+              let model = SmartArtData(doc.data), var p = package, let name = _smartArtPart(shape, key) else { return false }
+        guard doc.parts[name] != xml else { return false }
+        for (k, v) in properties.sorted(by: { $0.key < $1.key }) { model.setDocProperty(k, v) }
+        model.dropDrawing()
+        let data = model.xml
+        let next = doc.with(data: data, drawing: nil, hits: nil, part: name, xml)
+        next.applied(to: &p)
+        if let dp = doc.drawingPart { p.parts[dp] = nil }
+        let (rendering, redrawn) = PptxReader.smartArt(p, slidePart: doc.slidePart, frameXML: obj.xml, frame: shape.frame, id: _id)
+        _checkpoint()
+        _smartArtEdit = nil
+        obj.rendering = rendering
+        obj.diagram = doc.with(data: data, drawing: nil, hits: redrawn?.hits ?? [], part: name, xml)
+        var st = _state(shape)
+        st.kind = .opaque(obj)
+        _apply(st, to: shape)
+        _changed()
+        return true
+    }
 
     /// The one selected SmartArt, for the SmartArt Design tab.
     var selectedSmartArt: SlideShape? {
