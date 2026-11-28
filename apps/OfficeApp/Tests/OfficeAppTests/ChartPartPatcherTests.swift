@@ -1,5 +1,7 @@
 import XCTest
 @testable import OfficeApp
+import Flutter
+import FlutterSwiftBridge
 
 /// S-CH-1: editing a chart that came from a file changes only what was edited in its own part.
 final class ChartPartPatcherTests: XCTestCase {
@@ -394,5 +396,48 @@ final class ChartPartPatcherTests: XCTestCase {
         XCTAssertEqual(back.sheets[0].cells[CellAddress(row: 2, col: 1)]?.value, .number(6))
         XCTAssertEqual(back.sheets[1].cells[CellAddress(row: 1, col: 0)]?.input, "=A1*2", "the formula is still a formula")
         XCTAssertEqual(back.sheets[1].cells[CellAddress(row: 0, col: 0)]?.value, .number(7))
+    }
+
+    /// Format pane: a bar chart's value axis bounds, unit and order, its category order, and a series' fill and border,
+    /// saved into the part with the rest kept; automatic again takes them back out.
+    func testFormatPaneEditsOnAFileChart() throws {
+        let c = Chart(type: .bar, categories: ["a", "b"], series: [ChartSeries(name: "S", values: [1, 2]), ChartSeries(name: "T", values: [3, 4])])
+        let xml = part(c)
+        func read(_ x: String) -> Chart? {
+            guard let n = XNode.parse(Data(x.utf8)) else { return nil }
+            return ChartXML.read(ChartXML.canonical(n), color: { f in
+                f.first("a:srgbClr")?["val"].flatMap { Int($0, radix: 16) }.map { Color(Int64(0xFF00_0000) | Int64($0)) }
+            })
+        }
+        let old = try XCTUnwrap(read(xml))
+        var new = old
+        new.valueMin = 0; new.valueMax = 10; new.valueStep = 2.5; new.valueReversed = true; new.categoryReversed = true
+        ChartFormat.setFill(&new, 1, Color(0xFF12_3456))
+        ChartFormat.setBorder(&new, 0, Color(0xFFFF_0000), width: 2)
+        let r = try XCTUnwrap(ChartPartPatcher.patch(xml, old: old, new: new))
+        XCTAssertTrue(r.xml.contains("<c:style val=\"42\"/>"))
+        XCTAssertTrue(r.writes.isEmpty)
+        XCTAssertTrue(r.xml.contains("<c:majorUnit val=\"2.5\"/>"), "the major unit")
+        XCTAssertTrue(r.xml.contains("<c:orientation val=\"maxMin\"/><c:max val=\"10\"/><c:min val=\"0\"/>"), "schema order in c:scaling")
+        let back = try XCTUnwrap(read(r.xml))
+        XCTAssertEqual(back.valueMin, 0); XCTAssertEqual(back.valueMax, 10); XCTAssertEqual(back.valueStep, 2.5)
+        XCTAssertTrue(back.valueReversed); XCTAssertTrue(back.categoryReversed)
+        XCTAssertEqual(back.series[1].color, Color(0xFF12_3456))
+        XCTAssertEqual(back.series[0].outline, Color(0xFFFF_0000)); XCTAssertEqual(back.series[0].outlineWidth, 2)
+        XCTAssertNil(back.series[1].outline)
+        // Automatic again: bounds and unit gone, the order forward, the fill the style's, the border none.
+        var auto = back
+        auto.valueMin = nil; auto.valueMax = nil; auto.valueStep = nil; auto.valueReversed = false; auto.categoryReversed = false
+        ChartFormat.setFill(&auto, 1, nil)
+        ChartFormat.setBorder(&auto, 0, nil)
+        let r2 = try XCTUnwrap(ChartPartPatcher.patch(r.xml, old: back, new: auto))
+        XCTAssertFalse(r2.xml.contains("c:majorUnit")); XCTAssertFalse(r2.xml.contains("<c:max ")); XCTAssertFalse(r2.xml.contains("maxMin"))
+        XCTAssertFalse(r2.xml.contains("123456"))
+        let back2 = try XCTUnwrap(read(r2.xml))
+        XCTAssertNil(back2.series[0].outline)
+        // A fresh chart's own writer saves the same.
+        let fresh = try XCTUnwrap(read(ChartXML.chartSpace(new)))
+        XCTAssertEqual(fresh.valueMax, 10); XCTAssertTrue(fresh.valueReversed); XCTAssertTrue(fresh.categoryReversed)
+        XCTAssertEqual(fresh.series[0].outline, Color(0xFFFF_0000)); XCTAssertEqual(fresh.series[0].outlineWidth, 2)
     }
 }

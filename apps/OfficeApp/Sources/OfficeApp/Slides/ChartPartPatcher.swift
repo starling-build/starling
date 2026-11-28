@@ -82,6 +82,17 @@ enum ChartPartPatcher {
                 guard rewriteData(plot, new, covered: old.series.count, writes: &writes) else { return nil }
             }
         }
+        // Format Axis: the value axis' bounds, major unit and order, the category axis' order.
+        if old.valueMin != new.valueMin || old.valueMax != new.valueMax || old.valueStep != new.valueStep
+            || old.valueReversed != new.valueReversed {
+            guard valueScale(plot, old: old, new: new) else { return nil }
+        }
+        if old.categoryReversed != new.categoryReversed {
+            guard let ax = plot.children.first(where: { $0.name == "c:catAx" || $0.name == "c:dateAx" }) else { return nil }
+            orientation(ax, reversed: new.categoryReversed)
+        }
+        // Format Data Series: a series' own fill and border.
+        if old.series.count == new.series.count { seriesLook(plot, old: old, new: new) }
         // Title and legend: the shared patches (Charts/ChartPartPatch) on the part's text.
         var out = PptxXML.serialize(space)
         if old.title != new.title { out = ChartPartPatch.title(out, new.title.map { .set($0) } ?? .remove, style: .powerPoint) }
@@ -169,12 +180,108 @@ enum ChartPartPatcher {
         title.children.insert(ChartPartType.node("c:overlay", ["val": on ? "1" : "0"]), at: at)
     }
 
+    /// The value axis that crosses the categories (where a chart has two), else the first.
+    static func primaryValueAxis(_ plot: XNode) -> XNode? {
+        let axes = plot.children.filter { $0.name == "c:valAx" }
+        let crossing = Set(plot.children.filter { $0.name == "c:catAx" || $0.name == "c:dateAx" }.compactMap { $0.first("c:axId")?["val"] })
+        return axes.first(where: { crossing.contains($0.first("c:crossAx")?["val"] ?? "") }) ?? axes.first
+    }
+
+    /// The axis' `c:scaling` (made where it has none), its orientation set: maxMin reversed, minMax not.
+    @discardableResult
+    static func orientation(_ ax: XNode, reversed: Bool) -> XNode {
+        let scaling: XNode
+        if let s = ax.first("c:scaling") { scaling = s } else {
+            scaling = ChartPartType.node("c:scaling", [:])
+            let at = (ax.children.firstIndex { $0.name == "c:axId" }).map { $0 + 1 } ?? 0
+            ax.children.insert(scaling, at: at)
+        }
+        let val = reversed ? "maxMin" : "minMax"
+        if let o = scaling.first("c:orientation") { o.attrs["val"] = val } else {
+            let at = (scaling.children.firstIndex { $0.name == "c:logBase" }).map { $0 + 1 } ?? 0
+            scaling.children.insert(ChartPartType.node("c:orientation", ["val": val]), at: at)
+        }
+        return scaling
+    }
+
+    /// The value axis' bounds, major unit and order where they changed from `old` to `new`; nil bounds go back to
+    /// automatic. The rest of the axis (number format, ticks, look) stays. false where the part has no value axis.
+    static func valueScale(_ plot: XNode, old: Chart, new: Chart) -> Bool {
+        guard let ax = primaryValueAxis(plot) else { return false }
+        let scaling = orientation(ax, reversed: new.valueReversed)
+        func num(_ v: Double) -> String { v == v.rounded() && abs(v) < 1e15 ? String(Int64(v)) : String(v) }
+        // Schema order in c:scaling: logBase, orientation, max, min, extLst.
+        func bound(_ name: String, _ v: Double?, after: [String]) {
+            scaling.children.removeAll { $0.name == name }
+            guard let v else { return }
+            let at = (scaling.children.lastIndex { after.contains($0.name) }).map { $0 + 1 } ?? 0
+            scaling.children.insert(ChartPartType.node(name, ["val": num(v)]), at: at)
+        }
+        if old.valueMax != new.valueMax { bound("c:max", new.valueMax, after: ["c:logBase", "c:orientation"]) }
+        if old.valueMin != new.valueMin { bound("c:min", new.valueMin, after: ["c:logBase", "c:orientation", "c:max"]) }
+        if old.valueStep != new.valueStep {
+            ax.children.removeAll { $0.name == "c:majorUnit" }
+            if let v = new.valueStep {
+                let at = ax.children.firstIndex { ["c:minorUnit", "c:dispUnits", "c:extLst"].contains($0.name) } ?? ax.children.count
+                ax.children.insert(ChartPartType.node("c:majorUnit", ["val": num(v)]), at: at)
+            }
+        }
+        return true
+    }
+
+    /// Each series' own fill (a colour, or the style's where it has none) and a bar or area series' border (a colour
+    /// and width, or none) where they changed; the rest of its look stays. A line's colour is its line's.
+    static func seriesLook(_ plot: XNode, old: Chart, new: Chart) {
+        guard let group = ChartPartType.groups(plot).first else { return }
+        let line = ChartFormat.isLine(new)
+        let fills: Set<String> = ["a:noFill", "a:solidFill", "a:gradFill", "a:blipFill", "a:pattFill", "a:grpFill"]
+        func solid(_ hex: String) -> XNode {
+            let f = ChartPartType.node("a:solidFill", [:])
+            f.children = [ChartPartType.node("a:srgbClr", ["val": hex])]
+            return f
+        }
+        func spPr(_ ser: XNode) -> XNode {
+            if let p = ser.first("c:spPr") { return p }
+            let p = ChartPartType.node("c:spPr", [:])
+            let at = (ser.children.lastIndex { ["c:idx", "c:order", "c:tx"].contains($0.name) }).map { $0 + 1 } ?? 0
+            ser.children.insert(p, at: at)
+            return p
+        }
+        func ln(_ pr: XNode) -> XNode {
+            if let l = pr.first("a:ln") { return l }
+            let l = ChartPartType.node("a:ln", [:])
+            let at = (pr.children.lastIndex { $0.name == "a:xfrm" || fills.contains($0.name) }).map { $0 + 1 } ?? 0
+            pr.children.insert(l, at: at)
+            return l
+        }
+        for (k, ser) in group.all("c:ser").enumerated() where k < new.series.count {
+            let o = old.series[k], n = new.series[k]
+            if n.colorXML == nil, n.color != o.color || n.scheme != o.scheme || o.colorXML != nil {
+                let pr = spPr(ser)
+                let holder = line ? ln(pr) : pr
+                holder.children.removeAll { fills.contains($0.name) }
+                if let c = n.color {
+                    let at = line ? 0 : (holder.children.firstIndex { $0.name == "a:xfrm" }).map { $0 + 1 } ?? 0
+                    holder.children.insert(solid(PptxText.hex(c)), at: at)
+                }
+            }
+            if !line, n.outline != o.outline || (n.outline != nil && n.outlineWidth != o.outlineWidth) {
+                let l = ln(spPr(ser))
+                l.children.removeAll { fills.contains($0.name) }
+                if let c = n.outline {
+                    l.attrs["w"] = String(Int((n.outlineWidth * 12700).rounded()))
+                    l.children.insert(solid(PptxText.hex(c)), at: 0)
+                } else {
+                    l.children.insert(ChartPartType.node("a:noFill", [:]), at: 0)
+                }
+            }
+        }
+    }
+
     /// The value axis (the one across the categories, where a chart has two) deleted, as Word's Quick Layout 2 hides
     /// it: no labels and no room for them, its scale and number format kept; or shown again.
     static func valueAxis(_ plot: XNode, deleted: Bool) {
-        let axes = plot.children.filter { $0.name == "c:valAx" }
-        let crossing = Set(plot.children.filter { $0.name == "c:catAx" || $0.name == "c:dateAx" }.compactMap { $0.first("c:axId")?["val"] })
-        guard let ax = axes.first(where: { crossing.contains($0.first("c:crossAx")?["val"] ?? "") }) ?? axes.first else { return }
+        guard let ax = primaryValueAxis(plot) else { return }
         if let d = ax.first("c:delete") { d.attrs["val"] = deleted ? "1" : "0"; return }
         let at = (ax.children.firstIndex { $0.name == "c:scaling" }).map { $0 + 1 } ?? 0
         ax.children.insert(ChartPartType.node("c:delete", ["val": deleted ? "1" : "0"]), at: at)

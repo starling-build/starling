@@ -3137,6 +3137,12 @@ enum ChartXML {
 
     private static let _gridLine = "<a:ln w=\"9525\" cap=\"flat\" cmpd=\"sng\" algn=\"ctr\"><a:solidFill><a:schemeClr val=\"tx1\"><a:lumMod val=\"15000\"/><a:lumOff val=\"85000\"/></a:schemeClr></a:solidFill><a:round/></a:ln>"
 
+    /// A bar or area series' border: its own colour and width (Format Data Series), or none.
+    private static func _border(_ chart: Chart, _ i: Int) -> String {
+        guard let o = chart.series[i].outline else { return "<a:ln><a:noFill/></a:ln>" }
+        return "<a:ln w=\"\(Int((chart.series[i].outlineWidth * 12700).rounded()))\"><a:solidFill><a:srgbClr val=\"\(PptxText.hex(o))\"/></a:solidFill></a:ln>"
+    }
+
     private static func _solid(_ chart: Chart, _ i: Int) -> String {
         let s = chart.series[i]
         if let x = s.colorXML { return "<a:solidFill>\(x)</a:solidFill>" }
@@ -3195,9 +3201,9 @@ enum ChartXML {
             let head = "<c:idx val=\"\(s.autoIndex ?? i)\"/><c:order val=\"\(i)\"/>\(tx)"
             switch c.type {
             case .column, .bar:
-                sers += "<c:ser>\(head)<c:spPr>\(_solid(c, i))<a:ln><a:noFill/></a:ln></c:spPr><c:invertIfNegative val=\"0\"/>\(i == 0 ? ownPoints("<c:invertIfNegative val=\"0\"/>") : "")<c:cat>\(catCache)</c:cat><c:val>\(val)</c:val></c:ser>"
+                sers += "<c:ser>\(head)<c:spPr>\(_solid(c, i))\(_border(c, i))</c:spPr><c:invertIfNegative val=\"0\"/>\(i == 0 ? ownPoints("<c:invertIfNegative val=\"0\"/>") : "")<c:cat>\(catCache)</c:cat><c:val>\(val)</c:val></c:ser>"
             case .area:
-                sers += "<c:ser>\(head)<c:spPr>\(_solid(c, i))<a:ln><a:noFill/></a:ln></c:spPr>\(i == 0 ? ownPoints("") : "")<c:cat>\(catCache)</c:cat><c:val>\(val)</c:val></c:ser>"
+                sers += "<c:ser>\(head)<c:spPr>\(_solid(c, i))\(_border(c, i))</c:spPr>\(i == 0 ? ownPoints("") : "")<c:cat>\(catCache)</c:cat><c:val>\(val)</c:val></c:ser>"
             case .line:
                 sers += "<c:ser>\(head)<c:spPr><a:ln w=\"28575\" cap=\"rnd\">\(_solid(c, i))<a:round/></a:ln></c:spPr><c:marker><c:symbol val=\"none\"/></c:marker><c:cat>\(catCache)</c:cat><c:val>\(val)</c:val><c:smooth val=\"0\"/></c:ser>"
             case .scatter:
@@ -3271,11 +3277,11 @@ enum ChartXML {
             let whole: (Double) -> String = { $0 == $0.rounded() && Swift.abs($0) < 1e15 ? String(Int64($0)) : String($0) }
             let bounds = (c.valueMax.map { "<c:max val=\"\(whole($0))\"/>" } ?? "") + (c.valueMin.map { "<c:min val=\"\(whole($0))\"/>" } ?? "")
             let unit = c.valueStep.map { "<c:majorUnit val=\"\(whole($0))\"/>" } ?? ""
-            let valAx = "<c:valAx><c:axId val=\"500000002\"/><c:scaling><c:orientation val=\"minMax\"/>\(bounds)</c:scaling><c:delete val=\"\(c.valueAxisDeleted ? 1 : 0)\"/><c:axPos val=\"\(valPos)\"/>\(c.valueGrid ? "<c:majorGridlines><c:spPr>\(_gridLine)</c:spPr></c:majorGridlines>" : "")\(valTitle)<c:numFmt formatCode=\"\(format)\" sourceLinked=\"\(linked)\"/>\(tail)<c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr><c:crossAx val=\"500000001\"/><c:crosses val=\"autoZero\"/><c:crossBetween val=\"\(c.type == .scatter || c.type == .area ? "midCat" : "between")\"/>\(unit)</c:valAx>"
+            let valAx = "<c:valAx><c:axId val=\"500000002\"/><c:scaling><c:orientation val=\"\(c.valueReversed ? "maxMin" : "minMax")\"/>\(bounds)</c:scaling><c:delete val=\"\(c.valueAxisDeleted ? 1 : 0)\"/><c:axPos val=\"\(valPos)\"/>\(c.valueGrid ? "<c:majorGridlines><c:spPr>\(_gridLine)</c:spPr></c:majorGridlines>" : "")\(valTitle)<c:numFmt formatCode=\"\(format)\" sourceLinked=\"\(linked)\"/>\(tail)<c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr><c:crossAx val=\"500000001\"/><c:crosses val=\"autoZero\"/><c:crossBetween val=\"\(c.type == .scatter || c.type == .area ? "midCat" : "between")\"/>\(unit)</c:valAx>"
             if c.type == .scatter {
                 plot += "<c:valAx><c:axId val=\"500000001\"/><c:scaling><c:orientation val=\"minMax\"/></c:scaling><c:delete val=\"0\"/><c:axPos val=\"b\"/>\(c.scatterXGrid ? "<c:majorGridlines><c:spPr>\(_gridLine)</c:spPr></c:majorGridlines>" : "")\(catTitle)<c:numFmt formatCode=\"General\" sourceLinked=\"1\"/>\(tail)<c:spPr><a:noFill/>\(_gridLine)</c:spPr><c:crossAx val=\"500000002\"/><c:crosses val=\"autoZero\"/><c:crossBetween val=\"midCat\"/></c:valAx>"
             } else {
-                plot += "<c:catAx><c:axId val=\"500000001\"/><c:scaling><c:orientation val=\"minMax\"/></c:scaling><c:delete val=\"\(c.categoryAxisDeleted ? 1 : 0)\"/><c:axPos val=\"\(catPos)\"/>\(c.categoryGrid ? "<c:majorGridlines><c:spPr>\(_gridLine)</c:spPr></c:majorGridlines>" : "")\(catTitle)<c:numFmt formatCode=\"General\" sourceLinked=\"1\"/>\(tail)<c:spPr><a:noFill/>\(_gridLine)</c:spPr><c:crossAx val=\"500000002\"/><c:crosses val=\"autoZero\"/><c:auto val=\"1\"/><c:lblAlgn val=\"ctr\"/><c:lblOffset val=\"100\"/><c:noMultiLvlLbl val=\"0\"/></c:catAx>"
+                plot += "<c:catAx><c:axId val=\"500000001\"/><c:scaling><c:orientation val=\"\(c.categoryReversed ? "maxMin" : "minMax")\"/></c:scaling><c:delete val=\"\(c.categoryAxisDeleted ? 1 : 0)\"/><c:axPos val=\"\(catPos)\"/>\(c.categoryGrid ? "<c:majorGridlines><c:spPr>\(_gridLine)</c:spPr></c:majorGridlines>" : "")\(catTitle)<c:numFmt formatCode=\"General\" sourceLinked=\"1\"/>\(tail)<c:spPr><a:noFill/>\(_gridLine)</c:spPr><c:crossAx val=\"500000002\"/><c:crosses val=\"autoZero\"/><c:auto val=\"1\"/><c:lblAlgn val=\"ctr\"/><c:lblOffset val=\"100\"/><c:noMultiLvlLbl val=\"0\"/></c:catAx>"
             }
             plot += valAx
             if let t = c.dataTable { plot += dataTable(t) }
