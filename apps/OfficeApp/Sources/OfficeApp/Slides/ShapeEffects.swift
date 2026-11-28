@@ -72,7 +72,7 @@ extension DeckController {
     func setBevel(_ b: ShapeBevel?) {
         guard !selection.isEmpty else { return }
         _checkpoint()
-        for s in selection { s.bevel = b; s.keptLook?.bevelEdited = true }
+        for s in selection { s.bevel = b; s.keptLook?.bevelEdited = true; s.keptPicture?.bevelEdited = true }
         _changed()
     }
 
@@ -82,7 +82,7 @@ extension DeckController {
         _checkpoint()
         for s in selection {
             s.shadow = nil; s.glowRadius = nil; s.glowColor = nil; s.softEdge = nil; s.reflection = nil; s.bevel = nil
-            s.keptLook?.effectsEdited = true; s.keptLook?.bevelEdited = true
+            s.keptLook?.effectsEdited = true; s.keptLook?.bevelEdited = true; s.keptPicture?.bevelEdited = true
         }
         _changed()
     }

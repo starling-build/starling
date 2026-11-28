@@ -840,12 +840,12 @@ extension Ribbon {
                 _pictureTransparencyMenu(deck, fluent),
             ]),
             // Picture Styles: the border (colour, weight, dashes; no arrowheads) and the effects (shadow, glow,
-            // reflection, soft edges) a shape has; bevel and 3-D rotation are not offered (pictures do not save scene3d/sp3d yet). (The gallery of PowerPoint's named styles waits on its values.)
+            // reflection, soft edges, bevel, 3-D rotation) a shape has. (The gallery of PowerPoint's named styles waits on its values.)
             Chrome.group("Picture Styles", fluent, [Chrome.rows([
                 _shapeColorMenu(FluentSystemIcons.edit, "Picture Border", deck, fluent, outline: true, arrows: false),
                 Chrome.vgap(4),
                 Chrome.menuButton(FluentSystemIcons.textEffects, "Picture Effects", "Shadow, glow, reflection, soft edges",
-                                  fluent, items: _effectItems(deck, fluent, threeD: false)),
+                                  fluent, items: _effectItems(deck, fluent)),
             ])]),
             Chrome.group("Size", fluent, [
                 Chrome.bigToggle(FluentSystemIcons.cut, "Crop", deck.cropping != nil, fluent) {

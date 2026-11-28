@@ -428,6 +428,96 @@ final class SlideIdentityTests: XCTestCase {
     /// Writes the Picture Border / Picture Effects lab when PICLOOK_LAB_OUT names a file and PICLOOK_LAB_PNG a picture
     /// (skipped otherwise). Six pictures: four read back from a first save (kept elements, patched in place), two added
     /// after the reload (written new). README beside the deck in test/lab/piclook.
+    /// Picture Effects > Bevel and 3-D Rotation: saved into the picture's spPr (kept pictures patched in place, new ones
+    /// written), after its border and effects, and read back.
+    func testPictureBevelAndRotationSave() throws {
+        func image() -> ImageAttachment {
+            ImageAttachment(data: MediaPoster.encode([UInt8](repeating: 200, count: 8 * 6 * 4), width: 8, height: 6),
+                            width: 200, height: 150, name: "p.png", naturalWidth: 8, naturalHeight: 6)
+        }
+        func cell(_ i: Int) -> Rect { Rect.fromLTWH(40 + Double(i) * 220, 100, 200, 150) }
+        func pics(_ d: DeckController) -> [SlideShape] { d.currentSlide.shapes.filter { $0.picture != nil } }
+        func spPrs(_ data: Data) throws -> [String] {
+            let package = PptxPackage(try Zip.read(data))
+            let xml = String(decoding: package.parts["ppt/slides/slide1.xml"] ?? Data(), as: UTF8.self)
+            return xml.components(separatedBy: "<p:pic>").dropFirst().map { String($0.components(separatedBy: "</p:spPr>")[0]) }
+        }
+        let first = DeckController()
+        _ = first.addSlide(.blank)
+        while first.slides.count > 1 { first.deleteSlide(0) }
+        for i in 0..<3 { _ = first.addPicture(image(), naturalSize: Size(8, 6), at: cell(i)) }
+        // The third saved new with a bevel and a border.
+        first.selectShapes([pics(first)[2]]); first.setOutline(Color(0xFF4472C4))
+        first.setBevel(ShapeBevel(width: 6, height: 6, preset: "relaxedInset"))
+        let d = try load(try Pptx.write(first))
+        let kept = pics(d)
+        XCTAssertEqual(kept.count, 3)
+        XCTAssertEqual(kept[2].bevel?.preset, "relaxedInset", "a picture's bevel is read")
+        XCTAssertEqual(kept[2].keptPicture?.bevelEdited, false, "a read picture starts unedited")
+        // Kept: a bevel; a 3-D rotation; the bevel taken off. New: both.
+        d.selectShapes([kept[0]]); d.setBevel(ShapeBevel(width: 6, height: 6, preset: "angle"))
+        d.selectShapes([kept[1]]); d.setCamera("isometricRightUp")
+        d.selectShapes([kept[2]]); d.setBevel(nil)
+        let p4 = d.addPicture(image(), naturalSize: Size(8, 6), at: cell(3))
+        d.selectShapes([p4]); d.setBevel(ShapeBevel(width: 6, height: 6, preset: "circle")); d.setCamera("perspectiveFront")
+        let saved = try Pptx.write(d)
+        let xml = try spPrs(saved)
+        XCTAssertEqual(xml.count, 4)
+        XCTAssertTrue(xml[0].containsSubstring("<a:bevelT") && xml[0].containsSubstring("prst=\"angle\""))
+        XCTAssertTrue(xml[1].containsSubstring("<a:camera prst=\"isometricRightUp\"/>"))
+        XCTAssertFalse(xml[2].containsSubstring("bevelT"), "the bevel taken off is gone")
+        XCTAssertTrue(xml[2].containsSubstring("<a:ln"), "its border stays")
+        XCTAssertTrue(xml[3].containsSubstring("prst=\"circle\"") && xml[3].containsSubstring("<a:camera prst=\"perspectiveFront\""))
+        for x in xml {
+            // spPr order: line, effects, scene3d, sp3d.
+            let at = ["<a:ln", "<a:effectLst", "<a:scene3d", "<a:sp3d"].compactMap { x.rangeOfSubstring($0)?.lowerBound }
+            XCTAssertEqual(at, at.sorted())
+            XCTAssertLessThanOrEqual(x.components(separatedBy: "<a:scene3d").count, 2)
+        }
+        let back = pics(try load(saved))
+        XCTAssertEqual(back[0].bevel?.preset, "angle")
+        XCTAssertEqual(back[1].scene3d?.cameraName, "isometricRightUp")
+        XCTAssertNil(back[2].bevel)
+        XCTAssertEqual(back[3].scene3d?.cameraName, "perspectiveFront")
+        // Undone, the rotation is gone again.
+        d.undo(); d.undo()
+        XCTAssertNil(try spPrs(try Pptx.write(d))[3].rangeOfSubstring("perspectiveFront"))
+    }
+
+    func testWritePicture3DLab() throws {
+        let env = ProcessInfo.processInfo.environment
+        guard let out = env["PIC3D_LAB_OUT"], let png = env["PICLOOK_LAB_PNG"] else { throw XCTSkip("no PIC3D_LAB_OUT") }
+        let bytes = try Data(contentsOf: URL(fileURLWithPath: png))
+        func image() -> ImageAttachment {
+            ImageAttachment(data: bytes, width: 200, height: 150, name: "picture.png", naturalWidth: 400, naturalHeight: 300)
+        }
+        func cell(_ i: Int) -> Rect { Rect.fromLTWH(80 + Double(i % 3) * 290, 70 + Double(i / 3) * 250, 220, 165) }
+        let first = DeckController()
+        _ = first.addSlide(.blank)
+        for i in 0..<4 { _ = first.addPicture(image(), naturalSize: Size(400, 300), at: cell(i)) }
+        let fourth = try XCTUnwrap(first.currentSlide.shapes.last)
+        first.selectShapes([fourth]); first.setBevel(ShapeBevel(width: 6, height: 6, preset: "circle"))
+        while first.slides.count > 1 { first.deleteSlide(0) }
+        let d = try load(try Pptx.write(first))
+        let kept = d.currentSlide.shapes.filter { $0.picture != nil }
+        XCTAssertEqual(kept.count, 4)
+        d.selectShapes([kept[0]]); d.setBevel(ShapeBevel(width: 6, height: 6, preset: "angle"))
+        d.selectShapes([kept[1]]); d.setCamera("isometricRightUp")
+        d.selectShapes([kept[2]]); d.setOutline(Color(0xFFC00000)); d.setOutlineWidth(3)
+        d.setBevel(ShapeBevel(width: 6, height: 6, preset: "softRound")); d.setCamera("perspectiveContrastingLeftFacing")
+        d.selectShapes([kept[3]]); d.setBevel(nil)
+        let p5 = d.addPicture(image(), naturalSize: Size(400, 300), at: cell(4))
+        d.selectShapes([p5]); d.setBevel(ShapeBevel(width: 6, height: 6, preset: "cross"))
+        let p6 = d.addPicture(image(), naturalSize: Size(400, 300), at: cell(5))
+        d.selectShapes([p6]); d.setCamera("obliqueTopLeft")
+        for (i, t) in ["1 kept: Angle bevel", "2 kept: Isometric Right Up rotation", "3 kept: red 3 pt border, Soft Round bevel, perspective contrasting left",
+                       "4 kept: Circle bevel removed", "5 new: Cross bevel", "6 new: Oblique Top Left rotation"].enumerated() {
+            let r = cell(i)
+            d.addTextBox(text: t, at: Rect.fromLTWH(r.left - 20, r.top - 50, r.width + 40, 40))
+        }
+        try Pptx.write(d).write(to: URL(fileURLWithPath: out))
+    }
+
     func testWritePictureLookLab() throws {
         let env = ProcessInfo.processInfo.environment
         guard let out = env["PICLOOK_LAB_OUT"], let png = env["PICLOOK_LAB_PNG"] else { throw XCTSkip("no PICLOOK_LAB_OUT") }
