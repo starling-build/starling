@@ -288,8 +288,17 @@ extension RichDocumentController {
     func _noteMarkIds() -> [Set<Int>]? {
         guard !document.footnotes.isEmpty || !document.endnotes.isEmpty else { return nil }
         var out: [Set<Int>] = [[], []]
-        for p in document.paragraphs { for r in p.runs { if let n = r.style.note { out[n.kind == .footnote ? 0 : 1].insert(n.id) } } }
+        _eachNoteMark { out[$0.kind == .footnote ? 0 : 1].insert($0.id) }
         return out
+    }
+
+    /// Every note mark in the body, by index (copying out each paragraph and run was a sizeable part of a keystroke in
+    /// a long document).
+    func _eachNoteMark(_ body: (NoteReference) -> Void) {
+        let paragraphs = document.paragraphs
+        for i in paragraphs.indices {
+            for j in paragraphs[i].runs.indices { if let n = paragraphs[i].runs[j].style.note { body(n) } }
+        }
     }
 
     func _dropOrphanNotes(before: [Set<Int>]?) {
@@ -298,7 +307,7 @@ extension RichDocumentController {
             let notes = kind == .footnote ? document.footnotes : document.endnotes
             guard !notes.isEmpty else { continue }
             var present = Set<Int>()
-            for p in document.paragraphs { for r in p.runs { if let n = r.style.note, n.kind == kind { present.insert(n.id) } } }
+            _eachNoteMark { if $0.kind == kind { present.insert($0.id) } }
             let was = before[kind == .footnote ? 0 : 1]
             let gone = notes.keys.filter { was.contains($0) && !present.contains($0) }.sorted()
             guard !gone.isEmpty else { continue }

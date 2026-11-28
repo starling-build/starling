@@ -699,7 +699,9 @@ public final class RichDocumentController: ChangeNotifier {
         let collapsed = selection.isCollapsed
         // Block-level controls: the paragraphs from the one that starts the control to the one that ends it.
         var open: [Int: (Int, RichControlLock)] = [:]
-        for i in 0 ... b.paragraph {
+        // (By index, looking only at paragraphs that hold a control's start or end: copying out every paragraph above
+        // the caret was a sizeable part of a keystroke in a long document.)
+        for i in 0 ... b.paragraph where !document.paragraphs[i].blockControlsBefore.isEmpty || !document.paragraphs[i].blockControlsAfter.isEmpty {
             let p = document.paragraphs[i]
             for c in p.blockControlsBefore where c.isStart { open[c.id] = (i, RichControlLock(properties: c.properties)) }
             for c in p.blockControlsAfter where !c.isStart {
@@ -983,7 +985,9 @@ public final class RichDocumentController: ChangeNotifier {
     private func _customBoundTexts() -> [Int: String] {
         guard document.keptParts.keys.contains(where: { $0.hasPrefix("customXml/item") }) else { return [:] }
         var out: [Int: String] = [:]
-        for p in document.paragraphs { for c in p.customBoundControls { out[c.id] = c.text } }
+        for i in document.paragraphs.indices where !document.paragraphs[i].controlMarkers.isEmpty {
+            for c in document.paragraphs[i].customBoundControls { out[c.id] = c.text }
+        }
         return out
     }
 
