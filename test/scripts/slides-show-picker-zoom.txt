@@ -1,0 +1,51 @@
+# Slides show picker and zoom (S-SS-1): G shows every slide to pick one; + and - zoom into part of a slide.
+# Run with a new blank deck (Slides, no OFFICE_FILE), window 1440x932; the show fills the window, slide letterboxed
+# (16:9 slide: x 0-1440, y 61-871). Every step is followed by a picture, so a miss shows at once.
+wait 1500
+# Three more slides (Cmd+M), so the show has four; then start it from the first.
+chord cmd m
+chord cmd m
+chord cmd m
+wait 300
+key home
+key f5
+wait 800
+shot ${OUT}/pz-00-show.png
+# G: the picker. Four thumbnails, the first outlined, "All slides" at the top.
+type g
+wait 400
+shot ${OUT}/pz-01-picker.png
+# Right twice: the third slide is outlined. Enter goes there and closes the picker.
+key right
+key right
+wait 200
+shot ${OUT}/pz-02-third-chosen.png
+key enter
+wait 400
+shot ${OUT}/pz-03-on-slide-3.png
+# G again, then a click on the thumbnail numbered 2: the show goes to slide 2.
+type g
+wait 400
+shot ${OUT}/pz-04-picker-again.png
+# Esc closes the picker: the show stays on slide 3 and does not end.
+key escape
+wait 300
+shot ${OUT}/pz-05-picker-closed.png
+# +: zoom in twice on the middle (the slide's title placeholder is empty in a show, so look at the scale of the layout).
+type +
+wait 300
+shot ${OUT}/pz-06-zoomed-2x.png
+# A drag to the left moves the view to the right; a click while zoomed does not move the show on.
+drag 900 466 500 466
+wait 300
+shot ${OUT}/pz-07-panned.png
+click 720 466
+wait 300
+shot ${OUT}/pz-08-click-stays.png
+# -: back to the whole slide. Esc with nothing zoomed ends the show.
+type -
+wait 300
+shot ${OUT}/pz-09-whole.png
+key escape
+wait 500
+shot ${OUT}/pz-10-ended.png

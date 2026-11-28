@@ -121,6 +121,18 @@ final class SlideShowState: State<StatefulWidget>, TickerProvider {
     private let _showKey = GlobalKey<State<StatefulWidget>>()
     /// The finger drawing (one at a time).
     private var _inkPointer: Int? = nil
+    // The slide picker (every slide of the show; pick one to go there) and zoom.
+    /// The picker is open over the show (the presenter view's is "See all slides"), and the slide (show position) chosen in it.
+    private(set) var _picking = false
+    private(set) var _pickAt = 0
+    private let _gridKey = GlobalKey<State<StatefulWidget>>()
+    /// How far the slide is zoomed in (1: the whole slide) and the slide point in the middle of the view.
+    private(set) var _zoom = 1.0
+    private(set) var _zoomCenter = Offset(0, 0)
+    /// "Zoom" was pressed: the next click zooms in on the point clicked.
+    private(set) var _zoomPicking = false
+    /// A press while zoomed: where it went down and the view's middle then. A drag pans; a press that stays put clicks.
+    private var _panStart: (at: Offset, center: Offset, moved: Bool)? = nil
 
     private var _w: SlideShowView { widget as! SlideShowView }
 
@@ -241,6 +253,12 @@ final class SlideShowState: State<StatefulWidget>, TickerProvider {
         _bankSlideTime()
         if _w.rehearse, t >= _order.count { _asking = true }
         _blank = nil
+        // Another slide is seen whole: the zoom and the picker go.
+        _zoom = 1
+        _zoomPicking = false
+        _panStart = nil
+        _picking = false
+        _seeAll = false
         let transition = t < _order.count ? _w.deck.slides[_order[t]].transition : SlideTransition()
         if animate, transition.kind != .none, _at < _order.count {
             _from = _at
@@ -301,6 +319,8 @@ final class SlideShowState: State<StatefulWidget>, TickerProvider {
             pill("Next") { [weak self] in self?._next(); self?._showControls(fromHold: false) },
         ]
         if _toolsAllowed {
+            row += [gap(), pill("All Slides") { [weak self] in self?.setPicker(true) }, gap(),
+                    _zoomButton(height: 44) { [weak self] in self?._showControls(fromHold: false) }]
             row.append(SizedBox(width: 20, height: nil, child: nil))
             row += _toolButtons(height: 44) { [weak self] in self?._showControls(fromHold: false) }
         }
@@ -312,6 +332,17 @@ final class SlideShowState: State<StatefulWidget>, TickerProvider {
                                       border: Border.all(color: fluent.resources.controlStrokeColorDefault, width: 1),
                                       borderRadius: BorderRadius.circular(10)),
             child: Padding(padding: EdgeInsets(left: 10, top: 8, right: 10, bottom: 8), child: Row(mainAxisSize: .min, children: row))))))
+    }
+
+    /// "Zoom": pressed, the next click zooms in there; while zoomed it reads "Zoom Out" and shows the whole slide again.
+    private func _zoomButton(height: Double, after: @escaping () -> Void = {}) -> Widget {
+        let press: () -> Void = { [weak self] in
+            guard let self else { return }
+            if self._zoom > 1 { self.resetZoom() } else { self.pickZoom() }
+            after()
+        }
+        let text = Text(_zoom > 1 ? "Zoom Out" : "Zoom")
+        return SizedBox(width: nil, height: height, child: _zoomPicking ? FilledButton(onPressed: press, child: text) : Button(onPressed: press, child: text))
     }
 
     /// Laser, Pen, Highlighter, Eraser (the one in hand drawn filled; pressing it again puts it down) and the pen's colours.
@@ -346,9 +377,16 @@ final class SlideShowState: State<StatefulWidget>, TickerProvider {
     private func _press(at position: Offset, size: Size?, secondary: Bool) {
         if _askingInk { return }
         if !secondary, let size, _tool.draws { _inkDown(position, size: size); return }
+        // "Zoom" pressed: this click zooms in on the point under it.
+        if _zoomPicking, let size {
+            if !secondary, let pt = _slidePoint(position, size: size) { zoomIn(at: pt) } else { setState { _zoomPicking = false } }
+            return
+        }
         if !secondary, let size, let a = _action(at: position, size: size), let l = a.click,
            _act(l, extra: a.extras?.click, rect: a.rect) { return }
         if !secondary, let size, let clip = _clip(at: position, size: size) { _toggleMedia(clip); return }
+        // Zoomed in, a click is for links and clips: the right button steps back out, and nothing moves the show on.
+        if _zoom > 1 { if secondary { zoomOut() }; return }
         if _w.landing { _pointerStart = position }
         else if secondary { _previous() } else { _next(click: true) }
     }
@@ -413,14 +451,168 @@ final class SlideShowState: State<StatefulWidget>, TickerProvider {
         setState { _ = _ink[_order[_at]]?.popLast(); _inkRevision += 1 }
     }
 
+    /// The slide letterboxed in a box of `size`: pixels to a point, and the slide's frame in the box (whole pixels, as painted).
+    private func _fit(_ size: Size) -> (k: Double, box: Rect) {
+        let s = _w.deck.slideSize
+        let k = min(size.width / s.width, size.height / s.height)
+        let w = (s.width * k).rounded(), h = (s.height * k).rounded()
+        return (k, Rect.fromLTWH(((size.width - w) / 2).rounded(), ((size.height - h) / 2).rounded(), w, h))
+    }
+
+    /// A point in the show's box as slide points, through the zoom (anywhere, on the slide or not).
+    func _toSlide(_ p: Offset, size: Size) -> Offset? {
+        let (k, box) = _fit(size)
+        guard k > 0 else { return nil }
+        guard _zoom > 1 else { return Offset((p.dx - box.left) / k, (p.dy - box.top) / k) }
+        return Offset(_zoomCenter.dx + (p.dx - box.center.dx) / (k * _zoom), _zoomCenter.dy + (p.dy - box.center.dy) / (k * _zoom))
+    }
+
+    /// A rectangle in slide points as it shows in the box, through the zoom.
+    private func _toBox(_ r: Rect, size: Size) -> Rect {
+        let (k, box) = _fit(size)
+        guard _zoom > 1 else { return Rect.fromLTWH(box.left + r.left * k, box.top + r.top * k, r.width * k, r.height * k) }
+        let z = k * _zoom
+        return Rect.fromLTWH(box.center.dx + (r.left - _zoomCenter.dx) * z, box.center.dy + (r.top - _zoomCenter.dy) * z, r.width * z, r.height * z)
+    }
+
+    // MARK: Zoom
+
+    /// The view's middle kept so the zoomed view stays on the slide.
+    private func _clampCenter(_ c: Offset, zoom z: Double) -> Offset {
+        let s = _w.deck.slideSize
+        let hw = s.width / (2 * z), hh = s.height / (2 * z)
+        return Offset(max(hw, min(s.width - hw, c.dx)), max(hh, min(s.height - hh, c.dy)))
+    }
+
+    /// Zooms in twice as close (up to four times), on `point` (slide points) or on the middle of what shows now.
+    func zoomIn(at point: Offset? = nil) {
+        guard _toolsAllowed, _at < _order.count else { return }
+        let s = _w.deck.slideSize
+        let z = min(4, _zoom * 2)
+        let c = point ?? (_zoom > 1 ? _zoomCenter : Offset(s.width / 2, s.height / 2))
+        setState {
+            _zoom = z
+            _zoomCenter = _clampCenter(c, zoom: z)
+            _zoomPicking = false
+        }
+    }
+
+    /// Half as close; at the whole slide the zoom is off.
+    func zoomOut() {
+        guard _zoom > 1 else { return }
+        setState {
+            _zoom = _zoom / 2 <= 1 ? 1 : _zoom / 2
+            _zoomCenter = _clampCenter(_zoomCenter, zoom: _zoom)
+        }
+    }
+
+    func resetZoom() { setState { _zoom = 1; _zoomPicking = false; _panStart = nil } }
+
+    /// "Zoom": the next click zooms in on the point clicked (pressing it again, or Esc, lets it go).
+    func pickZoom() {
+        guard _toolsAllowed else { return }
+        if _tool != .arrow { setTool(.arrow) }
+        setState { _zoomPicking.toggle() }
+    }
+
+    /// A drag while zoomed moves the view with the pointer.
+    private func _pan(to p: Offset, size: Size) {
+        guard var start = _panStart else { return }
+        let d = p - start.at
+        if !start.moved, d.distance < 4 { return }
+        start.moved = true
+        _panStart = start
+        let k = _fit(size).k * _zoom
+        setState { _zoomCenter = _clampCenter(Offset(start.center.dx - d.dx / k, start.center.dy - d.dy / k), zoom: _zoom) }
+    }
+
+    // MARK: Slide picker
+
+    /// The picker is open: over the show, or in the presenter view's pane.
+    var _pickerOpen: Bool { _w.presenter ? _seeAll : _picking }
+
+    /// Opens the picker on the slide showing, or closes it.
+    func setPicker(_ open: Bool) {
+        guard _toolsAllowed || _w.presenter, !_order.isEmpty else { return }
+        setState {
+            if _w.presenter { _seeAll = open } else { _picking = open }
+            _pickAt = max(0, min(_order.count - 1, _at))
+        }
+    }
+
+    /// Goes to the slide at `pos` in the show's order and closes the picker.
+    func pick(_ pos: Int) {
+        guard pos >= 0, pos < _order.count else { return }
+        setPicker(false)
+        _focus.requestFocus()
+        _go(to: pos, animate: false)
+    }
+
+    /// How many thumbnails make a row of the picker (the up and down arrows move by a row).
+    private func _pickerColumns(thumb: Double) -> Int {
+        guard let box = _gridKey.currentContext?.findRenderObject() as? RenderBox else { return 1 }
+        return max(1, Int((box.size.width + 12) / (thumb + 12)))
+    }
+
+    private var _pickerThumb: Double { _w.presenter ? 190 : 240 }
+
+    /// The picker's keys: the arrows choose, Enter goes, Esc or G closes; nothing else moves the show behind it.
+    private func _pickerKey(_ named: NamedKey, logical: Int64) {
+        let cols = _pickerColumns(thumb: _pickerThumb)
+        var at = _pickAt
+        switch named {
+        case .left: at -= 1
+        case .right: at += 1
+        case .up: at -= cols
+        case .down: at += cols
+        case .home: at = 0
+        case .end: at = _order.count - 1
+        case .enter: pick(_pickAt); return
+        case .escape: setPicker(false); return
+        default:
+            if KeyChordTracker.letter(logical) == "g" { setPicker(false) }
+            return
+        }
+        at = max(0, min(_order.count - 1, at))
+        if at != _pickAt { setState { _pickAt = at } }
+    }
+
+    /// Every slide of the show's order as a thumbnail with its number; the one chosen is outlined, a click goes there.
+    private func _slideGrid(thumb: Double, label color: Color, chosen: Color) -> Widget {
+        let deck = _w.deck
+        let th = thumb * deck.slideSize.height / deck.slideSize.width
+        return SingleChildScrollView(child: SizedBox(key: _gridKey, width: .infinity, height: nil, child: Wrap(spacing: 12, runSpacing: 12,
+            children: _order.enumerated().map { pos, i in
+                let picked = pos == _pickAt
+                return Semantics(label: "Slide \(i + 1)", button: true, child: Listener(onPointerDown: { [weak self] _ in self?.pick(pos) },
+                    child: SizedBox(width: thumb, height: th + 22, child: Column(crossAxisAlignment: .start, children: [
+                        DecoratedBox(decoration: BoxDecoration(border: Border.all(color: picked ? chosen : Color(0x00000000), width: 3)),
+                            child: SizedBox(width: thumb, height: th, child: Padding(padding: EdgeInsets(all: 3), child: ClipRect(child: CustomPaint(
+                                painter: SlidePainter(slide: deck.slides[i], theme: deck.theme, slideSize: deck.slideSize,
+                                                      revision: deck.revision, cache: _cache, placeholders: false),
+                                child: SizedBox(expand: ())))))),
+                        Text("\(i + 1)", style: Flutter.TextStyle(color: pos == _at || picked ? chosen : color, fontSize: 13, fontFamily: OfficeFonts.sans)),
+                    ]))))
+            })))
+    }
+
+    /// The picker over the show: dark, the slides in rows.
+    private func _pickerOverlay() -> Widget {
+        Positioned(left: 0, top: 0, right: 0, bottom: 0, child: ColoredBox(color: Color(0xF0181818), child: Padding(
+            padding: EdgeInsets(left: 40, top: 28, right: 40, bottom: 28), child: Column(crossAxisAlignment: .stretch, children: [
+                Row(children: [
+                    Expanded(child: Text("All slides", style: Flutter.TextStyle(color: Color(0xFFFFFFFF), fontSize: 22, fontFamily: OfficeFonts.sans))),
+                    Button(onPressed: { [weak self] in self?.setPicker(false) }, child: Text("Close")),
+                ]),
+                SizedBox(width: nil, height: 16, child: nil),
+                Expanded(child: _slideGrid(thumb: _pickerThumb, label: Color(0xFFBBBBBB), chosen: Color(0xFFFFFFFF))),
+            ]))))
+    }
+
     /// A point in the show's box as slide points; nil off the slide unless `clamp`, which pins it to the edge.
     func _slidePoint(_ p: Offset, size: Size, clamp: Bool = false) -> Offset? {
         let deck = _w.deck
-        let k = min(size.width / deck.slideSize.width, size.height / deck.slideSize.height)
-        guard k > 0 else { return nil }
-        let w = (deck.slideSize.width * k).rounded(), h = (deck.slideSize.height * k).rounded()
-        let left = ((size.width - w) / 2).rounded(), top = ((size.height - h) / 2).rounded()
-        var pt = Offset((p.dx - left) / k, (p.dy - top) / k)
+        guard var pt = _toSlide(p, size: size) else { return nil }
         let inside = pt.dx >= 0 && pt.dy >= 0 && pt.dx <= deck.slideSize.width && pt.dy <= deck.slideSize.height
         if !inside {
             guard clamp else { return nil }
@@ -534,10 +726,8 @@ final class SlideShowState: State<StatefulWidget>, TickerProvider {
     /// The clip under a click, if any (clips inserted in this editor: a file's own are kept opaque).
     private func _clip(at p: Offset, size: Size) -> SlideShape? {
         guard _at < _order.count else { return nil }
-        let deck = _w.deck, slide = deck.slides[_order[_at]]
-        let k = min(size.width / deck.slideSize.width, size.height / deck.slideSize.height)
-        let w = (deck.slideSize.width * k).rounded(), h = (deck.slideSize.height * k).rounded()
-        let pt = Offset((p.dx - ((size.width - w) / 2).rounded()) / k, (p.dy - ((size.height - h) / 2).rounded()) / k)
+        let slide = _w.deck.slides[_order[_at]]
+        guard let pt = _toSlide(p, size: size) else { return nil }
         return slide.shapes.reversed().first { $0.media != nil && !$0.invisible && $0.frame.contains(pt) }
     }
 
@@ -615,10 +805,7 @@ final class SlideShowState: State<StatefulWidget>, TickerProvider {
     private func _action(at p: Offset, size: Size) -> ShowAction? {
         guard _at < _order.count else { return nil }
         let deck = _w.deck, slide = deck.slides[_order[_at]]
-        let k = min(size.width / deck.slideSize.width, size.height / deck.slideSize.height)
-        let w = (deck.slideSize.width * k).rounded(), h = (deck.slideSize.height * k).rounded()
-        let left = ((size.width - w) / 2).rounded(), top = ((size.height - h) / 2).rounded()
-        let pt = Offset((p.dx - left) / k, (p.dy - top) / k)
+        guard let pt = _toSlide(p, size: size) else { return nil }
         guard pt.dx >= 0, pt.dy >= 0, pt.dx <= deck.slideSize.width, pt.dy <= deck.slideSize.height else { return nil }
         for shape in slide.shapes.reversed() where !shape.invisible {
             var q = pt
@@ -628,8 +815,7 @@ final class SlideShowState: State<StatefulWidget>, TickerProvider {
                 q = Offset(c.dx + dx * cos(a) - dy * sin(a), c.dy + dx * sin(a) + dy * cos(a))
             }
             guard shape.frame.contains(q) else { continue }
-            let f = shape.frame
-            let rect = Rect.fromLTWH(left + f.left * k, top + f.top * k, f.width * k, f.height * k)
+            let rect = _toBox(shape.frame, size: size)
             if (shape.link?.isEmpty == false) || (shape.hoverLink?.isEmpty == false) {
                 return ShowAction(click: shape.link, hover: shape.hoverLink, extras: shape.linkExtras, key: "\(shape.id)", rect: rect)
             }
@@ -751,6 +937,16 @@ final class SlideShowState: State<StatefulWidget>, TickerProvider {
             if named == .enter { keepShowInk(true) } else if named == .escape { keepShowInk(false) }
             return true
         }
+        if _pickerOpen { _pickerKey(named, logical: key.logical); return true }
+        if _toolsAllowed || _w.presenter, !_chords.primary, KeyChordTracker.letter(key.logical) == "g" { setPicker(true); return true }
+        // + (or =) zooms in, - zooms out (the keypad's too).
+        if _toolsAllowed, !_chords.primary {
+            switch key.logical {
+            case 0x2B, 0x3D, 0xFFAB: zoomIn(); return true
+            case 0x2D, 0xFFAD: zoomOut(); return true
+            default: break
+            }
+        }
         if _chords.primary, _toolsAllowed, let letter = KeyChordTracker.letter(key.logical) {
             switch letter {
             case "l": setTool(_tool == .laser ? .arrow : .laser); return true
@@ -776,8 +972,9 @@ final class SlideShowState: State<StatefulWidget>, TickerProvider {
             return true
         }
         switch named {
-        // Esc first puts a pen or the laser down; with the arrow it ends the show.
-        case .escape: if _tool != .arrow { setTool(.arrow) } else { _end() }
+        // Esc first puts a pen or the laser down, then lets go of a zoom; with the arrow on the whole slide it ends the show.
+        case .escape:
+            if _tool != .arrow { setTool(.arrow) } else if _zoomPicking || _zoom > 1 { resetZoom() } else { _end() }
         case _ where !_w.landing && _w.deck.show.kind == .kiosk: break   // a kiosk answers to Esc alone
         case .enter:
             if let n = Int(_digits), n >= 1 {
@@ -957,7 +1154,9 @@ final class SlideShowState: State<StatefulWidget>, TickerProvider {
                 self?.setState { self?._blank = self?._blank == nil ? Color(0xFF000000) : nil }
             },
             SizedBox(width: 6, height: nil, child: nil),
-            button(_seeAll ? "Hide slides" : "See all slides") { [weak self] in self?.setState { self?._seeAll.toggle() } },
+            button(_seeAll ? "Hide slides" : "See all slides") { [weak self] in self?.setPicker(!(self?._seeAll ?? true)) },
+            SizedBox(width: 6, height: nil, child: nil),
+            _zoomButton(height: 32),
             SizedBox(width: 12, height: nil, child: nil),
         ] + (_toolsAllowed ? _toolButtons(height: 32) : []) + [
             Expanded(child: Center(child: label(counter, 18, white))),
@@ -965,21 +1164,8 @@ final class SlideShowState: State<StatefulWidget>, TickerProvider {
             SizedBox(width: 16, height: nil, child: nil),
             button("End Show") { [weak self] in self?._end() },
         ]))
-        // "See all slides": every slide of the show's order as a thumbnail; a click jumps there.
-        let grid = SingleChildScrollView(child: Wrap(spacing: 10, runSpacing: 10, children: _order.enumerated().map { pos, i in
-            Listener(onPointerDown: { [weak self] _ in
-                guard let self else { return }
-                self.setState { self._seeAll = false }
-                self._go(to: pos, animate: false)
-            }, child: SizedBox(width: 190, height: 190 * deck.slideSize.height / deck.slideSize.width + 18, child: Column(
-                crossAxisAlignment: .start, children: [
-                    AspectRatio(aspectRatio: deck.slideSize.width / deck.slideSize.height, child: ClipRect(child: CustomPaint(
-                        painter: SlidePainter(slide: deck.slides[i], theme: deck.theme, slideSize: deck.slideSize,
-                                              revision: deck.revision, cache: _cache, placeholders: false),
-                        child: SizedBox(expand: ())))),
-                    label("\(i + 1)", 12, pos == _at ? white : dim),
-                ])))
-        }))
+        // "See all slides": every slide of the show's order as a thumbnail; a click (or the arrows and Enter) goes there.
+        let grid = _slideGrid(thumb: _pickerThumb, label: dim, chosen: white)
         let controls = Padding(padding: EdgeInsets(left: 0, top: 10, right: 0, bottom: 0), child: Row(
             mainAxisAlignment: .center, children: [
                 button("◀  Back") { [weak self] in self?._previous() },
@@ -1032,6 +1218,13 @@ final class SlideShowState: State<StatefulWidget>, TickerProvider {
             self._inkDown(p, size: size)
             return
         }
+        // Zoomed in, a press (one finger) may be a drag that moves the view: it clicks only on coming up where it went down.
+        // A second finger landing lets the drag go and raises the controls.
+        if self._zoom > 1, !self._zoomPicking, e.buttons & kSecondaryMouseButton == 0, let (p, _) = local {
+            if e.kind == .touch, self._panStart != nil { self._panStart = nil; self._showControls(fromHold: true); return }
+            self._panStart = (p, self._zoomCenter, false)
+            return
+        }
         if e.kind == .touch, !self._w.landing {
             // A finger decides on lifting: a tap, a swipe, or a hold that raises the controls. A second finger
             // landing (a two-finger tap) raises them too and is no tap for either finger.
@@ -1048,11 +1241,17 @@ final class SlideShowState: State<StatefulWidget>, TickerProvider {
             self._inkMove(p, size: size)
             return
         }
+        if self._panStart != nil, let (p, size) = self._local(e.position) { self._pan(to: p, size: size); return }
         if self._tool == .laser, let (p, size) = self._local(e.position) { self._pointLaser(p, size: size) }
         self._touch.moved(e.pointer, e.position)
     }
 
     private func _onUp(_ e: PointerUpEvent) {
+        if let start = self._panStart {
+            self._panStart = nil
+            if !start.moved, let (_, size) = self._local(e.position) { self._press(at: start.at, size: size, secondary: false) }
+            return
+        }
         if self._drawing || (e.kind == .touch && e.pointer == self._inkPointer) {
             self._inkUp()
             if e.pointer == self._inkPointer { self._inkPointer = nil }
@@ -1096,6 +1295,7 @@ final class SlideShowState: State<StatefulWidget>, TickerProvider {
 
     private func _onCancel(_ e: PointerCancelEvent) {
         if e.pointer == self._inkPointer { self._inkPointer = nil; self._inkUp() }
+        self._panStart = nil
         self._pointerStart = nil
         self._touchStart = nil
         self._touch.up(e.pointer)
@@ -1127,7 +1327,8 @@ final class SlideShowState: State<StatefulWidget>, TickerProvider {
                                       letterbox: _w.landing ? (current?.background?.color ?? deck.theme.background) : nil,
                                       assetRevision: _assetRevision,
                                       ink: _at < _order.count ? _ink[_order[_at]] ?? [] : [], laser: _laser,
-                                      revision: inkRevision &+ deck.revision &+ Int(progress * 1000) &+ (_blank == nil ? 0 : 7) &+ _at * 10007
+                                      zoom: _zoom, zoomCenter: _zoomCenter,
+                                      revision: inkRevision &+ Int(_zoom * 7) &* 104729 &+ Int(_zoomCenter.dx * 4) &* 613 &+ Int(_zoomCenter.dy * 4) &* 1013 &+ deck.revision &+ Int(progress * 1000) &+ (_blank == nil ? 0 : 7) &+ _at * 10007
                                           &+ _played * 131 &+ _frameSerial &* 977 &+ _videoFrames.keys.reduce(0, &+) &+ Int((elapsed ?? -1) * 1000) * 7919),
                 child: SizedBox(expand: ())))
         let body: Widget = _w.presenter ? _presenterView(context, show: show) : show
@@ -1136,7 +1337,8 @@ final class SlideShowState: State<StatefulWidget>, TickerProvider {
             layers.append(Positioned(left: r.left, top: r.top, width: r.width, height: r.height, child: IgnorePointer(ignoring: true,
                 child: DecoratedBox(decoration: BoxDecoration(color: Color(0x40FFFFFF), border: Border.all(color: Color(0xFF808080), width: 2)), child: SizedBox(expand: ())))))
         }
-        if _controlsShown, !_w.presenter { layers.append(_touchControls(context)) }
+        if _picking, !_w.presenter { layers.append(_pickerOverlay()) }
+        if _controlsShown, !_w.presenter, !_picking { layers.append(_touchControls(context)) }
         if _w.rehearse { layers.append(_rehearseBar(context)) }
         if _askingInk { layers.append(Positioned(left: 0, top: 0, right: 0, bottom: 0, child: ColoredBox(color: Color(0x80000000), child: _inkQuestion(context)))) }
         // The show covers the editor: the keyboard and a screen reader stay in the show until it ends.
@@ -1170,11 +1372,16 @@ private final class _ShowPainter: CustomPainter {
     /// The show's ink on the current slide, and the laser's spot, both in slide points.
     let ink: [ShowInkStroke]
     let laser: Offset?
+    /// The zoom (1: the whole slide) and the slide point in the middle of the view.
+    let zoom: Double
+    let zoomCenter: Offset
     let revision: Int
 
     init(current: Slide?, previous: Slide?, progress: Double, theme: DeckTheme, slideSize: Size,
          cache: SlideTextCache, blank: Color?, reveals: ShapeReveals, videoFrames: [Int: Image] = [:], letterbox: Color? = nil, assetRevision: Int = 0,
-         ink: [ShowInkStroke] = [], laser: Offset? = nil, revision: Int) {
+         ink: [ShowInkStroke] = [], laser: Offset? = nil, zoom: Double = 1, zoomCenter: Offset = Offset(0, 0), revision: Int) {
+        self.zoom = zoom
+        self.zoomCenter = zoomCenter
         self.ink = ink
         self.laser = laser
         self.current = current
@@ -1246,6 +1453,12 @@ private final class _ShowPainter: CustomPainter {
         }
         canvas.save()
         canvas.clipRect(box)
+        if zoom > 1 {
+            // Zoomed: the slide point zoomCenter at the middle of the box, everything `zoom` times larger.
+            canvas.translate(box.left + w / 2, box.top + h / 2)
+            canvas.scale(zoom, zoom)
+            canvas.translate(-(box.left + zoomCenter.dx * scale), -(box.top + zoomCenter.dy * scale))
+        }
         guard let previous, progress < 1 else {
             draw(current, at: .zero)
             canvas.restore()
