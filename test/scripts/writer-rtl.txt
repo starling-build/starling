@@ -1,0 +1,36 @@
+# Writer right-to-left text (W-PA-5): Home > Paragraph's two direction buttons, alignment, typed Hebrew, arrow keys.
+# Run on a blank document (no OFFICE_FILE), window 1440x932 (STARLING_WINDOW_H=932).
+# Points from ParagraphDirectionTests.testRibbonButtonsAndCtrlShiftKeys (RTL_MARKS=file writes them), at 1440x932:
+#   Align Left 615,148; Align Right 671,148; Left-to-Right Text Direction 729,148; Right-to-Left Text Direction 757,148.
+# Every step is followed by a picture, so a miss shows at once.
+wait 1500
+click 700 400
+type English line.
+key enter
+# Right-to-Left: the new paragraph starts at the right margin; the Right-to-Left button is lit, and so is Align Right.
+click 757 148
+wait 300
+type שלום עולם 123
+wait 300
+shot ${OUT}/rtl-00-hebrew-right.png
+# Align Left in a right-to-left paragraph puts it at the left margin; Align Left lights.
+click 615 148
+wait 300
+shot ${OUT}/rtl-01-align-left.png
+# Align Right puts it back at the right margin (its start).
+click 671 148
+wait 300
+# Home puts the caret at the line's start, on the right; Left twice moves it two letters left, into "שלום".
+key home
+key left
+key left
+wait 300
+shot ${OUT}/rtl-02-caret.png
+# Back to Left-to-Right: the line goes to the left margin and reads from the left.
+click 729 148
+wait 300
+shot ${OUT}/rtl-03-back-ltr.png
+# Cmd+Z undoes the direction change in one step: the line is right to left again.
+chord cmd z
+wait 300
+shot ${OUT}/rtl-04-undo.png

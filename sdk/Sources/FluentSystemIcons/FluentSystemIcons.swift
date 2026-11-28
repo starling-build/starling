@@ -234,6 +234,9 @@ public enum FluentSystemIcons {
     public static let alignCenter = IconData(0xf79a, fontFamily: _kFontFamily)
     public static let alignRight = IconData(0xf7a2, fontFamily: _kFontFamily)
     public static let alignJustify = IconData(0xf79e, fontFamily: _kFontFamily)
+    /// ic_fluent_text_paragraph_direction_left_24 / _right_24: Word's Left-to-Right and Right-to-Left Text Direction.
+    public static let paragraphDirectionLeft = IconData(0xf08c3, fontFamily: _kFontFamily)
+    public static let paragraphDirectionRight = IconData(0xf08c4, fontFamily: _kFontFamily)
     public static let bulletList = IconData(0xecda, fontFamily: _kFontFamily)
     public static let numberList = IconData(0xf7fa, fontFamily: _kFontFamily)
     public static let indentIncrease = IconData(0xed2e, fontFamily: _kFontFamily)
