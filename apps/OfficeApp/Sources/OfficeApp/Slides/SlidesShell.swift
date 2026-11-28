@@ -104,7 +104,8 @@ final class SlidesShellState: State<StatefulWidget> {
     /// The Paste Options menu's K, U and T while it is open.
     private var _pasteKeys: Int? = nil
     private var _slideSize = false
-    private var _slideSizeInitial = Size(960, 540)
+    /// The size the dialog opens on, and its kind: the deck's own, or the Standard or Widescreen the menu picked.
+    private var _slideSizeInitial: (size: Size, kind: String?) = (Size(960, 540), nil)
     /// Font Color > More Colors is open.
     private var _colorOpen = false
     /// More Colors… from Shape Fill (false) or Shape Outline (true), while its dialog is up.
@@ -424,7 +425,7 @@ final class SlidesShellState: State<StatefulWidget> {
         session.onSlideSize = { [weak self] size in
             guard let self else { return }
             self._endEditing()
-            self.setState { self._slideSizeInitial = size ?? self.deck.slideSize; self._slideSize = true }
+            self.setState { self._slideSizeInitial = size.map { ($0, $0.width / $0.height < 1.5 ? "screen4x3" : "") } ?? (self.deck.slideSize, self.deck.shownSlideSizeKind); self._slideSize = true }
         }
         session.onLink = { [weak self] in self?._openLink() }
         session.onAction = { [weak self] in self?._openAction() }
@@ -2122,9 +2123,9 @@ final class SlidesShellState: State<StatefulWidget> {
             return Stack(children: [
                 IgnorePointer(ignoring: true, child: window),
                 Positioned(left: 0, top: 0, right: 0, bottom: 0, child: SlideSizeDialog(
-                    size: _slideSizeInitial,
-                    onApply: { [weak self] size, scaling in
-                        self?.deck.setSlideSize(size, scaling: scaling)
+                    size: _slideSizeInitial.size, kind: _slideSizeInitial.kind, firstSlideNum: deck.firstSlideNum,
+                    onApply: { [weak self] choice in
+                        self?.deck.setSlideSize(choice)
                         self?.setState { self?._slideSize = false }
                     },
                     onCancel: { [weak self] in self?.setState { self?._slideSize = false } })),

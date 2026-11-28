@@ -290,6 +290,8 @@ struct DeckState: Equatable {
     var recolourTheme: Bool? = nil
     /// `p:presentation firstSlideNum`: the number the first slide shows in a slide-number field (PowerPoint prints 0 when a deck says 0).
     var firstSlideNum = 1
+    /// The `p:sldSz type` the Slide Size dialog chose ("" for none: Widescreen, Custom); nil keeps the file's own.
+    var slideSizeKind: String? = nil
     /// The background Apply to All wrote on the master (solid or gradient); nil leaves the file's own.
     var masterBackground: SlideFill? = nil
     /// How the last Slide Size change scaled the content; the writer scales the file's own master and layouts the same way.
@@ -330,6 +332,8 @@ final class DeckController: ChangeNotifier {
     /// default since 2013 (13.333 x 7.5 in).
     private(set) var slideSize = Size(960, 540)
     private(set) var firstSlideNum = 1
+    /// The `p:sldSz type` the Slide Size dialog chose ("" for none); nil keeps the file's own while the size is unchanged.
+    private(set) var slideSizeKind: String?
     /// Set Up Slide Show, and the custom shows; both saved with the deck.
     private(set) var show = ShowSettings()
     private(set) var sourceShow: ShowSettings? = nil
@@ -523,9 +527,34 @@ final class DeckController: ChangeNotifier {
     /// Ensure Fit by the smaller (everything still fits).
     enum SlideScaling: Equatable { case maximize, ensureFit }
 
-    func setSlideSize(_ size: Size, scaling: SlideScaling = .ensureFit) {
-        guard size != slideSize else { return }
+    /// `kind` is the `p:sldSz type` of the size PowerPoint's list names (`screen4x3`, `A4`, ..., "" for Widescreen or
+    /// Custom); nil leaves the file's own while the size is unchanged.
+    func setSlideSize(_ size: Size, scaling: SlideScaling = .ensureFit, kind: String? = nil) {
+        if size == slideSize {
+            guard let kind, kind != slideSizeKind else { return }
+            _checkpoint()
+            slideSizeKind = kind
+            _changed()
+            return
+        }
         _checkpoint()
+        _resize(to: size, scaling: scaling)
+        slideSizeKind = kind
+        _changed()
+    }
+
+    /// The Slide Size dialog's OK: the size, its kind and Number slides from, one undo step.
+    func setSlideSize(_ c: SlideSizeChoice) {
+        let first = min(max(c.firstSlideNum, 0), 9999)
+        guard c.size != slideSize || c.kind != slideSizeKind || first != firstSlideNum else { return }
+        _checkpoint()
+        if c.size != slideSize { _resize(to: c.size, scaling: c.scaling) }
+        slideSizeKind = c.kind
+        firstSlideNum = first
+        _changed()
+    }
+
+    private func _resize(to size: Size, scaling: SlideScaling) {
         let sx = size.width / slideSize.width
         let sy = size.height / slideSize.height
         let k = Self.slideScale(from: slideSize, to: size, scaling)
@@ -536,9 +565,34 @@ final class DeckController: ChangeNotifier {
                 shape.frame = Rect.fromLTWH((f.left + f.width / 2) * sx - w / 2, (f.top + f.height / 2) * sy - h / 2, w, h)
                 _scaleText(of: shape, by: k)
             }
+            // The footer, date and number places a slide adds its placeholders at move the same way.
+            slide.footerFrames = slide.footerFrames.mapValues { f in
+                let w = f.width * k, h = f.height * k
+                return Rect.fromLTWH((f.left + f.width / 2) * sx - w / 2, (f.top + f.height / 2) * sy - h / 2, w, h)
+            }
         }
         slideSize = size
         slideScaling = scaling
+    }
+
+    /// The kind the Slide Size dialog opens on: the one chosen here, else the file's own while the size is unchanged.
+    var shownSlideSizeKind: String? {
+        if let slideSizeKind { return slideSizeKind }
+        guard let package, let part = package.parts.keys.sorted().first(where: { $0.hasPrefix("ppt/") && $0.hasSuffix("presentation.xml") }),
+              let xml = package.parts[part].map({ String(decoding: $0, as: UTF8.self) }),
+              let r = xml.rangeOfSubstring("<p:sldSz "), let e = xml.rangeOfSubstring("/>", in: r.upperBound ..< xml.endIndex),
+              PptxWriter._slideSize(xml) == slideSize else { return nil }
+        let tag = xml[r.upperBound ..< e.lowerBound]
+        guard let t = tag.rangeOfSubstring("type=\""), let q = tag.rangeOfSubstring("\"", in: t.upperBound ..< tag.endIndex) else { return "" }
+        return String(tag[t.upperBound ..< q.lowerBound])
+    }
+
+    /// Slide Size's Number slides from: the number the first slide's slide-number field shows (0 to 9999).
+    func setFirstSlideNum(_ n: Int) {
+        let n = min(max(n, 0), 9999)
+        guard n != firstSlideNum else { return }
+        _checkpoint()
+        firstSlideNum = n
         _changed()
     }
 
@@ -562,6 +616,12 @@ final class DeckController: ChangeNotifier {
             doc.paragraphs[i].style.lineHeightPoints = doc.paragraphs[i].style.lineHeightPoints.map { $0 * k }
             for j in doc.paragraphs[i].runs.indices {
                 doc.paragraphs[i].runs[j].style.fontSize = doc.paragraphs[i].runs[j].style.fontSize.map { $0 * k }
+            }
+            // A table cell's margins shrink with its column: kept at 0.1 in, a Banner's columns had no room left.
+            if var cell = doc.paragraphs[i].cell {
+                let p = cell.padding ?? EdgeInsets(left: 7.2, top: 3.6, right: 7.2, bottom: 3.6)
+                cell.padding = EdgeInsets(left: p.left * k, top: p.top * k, right: p.right * k, bottom: p.bottom * k)
+                doc.paragraphs[i].cell = cell
             }
         }
         // A table's grid goes with its frame: column widths and any row heights it states.
@@ -3396,7 +3456,7 @@ final class DeckController: ChangeNotifier {
                        transition: slide.transition, timingXML: slide.timingXML,
                        footerFrames: slide.footerFrames, animations: slide.animations,
                        sourceAnimations: slide.sourceAnimations, commentsFrom: slide.commentsFrom ?? slide.sourcePart)
-        }, current: current, slideSize: slideSize, theme: theme, ownTemplates: ownTemplates, recolourTheme: recolourTheme, firstSlideNum: firstSlideNum, masterBackground: masterBackground, slideScaling: slideScaling, show: show, customShows: customShows, sections: sections, sourceShow: sourceShow, grid: grid, sourceGrid: sourceGrid)
+        }, current: current, slideSize: slideSize, theme: theme, ownTemplates: ownTemplates, recolourTheme: recolourTheme, firstSlideNum: firstSlideNum, slideSizeKind: slideSizeKind, masterBackground: masterBackground, slideScaling: slideScaling, show: show, customShows: customShows, sections: sections, sourceShow: sourceShow, grid: grid, sourceGrid: sourceGrid)
     }
 
     /// Put the deck back as `state` was. Objects that still exist are kept
@@ -3465,6 +3525,7 @@ final class DeckController: ChangeNotifier {
         slides = next
         slideSize = state.slideSize
         firstSlideNum = state.firstSlideNum
+        slideSizeKind = state.slideSizeKind
         masterBackground = state.masterBackground
         slideScaling = state.slideScaling
         show = state.show

@@ -236,9 +236,11 @@ struct PptxTemplates {
 
     // MARK: Presentation and support parts
 
-    func presentation(slideIds: String) -> String {
+    /// `kind` is the `p:sldSz type` the Slide Size dialog chose ("" for none); nil names a 4:3 slide `screen4x3`.
+    func presentation(slideIds: String, kind: String? = nil) -> String {
         let cx = _emu(slideSize.width), cy = _emu(slideSize.height)
-        let four3 = abs(slideSize.width / slideSize.height - 4.0 / 3.0) < 0.01 ? " type=\"screen4x3\"" : ""
+        let four3 = kind.map { $0.isEmpty ? "" : " type=\"\($0)\"" }
+            ?? (abs(slideSize.width / slideSize.height - 4.0 / 3.0) < 0.01 ? " type=\"screen4x3\"" : "")
         let levels = (0 ..< 9).map { n in
             "<a:lvl\(n + 1)pPr marL=\"\(n * 457200)\" algn=\"l\" defTabSz=\"914400\" rtl=\"0\" eaLnBrk=\"1\" latinLnBrk=\"0\" hangingPunct=\"1\"><a:defRPr sz=\"1800\" kern=\"1200\"><a:solidFill><a:schemeClr val=\"tx1\"/></a:solidFill><a:latin typeface=\"+mn-lt\"/><a:ea typeface=\"+mn-ea\"/><a:cs typeface=\"+mn-cs\"/></a:defRPr></a:lvl\(n + 1)pPr>"
         }.joined()
