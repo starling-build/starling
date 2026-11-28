@@ -45,15 +45,16 @@ extension SlideContext {
             st.adjusts = PresetGeometry.adjustments(el.first("p:spPr")?.first("a:prstGeom"))
             st.sourceXML = PptxXML.serialize(el)
             st.sourcePart = part
-            st.keptLine = KeptLine(line: box, box: box, outline: color, width: width)
-            st.keptLine?.rotation = st.rotation; st.keptLine?.flipH = st.flipH; st.keptLine?.flipV = st.flipV
-            st.keptLine?.adjusts = st.adjusts
+            var kept = KeptLine(line: box, box: box, outline: color, width: width)
+            kept.rotation = st.rotation; kept.flipH = st.flipH; kept.flipV = st.flipV
+            kept.adjusts = st.adjusts
+            st.keptLine = kept
             st.outlineDash = PptxReader.dash(ln)
             st.outlineJoin = PptxReader.join(ln)
             st.outlineCap = ln?["cap"]
             st.headEnd = PptxReader.lineEnd(ln?.first("a:headEnd"))
             st.tailEnd = PptxReader.lineEnd(ln?.first("a:tailEnd"))
-            st.keptLine?.dash = st.outlineDash; st.keptLine?.head = st.headEnd; st.keptLine?.tail = st.tailEnd
+            if var kept = st.keptLine { kept.dash = st.outlineDash; kept.head = st.headEnd; kept.tail = st.tailEnd; st.keptLine = kept }
             st.shadow = _shapeShadow(el.first("p:spPr"), el.first("p:style"))
             Self.readConns(el, into: &st)
             return st
@@ -96,7 +97,7 @@ extension SlideContext {
         st.outlineCap = el.first("p:spPr")?.first("a:ln")?["cap"]
         st.headEnd = PptxReader.lineEnd(ln?.first("a:headEnd"))
         st.tailEnd = PptxReader.lineEnd(ln?.first("a:tailEnd"))
-        st.keptLine?.dash = st.outlineDash; st.keptLine?.head = st.headEnd; st.keptLine?.tail = st.tailEnd
+        if var kept = st.keptLine { kept.dash = st.outlineDash; kept.head = st.headEnd; kept.tail = st.tailEnd; st.keptLine = kept }
         Self.readConns(el, into: &st)
         return st
     }
@@ -254,6 +255,8 @@ extension SlideContext {
         s.flipV = xfrm?["flipV"] == "1"
         s.aspectLock = el.first("p:nvPicPr")?.first("p:cNvPicPr")?.first("a:picLocks")?["noChangeAspect"] == "1"
         if let spPr = el.first("p:spPr") { s.scene3d = Extrusion.read(spPr, colors: colors) }
+        // Its bevel, as a shape's (its own `a:sp3d`, else its style's), unless it is a solid seen at an angle.
+        if s.scene3d == nil { s.bevel = _shapeBevel(el.first("p:spPr"), el.first("p:style")) }
         if let prst = el.first("p:spPr")?.first("a:prstGeom")?["prst"], prst != "rect" {
             s.pictureGeometry = ShapePreset(rawValue: prst)
         } else if let geom = el.first("p:spPr")?.first("a:custGeom") {

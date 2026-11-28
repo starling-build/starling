@@ -34,7 +34,10 @@ struct ToolbarSummary: Equatable {
     var revision = 0
     var painting = false
     var list: ListKind? = nil
+    /// The side the caret's paragraph shows on (Align Right in a right-to-left paragraph set to its start).
     var alignment: ParagraphAlignment = .left
+    /// The caret's paragraph runs right to left (Word's w:bidi).
+    var rightToLeft = false
     var lineSpacing = 1.0
     var canUndo = false
     var canRedo = false
@@ -183,9 +186,18 @@ final class OfficeSession {
     var viewMode = ViewMode.printLayout
     var showRuler = true
     var showNavigation = false
+    /// The Navigation pane's tab, search and folds (W-ED-5).
+    let navigation = NavigationModel()
+    /// The pane changed something it shows (a tab, a fold, a search): rebuild the window.
+    var onNavigationChanged: (() -> Void)?
+    /// Give the document keyboard focus (a pane click or drag that moved
+    /// the caret, so Cmd+Z and typing go to the document, as in Word).
+    var onFocusDocument: (() -> Void)?
     var showStyles = false
     /// Word's Selection Pane (Home > Select > Selection Pane), docked on the right.
     var showSelectionPane = false
+    /// Word's Restrict Editing pane (Review > Restrict Editing), in the same right-hand slot.
+    var showRestrictEditing = false
     var showMarks = false
     /// Spelling: misspelled words get Word's red underline as they are shown.
     var checkSpelling = true
@@ -237,6 +249,7 @@ final class OfficeSession {
     var onToggleNavigation: (() -> Void)?
     var onToggleStyles: (() -> Void)?
     var onToggleSelectionPane: (() -> Void)?
+    var onToggleRestrictEditing: (() -> Void)?
     var onToggleMarks: (() -> Void)?
     /// Review > Track Changes (⌘⇧E / Ctrl+Shift+E) and Show Markup.
     var onToggleTrackChanges: (() -> Void)?
@@ -373,6 +386,8 @@ final class OfficeSession {
     var onAnimationPane: (() -> Void)?
     /// Show or hide the Selection Pane (Slides).
     var onSelectionPane: (() -> Void)?
+    /// Slides: show or hide the selected SmartArt's Text pane.
+    var onSmartArtTextPane: (() -> Void)?
     var onFormatShape: (() -> Void)?
     /// Open the Format Shape pane at its 3-D Rotation section (Slides).
     var onFormatShape3D: (() -> Void)?
@@ -435,6 +450,8 @@ final class OfficeSession {
     var onNoteOptions: (() -> Void)?
     var onNextNote: ((NoteReference.Kind) -> Void)?
     var onSymbolDialog: (() -> Void)?
+    /// Word: Insert > Equation > Insert New Equation (the linear-format typing box).
+    var onEquationDialog: (() -> Void)?
     var onMoreColors: (() -> Void)?
     /// Slides: More Colors… of Shape Fill (false) or Shape Outline (true).
     var onMoreShapeColor: ((Bool) -> Void)?
@@ -466,6 +483,9 @@ final class OfficeSession {
     var onCaptionDialog: (() -> Void)?
     /// W-PG-3: Design > Watermark (a preset, Remove, or the Custom dialog), Design > Page Borders, Layout > Line Numbers.
     var onWatermark: ((WatermarkChoice) -> Void)?
+    /// W-ST-2: Design > Themes, Colors, Fonts, Paragraph Spacing, Effects; Set as Default.
+    var onDesign: ((WordDesign.Change) -> Void)?
+    var onDesignSetDefault: (() -> Void)?
     var onWatermarkDialog: (() -> Void)?
     var onPageBordersDialog: (() -> Void)?
     var onLineNumbersDialog: (() -> Void)?
@@ -527,7 +547,9 @@ final class OfficeSession {
             s.imageAspectLock = c.pictureAspectLock
         }
         s.list = ps.list
-        s.alignment = ps.alignment
+        // The side the text shows on: Word's Align Right lights in a right-to-left paragraph set to its start (W-PA-5).
+        s.rightToLeft = deck == nil && ps.rightToLeft
+        s.alignment = RichDocumentController.alignment(shown: ps.alignment, rightToLeft: s.rightToLeft)
         s.lineSpacing = ps.lineSpacing
         s.canUndo = c.canUndo
         s.canRedo = c.canRedo

@@ -107,18 +107,17 @@ enum ScriptedInput {
                 _pointer(Double(parts[1])!, Double(parts[2])!, .down)
                 _pointer(Double(parts[1])!, Double(parts[2])!, .up)
             }
-        case "drag":
-            let x1 = Double(parts[1])!, y1 = Double(parts[2])!, x2 = Double(parts[3])!, y2 = Double(parts[4])!
-            _pointer(x1, y1, .down)
-            for i in 1 ... 8 {
-                let t = Double(i) / 8
-                _pointer(x1 + (x2 - x1) * t, y1 + (y2 - y1) * t, .move)
+        case "drag", "pdown", "pmove", "pup":
+            for step in pointerSteps(parts) {
+                switch step {
+                case .modifier(let m, let down): _send(m, down ? .down : .up, nil)
+                case .pointer(let x, let y, let change): _pointer(x, y, change)
+                }
             }
-            _pointer(x2, y2, .up)
         case "key":
             let mods = _mods(parts.dropFirst(2))
             _modifiers(mods, down: true)
-            if let logical = _named[parts[1].lowercased()] { _key(logical, character: nil) }
+            if let logical = _named[parts[1].lowercased()] { _key(logical, character: logical == 0x20 ? " " : nil) }
             _modifiers(mods, down: false)
         case "type":
             let text = line.dropFirst("type ".count)
@@ -201,7 +200,38 @@ enum ScriptedInput {
 
     // MARK: Pointer
 
-    private enum _Change { case down, move, up }
+    enum _Change: Equatable { case down, move, up }
+
+    enum PointerStep: Equatable {
+        case modifier(Int64, down: Bool)
+        case pointer(Double, Double, _Change)
+    }
+
+    /// The events of a pointer command, in order. `drag x1 y1 x2 y2 [mods]` holds the modifiers through
+    /// the whole drag (Alt to draw off the grid); `pdown x y [mods]` presses them before the button,
+    /// `pmove x y` moves with it held, and `pup x y [mods]` lets them go after the button.
+    static func pointerSteps(_ parts: [String]) -> [PointerStep] {
+        func num(_ i: Int) -> Double { i < parts.count ? Double(parts[i]) ?? 0 : 0 }
+        func mods(_ from: Int, down: Bool) -> [PointerStep] {
+            _mods(parts.dropFirst(from)).map { .modifier($0, down: down) }
+        }
+        switch parts.first ?? "" {
+        case "drag":
+            let x1 = num(1), y1 = num(2), x2 = num(3), y2 = num(4)
+            var out = mods(5, down: true)
+            out.append(.pointer(x1, y1, .down))
+            for i in 1 ... 8 {
+                let t = Double(i) / 8
+                out.append(.pointer(x1 + (x2 - x1) * t, y1 + (y2 - y1) * t, .move))
+            }
+            out.append(.pointer(x2, y2, .up))
+            return out + mods(5, down: false)
+        case "pdown": return mods(3, down: true) + [.pointer(num(1), num(2), .down)]
+        case "pmove": return [.pointer(num(1), num(2), .move)]
+        case "pup": return [.pointer(num(1), num(2), .up)] + mods(3, down: false)
+        default: return []
+        }
+    }
 
     private static func _pointer(_ x: Double, _ y: Double, _ change: _Change, buttons: Int64 = 1) {
         let dpr = PlatformDispatcher.instance.implicitView?.devicePixelRatio ?? 2
@@ -232,7 +262,7 @@ enum ScriptedInput {
     // MARK: Keys
 
     private static let _named: [String: Int64] = [
-        "enter": 0x1_0000_000D, "tab": 0x1_0000_0009, "escape": 0x1_0000_001B, "backspace": 0x1_0000_0008,
+        "enter": 0x1_0000_000D, "tab": 0x1_0000_0009, "escape": 0x1_0000_001B, "backspace": 0x1_0000_0008, "space": 0x20,
         "delete": 0x1_0000_007F, "left": 0x1_0000_0302, "right": 0x1_0000_0303, "up": 0x1_0000_0304,
         "down": 0x1_0000_0301, "home": 0x1_0000_0306, "end": 0x1_0000_0305, "pageup": 0x1_0000_0308,
         "pagedown": 0x1_0000_0307, "f1": 0x1_0000_0801, "f2": 0x1_0000_0802, "f3": 0x1_0000_0803, "f4": 0x1_0000_0804,

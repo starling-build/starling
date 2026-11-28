@@ -122,7 +122,7 @@ enum PptxWriter {
             ids += "<p:sldId id=\"\(256 + i)\" r:id=\"rIdS\(i + 1)\"/>"
         }
         b.rels("ppt/presentation.xml", presRels)
-        b.add("ppt/presentation.xml", _setSections(_setCustomShows(t.presentation(slideIds: ids), state), state, slideIds: state.slides.indices.map { 256 + $0 }), type: CT.presentation)
+        b.add("ppt/presentation.xml", _setSections(_setCustomShows(_setFirstSlideNum(t.presentation(slideIds: ids, kind: state.slideSizeKind), state.firstSlideNum), state), state, slideIds: state.slides.indices.map { 256 + $0 }), type: CT.presentation)
         b.add("ppt/presProps.xml", _applyShowPr(PptxTemplates.presProps, state.show), type: CT.presProps)
     }
 
@@ -256,16 +256,36 @@ enum PptxWriter {
         // The size as the file wrote it, its kind (`type`, a paper or screen
         // name PowerPoint's size menu shows) included, while it is unchanged.
         var size = "<p:sldSz cx=\"\(cx)\" cy=\"\(cy)\"/>"
-        if let r = presOut.rangeOfSubstring("<p:sldSz "), let e = presOut.rangeOfSubstring("/>", in: r.upperBound ..< presOut.endIndex) {
+        if let kind = state.slideSizeKind {
+            // The kind the Slide Size dialog chose: PowerPoint's list shows it.
+            if !kind.isEmpty { size = "<p:sldSz cx=\"\(cx)\" cy=\"\(cy)\" type=\"\(kind)\"/>" }
+        } else if let r = presOut.rangeOfSubstring("<p:sldSz "), let e = presOut.rangeOfSubstring("/>", in: r.upperBound ..< presOut.endIndex) {
             let old = String(presOut[r.lowerBound ..< e.upperBound])
             if old.containsSubstring(" cx=\"\(cx)\""), old.containsSubstring(" cy=\"\(cy)\""),
                !String(old.dropLast(2)).containsSubstring(">") { size = old }
         }
         presOut = _replaceElement("p:sldSz", in: presOut, with: size,
                                   after: "</p:sldIdLst>", orAfter: nil)
+        presOut = _setFirstSlideNum(presOut, state.firstSlideNum)
         // Always a presentation: a macro-enabled deck, a template or a show
         // read in becomes a plain .pptx, which is what this writes.
         b.add(pres, presOut, type: CT.presentation)
+    }
+
+    /// `p:presentation firstSlideNum`: written when it is not 1 (the default), taken out when it is.
+    static func _setFirstSlideNum(_ xml: String, _ n: Int) -> String {
+        guard let r = xml.rangeOfSubstring("<p:presentation"), let e = xml.rangeOfSubstring(">", in: r.upperBound ..< xml.endIndex) else { return xml }
+        var tag = String(xml[r.lowerBound ..< e.lowerBound])
+        if let a = tag.rangeOfSubstring(" firstSlideNum=\""), let q = tag.rangeOfSubstring("\"", in: a.upperBound ..< tag.endIndex) {
+            tag.removeSubrange(a.lowerBound ..< q.upperBound)
+        }
+        if n != 1 {
+            let at = tag.hasSuffix("/") ? tag.index(before: tag.endIndex) : tag.endIndex
+            tag.insert(contentsOf: " firstSlideNum=\"\(n)\"", at: at)
+        }
+        var out = xml
+        out.replaceSubrange(r.lowerBound ..< e.lowerBound, with: tag)
+        return out
     }
 
     /// Copy a part, its relationships, and everything they reach.
@@ -342,9 +362,16 @@ enum PptxWriter {
         // slide XML does. PowerPoint lays the diagram out afresh without it,
         // but everything else (this app included) draws from it — carried
         // under its own id, which the data part still names.
-        if body.containsSubstring("dgm:relIds"), let src = slide.carryPart, let p = source {
+        // An edited diagram's drawing goes with its text brought up to date, or not at all once the hierarchy
+        // changed (the data then no longer names it).
+        if body.containsSubstring("dgm:relIds"), let src = slide.carryPart, var p = source {
+            var dropped = Set<String>()
+            for sh in slide.shapes {
+                guard case .opaque(let o) = sh.kind, let d = o.diagram, d.edited, let dp = d.drawingPart else { continue }
+                if let x = d.drawing { p.parts[dp] = Data(x.utf8) } else { dropped.insert(dp) }
+            }
             for d in p.rels(src) where d.kind == "diagramDrawing" && !d.external && p.parts[d.target] != nil
-                && !rels.contains(where: { $0.id == d.id }) {
+                && !dropped.contains(d.target) && !rels.contains(where: { $0.id == d.id }) {
                 var done = [String: String]()
                 let name = PptxWriterCopy.copy(d.target, from: p, into: &b, done: &done)
                 rels.append(Rel(id: d.id, type: d.type, target: Pptx.relative(name, from: part)))
@@ -1248,7 +1275,10 @@ private struct SlideXML {
         let hid = s.invisible && s.group?.hidden != true ? " hidden=\"1\"" : ""
         switch s.kind {
         case .opaque(let o):
-            guard let p = source else { return "" }
+            // XML made here (ink kept from the show: no source part) names no other part, so it needs no source file.
+            guard var p = source ?? (o.sourcePart.isEmpty ? PptxPackage([]) : nil) else { return "" }
+            // An edited SmartArt: its data part as edited, copied in place of the file's.
+            if let d = o.diagram, d.edited { p.parts[d.dataPart] = Data(d.data.utf8) }
             return kept(o.xml, sourcePart: o.sourcePart, package: p, builder: &builder, patch: s.frame, fileId: s.fileId, alt: _altChange(s))
         case .picture(let image) where s.media != nil:
             // A sound or movie put here: the poster frame as the picture, the
@@ -1275,7 +1305,7 @@ private struct SlideXML {
             // picture as it was, at its frame — its recolouring, transparency,
             // shape crop, flip, fill and outline are not modelled here.
             if let xml = s.sourceXML, let k = s.keptPicture, k.imageId == image.id, k.crop == s.crop,
-               k.rotation == s.rotation, k.alpha == s.pictureAlpha, k.brightness == s.pictureBrightness, k.contrast == s.pictureContrast, k.geometry == s.pictureGeometry, k.look == s.pictureLook, k.freeform == (s.customPath != nil), let p = source, let part = s.sourcePart {
+               k.rotation == s.rotation, k.alpha == s.pictureAlpha, k.brightness == s.pictureBrightness, k.contrast == s.pictureContrast, k.geometry == s.pictureGeometry, k.look == s.pictureLook, !k.bevelEdited, s.camera == nil, k.freeform == (s.customPath != nil), let p = source, let part = s.sourcePart {
                 return kept(xml, sourcePart: part, package: p, builder: &builder, patch: s.frame, fileId: s.fileId, alt: _altChange(s, pictureAlt: .some(k.alt)))
             }
             // The same image, turned or cropped since it was read: the picture as it was with only the turn and the crop changed, so its
@@ -1296,6 +1326,7 @@ private struct SlideXML {
                 oldEffects.outline = look.outline; oldEffects.outlineWidth = look.outlineWidth
                 oldEffects.outlineDash = look.outlineDash; oldEffects.outlineScheme = look.outlineScheme
                 let lineChanged = oldLine != look, effectsChanged = oldEffects != look
+                let bevelChanged = k.bevelEdited
                 let out = kept(xml, sourcePart: part, package: p, builder: &builder, patch: s.frame, fileId: s.fileId, alt: _altChange(s, pictureAlt: .some(k.alt)), edit: { node in
                     if let lock { Self._lockEdit(lock)(node) }
                     if swapped != nil, let blip = node.first("p:blipFill")?.first("a:blip") {
@@ -1319,6 +1350,9 @@ private struct SlideXML {
                     }
                     if lineChanged || effectsChanged, let spPr = node.first("p:spPr") {
                         Self._patchPictureLook(spPr, look, line: lineChanged, effects: effectsChanged, styled: node.first("p:style") != nil)
+                    }
+                    if bevelChanged || s.camera != nil, let spPr = node.first("p:spPr") {
+                        Self._patchPicture3D(spPr, s, bevel: bevelChanged)
                     }
                     guard let fill = node.first("p:blipFill") else { return }
                     if alphaChanged, let blip = fill.first("a:blip") {
@@ -1347,7 +1381,7 @@ private struct SlideXML {
             return "<p:pic><p:nvPicPr><p:cNvPr id=\"\(id)\" name=\"\(name)\"\(PptxText.altAttrs(s))\(hid)\(PptxText.cNvPrEnd(s))<p:cNvPicPr>\(s.aspectLocked ? "<a:picLocks noChangeAspect=\"1\"/>" : "<a:picLocks/>")</p:cNvPicPr><p:nvPr/></p:nvPicPr>"
                 + "<p:blipFill><a:blip r:embed=\"\(rid)\"\(Self._blipEffects(s))\(Self._crop(s.crop))<a:stretch><a:fillRect/></a:stretch></p:blipFill>"
                 + "<p:spPr>\(Self._xfrm(s.frame, rotation: s.rotation, flipH: s.flipH, flipV: s.flipV))"
-                + "<a:prstGeom prst=\"\(s.pictureGeometry?.rawValue ?? "rect")\"><a:avLst/></a:prstGeom>\(Self._pictureLookXML(s.pictureLook))</p:spPr></p:pic>"
+                + "<a:prstGeom prst=\"\(s.pictureGeometry?.rawValue ?? "rect")\"><a:avLst/></a:prstGeom>\(Self._pictureLookXML(s.pictureLook))\(Self._picture3DXML("", s, bevel: true))</p:spPr></p:pic>"
         case .table:
             // Unedited since it was read: the table as it was, in place.
             if let xml = s.sourceXML, let doc = s.text, doc == s.sourceText, let p = source, let part = s.sourcePart {
@@ -1402,10 +1436,15 @@ private struct SlideXML {
             let id = _id(s.fileId)
             let f = s.frame
             let box = Rect.fromLTRB(min(f.left, f.right), min(f.top, f.bottom), max(f.left, f.right), max(f.top, f.bottom))
-            let line = s.outline.map { "<a:ln w=\"\(Self._emu(s.outlineWidth))\">\(Self._fill($0, scheme: s.outlineScheme))\(Self._dashXML(s.outlineDash))\(Self._endsXML(s))</a:ln>" } ?? "<a:ln><a:noFill/></a:ln>"
+            var line = s.outline.map { "<a:ln w=\"\(Self._emu(s.outlineWidth))\">\(Self._fill($0, scheme: s.outlineScheme))\(Self._dashXML(s.outlineDash))\(Self._endsXML(s))</a:ln>" } ?? "<a:ln><a:noFill/></a:ln>"
+            // A line style still showing: its colour and width left to the refs, as PowerPoint saves it; arrowheads are the line's own.
+            if s.quickStyle?.kind == .lines, let given = s.quickStyleLook, given.strokeShown(by: s) {
+                let ends = Self._endsXML(s)
+                line = ends.isEmpty ? "" : "<a:ln>\(ends)</a:ln>"
+            }
             return "<p:cxnSp><p:nvCxnSpPr><p:cNvPr id=\"\(id)\" name=\"\(name)\"\(PptxText.altAttrs(s))\(hid)/><p:cNvCxnSpPr>\(Self._connXML(s))</p:cNvCxnSpPr><p:nvPr/></p:nvCxnSpPr>"
                 + "<p:spPr>\(Self._xfrm(box, rotation: s.rotation, flipH: s.flipH != (f.right < f.left), flipV: s.flipV != (f.bottom < f.top)))"
-                + "<a:prstGeom prst=\"\(preset.rawValue)\">\(Self._avLst(s.adjusts))</a:prstGeom>\(line)</p:spPr>\(s.themeStyle ? Self._themeStyle(line: true) : "")</p:cxnSp>"
+                + "<a:prstGeom prst=\"\(preset.rawValue)\">\(Self._avLst(s.adjusts))</a:prstGeom>\(line)</p:spPr>\(s.quickStyle?.xml ?? (s.themeStyle ? Self._themeStyle(line: true) : ""))</p:cxnSp>"
         default:
             // Unchanged since it was read, text and all: the shape as it
             // was, so what this app models loosely (the master's bullets,
@@ -1517,7 +1556,7 @@ private struct SlideXML {
             }
             // A Shape Styles entry: what still shows it is left to the refs, as PowerPoint saves it (so the entry
             // is known as its own and follows the theme); only what was changed since is the shape's own.
-            if s.quickStyle != nil, let given = s.quickStyleLook {
+            if let q = s.quickStyle, !q.explicit, let given = s.quickStyleLook {
                 if given.fillShown(by: s) { fillXML = "" }
                 if given.lineShown(by: s) { lineXML = "" }
                 if given.effectsShown(by: s) { effectsXML = "" }
@@ -2023,6 +2062,13 @@ final class PptxLinks {
 }
 
 enum PptxText {
+    /// An alpha byte as DrawingML's `a:alpha` value: the whole percent it was read from when there is one (50% is
+    /// byte 128, which is 50.196%), so a file's 50000 is saved as 50000 again; otherwise the exact share.
+    static func alphaVal(_ byte: UInt64) -> Int {
+        let pct = (Double(byte) * 100 / 255).rounded()
+        return Int((pct * 255 / 100).rounded()) == Int(byte) ? Int(pct) * 1000 : Int(byte) * 100000 / 255
+    }
+
     nonisolated(unsafe) static var links: PptxLinks? = nil
     nonisolated(unsafe) static var slideParts: [String: String] = [:]
     /// The deck's hyperlink colour while it is written: linked text in it was drawn so for the link, and says no colour of its own.
@@ -2120,14 +2166,16 @@ enum PptxText {
 
     private static func _rPr(_ c: CharStyle, _ s: ShapeState, tag: String) -> String {
         let size = c.fontSize ?? s.size
-        var a = " lang=\"en-US\" sz=\"\(Int((size * 100).rounded()))\""
-        // Spelled out either way: a run that says nothing about bold inherits
-        // the layout's bold (comparison headings), and this app's text is
-        // what the deck showed.
-        a += c.bold ? " b=\"1\"" : " b=\"0\""
-        a += c.italic ? " i=\"1\"" : " i=\"0\""
-        a += c.underline ? " u=\"sng\"" : " u=\"none\""
-        a += c.strikethrough ? " strike=\"sngStrike\"" : " strike=\"noStrike\""
+        let inherit = s.inherits
+        var a = " lang=\"en-US\""
+        // A placeholder that inherits (`ShapeState.inherits`) states only what differs from its layout and
+        // master. Anything else is spelled out either way: a run that says nothing about bold inherits the
+        // layout's bold (comparison headings), and this app's text is what the deck showed.
+        if inherit == nil || size != s.size { a += " sz=\"\(Int((size * 100).rounded()))\"" }
+        if inherit == nil || c.bold != inherit!.bold { a += c.bold ? " b=\"1\"" : " b=\"0\"" }
+        if inherit == nil || c.italic != inherit!.italic { a += c.italic ? " i=\"1\"" : " i=\"0\"" }
+        if inherit == nil || c.underline { a += c.underline ? " u=\"sng\"" : " u=\"none\"" }
+        if inherit == nil || c.strikethrough { a += c.strikethrough ? " strike=\"sngStrike\"" : " strike=\"noStrike\"" }
         if c.caps { a += " cap=\"all\"" } else if c.smallCaps { a += " cap=\"small\"" }
         switch c.script {
         case .superscript: a += " baseline=\"30000\""
@@ -2149,8 +2197,9 @@ enum PptxText {
         }
         let highlight = c.highlight.map { "<a:highlight><a:srgbClr val=\"\(hex($0))\"/></a:highlight>" } ?? ""
         let click = tag == "a:endParaRPr" ? "" : (links?.xml(click: c.link, c.linkTip, hover: c.hoverLink, c.hoverLinkTip) ?? "")
-        return "<\(tag)\(a)><a:solidFill><a:srgbClr val=\"\(hex(color))\"/></a:solidFill>\(shadow)\(highlight)"
-            + "<a:latin typeface=\"\(font)\"/><a:cs typeface=\"\(font)\"/>\(click)</\(tag)>"
+        let fill = inherit != nil && c.color == nil ? "" : "<a:solidFill><a:srgbClr val=\"\(hex(color))\"/></a:solidFill>"
+        let faces = inherit != nil && c.fontFamily == nil ? "" : "<a:latin typeface=\"\(font)\"/><a:cs typeface=\"\(font)\"/>"
+        return "<\(tag)\(a)>\(fill)\(shadow)\(highlight)\(faces)\(click)</\(tag)>"
     }
 
     /// Notes: plain paragraphs, no looks.
@@ -2290,6 +2339,26 @@ extension SlideXML {
             spPr.children.removeAll { $0.name == "a:effectLst" }
             if let n = _fragment(_pictureEffectsXML(l, over: oldList)) { spPr.children.insert(n, at: min(at, spPr.children.count)) }
         }
+    }
+
+    /// A picture's `a:scene3d` and `a:sp3d`: `old` (as the file had them) with the bevel swapped for the model's when
+    /// `bevel`, and the camera set to the 3-D Rotation chosen, when one was.
+    static func _picture3DXML(_ old: String, _ s: ShapeState, bevel: Bool) -> String {
+        var xml = _effectsEdited(old, shadow: nil, glow: nil, reflection: nil, softEdge: nil, bevel: s.bevel, lists: false, bevelEdit: bevel)
+        if let cam = s.camera { xml = _effectsWithCamera(xml, cam, turn: s.scene3d, turned: s.cameraTurned) }
+        return xml
+    }
+
+    /// A kept picture's changed bevel and/or 3-D Rotation written in place of its `a:scene3d` and `a:sp3d` (after its
+    /// border and effects, before its extLst); their other settings stay.
+    static func _patchPicture3D(_ spPr: XNode, _ s: ShapeState, bevel: Bool) {
+        let old = ["a:scene3d", "a:sp3d"].compactMap { spPr.first($0).map { PptxXML.serialize($0) } }.joined()
+        let xml = _picture3DXML(old, s, bevel: bevel)
+        let at = spPr.children.firstIndex { $0.name == "a:scene3d" || $0.name == "a:sp3d" }
+            ?? spPr.children.firstIndex { $0.name == "a:extLst" } ?? spPr.children.count
+        spPr.children.removeAll { $0.name == "a:scene3d" || $0.name == "a:sp3d" }
+        guard !xml.isEmpty, let root = XNode.parse(Data("<r>\(xml)</r>".utf8)) else { return }
+        spPr.children.insert(contentsOf: root.children, at: min(at, spPr.children.count))
     }
 
     /// One element parsed from its XML text (prefixed names, no namespace declarations needed).

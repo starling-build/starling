@@ -97,6 +97,22 @@ enum WriterMath {
     /// Set while a document is read: its section holds lines to a grid.
     nonisolated(unsafe) static var heldGridLines = false
 
+    /// Lays out the equation `piece` (its markup `xml`) for the object attachment `att` at `size` points and gives `att`
+    /// the extent, baseline and kind the line lays it out by: as a document is read, and as an equation is inserted.
+    static func measure(_ att: inout ImageAttachment, _ piece: XNode, xml: String, size: Double) {
+        var whole: (Double, Double)? = nil
+        var inkWhole: (Double, Double)? = nil
+        if let m = WriterMath.register(piece, for: att.id, size: size, natural: { whole = $0 }, ink: { inkWhole = $0 }) {
+            if piece.name == "m:oMath", let w = whole { att.naturalExtent = (w.0, w.1); att.mathSize = size 
+                if let k = inkWhole, xml.containsSubstring("<m:f>"), !["<m:rad", "<m:nary", "<m:m>", "<m:eqArr>", "<m:limLow>", "<m:limUpp>"].contains(where: { xml.containsSubstring($0) }) { att.naturalInk = (k.0, k.1) }
+                att.stackedEquation = ["<m:f>", "<m:f ", "<m:rad>", "<m:rad ", "<m:nary>", "<m:nary ", "<m:m>", "<m:eqArr>", "<m:limLow>", "<m:limUpp>"].contains { xml.containsSubstring($0) }
+            }
+            att.width = m.width
+            att.height = m.height
+            att.baseline = m.baseline
+        }
+    }
+
     /// Lays out the equation `node` (`m:oMath` or `m:oMathPara`) for the
     /// object attachment `id`, its text `size` points where its runs say
     /// none; its size and baseline (from its top), in points.

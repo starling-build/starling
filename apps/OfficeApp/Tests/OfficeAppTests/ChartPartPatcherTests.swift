@@ -239,6 +239,130 @@ final class ChartPartPatcherTests: XCTestCase {
         }
     }
 
+    /// Add Chart Element: category gridlines, a hidden category axis and an overlaid title save into the file's part
+    /// and read back, the rest untouched.
+    func testAddChartElementEditsOnAFileChart() throws {
+        var c = Chart(type: .column, categories: ["a", "b"], series: [ChartSeries(name: "S", values: [1, 2])])
+        c.title = "T"
+        let xml = part(c)
+        let old = try XCTUnwrap(readBack(xml))
+        XCTAssertFalse(old.categoryGrid); XCTAssertFalse(old.categoryAxisDeleted); XCTAssertFalse(old.titleOverlay)
+        var new = old
+        ChartElements.setGrid(&new, lines: .vertical, true)
+        ChartElements.setAxis(&new, .horizontal, shown: false)
+        ChartElements.setTitle(&new, .overlay)
+        let r = try XCTUnwrap(ChartPartPatcher.patch(xml, old: old, new: new))
+        let back = try XCTUnwrap(readBack(r.xml))
+        XCTAssertTrue(back.categoryGrid); XCTAssertTrue(back.categoryAxisDeleted); XCTAssertTrue(back.titleOverlay)
+        XCTAssertFalse(back.valueAxisDeleted)
+        XCTAssertEqual(back.title, "T")
+        XCTAssertTrue(r.xml.contains("<c:style val=\"42\"/>"))
+        // And back off again.
+        let r2 = try XCTUnwrap(ChartPartPatcher.patch(r.xml, old: back, new: old))
+        let back2 = try XCTUnwrap(readBack(r2.xml))
+        XCTAssertFalse(back2.categoryGrid); XCTAssertFalse(back2.categoryAxisDeleted); XCTAssertFalse(back2.titleOverlay)
+    }
+
+    /// A fresh chart's own writer keeps the same three.
+    func testFreshChartWritesCategoryGridAndOverlay() throws {
+        var c = Chart(type: .column, categories: ["a", "b"], series: [ChartSeries(name: "S", values: [1, 2])])
+        c.title = "T"; c.titleOverlay = true; c.categoryGrid = true
+        let back = try XCTUnwrap(readBack(ChartXML.chartSpace(c)))
+        XCTAssertTrue(back.categoryGrid); XCTAssertTrue(back.titleOverlay)
+    }
+
+    /// On a bar chart the horizontal axis and the vertical gridlines are the value side.
+    func testChartElementsMapBarAxesAndOfficeChoices() {
+        var bar = Chart(type: .bar, categories: ["a"], series: [ChartSeries(name: "S", values: [1])])
+        ChartElements.setAxis(&bar, .horizontal, shown: false)
+        XCTAssertTrue(bar.valueAxisDeleted); XCTAssertFalse(bar.categoryAxisDeleted)
+        ChartElements.setGrid(&bar, lines: .horizontal, true)
+        XCTAssertTrue(bar.categoryGrid)
+        ChartElements.setAxisTitle(&bar, .vertical, true)
+        XCTAssertEqual(bar.categoryAxisTitle, "Axis Title"); XCTAssertNil(bar.valueAxisTitle)
+        XCTAssertEqual(ChartElements.labelPlaces(bar).map { $0.1 }, ["ctr", "inEnd", "inBase", "outEnd"])
+        bar.stacked = true
+        XCTAssertFalse(ChartElements.labelPlaces(bar).map { $0.1 }.contains("outEnd"))
+        ChartElements.setLabels(&bar, shown: true, at: "inEnd")
+        XCTAssertTrue(bar.dataLabels); XCTAssertEqual(ChartElements.labelPlace(bar), "inEnd")
+        ChartElements.setTitle(&bar, .above)
+        XCTAssertEqual(bar.title, "S"); XCTAssertFalse(bar.titleOverlay)
+        ChartElements.setTable(&bar, .noKeys)
+        XCTAssertEqual(ChartElements.tablePlace(bar), .noKeys)
+        ChartElements.setLegend(&bar, "b")
+        XCTAssertTrue(bar.legend); XCTAssertEqual(bar.legendPosition, "b")
+        ChartElements.setLegend(&bar, nil)
+        XCTAssertFalse(bar.legend)
+    }
+
+    /// Switch Row/Column: the part reads the same cells the other way (no workbook change), keeps the series' looks and
+    /// the rest, and switching back gives the first references again.
+    func testSwitchRowColumnOnAFileChart() throws {
+        let c = Chart(type: .column, categories: ["a", "b", "c"],
+                      series: [ChartSeries(name: "S1", values: [1, 2, 3]), ChartSeries(name: "S2", values: [4, 5, 6])])
+        let xml = part(c)
+        let old = try XCTUnwrap(readBack(xml))
+        XCTAssertTrue(ChartElements.canSwitch(old))
+        let new = ChartElements.switched(old)
+        XCTAssertEqual(new.categories, ["S1", "S2"])
+        XCTAssertEqual(new.series.map(\.name), ["a", "b", "c"])
+        XCTAssertEqual(new.series.map(\.values), [[1, 4], [2, 5], [3, 6]])
+        XCTAssertTrue(ChartElements.isSwitch(old, new))
+        let r = try XCTUnwrap(ChartPartPatcher.patch(xml, old: old, new: new))
+        XCTAssertTrue(r.writes.isEmpty)
+        let back = try XCTUnwrap(readBack(r.xml))
+        XCTAssertEqual(back.categories, new.categories)
+        XCTAssertEqual(back.series.map(\.name), new.series.map(\.name))
+        XCTAssertEqual(back.series.map(\.values), new.series.map(\.values))
+        XCTAssertTrue(r.xml.contains("<c:style val=\"42\"/>"))
+        // Series "a" reads row 2 across the old value columns, named by A2, over the old name cells B1:C1.
+        XCTAssertTrue(r.xml.contains("Sheet1!$B$2:$C$2"), r.xml)
+        XCTAssertTrue(r.xml.contains("Sheet1!$A$2<"), r.xml)
+        XCTAssertTrue(r.xml.contains("Sheet1!$B$1:$C$1"), r.xml)
+        let r2 = try XCTUnwrap(ChartPartPatcher.patch(r.xml, old: back, new: ChartElements.switched(back)))
+        XCTAssertTrue(r2.writes.isEmpty)
+        let again = try XCTUnwrap(readBack(r2.xml))
+        XCTAssertEqual(again.series.map(\.values), old.series.map(\.values))
+        XCTAssertTrue(r2.xml.contains("Sheet1!$B$2:$B$4"), r2.xml)
+        XCTAssertEqual(r2.xml.components(separatedBy: "<c:ser>").count - 1, 2)
+    }
+
+    func testSelectDataMovesAndRemovesSeriesWithTheirOwnNodes() throws {
+        let c = Chart(type: .column, categories: ["a", "b"],
+                      series: [ChartSeries(name: "S1", values: [1, 2]), ChartSeries(name: "S2", values: [3, 4]),
+                               ChartSeries(name: "S3", values: [5, 6])])
+        // S2 gets a fill of its own, which must travel with it.
+        let xml = part(c).replacingOccurrences(of: "<c:idx val=\"1\"/><c:order val=\"1\"/>",
+                                               with: "<c:idx val=\"1\"/><c:order val=\"1\"/><c:spPr><a:solidFill><a:srgbClr val=\"123456\"/></a:solidFill></c:spPr>")
+        XCTAssertTrue(xml.contains("123456"))
+        let old = try XCTUnwrap(readBack(xml))
+        // Move S3 up: S1, S3, S2.
+        let up = ChartElements.moved(old, 2, by: -1)
+        XCTAssertEqual(ChartElements.picked(old, up), [0, 2, 1])
+        let r = try XCTUnwrap(ChartPartPatcher.patch(xml, old: old, new: up))
+        XCTAssertTrue(r.writes.isEmpty)
+        let back = try XCTUnwrap(readBack(r.xml))
+        XCTAssertEqual(back.series.map(\.name), ["S1", "S3", "S2"])
+        XCTAssertEqual(back.series.map(\.values), [[1, 2], [5, 6], [3, 4]])
+        XCTAssertEqual(ChartElements.pinned(back.series).map(\.autoIndex), [0, 2, 1], "each series keeps its number, so its colour")
+        let ids = r.xml.components(separatedBy: "<c:ser>").dropFirst().map { $0.prefix(40) }
+        XCTAssertEqual(ids.map { String($0.prefix(37)) }, ["<c:idx val=\"0\"/><c:order val=\"0\"/><c:", "<c:idx val=\"2\"/><c:order val=\"1\"/><c:",
+                                                           "<c:idx val=\"1\"/><c:order val=\"2\"/><c:"])
+        XCTAssertTrue(r.xml.components(separatedBy: "<c:ser>").last!.contains("123456"), "S2's own fill moved with it")
+        // Remove S1: S3, S2, each with its own cells.
+        let gone = ChartElements.removed(back, 0)
+        let r2 = try XCTUnwrap(ChartPartPatcher.patch(r.xml, old: back, new: gone))
+        XCTAssertTrue(r2.writes.isEmpty)
+        let back2 = try XCTUnwrap(readBack(r2.xml))
+        XCTAssertEqual(back2.series.map(\.name), ["S3", "S2"])
+        XCTAssertEqual(back2.series.map(\.values), [[5, 6], [3, 4]])
+        XCTAssertTrue(r2.xml.contains("Sheet1!$D$2:$D$3"), r2.xml)
+        XCTAssertFalse(r2.xml.contains("Sheet1!$B$2:$B$3"), r2.xml)
+        // Anything else in the data is not a pick.
+        var edited = up; edited.series[1].values[0] = 9
+        XCTAssertNil(ChartElements.picked(old, edited))
+    }
+
     func testTypeChangeKeepsIdsCellsAndTheSecondAxis() throws {
         var xml = twoGroupPart
         xml = xml.replacingOccurrences(of: "<c:lineChart>", with: "<c:barChart><c:barDir val=\"col\"/>", options: [], range: xml.range(of: "<c:lineChart>"))

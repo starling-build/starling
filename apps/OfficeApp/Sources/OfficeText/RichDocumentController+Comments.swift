@@ -115,6 +115,7 @@ extension RichDocumentController {
     @discardableResult
     public func addComment(_ text: String) -> String? {
         guard !readOnly else { return nil }
+        let wasCommenting = _commenting; _commenting = true; defer { _commenting = wasCommenting }
         var lo = selection.start, hi = selection.end
         if lo == hi {
             let p = document.clamped(lo)
@@ -170,6 +171,7 @@ extension RichDocumentController {
 
     private func _deleteComments(_ picked: Set<String>, all: Bool) -> Int {
         guard !readOnly, !picked.isEmpty else { return 0 }
+        let wasCommenting = _commenting; _commenting = true; defer { _commenting = wasCommenting }
         // (A comment goes with its replies, as in Word.)
         let known = comments()
         var ids = picked

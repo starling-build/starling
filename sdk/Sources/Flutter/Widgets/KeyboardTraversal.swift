@@ -137,6 +137,26 @@ public final class KeyStop {
     public var box: () -> RenderBox? = { nil }
     /// Its top-left corner on screen, nil when it is not drawn.
     public func origin() -> Offset? { box()?.localToGlobal(Offset(0, 0)) }
+    /// The stop's box in global coordinates.
+    public func rect() -> Rect? {
+        guard let b = box(), b.hasSize else { return nil }
+        let o = b.localToGlobal(Offset(0, 0))
+        return Rect.fromLTWH(o.dx, o.dy, b.size.width, b.size.height)
+    }
+    /// True when its middle shows: inside every scrolling view and clip above it. A tile scrolled out of a
+    /// gallery is still laid out, and its key tip was drawn outside the gallery's popup over the canvas.
+    public func shows() -> Bool {
+        guard let r = rect() else { return false }
+        var up = box()?.parent
+        while let o = up {
+            if let v = o as? RenderBox, v.hasSize, o is RenderAbstractViewport || o is RenderClipRect || o is RenderClipRRect {
+                let at = v.localToGlobal(Offset(0, 0))
+                if !Rect.fromLTWH(at.dx, at.dy, v.size.width, v.size.height).contains(r.center) { return false }
+            }
+            up = o.parent
+        }
+        return true
+    }
     /// Its corner with every scroll above it undone: reading order, which must not change as a list scrolls under
     /// the ring (the list's rows would pass the buttons beside it).
     public func place() -> Offset? {
@@ -155,6 +175,8 @@ public final class KeyStop {
     /// (a slider moves its thumb). Unset, the arrows walk on like Tab.
     /// True for a document page: F6 puts typing there and the ring steps aside, so Tab and the arrows stay the editor's.
     public var handsOver = false
+    /// Tab is the control's own while it holds the keyboard (an outline's line: Tab indents it), not a move on.
+    public var keepsTab: () -> Bool = { false }
     public var onArrow: ((Int, Int) -> Bool)?
 
     public init(region: String, modal: Bool) {
@@ -196,11 +218,12 @@ public final class KeyboardTraversal {
         let pool: [KeyStop]
         if _tipMenus > 0 {
             // A menu a command's letter opened: its items get letters, as Word's do.
-            pool = reachable().filter { $0.modal && $0.label() != nil }
+            pool = reachable().filter { $0.modal && $0.label() != nil && $0.shows() }
         } else {
-            let live = reachable().filter { !$0.modal && $0.region == "ribbon" }
-            guard let top = live.map({ ($0.origin()!.dy / 10).rounded() }).min() else { return [] }
-            let strip = live.filter { ($0.origin()!.dy / 10).rounded() == top }
+            let live = reachable().filter { !$0.modal && $0.region == "ribbon" && $0.shows() }
+            // The tab strip: the stops level with the topmost one (File is a pill a little lower than the tabs).
+            guard let top = live.compactMap({ $0.rect() }).min(by: { $0.top < $1.top }) else { return [] }
+            let strip = live.filter { s in s.rect().map { $0.center.dy > top.top && $0.center.dy < top.bottom } ?? false }
             pool = (_tipStage == 0 ? strip : live.filter { s in !strip.contains { $0 === s } }).filter { $0.label() != nil }
         }
         var used = Set<String>()
@@ -256,7 +279,15 @@ public final class KeyboardTraversal {
             _tipTyped = ""
             let wasTabs = _tipStage == 0, inMenu = _tipMenus > 0
             hit.stop.activate()
-            if wasTabs { _tipStage = 1; _tipsChanged() }
+            if wasTabs {
+                _tipStage = 1; _tipsChanged()
+                // The page the letter opened is built and laid out in the next frame; its buttons have no place before
+                // then (only Home, already on screen, got badges): ask again once it stands.
+                FrameCallbackScheduler.shared.addPostFrameCallback { [weak self] _ in
+                    guard let self, self.tipsOn, self._tipStage == 1 else { return }
+                    self._tipsChanged()
+                }
+            }
             else if inMenu { endTips() }
             else {
                 // A command that opens a menu keeps the letters going on its items; any other command ends them.
@@ -287,6 +318,9 @@ public final class KeyboardTraversal {
             _token = FocusManager.instance.addKeyInterceptor { [unowned self] key in self.handle(key) }
             // A click puts the keyboard back where the pointer went: the editor keeps its own Tab.
             _pointer = GestureBinding.instance.pointerRouter.addGlobalRoute { [unowned self] event in
+                // (Alt held through a click or drag — Slides draws off the grid with it — is not an Alt tap:
+                // letting it go must not bring the key tips up.)
+                if event is PointerDownEvent || event is PointerScrollEvent { self._altClean = false }
                 if event is PointerDownEvent { self.endTips(); if self.focused != nil { self._focus(nil) } }
             }
         }
@@ -402,6 +436,7 @@ public final class KeyboardTraversal {
         switch l {
         case 0xFF09, 0x1_0000_0009:                      // Tab
             guard focused != nil || _modalOpen || _stops.contains(where: { $0.isCurrent() }) else { return false }
+            if focused == nil, _stops.contains(where: { $0.isCurrent() && $0.keepsTab() }) { return false }
             move(reverse: _shift); return true
         case 0xFFBD:                                     // F6
             moveRegion(reverse: _shift); return true

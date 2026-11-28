@@ -181,7 +181,9 @@ extension SlideContext {
     /// part's `dsp:dataModelExt relId`) as shapes at `frame`: its elements
     /// are DrawingML shapes under another prefix, so they read as `p:` ones.
     static let customTextId = -125551
-    func _diagram(_ el: XNode, frame: Rect, id: () -> Int) -> [ShapeState] {
+    /// `onTree` sees the diagram's shapes before they are read (in points from the frame, `p:` names), with
+    /// its data part and the drawing part they came from (nil when laid out here): the editor's map of it.
+    func _diagram(_ el: XNode, frame: Rect, id: () -> Int, onTree: ((XNode, String, String?) -> Void)? = nil) -> [ShapeState] {
         guard let relIds = el.descendant("dgm:relIds"), let dm = relIds["r:dm"],
               let dataPart = package.rels(part).first(where: { $0.id == dm })?.target,
               let data = package.xml(dataPart) else { return [] }
@@ -298,6 +300,7 @@ extension SlideContext {
             drawingPart = dataPart
         }
         guard let tree else { return [] }
+        onTree?(tree, dataPart, drawingPart == dataPart ? nil : drawingPart)
         // The diagram's own background and outline (`dgm:bg`, `dgm:whole`
         // in the data): a rectangle the size of the frame, behind everything
         // — smartart-background's green between its boxes.

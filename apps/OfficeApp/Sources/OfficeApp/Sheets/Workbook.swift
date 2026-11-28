@@ -68,7 +68,12 @@ struct CellStyle: Hashable, Sendable {
     var fontName: String? = nil
     var fontSize: Double? = nil
     var color: UInt32? = nil       // 0xRRGGBB
-    var fill: UInt32? = nil        // 0xRRGGBB
+    /// The colour the cell shows as: a solid fill's, or a pattern's lines over its background as they average out
+    /// (Excel prints a pattern at 600 dots an inch, where it reads as that colour). 0xRRGGBB. Setting it by hand
+    /// makes the fill solid; setting `pattern` sets it.
+    var fill: UInt32? = nil { didSet { if let p = pattern, p.shown != fill { pattern = nil } } }
+    /// A pattern fill (`patternFill` other than solid): its kind, its lines' colour and its background.
+    var pattern: CellPattern? = nil { didSet { if let p = pattern { fill = p.shown } } }
     var hAlign: HAlign = .general
     var vAlign: VAlign = .bottom
     var wrap = false
@@ -92,7 +97,7 @@ struct CellStyle: Hashable, Sendable {
     var formulaHidden = false
     var borders = Borders()
     /// The file's cell format this one is, or was derived from: whatever
-    /// the model does not hold (border kinds and colours, pattern fills,
+    /// the model does not hold (border kinds and colours,
     /// theme colours, indents, protection, the named style) comes from it.
     var baseXf: Int? = nil
 
@@ -108,6 +113,57 @@ struct CellStyle: Hashable, Sendable {
     }
 
     static let plain = CellStyle()
+}
+
+/// A cell's pattern fill: one of Excel's 8x8 pixel patterns in a colour (`fgColor`; nil automatic, black) over a
+/// background (`bgColor`; nil none, which shows white).
+struct CellPattern: Hashable, Sendable {
+    /// The `patternType`: gray0625, gray125, lightGray, mediumGray, darkGray, darkHorizontal, darkVertical, darkDown,
+    /// darkUp, darkGrid, darkTrellis, lightHorizontal, lightVertical, lightDown, lightUp, lightGrid, lightTrellis.
+    var kind: String
+    var color: UInt32? = nil
+    var background: UInt32? = nil
+
+    /// Excel's Pattern Style list, in its order, with the names its tips give.
+    static let kinds: [(String, String)] = [
+        ("darkGray", "75% Gray"), ("mediumGray", "50% Gray"), ("lightGray", "25% Gray"), ("gray125", "12.5% Gray"),
+        ("gray0625", "6.25% Gray"), ("darkHorizontal", "Horizontal Stripe"), ("darkVertical", "Vertical Stripe"),
+        ("darkDown", "Reverse Diagonal Stripe"), ("darkUp", "Diagonal Stripe"), ("darkGrid", "Diagonal Crosshatch"),
+        ("darkTrellis", "Thick Diagonal Crosshatch"), ("lightHorizontal", "Thin Horizontal Stripe"),
+        ("lightVertical", "Thin Vertical Stripe"), ("lightDown", "Thin Reverse Diagonal Stripe"),
+        ("lightUp", "Thin Diagonal Stripe"), ("lightGrid", "Thin Horizontal Crosshatch"), ("lightTrellis", "Thin Diagonal Crosshatch"),
+    ]
+
+    /// Each kind's eight rows of eight pixels, the leftmost pixel the lowest bit, a set bit in the pattern's colour.
+    /// All seventeen read from Excel's own print (lab xfm3-pattern: its PDF tiles a pattern as an 8x8 picture), matching the corpus (FillWithoutColor, 49273).
+    static let rows: [String: [UInt8]] = [
+        "gray0625": [0x01, 0, 0, 0, 0x10, 0, 0, 0],
+        "gray125": [0x01, 0, 0x10, 0, 0x01, 0, 0x10, 0],
+        "lightGray": [0x11, 0, 0x44, 0, 0x11, 0, 0x44, 0],
+        "mediumGray": [0x11, 0x44, 0x11, 0x44, 0x11, 0x44, 0x11, 0x44],
+        "darkGray": [0x55, 0xaa, 0x55, 0xaa, 0x55, 0xaa, 0x55, 0xaa],
+        "darkHorizontal": [0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0],
+        "darkVertical": [0x0f, 0x0f, 0x0f, 0x0f, 0x0f, 0x0f, 0x0f, 0x0f],
+        "darkDown": [0x0f, 0x1e, 0x3c, 0x78, 0xf0, 0xe1, 0xc3, 0x87],
+        "darkUp": [0x3c, 0x1e, 0x0f, 0x87, 0xc3, 0xe1, 0xf0, 0x78],
+        "darkGrid": [0x0f, 0x0f, 0x0f, 0x0f, 0xf0, 0xf0, 0xf0, 0xf0],
+        "darkTrellis": [0xff, 0x7e, 0x3c, 0x7e, 0xff, 0xe7, 0xc3, 0xe7],
+        "lightHorizontal": [0xff, 0xff, 0, 0, 0, 0, 0, 0],
+        "lightVertical": [0x03, 0x03, 0x03, 0x03, 0x03, 0x03, 0x03, 0x03],
+        "lightDown": [0x03, 0x06, 0x0c, 0x18, 0x30, 0x60, 0xc0, 0x81],
+        "lightUp": [0x18, 0x0c, 0x06, 0x03, 0x81, 0xc0, 0x60, 0x30],
+        "lightGrid": [0xff, 0xff, 0x03, 0x03, 0x03, 0x03, 0x03, 0x03],
+        "lightTrellis": [0x1b, 0x0e, 0x0e, 0x1b, 0xb1, 0xe0, 0xe0, 0xb1],
+    ]
+
+    /// The share of the cell its lines cover.
+    var coverage: Double {
+        let bits = (Self.rows[kind] ?? []).reduce(0) { $0 + $1.nonzeroBitCount }
+        return Double(bits) / 64
+    }
+
+    /// The colour it reads as from a distance: its colour (black when automatic) over its background (white when none).
+    var shown: UInt32 { CFEvaluator._mix(background ?? 0xFFFFFF, color ?? 0x000000, coverage) }
 }
 
 /// A run of a rich string (a shared string's `r`): its text, and the font
@@ -595,6 +651,10 @@ final class Workbook {
     var themeColors: [UInt32] = Xlsx._themeColors(nil)
     /// What charts draw with: the file's theme, or Office's.
     var chartTheme = DeckTheme.office
+    /// Who wrote the threaded comments (xl/persons/person.xml), the part it came from, and whether it changed here.
+    var persons: [SheetPerson] = []
+    var personsPath: String? = nil
+    var personsChanged = false
 
     init(sheets: [Worksheet] = [Worksheet(name: "Sheet1")]) {
         self.sheets = sheets

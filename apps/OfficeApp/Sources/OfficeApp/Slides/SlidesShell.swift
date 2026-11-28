@@ -78,6 +78,8 @@ final class SlidesShellState: State<StatefulWidget> {
     private var _sorter = false
     /// The slide show, when running: the slide it started from.
     private var _show: Int? = nil
+    /// The slide the show last put up: PowerPoint leaves the editor on it when the show ends.
+    private var _lastShown: Int? = nil
     private var _presenter = false
     /// Where the next picture from the picture panel goes.
     private var _pictureForBackground = false
@@ -102,7 +104,8 @@ final class SlidesShellState: State<StatefulWidget> {
     /// The Paste Options menu's K, U and T while it is open.
     private var _pasteKeys: Int? = nil
     private var _slideSize = false
-    private var _slideSizeInitial = Size(960, 540)
+    /// The size the dialog opens on, and its kind: the deck's own, or the Standard or Widescreen the menu picked.
+    private var _slideSizeInitial: (size: Size, kind: String?) = (Size(960, 540), nil)
     /// Font Color > More Colors is open.
     private var _colorOpen = false
     /// More Colors… from Shape Fill (false) or Shape Outline (true), while its dialog is up.
@@ -120,6 +123,10 @@ final class SlidesShellState: State<StatefulWidget> {
     /// The Animation Pane is open beside the slide.
     private var _animationPane = false
     private var _selectionPane = false
+    /// The SmartArt Text pane, and the node to type into when it opens.
+    private var _smartArtPane = false
+    private var _smartArtFocus: String? = nil
+    private weak var _hadSmartArt: SlideShape? = nil
     private var _formatShape = false
     /// The Format Shape section to show first ("rotation3d"), nil for the pane's usual order.
     private var _formatShapeSection: String? = nil
@@ -419,7 +426,7 @@ final class SlidesShellState: State<StatefulWidget> {
         session.onSlideSize = { [weak self] size in
             guard let self else { return }
             self._endEditing()
-            self.setState { self._slideSizeInitial = size ?? self.deck.slideSize; self._slideSize = true }
+            self.setState { self._slideSizeInitial = size.map { ($0, $0.width / $0.height < 1.5 ? "screen4x3" : "") } ?? (self.deck.slideSize, self.deck.shownSlideSizeKind); self._slideSize = true }
         }
         session.onLink = { [weak self] in self?._openLink() }
         session.onAction = { [weak self] in self?._openAction() }
@@ -466,6 +473,9 @@ final class SlidesShellState: State<StatefulWidget> {
         }
         session.onFormatShape3D = { [weak self] in
             self?.setState { self?._formatShape = true; self?._formatShapeSection = "rotation3d" }
+        }
+        session.onSmartArtTextPane = { [weak self] in
+            self?.setState { self?._smartArtPane.toggle(); self?._smartArtFocus = nil }
         }
         session.onSelectionPane = { [weak self] in
             self?.setState { self?._selectionPane.toggle() }
@@ -894,6 +904,11 @@ final class SlidesShellState: State<StatefulWidget> {
             _chartData = false
         }
         _hadChart = chart
+        // And a SmartArt graphic and SmartArt Design.
+        let smartArt = deck.selectedSmartArt
+        if let smartArt, smartArt !== _hadSmartArt { _tab = .smartArtDesign }
+        if smartArt == nil, _tab == .smartArtDesign { _tab = .home }
+        _hadSmartArt = smartArt
         // A slide that went away takes its editing with it.
         if let a = _active, !deck.currentSlide.shapes.contains(where: { $0 === a }) {
             _active = nil
@@ -1126,6 +1141,7 @@ final class SlidesShellState: State<StatefulWidget> {
     private func _startShow(at index: Int, presenter: Bool = false, rehearse: Bool = false) {
         _endEditing()
         hostSetFullscreen?(deck.show.kind != .window)
+        _lastShown = index
         setState {
             _show = index
             _presenter = presenter
@@ -1136,6 +1152,8 @@ final class SlidesShellState: State<StatefulWidget> {
     private func _endShow() {
         deck.playCustomShow(nil)
         hostSetFullscreen?(false)
+        if let i = _lastShown, i < deck.slides.count, i != deck.current { deck.select(i) }
+        _lastShown = nil
         setState { _show = nil }
         _deckFocus.requestFocus()
     }
@@ -1908,7 +1926,11 @@ final class SlidesShellState: State<StatefulWidget> {
             animationBadges: _tab == .animations || _animationPane,
             onContextMenu: { [weak self] at, shape in self?._showSlideMenu(at: at, on: shape) },
             onPasteOptions: { [weak self] at in self?._showPasteOptions(at: at) },
-            onFollowLink: { [weak self] link in self?._followLink(link) }, keyboardHome: _deckFocus)))]
+            onFollowLink: { [weak self] link in self?._followLink(link) }, keyboardHome: _deckFocus,
+            onSmartArt: { [weak self] _, node in
+                // A focus of its own each time, so a second click on another node moves the typing there.
+                self?.setState { self?._smartArtPane = true; self?._smartArtFocus = node.map { $0 + "#" + UUID().uuidString } }
+            })))]
         if _showNotes { work.append(_notesPane(fluent)) }
         if deck.notesPageView && !_sorter {
             work = [Expanded(child: _notesPageView(fluent))]
@@ -1921,6 +1943,10 @@ final class SlidesShellState: State<StatefulWidget> {
             var panes: [Widget] = []
             if _animationPane {
                 panes.append(AnimationPane(deck: deck, onClose: { [weak self] in self?.setState { self?._animationPane = false } }))
+            }
+            if _smartArtPane {
+                panes.append(SmartArtTextPane(deck: deck, focus: _smartArtFocus,
+                                              onClose: { [weak self] in self?.setState { self?._smartArtPane = false } }))
             }
             if _selectionPane {
                 panes.append(SelectionPane(deck: deck, modifiers: { [weak self] in self?._deckChords.modifiers ?? [] },
@@ -1991,7 +2017,8 @@ final class SlidesShellState: State<StatefulWidget> {
                 window,
                 Positioned(left: 0, top: 0, right: 0, bottom: 0, child: SlideShowView(
                     deck: deck, images: _cache, start: start, presenter: _presenter, rehearse: _rehearsing,
-                    onEnd: { [weak self] in self?._endShow() })),
+                    onEnd: { [weak self] in self?._endShow() },
+                    onShown: { [weak self] i in self?._lastShown = i })),
             ])
         }
         if _textOptions, deck.selectedTextOptions == nil { _textOptions = false }
@@ -2102,9 +2129,9 @@ final class SlidesShellState: State<StatefulWidget> {
             return Stack(children: [
                 IgnorePointer(ignoring: true, child: window),
                 Positioned(left: 0, top: 0, right: 0, bottom: 0, child: SlideSizeDialog(
-                    size: _slideSizeInitial,
-                    onApply: { [weak self] size, scaling in
-                        self?.deck.setSlideSize(size, scaling: scaling)
+                    size: _slideSizeInitial.size, kind: _slideSizeInitial.kind, firstSlideNum: deck.firstSlideNum,
+                    onApply: { [weak self] choice in
+                        self?.deck.setSlideSize(choice)
                         self?.setState { self?._slideSize = false }
                     },
                     onCancel: { [weak self] in self?.setState { self?._slideSize = false } })),

@@ -29,6 +29,8 @@ enum RibbonTab: Int, CaseIterable {
     case design, transitions, slideShow, animations
     /// Sheets only.
     case formulas, data
+    /// Slides only; contextual while a SmartArt graphic is selected.
+    case smartArtDesign
 
     /// The tabs a kind shows, in strip order (contextual ones aside).
     static func strip(for kind: DocumentKind) -> [RibbonTab] {
@@ -60,10 +62,11 @@ enum RibbonTab: Int, CaseIterable {
         case .animations: return "Animations"
         case .formulas: return "Formulas"
         case .data: return "Data"
+        case .smartArtDesign: return "SmartArt Design"
         }
     }
 
-    var isContextual: Bool { self == .pictureFormat || self == .shapeFormat || self == .tableLayout || self == .tableDesign || self == .chartDesign || self == .slideMaster || self == .headerFooter }
+    var isContextual: Bool { self == .pictureFormat || self == .shapeFormat || self == .tableLayout || self == .tableDesign || self == .chartDesign || self == .smartArtDesign || self == .slideMaster || self == .headerFooter }
 }
 
 final class Ribbon: StatelessWidget {
@@ -118,6 +121,7 @@ final class Ribbon: StatelessWidget {
         if slideTable || session.summary.inCell { items.append(_tab(.tableDesign, fluent)) }
         if session.summary.inCell { items.append(_tab(.tableLayout, fluent)) }
         if session.deck?.selectedChart != nil || session.wordChart != nil { items.append(_tab(.chartDesign, fluent)) }
+        if session.deck?.selectedSmartArt != nil { items.append(_tab(.smartArtDesign, fluent)) }
         if session.headerFooterOpen, session.kind == .document { items.append(_tab(.headerFooter, fluent)) }
         if session.deck?.inMasterView ?? false { items.insert(_tab(.slideMaster, fluent), at: 1) }
         return ColoredBox(color: OfficeAppearance.surface(fluent),
@@ -205,9 +209,10 @@ final class Ribbon: StatelessWidget {
             return chartDesignGroups(chart, fluent, theme: WriterCharts.theme(image.id) ?? DeckTheme(),
                                      set: { WordChartEdit.set($0, of: image, in: c) },
                                      altText: { [session] in session.onPictureDialog?(.altText) },
-                                     delete: { c.deleteForward() })
+                                     delete: { c.deleteForward() },
+                                     styles: WordChartEdit.styles(of: image, chart: chart, in: c))
         case .headerFooter: return session.headerFooterOpen ? _headerFooter(fluent) : []
-        case .transitions, .slideShow, .chartDesign, .slideMaster, .animations, .formulas, .data: return []
+        case .transitions, .slideShow, .chartDesign, .slideMaster, .animations, .formulas, .data, .smartArtDesign: return []
         }
     }
 
@@ -232,7 +237,37 @@ final class Ribbon: StatelessWidget {
             c.setPageColor(color.map { UInt32(truncatingIfNeeded: $0.value) & 0xFFFFFF })
             session.syncPageSetup()
         }
-        return [Chrome.group("Page Background", fluent, [
+        func pick(_ change: WordDesign.Change) -> () -> Void { { [session] in session.onDesign?(change) } }
+        func items<T>(_ list: [T], _ name: (T) -> String, _ change: @escaping (T) -> WordDesign.Change) -> [MenuFlyoutItemBase] {
+            list.map { v in MenuFlyoutItem(text: Text(name(v)), onPressed: pick(change(v))) }
+        }
+        let doc = c.document
+        let current = (theme: WordDesign.themeName(of: doc), colors: WordDesign.colors(of: doc).name,
+                       fonts: WordDesign.fonts(of: doc).name, effects: WordDesign.effectsName(of: doc))
+        func mark(_ name: String, _ now: String) -> String { name == now ? "\u{2713} " + name : name }
+        let formatting = Chrome.group("Document Formatting", fluent, [
+            Chrome.menuButton(FluentSystemIcons.document, "Themes", "Themes: change the document's colours, fonts and effects at once", fluent,
+                              items: items(WordThemePreset.presets, { mark($0.name, current.theme) }, { .theme($0) })),
+            Chrome.gap(),
+            Chrome.rows([
+                Chrome.menuButton(FluentSystemIcons.paintBrush, "Colors", "Theme colours", fluent,
+                                  items: items(WordColorSet.presets, { mark($0.name, current.colors) }, { .init(colors: $0) })),
+                Chrome.vgap(2),
+                Chrome.menuButton(FluentSystemIcons.textT, "Fonts", "Theme fonts", fluent,
+                                  items: items(WordFontSet.presets, { mark($0.name, current.fonts) + " (" + $0.major + " / " + $0.minor + ")" }, { .init(fonts: $0) })),
+            ]),
+            Chrome.gap(),
+            Chrome.rows([
+                Chrome.menuButton(FluentSystemIcons.lineSpacing, "Paragraph Spacing", "Spacing for the whole document", fluent,
+                                  items: items([WordParagraphSpacing.normal] + WordParagraphSpacing.presets, { $0.name }, { .init(spacing: $0) })),
+                Chrome.vgap(2),
+                Chrome.menuButton(FluentSystemIcons.highlight, "Effects", "Theme effects for shapes", fluent,
+                                  items: items(WordEffectSet.presets, { mark($0.name, current.effects) }, { .init(effects: $0) })),
+                Chrome.vgap(2),
+                Chrome.small(FluentSystemIcons.check, "Set as Default", fluent) { [session] in session.onDesignSetDefault?() },
+            ]),
+        ])
+        return [formatting, Chrome.group("Page Background", fluent, [
             Chrome.rows([watermark, Chrome.vgap(2), pageColor]),
             Chrome.gap(),
             Chrome.big(FluentSystemIcons.onePage, "Page Borders", fluent) { [session] in session.onPageBordersDialog?() },
@@ -374,7 +409,13 @@ final class Ribbon: StatelessWidget {
             ]),
             Chrome.bigToggle(FluentSystemIcons.comment, "Show Comments", session.theme.showComments, fluent) { [session] in session.onShowComments?() },
         ])
-        return [proofing, comments, tracking, changes]
+        // Protect: the Restrict Editing pane (W-RV-3).
+        let protect = Chrome.group("Protect", fluent, [
+            Chrome.bigToggle(FluentSystemIcons.lock, "Restrict Editing", session.showRestrictEditing, fluent) { [session] in
+                session.onToggleRestrictEditing?()
+            },
+        ])
+        return [proofing, comments, tracking, changes, protect]
     }
 
     // MARK: Home
@@ -567,11 +608,21 @@ final class Ribbon: StatelessWidget {
             MenuFlyoutSeparator(),
             MenuFlyoutItem(text: Text("Borders and Shading…"), onPressed: { [session] in session.onBordersShadingDialog?() }),
         ])
+        // In Writer each button means the side it shows, whatever the paragraph's direction (W-PA-5).
+        let align: (ParagraphAlignment) -> Void = session.deck == nil ? { c.setAlignmentShown($0) } : { c.setAlignment($0) }
         let paraRow2 = Chrome.row([
-            Chrome.toggle(FluentSystemIcons.alignLeft, "Align Left", s.alignment == .left, fluent) { c.setAlignment(.left) },
-            Chrome.toggle(FluentSystemIcons.alignCenter, "Center", s.alignment == .center, fluent) { c.setAlignment(.center) },
-            Chrome.toggle(FluentSystemIcons.alignRight, "Align Right", s.alignment == .right, fluent) { c.setAlignment(.right) },
-            Chrome.toggle(FluentSystemIcons.alignJustify, "Justify", s.alignment == .justify, fluent) { c.setAlignment(.justify) },
+            Chrome.toggle(FluentSystemIcons.alignLeft, "Align Left", s.alignment == .left, fluent) { align(.left) },
+            Chrome.toggle(FluentSystemIcons.alignCenter, "Center", s.alignment == .center, fluent) { align(.center) },
+            Chrome.toggle(FluentSystemIcons.alignRight, "Align Right", s.alignment == .right, fluent) { align(.right) },
+            Chrome.toggle(FluentSystemIcons.alignJustify, "Justify", s.alignment == .justify, fluent) { align(.justify) },
+        ] + (session.deck != nil ? [] : [
+            // W-PA-5: Word's Left-to-Right / Right-to-Left Text Direction (Ctrl+Left Shift / Ctrl+Right Shift).
+            Chrome.gap(2),
+            Chrome.toggle(FluentSystemIcons.paragraphDirectionLeft, "Left-to-Right Text Direction", !s.rightToLeft, fluent) {
+                c.setParagraphDirection(rightToLeft: false) },
+            Chrome.toggle(FluentSystemIcons.paragraphDirectionRight, "Right-to-Left Text Direction", s.rightToLeft, fluent) {
+                c.setParagraphDirection(rightToLeft: true) },
+        ]) + [
             Chrome.gap(2),
             Chrome.menu(nil, Icon(FluentSystemIcons.lineSpacing, size: Chrome.iconSize,
                                   color: fluent.resources.textFillColorPrimary), fluent, spacingChoices, tip: "Line Spacing"),
@@ -699,6 +750,9 @@ final class Ribbon: StatelessWidget {
                              ("Update Fields (F9)", { [session] in session.onUpdateFields?() })]),
             ])]),
             Chrome.group("Symbols", fluent, [
+                Chrome.menu(Text("Equation"), Icon(FluentSystemIcons.mathFormula, size: Chrome.iconSize,
+                                                   color: fluent.resources.textFillColorPrimary), fluent,
+                            [("Insert New Equation", { [session] in session.onEquationDialog?() })]),
                 Chrome.menu(Text("Symbol"), Icon(FluentSystemIcons.symbols, size: Chrome.iconSize,
                                                  color: fluent.resources.textFillColorPrimary), fluent, [], tail: symbolItems),
             ]),

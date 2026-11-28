@@ -2027,6 +2027,16 @@ extension DocxFormat {
                     if !sameField(next) {
                         runXML += "<w:r>\(rPrXML)<w:fldChar w:fldCharType=\"end\"/></w:r>"
                     }
+                } else if let ff = s.formField, ff.containsSubstring("<w:textInput") {
+                    // A legacy text form field (FORMTEXT) goes back as the field, its settings as read and its result
+                    // the text it now shows (W-RV-3: a form filled in under Restrict Editing stays a form).
+                    func sameForm(_ other: Run?) -> Bool { other?.style.formField == ff && other?.style.fieldResult == s.fieldResult }
+                    let prior = p.runs.prefix(runIndex).last { $0.length > 0 }
+                    let next = p.runs.dropFirst(runIndex + 1).first { $0.length > 0 }
+                    if !sameForm(prior) {
+                        runXML = "<w:r>\(rPrXML)<w:fldChar w:fldCharType=\"begin\">\(ff)</w:fldChar></w:r><w:r>\(rPrXML)<w:instrText xml:space=\"preserve\"> FORMTEXT </w:instrText></w:r><w:r>\(rPrXML)<w:fldChar w:fldCharType=\"separate\"/></w:r>\(runXML)"
+                    }
+                    if !sameForm(next) { runXML += "<w:r>\(rPrXML)<w:fldChar w:fldCharType=\"end\"/></w:r>" }
                 }
                 var joinsRevision = false, revisionInner = ""
                 if let rev = s.revision {
@@ -2585,6 +2595,7 @@ extension DocxFormat {
         settings = Self._withNoteProperties(settings, footnote: doc.footnotePropertiesXML, endnote: doc.endnotePropertiesXML,
                                             original: doc.keptParts["word/settings.xml"].flatMap(XNode.parse))
         settings = Self._trackRevisionsSetting(settings, on: doc.trackRevisions)
+        settings = Self._protectionSetting(settings, doc.documentProtection)
         settings = Self._marginSettings(settings, doc.marginSettingsXML)
         // W-PG-3: Word shows (and prints) a page colour only where the settings say so.
         if doc.backgroundColor != nil { settings = Self._displayBackgroundShapeSetting(settings) }
@@ -2905,6 +2916,33 @@ extension DocxFormat {
         }
         if at == nil, let r = xml.rangeOfSubstring("<w:settings"), let gt = xml[r.upperBound...].firstIndex(of: ">") { at = xml.index(after: gt) }
         if let at { xml.insert(contentsOf: "<w:displayBackgroundShape/>", at: at) }
+        return xml
+    }
+
+    /// Restrict Editing: the settings' `w:documentProtection` becomes `element` (or goes, for nil), in its CT_Settings
+    /// place: after the track-changes switches, before `w:autoFormatOverride` and `w:defaultTabStop`.
+    static func _protectionSetting(_ original: String, _ element: String?) -> String {
+        var xml = original
+        if let start = xml.rangeOfSubstring("<w:documentProtection"), let close = xml[start.upperBound...].firstIndex(of: ">") {
+            var end = xml.index(after: close)
+            if xml[start.lowerBound ... close].hasSuffix("/>") == false, let e = xml[end...].rangeOfSubstring("</w:documentProtection>") {
+                end = e.upperBound
+            }
+            if let element, String(xml[start.lowerBound ..< end]) == element { return xml }
+            xml.removeSubrange(start.lowerBound ..< end)
+        }
+        guard let element else { return xml }
+        var at: String.Index? = nil
+        for name in Self._settingsOrder.drop(while: { $0 != "documentProtection" }).dropFirst() {
+            var from = xml.startIndex
+            while let r = xml[from...].rangeOfSubstring("<w:\(name)") {
+                if let c = xml[r.upperBound...].first, c == " " || c == "/" || c == ">" { at = r.lowerBound; break }
+                from = r.upperBound
+            }
+            if at != nil { break }
+        }
+        if at == nil, let r = xml.rangeOfSubstring("</w:settings>") { at = r.lowerBound }
+        if let at { xml.insert(contentsOf: element, at: at) }
         return xml
     }
 

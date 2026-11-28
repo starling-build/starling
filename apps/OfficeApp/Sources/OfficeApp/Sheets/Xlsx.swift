@@ -51,6 +51,10 @@ enum Xlsx {
         let book = Workbook(sheets: [])
         book.package = entries
         if let p = wbNode.child("workbookProtection") { book.workbookProtection = p.attrs }
+        if let r = _relList(_part(parts, "xl/_rels/workbook.xml.rels")).first(where: { $0.type == ThreadsXML.personRelType }) {
+            book.personsPath = _resolve(r.target, base: "xl/")
+            book.persons = ThreadsXML.readPersons(book.personsPath.flatMap { _part(parts, $0) })
+        }
         if let pr = wbNode.child("workbookPr") { book.date1904 = pr["date1904"] == "1" || pr["date1904"] == "true" }
         if let cp = wbNode.child("calcPr") {
             book.iterate = cp["iterate"] == "1" || cp["iterate"] == "true"
@@ -749,25 +753,28 @@ enum Xlsx {
         // (Measured against the default font, `_defaultFont`'s.)
         let first = st.child("cellXfs")?.kids("xf").first?["fontId"].flatMap(Int.init) ?? 0
         let base = (first < fonts.count ? fonts[first] : fonts.first) ?? _Font()
-        var fills: [UInt32?] = []
-        // A pattern prints as fine lines or dots of its colour over its
-        // background — black over white where it names neither — and is
-        // drawn here as the colour they average to: FillWithoutColor's
-        // "lightUp" cells, grey in Excel's print, were white.
-        let coverage: [String: Double] = [
-            "gray0625": 0.0625, "gray125": 0.125, "lightGray": 0.25, "mediumGray": 0.5, "darkGray": 0.75,
-            "lightHorizontal": 0.25, "lightVertical": 0.25, "lightDown": 0.25, "lightUp": 0.25, "lightGrid": 0.44, "lightTrellis": 0.25,
-            "darkHorizontal": 0.5, "darkVertical": 0.5, "darkDown": 0.5, "darkUp": 0.5, "darkGrid": 0.5, "darkTrellis": 0.75,
-        ]
+        // A pattern keeps its kind and two colours (`CellPattern`); `fill` is then the colour it averages to, as
+        // Excel's print shows it: FillWithoutColor's "lightUp" cells, grey in Excel's print, were white.
+        var fills: [CellPattern?] = []
+        var solids: [UInt32?] = []
         for f in st.child("fills")?.kids("fill") ?? [] {
-            if let p = f.child("patternFill"), p["patternType"] == "solid" {
-                fills.append(p.child("fgColor").flatMap { _color($0, theme: theme) })
-            } else if let p = f.child("patternFill"), let k = coverage[p["patternType"] ?? ""] {
-                func auto(_ c: XNode?) -> Bool { c == nil || ["64", "65"].contains(c?["indexed"] ?? "") && c?["rgb"] == nil && c?["theme"] == nil }
-                let fg: UInt32 = auto(p.child("fgColor")) ? 0x000000 : p.child("fgColor").flatMap { _color($0, theme: theme) } ?? 0x000000
-                let bg: UInt32 = auto(p.child("bgColor")) ? 0xFFFFFF : p.child("bgColor").flatMap { _color($0, theme: theme) } ?? 0xFFFFFF
-                fills.append(CFEvaluator._mix(bg, fg, k))
-            } else { fills.append(nil) }
+            let p = f.child("patternFill")
+            if let p, p["patternType"] == "solid" {
+                solids.append(p.child("fgColor").flatMap { _color($0, theme: theme) }); fills.append(nil)
+            } else if let p, let k = p["patternType"], CellPattern.rows[k] != nil {
+                // Indexed 64 is the system foreground (black) and 65 the system background (white): automatic for
+                // the lines and the background in turn, but Excel draws a background of 64 black (lab xfm3-pattern).
+                func pick(_ c: XNode?, automatic: String) -> UInt32? {
+                    guard let c else { return nil }
+                    if c["rgb"] == nil, c["theme"] == nil, let i = c["indexed"], i == "64" || i == "65" {
+                        return i == automatic ? nil : (i == "64" ? 0x000000 : 0xFFFFFF)
+                    }
+                    return _color(c, theme: theme)
+                }
+                fills.append(CellPattern(kind: k, color: pick(p.child("fgColor"), automatic: "64"),
+                                         background: pick(p.child("bgColor"), automatic: "65")))
+                solids.append(nil)
+            } else { fills.append(nil); solids.append(nil) }
         }
         var borders: [CellStyle.Borders] = []
         for b in st.child("borders")?.kids("border") ?? [] {
@@ -795,7 +802,7 @@ enum Xlsx {
                 if f.size != base.size { s.fontSize = f.size }
                 if let c = f.color, c != 0x000000 { s.color = c }
             }
-            if let fi = Int(xf["fillId"] ?? "0"), fi < fills.count { s.fill = fills[fi] }
+            if let fi = Int(xf["fillId"] ?? "0"), fi < fills.count { if let p = fills[fi] { s.pattern = p } else { s.fill = solids[fi] } }
             if let bi = Int(xf["borderId"] ?? "0"), bi < borders.count { s.borders = borders[bi] }
             if let al = xf.child("alignment") {
                 var justified = false
@@ -1150,6 +1157,16 @@ enum Xlsx {
             madePivots[k].workbookRel = id
         }
         var generated: [String: Data] = [:]
+        // The person list, when threaded comments made here added someone: the file's part rewritten, or a new one.
+        var newPersonsPart: String? = nil
+        if book.personsChanged {
+            let path = book.personsPath ?? "xl/persons/person.xml"
+            if !rels.contains(where: { $0.type == ThreadsXML.personRelType }) {
+                rels.append((_freshId(rels), ThreadsXML.personRelType, String(path.dropFirst("xl/".count))))
+            }
+            if originalParts[path] == nil { newPersonsPart = path }
+            generated[path] = Data(ThreadsXML.personsXML(book.persons).utf8)
+        }
         for k in madePivots.indices { for (path, data) in madePivots[k].parts() { generated[path] = Data(data.utf8) } }
         for (k, v) in PivotsXML.patched(sheets: book.sheets, parts: originalParts) { generated[k] = v }
         generated["xl/workbook.xml"] = Data(_workbookXML(book, ids: sheetIds, original: originalParts["xl/workbook.xml"], newCaches: madePivots.filter(\.ownsCache).map { ($0.cacheId, $0.workbookRel) }, droppedCacheIds: droppedCacheIds).utf8)
@@ -1179,6 +1196,7 @@ enum Xlsx {
             }
         }
         var extraTypes: [(String, String)] = newTableTypes
+        if let p = newPersonsPart { extraTypes.append(("/" + p, ThreadsXML.personType)) }
         for m in madePivots {
             extraTypes.append(("/" + m.table, "application/vnd.openxmlformats-officedocument.spreadsheetml.pivotTable+xml"))
             guard m.ownsCache else { continue }
@@ -1905,7 +1923,14 @@ enum Xlsx {
             var fontId = 0, fillId = 0, borderId = 0
             if let base, same(st, base.style, fontKeys), let f = Int(base.xf.attrs["fontId"] ?? "0") { fontId = f }
             else { fontId = index(&fonts, font) }
-            if let base, st.fill == base.style.fill, let f = Int(base.xf.attrs["fillId"] ?? "0") { fillId = f }
+            if let base, st.fill == base.style.fill, st.pattern == base.style.pattern, let f = Int(base.xf.attrs["fillId"] ?? "0") { fillId = f }
+            else if let p = st.pattern {
+                // An automatic colour is left out, as Excel saves it (lab xfm3-pattern: <patternFill patternType="lightUp"/>).
+                let fg = p.color.map { "<fgColor rgb=\"FF\(_hex($0))\"/>" } ?? ""
+                let bg = p.background.map { "<bgColor rgb=\"FF\(_hex($0))\"/>" } ?? ""
+                fillId = index(&fills, fg.isEmpty && bg.isEmpty ? "<fill><patternFill patternType=\"\(p.kind)\"/></fill>"
+                                                   : "<fill><patternFill patternType=\"\(p.kind)\">\(fg)\(bg)</patternFill></fill>")
+            }
             else { fillId = st.fill.map { index(&fills, "<fill><patternFill patternType=\"solid\"><fgColor rgb=\"FF\(_hex($0))\"/><bgColor indexed=\"64\"/></patternFill></fill>") } ?? 0 }
             let b = st.borders
             // A side the change left alone (same line, kind and colour) is written as the file had it: theme colour, tint.

@@ -41,6 +41,7 @@ enum SheetCommand {
     case chartForm(ChartFormKind)  // Insert → Charts: Stock or Bubble, asking for the data the chart lacks
     case sparklineDialog(SparklineGroup.Kind?)   // Insert → Sparklines: make them, or (nil) change the ones under the active cell
     case goalSeek                  // Data → What-If Analysis → Goal Seek
+    case insertFunction            // Formulas → Insert Function (Shift+F3, the formula bar's fx)
     case removeDuplicates          // Data → Remove Duplicates
     case textToColumns             // Data → Text to Columns
     case subtotal                  // Data → Subtotal
@@ -60,6 +61,8 @@ enum SheetCommand {
     case insertPicture             // Insert → Pictures: choose an image file and place it
     case altText                   // Insert → Alt Text: the selected picture's description
     case editNote                  // Review → New/Edit Note: the editor beside the active cell
+    case newComment                // Review → New Comment: a thread on the active cell, or a reply to its thread
+    case showComments              // Review → Show Comments: the Comments pane, on or off
 }
 
 extension Ribbon {
@@ -72,7 +75,7 @@ extension Ribbon {
         case .data: return [_sortGroup(wb, fluent), _dataToolsGroup(wb, fluent), _outlineGroup(wb, fluent)]
         case .layout: return [_pageSetupGroup(wb, fluent), _scaleToFitGroup(wb, fluent), _sheetOptionsGroup(wb, fluent)]
         case .view: return [_sheetsZoomGroup(wb, fluent)]
-        case .review: return [_notesGroup(wb, fluent), _protectGroup(wb, fluent)]
+        case .review: return [_commentsGroup(wb, fluent), _notesGroup(wb, fluent), _protectGroup(wb, fluent)]
         default: return nil
         }
     }
@@ -345,6 +348,7 @@ extension Ribbon {
 
     private func _autoSumGroup(_ wb: WorkbookController, _ fluent: FluentThemeData) -> Widget {
         Chrome.group("Function Library", fluent, [
+            Chrome.big(FluentSystemIcons.mathFormula, "Insert Function", fluent) { wb.onCommand?(.insertFunction) },
             Chrome.big(FluentSystemIcons.mathFormula, "AutoSum", fluent) { Self._autoSum(wb) },
         ])
     }
@@ -472,6 +476,20 @@ extension Ribbon {
         Chrome.group("Protect", fluent, [
             Chrome.big(FluentSystemIcons.lock, wb.protection() != nil ? "Unprotect Sheet" : "Protect Sheet", fluent) { wb.onCommand?(.protectSheetDialog) },
             Chrome.big(FluentSystemIcons.lock, wb.book.structureLocked ? "Unprotect Workbook" : "Protect Workbook", fluent) { wb.onCommand?(.protectWorkbookDialog) },
+        ])
+    }
+
+    /// Review > Comments, as Excel 365's: New Comment (a reply on a cell with a thread), Delete, Previous, Next, Show Comments.
+    private func _commentsGroup(_ wb: WorkbookController, _ fluent: FluentThemeData) -> Widget {
+        let has = wb.thread(at: wb.active) != nil
+        return Chrome.group("Comments", fluent, [
+            Chrome.big(FluentSystemIcons.comment, has ? "Reply" : "New Comment", fluent) { wb.onCommand?(.newComment) },
+            Chrome.rows([
+                Chrome.small(FluentSystemIcons.delete, "Delete", fluent, enabled: has) { wb.deleteThread(at: wb.active) },
+                Chrome.small(FluentSystemIcons.chevronUp, "Previous Comment", fluent) { wb.goToComment(-1) },
+                Chrome.small(FluentSystemIcons.chevronDown, "Next Comment", fluent) { wb.goToComment(1) },
+            ]),
+            Chrome.bigToggle(FluentSystemIcons.comment, "Show Comments", wb.commentsPaneShown, fluent) { wb.onCommand?(.showComments) },
         ])
     }
 

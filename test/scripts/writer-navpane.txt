@@ -1,0 +1,85 @@
+# Writer Navigation pane (W-ED-5, PR 3472): Cmd+F, search and step results, fold a heading, drag one, Pages tab.
+# Run on a blank document (no OFFICE_FILE), window 1440x932 (STARLING_WINDOW_H=932).
+# Points from NavigationPaneHarnessTests.testScriptPoints (NAV_MARKS=file writes them), at 1440x932:
+#   pane open: search box 115,264; tabs Headings 43,300, Pages 103,300, Results 156,300;
+#              rows Alpha 130,334, Beta 136,361, Gamma 130,388; Beta's fold arrow (on Alpha) 15,334.
+#   while searching (a "Result n of 3" row is added): Previous 202,300, Next 230,300; tabs 332; rows 366/393/420.
+# Every step is followed by a picture, so a miss shows at once.
+wait 1500
+click 700 400
+# Three headings with body text: Alpha (Heading 1), Beta (Heading 2), Gamma (Heading 1).
+type Alpha
+chord cmd,alt 1
+key enter
+type Body text about alpha and more.
+key enter
+type Beta
+chord cmd,alt 2
+key enter
+type Body text about beta and more.
+key enter
+type Gamma
+chord cmd,alt 1
+key enter
+type Body text about gamma and more.
+wait 300
+shot ${OUT}/nav-00-document.png
+# Cmd+F opens the pane with its search box focused: Headings tab lists Alpha, Beta (indented), Gamma.
+chord cmd f
+wait 400
+shot ${OUT}/nav-01-pane-open.png
+# Typing searches: three hits washed yellow in the page, "Result 1 of 3", the first hit selected.
+type body
+wait 400
+shot ${OUT}/nav-02-search-body.png
+# Enter steps to the next result (2 of 3), the down arrow to 3 of 3, the up arrow back to 2 of 3.
+key enter
+wait 300
+shot ${OUT}/nav-03-result-2.png
+click 230 300
+wait 300
+shot ${OUT}/nav-04-result-3.png
+click 202 300
+wait 300
+shot ${OUT}/nav-05-result-2-again.png
+# Results tab: each hit in its sentence, "Body" in bold, the current one selected.
+click 156 332
+wait 400
+shot ${OUT}/nav-06-results-tab.png
+# Pages tab while searching: only pages with hits (page 1).
+click 103 332
+wait 400
+shot ${OUT}/nav-07-pages-searching.png
+# Clear the search: the yellow goes, the result row goes, the list moves back up.
+click 115 264
+chord cmd a
+key backspace
+wait 400
+shot ${OUT}/nav-08-search-cleared.png
+click 43 300
+wait 400
+shot ${OUT}/nav-09-headings-tab.png
+# Fold Alpha: Beta leaves the list (the document is unchanged). Then unfold.
+click 15 334
+wait 300
+shot ${OUT}/nav-10-alpha-folded.png
+click 15 334
+wait 300
+shot ${OUT}/nav-11-alpha-unfolded.png
+# Click Gamma: the caret goes to Gamma, its row selected.
+click 130 388
+wait 300
+shot ${OUT}/nav-12-go-gamma.png
+# Drag Gamma onto Alpha: Gamma and its body move above Alpha (order Gamma, Alpha, Beta), in the list and the page.
+drag 130 388 130 330
+wait 400
+shot ${OUT}/nav-13-gamma-dragged-up.png
+# Undo puts it back (Alpha, Beta, Gamma).
+chord cmd z
+wait 400
+shot ${OUT}/nav-14-undo.png
+# Pages tab: one thumbnail, page 1 framed.
+click 103 300
+wait 400
+shot ${OUT}/nav-15-pages-tab.png
+quit

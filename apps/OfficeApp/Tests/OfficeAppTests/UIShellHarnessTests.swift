@@ -741,12 +741,12 @@ final class UIShellHarnessTests: XCTestCase {
         XCTAssertFalse(ui.has(id: "corrections-grid-panel"), "picking one closes the grid")
         deck.undo(); ui.pump()
         XCTAssertEqual(pic.pictureBrightness, 0, "one undo step")
-        // Picture Effects offers no bevel or 3-D rotation (a picture's scene3d/sp3d is not saved).
+        // Picture Effects offers bevel and 3-D rotation too (saved into the picture's scene3d/sp3d).
         XCTAssertTrue(ui.tap(text: "Picture Effects")); ui.pump()
         XCTAssertTrue(ui.texts().contains("No Effects"))
         XCTAssertTrue(ui.texts().contains("Glow"))
-        XCTAssertFalse(ui.texts().contains("Bevel"))
-        XCTAssertFalse(ui.texts().contains("3-D Rotation"))
+        XCTAssertTrue(ui.texts().contains("Bevel"))
+        XCTAssertTrue(ui.texts().contains("3-D Rotation"))
     }
 
     func testSlidesTableSizeMarginsAndUndo() throws {

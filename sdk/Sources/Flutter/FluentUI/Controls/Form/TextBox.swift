@@ -23,6 +23,9 @@ import Foundation
 public class FluentTextBox: StatefulWidget {
     /// Controls the text being edited.
     /// If nil, a private controller is created internally.
+    /// Offered the structural keys first (Enter, Tab, Backspace, Up, Down, with Shift's state): an outline's
+    /// line (a SmartArt's Text pane) adds, indents and joins lines with them. True when it took the key.
+    public let onKey: ((FluentTextBoxKey, _ shift: Bool) -> Bool)?
     public let controller: TextEditingController?
 
     /// A widget displayed when the text field is empty.
@@ -135,7 +138,8 @@ public class FluentTextBox: StatefulWidget {
         autofocus: Bool = false,
         onFocusChanged: ((Bool) -> Void)? = nil,
         tabGroup: String? = nil,
-        tabOrder: Int = 0
+        tabOrder: Int = 0,
+        onKey: ((FluentTextBoxKey, _ shift: Bool) -> Bool)? = nil
     ) {
         self.controller = controller
         self.placeholder = placeholder
@@ -159,6 +163,7 @@ public class FluentTextBox: StatefulWidget {
         self.onFocusChanged = onFocusChanged
         self.tabGroup = tabGroup
         self.tabOrder = tabOrder
+        self.onKey = onKey
         super.init(key: key)
     }
 
@@ -236,6 +241,7 @@ class _TextBoxState: State<StatefulWidget>, TextInputClient {
         stop.label = { [weak self] in self?.textBox.placeholderText }
         stop.onFocus = { [weak self] (on: Bool) in if on { self?._focusNode.requestFocus() } }
         stop.isCurrent = { [weak self] in self?._focusNode.hasFocus ?? false }
+        stop.keepsTab = { [weak self] in self?.textBox.onKey != nil }
         stop.box = { [weak self] in
             guard let self, self.mounted, let box = self.context?.findRenderObject() as? RenderBox,
                   box.attached, box.hasSize else { return nil }
@@ -389,6 +395,18 @@ class _TextBoxState: State<StatefulWidget>, TextInputClient {
         // the candidate, Escape cancels, arrows move inside the marked
         // text, Backspace shortens it.
         if _ime?.isComposing == true { return false }
+        if let onKey = textBox.onKey {
+            let key: FluentTextBoxKey?
+            switch keyData.logical {
+            case _Keysym.enter, _Keysym.kpEnter, _FlutterKey.enter, _FlutterKey.numpadEnter: key = .enter
+            case _Keysym.tab, _FlutterKey.tab, 0xFE20: key = .tab   // (0xFE20: X11's ISO_Left_Tab, Shift+Tab)
+            case _Keysym.backspace, _FlutterKey.backspace: key = .backspace
+            case 0xFF52, 0x1_0000_0304: key = .up
+            case 0xFF54, 0x1_0000_0301: key = .down
+            default: key = nil
+            }
+            if let key, onKey(key, _shiftDown) { return true }
+        }
 
         // A chord with the platform's command key (⌘, Ctrl elsewhere) is a
         // command, never text: Select All here; anything else is offered to
@@ -956,3 +974,6 @@ public class TextBoxThemeData {
         )
     }
 }
+
+/// The keys a text box offers its `onKey` before editing with them.
+public enum FluentTextBoxKey { case enter, tab, backspace, up, down }

@@ -42,6 +42,10 @@ extension ShapeKind {
     /// the shape — selected, its data grid open — stays the same object).
     func sameObject(_ other: ShapeKind) -> Bool {
         if case .chart = self, case .chart = other { return true }
+        // (A SmartArt edited is the same object with other content.)
+        if case .opaque(let a) = self, case .opaque(let b) = other, a.diagram != nil, b.diagram != nil {
+            return a.xml == b.xml && a.sourcePart == b.sourcePart
+        }
         return self == other
     }
 }
@@ -172,6 +176,10 @@ struct KeptPicture: Equatable {
     /// The picture file Compress Pictures put in place of the one read: the kept element is written with its blip pointed
     /// at the new file (and its crop patched), everything else as read.
     var compressedImageId: String? = nil
+    /// Its bevel set since it was read (Picture Effects > Bevel): the shape's bevel is written in place of the old
+    /// `a:bevelT`, the rest of its 3-D settings kept. (A 3-D Rotation chosen since is the shape's `camera`.) A flag, not
+    /// the bevel as read, so a shape's state stays small (DeepGroupTests.testShapeStateStaysSmall).
+    var bevelEdited = false
 }
 
 /// A picture's border (`a:ln`) and effects (`a:effectLst`) as the deck models them.
@@ -347,6 +355,8 @@ struct OpaqueObject: Equatable {
     var clipsRendering = false
     /// The drawing is an AlternateContent branch's shapes (an equation's text box): ordinary shapes, whose autofit the file already states.
     var fromAlternate = false
+    /// A SmartArt's content, for editing: its data, and where its nodes are drawn.
+    var diagram: SmartArtDoc? = nil
 }
 
 /// An arrowhead (`a:headEnd`/`a:tailEnd`): its kind ("triangle",
@@ -861,6 +871,11 @@ final class SlideShape {
     /// layout's placeholder; kept so a save binds it to the same one.
     var phType: String? = nil
     var phIdx: String? = nil
+    /// A placeholder whose runs take their look from its layout and master: the bold and italic they give it
+    /// (its size is the text theme's). Saved without its own size, bold, italic, colour or font unless a run
+    /// sets one, as PowerPoint writes it, so a later master or theme change still reaches it. Nil: every run
+    /// spelled out (a shape read from a file keeps its own XML instead).
+    var inherits: InheritedText? = nil
     /// A picture's crop: the fraction of the image cut from each edge.
     var crop: EdgeInsets? = nil
     /// A picture's mirroring and its crop to a shape (`prstGeom` other than
@@ -961,7 +976,12 @@ final class SlideShape {
     var hoverLinkTip: String? = nil
     /// The sounds and highlight of the click and mouse-over actions (Action Settings), nil when there are none.
     var linkExtras: LinkExtras? = nil
-    var keptPicture: KeptPicture? = nil
+    /// Held in an array so a shape's state stays small (DeepGroupTests.testShapeStateStaysSmall).
+    var keptPicture: KeptPicture? {
+        get { _keptPicture.first }
+        set { _keptPicture = newValue.map { [$0] } ?? [] }
+    }
+    var _keptPicture: [KeptPicture] = []
     /// Shrink the text to fit the shape (PowerPoint's `normAutofit`), and
     /// the scale it is drawn at now (its sizes stay as typed).
     var autofit = false

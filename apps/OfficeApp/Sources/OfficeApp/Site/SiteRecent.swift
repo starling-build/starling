@@ -21,7 +21,7 @@ struct SiteRecent {
     let directory: String
     init(directory: String? = nil) {
         self.directory = directory
-            ?? ProcessInfo.processInfo.environment["OFFICE_RECOVERY_DIR"].flatMap { $0.isEmpty ? nil : $0 }
+            ?? officeStateDirectory()
             ?? homeDirectory() + "/.config/starling"
     }
 

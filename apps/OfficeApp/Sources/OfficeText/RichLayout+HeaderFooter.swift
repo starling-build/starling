@@ -3116,6 +3116,14 @@ extension RichLayout {
             _flushFloats(canvas, document)
         }
         _paintFlow(canvas, visible: visible, document: document, shading: true)
+        if !highlightHits.isEmpty {
+            let wash = Paint()
+            wash.color = Color(0x80FFE45C)
+            wash.style = .fill
+            for hit in highlightHits {
+                for r in canvasSelectionRects(hit, document) where r.bottom >= visible.top && r.top <= visible.bottom { canvas.drawRect(r, wash) }
+            }
+        }
         if let selection, !selection.isCollapsed {
             let paint = Paint()
             paint.color = theme.selectionColor

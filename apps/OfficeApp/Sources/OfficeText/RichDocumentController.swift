@@ -80,7 +80,7 @@ public struct PropertyParts: Equatable, Sendable {
         types = doc.keptPartTypes.filter { $0.key.hasPrefix("docProps/") }
         rels = doc.keptRootRels.filter { $0.target.hasPrefix("docProps/") }
     }
-    func put(into doc: inout RichDocument) {
+    public func put(into doc: inout RichDocument) {
         for k in doc.keptParts.keys where k.hasPrefix("docProps/") { doc.keptParts[k] = nil }
         for k in doc.keptPartTypes.keys where k.hasPrefix("docProps/") { doc.keptPartTypes[k] = nil }
         doc.keptRootRels.removeAll { $0.target.hasPrefix("docProps/") }
@@ -391,8 +391,16 @@ public final class RichDocumentController: ChangeNotifier {
     /// Track Changes (Ctrl+Shift+E): the editor's own edits are recorded from now on, and the save writes
     /// `w:trackRevisions` in the settings. Word keeps the switch off the undo stack; so does this.
     public func setTrackRevisions(_ on: Bool) {
-        guard document.trackRevisions != on else { return }
+        guard document.trackRevisions != on, on || document.protectionKind != "trackedChanges" else { return }
         document.trackRevisions = on
+        notifyListeners()
+    }
+
+    /// Restrict Editing's Start Enforcing (`element` Word's `w:documentProtection`) or Stop Protection (nil). Outside undo,
+    /// as in Word. Tracked-changes protection turns Track Changes on and keeps it on.
+    public func setDocumentProtection(_ element: String?) {
+        document.documentProtection = element
+        if document.protectionKind == "trackedChanges" { document.trackRevisions = true }
         notifyListeners()
     }
 
@@ -521,6 +529,10 @@ public final class RichDocumentController: ChangeNotifier {
     /// the last save to know whether the document is dirty.
     public private(set) var revision = 0
 
+    /// The Navigation pane's search (W-ED-5): while set, every match is washed yellow in the document, as Word does.
+    public var highlightPattern: TextPattern? { didSet { _highlightCache = nil; notifyListeners() } }
+    var _highlightCache: (revision: Int, hits: [RichSelection])?
+
     /// The last paste, while nothing else has changed the document since: what the Paste Options button
     /// offers to redo another way (see RichDocumentController+PasteOptions.swift).
     var _lastPaste: PasteRecord?
@@ -616,6 +628,16 @@ public final class RichDocumentController: ChangeNotifier {
     public func edit(kind: UndoKindHint = .other, _ body: () -> Void) {
         guard !readOnly else { return }
         let outer = _inEdit
+        // Restrict Editing (W-RV-3): a form protected for filling in takes edits only inside its fields and controls;
+        // "comments" only comments; "readOnly" nothing. ("trackedChanges" edits, tracked, and cannot accept or reject.)
+        if !outer, let kind = document.protectionKind {
+            switch kind {
+            case "forms": if !_fillingForm, !_selectionInForm() { return }
+            case "comments": if !_commenting { return }
+            case "trackedChanges": break
+            default: return
+            }
+        }
         let undoKind: UndoKind
         switch kind {
         case .typing: undoKind = .typing
@@ -707,6 +729,112 @@ public final class RichDocumentController: ChangeNotifier {
             }
         }
         return false
+    }
+
+    // MARK: Restrict Editing: filling in forms
+
+    /// Set while a form element is filled by its own control (a check box ticked, a list entry or a date picked):
+    /// allowed under forms protection wherever the selection is.
+    var _fillingForm = false
+    /// Set while a comment is added, replied to, edited or deleted: the one edit "comments" protection allows.
+    var _commenting = false
+
+    /// Whether the selection lies in what a form protected for filling in lets the user edit: a content control's
+    /// contents (inline, or the paragraphs of a block control) or a legacy text form field's result (FORMTEXT).
+    func _selectionInForm() -> Bool {
+        guard !document.paragraphs.isEmpty else { return false }
+        let a = document.clamped(selection.start), b = document.clamped(selection.end)
+        // Block-level controls.
+        var open: [Int: Int] = [:]
+        for i in 0 ..< document.paragraphs.count {
+            let p = document.paragraphs[i]
+            for c in p.blockControlsBefore where c.isStart { open[c.id] = i }
+            for c in p.blockControlsAfter where !c.isStart {
+                if let first = open.removeValue(forKey: c.id), first <= a.paragraph, b.paragraph <= i { return true }
+            }
+            if i > b.paragraph && open.isEmpty { break }
+        }
+        guard a.paragraph == b.paragraph else { return false }
+        let p = document.paragraphs[a.paragraph]
+        // Controls over runs: the caret strictly inside (or at the end, where typing stays in the control), a
+        // selection within.
+        for m in p.controlMarkers where m.isStart {
+            guard let end = p.controlMarkers.first(where: { $0.id == m.id && !$0.isStart }) else { continue }
+            if selection.isCollapsed ? (m.offset < a.offset && a.offset <= end.offset) : (m.offset <= a.offset && b.offset <= end.offset) {
+                return true
+            }
+        }
+        // A legacy text field's result: the caret after one of its letters, a selection of its letters only.
+        func form(_ o: Int) -> CharStyle? {
+            guard o >= 1, o <= p.length else { return nil }
+            let s = p.style(at: o)
+            return s.formField?.containsSubstring("<w:textInput") == true ? s : nil
+        }
+        if selection.isCollapsed { return form(a.offset) != nil || form(a.offset + 1) != nil }
+        guard let first = form(a.offset + 1) else { return false }
+        return (a.offset + 1 ... b.offset).allSatisfy { form($0).map { $0.fieldResult == first.fieldResult && $0.formField == first.formField } == true }
+    }
+
+    /// The places a form protected for filling in takes input, in document order: each legacy text field's result and
+    /// each content control over runs (its contents).
+    func _formFields() -> [(paragraph: Int, range: Range<Int>)] {
+        var out: [(paragraph: Int, range: Range<Int>)] = []
+        for (i, p) in document.paragraphs.enumerated() {
+            var here: [Range<Int>] = []
+            for m in p.controlMarkers where m.isStart {
+                if let e = p.controlMarkers.first(where: { $0.id == m.id && !$0.isStart }) { here.append(m.offset ..< max(m.offset, e.offset)) }
+            }
+            var o = 0, open: (start: Int, style: CharStyle)?
+            for r in p.runs {
+                let isText = r.length > 0 && r.style.formField?.containsSubstring("<w:textInput") == true
+                if let f = open, !(isText && r.style.formField == f.style.formField && r.style.fieldResult == f.style.fieldResult) {
+                    here.append(f.start ..< o); open = nil
+                }
+                if isText && open == nil { open = (o, r.style) }
+                o += r.length
+            }
+            if let f = open { here.append(f.start ..< o) }
+            // Every form field is a stop: legacy check boxes (their glyph) and legacy drop-downs (the entry shown).
+            here += p.formCheckBoxes.map { $0.offset ..< $0.offset + 1 }
+            here += p.dropDowns.filter { $0.control == nil }.map(\.range)
+            out += here.sorted { $0.lowerBound < $1.lowerBound }.map { (i, $0) }
+        }
+        return out
+    }
+
+    /// In a form protected for filling in, the legacy text field still showing its blank (en spaces, Word's default) that
+    /// `a ..< b` lies in or at: typing there replaces the whole blank, as in Word.
+    func _blankFormField(_ index: Int, _ a: Int, _ b: Int) -> Range<Int>? {
+        guard document.formsProtected, index < document.paragraphs.count else { return nil }
+        let p = document.paragraphs[index], units = Array(p.text.utf16)
+        return _formFields().first { f in
+            f.paragraph == index && !f.range.isEmpty && f.range.lowerBound <= a && b <= f.range.upperBound
+                && p.style(at: f.range.lowerBound + 1).formField?.containsSubstring("<w:textInput") == true
+                && units[f.range].allSatisfy { $0 == 0x2002 }
+        }?.range
+    }
+
+    /// Tab (or ⇧Tab) in a form protected for filling in: select all of the next (previous) field, round the end of the
+    /// document, as Word does.
+    public func selectAdjacentFormField(forward: Bool) {
+        let fields = _formFields()
+        guard !fields.isEmpty else { return }
+        let at = document.clamped(selection.start)
+        func before(_ f: (paragraph: Int, range: Range<Int>)) -> Bool {
+            f.paragraph < at.paragraph || (f.paragraph == at.paragraph && f.range.lowerBound < at.offset)
+        }
+        func inside(_ f: (paragraph: Int, range: Range<Int>)) -> Bool {
+            f.paragraph == at.paragraph && f.range.lowerBound <= at.offset && at.offset <= f.range.upperBound
+        }
+        let f: (paragraph: Int, range: Range<Int>)
+        if forward {
+            f = fields.first { !before($0) && !inside($0) } ?? fields[0]
+        } else {
+            f = fields.last { before($0) && !inside($0) } ?? fields[fields.count - 1]
+        }
+        selection = RichSelection(anchor: RichPosition(paragraph: f.paragraph, offset: f.range.lowerBound),
+                                  focus: RichPosition(paragraph: f.paragraph, offset: f.range.upperBound))
+        typingStyle = nil
     }
 
     // MARK: Placeholder text in content controls
@@ -802,11 +930,39 @@ public final class RichDocumentController: ChangeNotifier {
         return true
     }
 
+    /// The control over runs whose whole (non-empty) contents are `lo ..< hi` of paragraph `index`, if any: what is
+    /// typed over such a selection fills the control, as in Word.
+    func _wholeControl(in index: Int, _ lo: Int, _ hi: Int) -> Int? {
+        guard lo < hi, index < document.paragraphs.count else { return nil }
+        let p = document.paragraphs[index]
+        return p.controlMarkers.first { m in
+            m.isStart && m.offset == lo && p.controlMarkers.contains { !$0.isStart && $0.id == m.id && $0.offset == hi }
+        }?.id
+    }
+
+    /// After control `id`'s contents were replaced by `n` units at `at`: the control holds them, and typing at its end
+    /// goes on inside it.
+    func _refillControl(_ id: Int, in index: Int, at: Int, count n: Int) {
+        guard index < document.paragraphs.count else { return }
+        var p = document.paragraphs[index]
+        guard let si = p.controlMarkers.firstIndex(where: { $0.id == id && $0.isStart }),
+              let ei = p.controlMarkers.firstIndex(where: { $0.id == id && !$0.isStart }) else { return }
+        p.controlMarkers[si].offset = at
+        p.controlMarkers[ei].offset = at + n
+        if p != document.paragraphs[index] { perform(.restoreParagraphs(index, count: 1, [p])) }
+        _typingInControl = (index, id)
+    }
+
     /// Text typed at the end of the control the user typed over the placeholder of stays in it, as in Word (the caret is
     /// in the control); elsewhere a control's end keeps typed text out.
     private func _keepTypingInControl(at pos: RichPosition, count n: Int) {
-        guard let (i, id) = _typingInControl, i == pos.paragraph, i < document.paragraphs.count else { return }
+        guard pos.paragraph < document.paragraphs.count else { return }
+        let i = pos.paragraph
         var p = document.paragraphs[i]
+        // (In a form protected for filling in, the caret at a control's end is in it: typing there stays in it.)
+        guard let id = _typingInControl.flatMap({ $0.0 == i ? $0.1 : nil })
+                ?? (document.formsProtected ? p.controlMarkers.first(where: { m in !m.isStart && m.offset == pos.offset
+                    && p.controlMarkers.contains { $0.id == m.id && $0.isStart && $0.offset < pos.offset } })?.id : nil) else { return }
         guard let si = p.controlMarkers.firstIndex(where: { $0.id == id && $0.isStart }),
               let ei = p.controlMarkers.firstIndex(where: { $0.id == id && !$0.isStart }),
               p.controlMarkers[si].offset < pos.offset, p.controlMarkers[ei].offset == pos.offset else { return }
@@ -976,9 +1132,25 @@ public final class RichDocumentController: ChangeNotifier {
     public func insertText(_ string: String) {
         guard !_selectionLocked() else { return }
         guard !string.isEmpty else { return }
+        if string == " ", toggleSelectedFormBox() { return }
         let hint: UndoKindHint = string.contains(Character("\n")) ? .other : .typing
         edit(kind: hint) {
             if _typeOverPlaceholder(string) { return }
+            if selection.start.paragraph == selection.end.paragraph,
+               let blank = _blankFormField(selection.start.paragraph, selection.start.offset, selection.end.offset) {
+                let i = selection.start.paragraph
+                selection = RichSelection(anchor: RichPosition(paragraph: i, offset: blank.lowerBound), focus: RichPosition(paragraph: i, offset: blank.upperBound))
+            }
+            // (In a protected form, what is typed at or over a text field's start goes into the field.)
+            let fieldStart: CharStyle? = {
+                guard typingStyle == nil, document.formsProtected else { return nil }
+                let s = document.clamped(selection.start), p = document.paragraphs[s.paragraph]
+                guard s.offset < p.length else { return nil }
+                let f = p.style(at: s.offset + 1)
+                return f.formField?.containsSubstring("<w:textInput") == true ? f : nil
+            }()
+            let refill = selection.start.paragraph == selection.end.paragraph
+                ? _wholeControl(in: selection.start.paragraph, selection.start.offset, selection.end.offset) : nil
             if hasSelection { _deleteSelectionOps() }
             if document.paragraphs[selection.focus.paragraph].isImage {
                 // Typing on a picture starts a paragraph below it.
@@ -995,10 +1167,11 @@ public final class RichDocumentController: ChangeNotifier {
                 let text = String(piece)
                 if !text.isEmpty {
                     let pos = selection.focus
-                    let runs = style.map { [Run(length: text.utf16.count, style: _typed(_leavingField($0, at: pos)))] }
-                    let inherited = _typed(_leavingField(document.paragraphs[pos.paragraph].style(at: pos.offset), at: pos))
+                    let runs = style.map { [Run(length: text.utf16.count, style: _directed(_typed(_leavingField($0, at: pos)), text))] }
+                    let inherited = _directed(_typed(fieldStart ?? _leavingField(document.paragraphs[pos.paragraph].style(at: pos.offset), at: pos)), text)
                     perform(.insertText(pos, text, runs ?? [Run(length: text.utf16.count, style: inherited)]))
-                    _keepTypingInControl(at: pos, count: text.utf16.count)
+                    if i == 0, let refill { _refillControl(refill, in: pos.paragraph, at: pos.offset, count: text.utf16.count) }
+                    else { _keepTypingInControl(at: pos, count: text.utf16.count) }
                     _setCaret(RichPosition(paragraph: pos.paragraph, offset: pos.offset + text.utf16.count))
                 }
             }
@@ -1046,6 +1219,8 @@ public final class RichDocumentController: ChangeNotifier {
     func _leavingField(_ style: CharStyle, at pos: RichPosition) -> CharStyle {
         // (Text typed beside a legacy check box is never part of it: the box is its glyph alone.)
         if style.formBox { var out = style; out.formBox = false; out.formField = nil; return _leavingField(out, at: pos) }
+        // (A legacy text form field's result takes what is typed at its end: it is where the user fills it in.)
+        if style.formField?.containsSubstring("<w:textInput") == true { return style }
         guard style.fieldResult != 0 || style.preservedField != nil else { return style }
         let p = document.paragraphs[pos.paragraph]
         if pos.offset < p.text.utf16.count, p.style(at: pos.offset + 1).fieldResult == style.fieldResult { return style }
@@ -1262,46 +1437,46 @@ public final class RichDocumentController: ChangeNotifier {
 
     public func deleteBackward() {
         guard !_selectionLocked() else { return }
-        edit(kind: hasSelection ? .other : .deleting) {
+        edit(kind: hasSelection ? .other : .deleting) { _keepingFormBlank {
             if hasSelection {
                 _deleteSelectionOps()
                 return
             }
             _backspaceOps(word: false)
-        }
+        } }
     }
 
     public func deleteForward() {
         guard !_selectionLocked() else { return }
-        edit {
+        edit { _keepingFormBlank {
             if hasSelection {
                 _deleteSelectionOps()
                 return
             }
             _deleteForwardOps(word: false)
-        }
+        } }
     }
 
     public func deleteWordBackward() {
         guard !_selectionLocked() else { return }
-        edit {
+        edit { _keepingFormBlank {
             if hasSelection {
                 _deleteSelectionOps()
                 return
             }
             _backspaceOps(word: true)
-        }
+        } }
     }
 
     public func deleteWordForward() {
         guard !_selectionLocked() else { return }
-        edit {
+        edit { _keepingFormBlank {
             if hasSelection {
                 _deleteSelectionOps()
                 return
             }
             _deleteForwardOps(word: true)
-        }
+        } }
     }
 
     /// The picture the selection is on: a collapsed caret on an image
@@ -1488,6 +1663,7 @@ public final class RichDocumentController: ChangeNotifier {
     /// Insert a picture as a paragraph of its own at the caret; the text
     /// after the caret continues below it.
     public func insertImage(_ image: ImageAttachment) {
+        let image = _onTopOfTheStack(image)
         edit {
             if hasSelection { _deleteSelectionOps() }
             let pos = selection.focus
@@ -1596,7 +1772,26 @@ public final class RichDocumentController: ChangeNotifier {
     public func deleteSelection() {
         guard !_selectionLocked() else { return }
         guard hasSelection else { return }
-        edit { _deleteSelectionOps() }
+        edit { _keepingFormBlank { _deleteSelectionOps() } }
+    }
+
+    /// Run a deletion; under forms protection, a legacy text field it empties gets Word's blank back (five en spaces in
+    /// the field's style), the caret before it, so the field stays and typing fills it again.
+    func _keepingFormBlank(_ body: () -> Void) {
+        let at = document.clamped(selection.start), p = document.paragraphs[at.paragraph]
+        func form(_ o: Int) -> CharStyle? {
+            guard o >= 1, o <= p.length else { return nil }
+            let s = p.style(at: o)
+            return s.formField?.containsSubstring("<w:textInput") == true ? s : nil
+        }
+        guard document.formsProtected, let f = form(at.offset + 1) ?? form(at.offset) else { body(); return }
+        body()
+        let here = document.clamped(selection.start)
+        let q = document.paragraphs[here.paragraph]
+        guard !q.runs.contains(where: { $0.length > 0 && $0.style.formField == f.formField && $0.style.fieldResult == f.fieldResult })
+        else { return }
+        perform(.insertText(here, String(repeating: "\u{2002}", count: 5), [Run(length: 5, style: f)]))
+        _setCaret(here)
     }
 
     /// Delete `range` of a paragraph. With track changes on, the text stays, marked deleted by the reviewer,
@@ -1972,6 +2167,7 @@ public final class RichDocumentController: ChangeNotifier {
     /// update becomes after the diff against the paragraph.
     public func replaceText(in index: Int, _ range: Range<Int>, with text: String) {
         guard index < document.paragraphs.count else { return }
+        if text == " ", range.isEmpty || range == selection.start.offset ..< selection.end.offset, toggleSelectedFormBox() { return }
         let para = document.paragraphs[index]
         let lo = max(0, min(range.lowerBound, para.length)), hi = max(lo, min(range.upperBound, para.length))
         edit(kind: .typing) {
@@ -1986,12 +2182,16 @@ public final class RichDocumentController: ChangeNotifier {
             // Replacing text takes the style of what it replaces — an IME's
             // commit keeps the style its marked text was typed in — and an
             // insertion the style before it, as typing does.
+            var lo = lo, hi = hi
+            if let blank = _blankFormField(index, lo, hi) { lo = blank.lowerBound; hi = blank.upperBound }
             let style = _typed(typingStyle ?? para.style(at: hi > lo ? lo + 1 : lo))
+            let refill = _wholeControl(in: index, lo, hi)
             let at = hi > lo ? lo + _deleteRange(in: index, lo ..< hi) : lo
             if !text.isEmpty {
                 perform(.insertText(RichPosition(paragraph: index, offset: at), text,
                                     [Run(length: text.utf16.count, style: style)]))
-                _keepTypingInControl(at: RichPosition(paragraph: index, offset: at), count: text.utf16.count)
+                if let refill { _refillControl(refill, in: index, at: at, count: text.utf16.count) }
+                else { _keepTypingInControl(at: RichPosition(paragraph: index, offset: at), count: text.utf16.count) }
             }
             _setCaret(RichPosition(paragraph: index, offset: at + text.utf16.count))
         }
@@ -2003,7 +2203,27 @@ public final class RichDocumentController: ChangeNotifier {
         guard index >= 0, index < document.paragraphs.count,
               let box = document.paragraphs[index].checkBoxes.first(where: { $0.id == id }),
               let after = document.paragraphs[index].settingCheckBox(id, to: !box.checked) else { return false }
+        let wasFilling = _fillingForm
+        _fillingForm = true
+        defer { _fillingForm = wasFilling }
         edit { perform(.restoreParagraphs(index, count: 1, [after])) }
+        return true
+    }
+
+    /// Space on a check box Tab reached (under forms protection): the selection is the box, legacy or control; flip it.
+    /// The box stays selected. Returns whether there was one.
+    @discardableResult
+    public func toggleSelectedFormBox() -> Bool {
+        guard document.formsProtected, selection.start.paragraph == selection.end.paragraph,
+              selection.start.paragraph < document.paragraphs.count else { return false }
+        let i = selection.start.paragraph, r = selection.start.offset ..< selection.end.offset
+        let p = document.paragraphs[i]
+        if let box = p.formCheckBoxes.first(where: { r == $0.offset ..< $0.offset + 1 }) {
+            toggleFormCheckBox(in: i, at: box.offset)
+        } else if let box = p.checkBoxes.first(where: { $0.range == r }) {
+            toggleCheckBox(in: i, control: box.id)
+        } else { return false }
+        selection = RichSelection(anchor: RichPosition(paragraph: i, offset: r.lowerBound), focus: RichPosition(paragraph: i, offset: r.upperBound))
         return true
     }
 
@@ -2013,6 +2233,9 @@ public final class RichDocumentController: ChangeNotifier {
         guard index >= 0, index < document.paragraphs.count,
               let box = document.paragraphs[index].formCheckBoxes.first(where: { $0.offset == offset }),
               let after = document.paragraphs[index].settingFormCheckBox(at: offset, to: !box.checked) else { return false }
+        let wasFilling = _fillingForm
+        _fillingForm = true
+        defer { _fillingForm = wasFilling }
         edit { perform(.restoreParagraphs(index, count: 1, [after])) }
         return true
     }
@@ -2024,6 +2247,9 @@ public final class RichDocumentController: ChangeNotifier {
         guard index >= 0, index < document.paragraphs.count,
               let after = document.paragraphs[index].choosingDropDownEntry(at: start, entry),
               let d = after.dropDowns.first(where: { $0.range.lowerBound == start }) else { return false }
+        let wasFilling = _fillingForm
+        _fillingForm = true
+        defer { _fillingForm = wasFilling }
         edit {
             perform(.restoreParagraphs(index, count: 1, [after]))
             _setCaret(RichPosition(paragraph: index, offset: d.range.upperBound))
@@ -2038,6 +2264,9 @@ public final class RichDocumentController: ChangeNotifier {
         guard index >= 0, index < document.paragraphs.count,
               let after = document.paragraphs[index].choosingDate(at: start, text: text, fullDate: fullDate),
               let d = after.dropDowns.first(where: { $0.range.lowerBound == start }) else { return false }
+        let wasFilling = _fillingForm
+        _fillingForm = true
+        defer { _fillingForm = wasFilling }
         edit {
             perform(.restoreParagraphs(index, count: 1, [after]))
             _setCaret(RichPosition(paragraph: index, offset: d.range.upperBound))

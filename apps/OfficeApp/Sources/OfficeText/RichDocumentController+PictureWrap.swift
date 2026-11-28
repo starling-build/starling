@@ -395,6 +395,29 @@ extension RichDocumentController {
         return true
     }
 
+    /// Put `image` (an equation, or any object that stands in the text) at the caret as a character of its line, one undo
+    /// step, replacing the selection, and select it. False when the caret is in a picture's own paragraph, nothing may be
+    /// typed there, or changes are tracked. `alignment`, when given, becomes the paragraph's in the same step (a display
+    /// equation stands centred).
+    @discardableResult
+    public func insertInlineObject(_ image: ImageAttachment, alignment: ParagraphAlignment? = nil) -> Bool {
+        guard !_selectionLocked(), _insertionMark() == nil, !document.paragraphs[selection.focus.paragraph].isImage else { return false }
+        edit {
+            if hasSelection { _deleteSelectionOps() }
+            let at = document.clamped(selection.focus)
+            var target = document.paragraphs[at.paragraph]
+            var char = target.style(at: at.offset)
+            char.inlineImage = image.id
+            char.note = nil; char.link = nil; char.revision = nil
+            target.insert(RichParagraph.inlineImageCharacter, at: at.offset, runs: [Run(length: 1, style: char)])
+            target.inlineImages[image.id] = image
+            if let alignment { target.style.alignment = alignment }
+            perform(.restoreParagraphs(at.paragraph, count: 1, [target]))
+            selection = RichSelection(anchor: at, focus: RichPosition(paragraph: at.paragraph, offset: at.offset + 1))
+        }
+        return true
+    }
+
     /// A shape's preset outline (`prst`), which it wraps round; nil for a picture.
     static func _preset(_ xml: String) -> String? {
         guard xml.containsSubstring("<wps:wsp"), let g = xml.rangeOfSubstring("prstGeom prst=\""),
@@ -581,6 +604,22 @@ extension RichDocumentController {
     @discardableResult
     public func restackPicture(at index: Int, inline id: String? = nil, toPlace place: Int) -> Bool {
         _restack(index, id) { _, count in min(max(place, 0), count - 1) }
+    }
+
+    /// A new floating object goes over every one already in the document, as Word stacks a shape it inserts: its
+    /// `relativeHeight` becomes 1024 over the highest (all new shapes are written with the same height, so they tied).
+    func _onTopOfTheStack(_ image: ImageAttachment) -> ImageAttachment {
+        guard image.float != nil, let xml = image.sourceXML, let mine = String._relativeHeight(xml) else { return image }
+        var top: Int64? = nil
+        for p in document.paragraphs {
+            for o in [p.image].compactMap({ $0 }) + Array(p.inlineImages.values) where o.float != nil {
+                if let h = o.sourceXML.flatMap(String._relativeHeight) { top = max(top ?? h, h) }
+            }
+        }
+        guard let top, top >= mine, let patched = String._withRelativeHeight(xml, top + 1024) else { return image }
+        var new = image
+        new.sourceXML = patched
+        return new
     }
 
     private func _stackLayer(_ index: Int, _ id: String?) -> (order: [(index: Int, id: String?, height: Int64)], top: Int64)? {

@@ -26,6 +26,7 @@ extension Ribbon {
         case .pictureFormat: return _slidePictureFormat(deck, fluent)
         case .shapeFormat: return _slideShapeFormat(deck, fluent)
         case .chartDesign: return _chartDesign(deck, fluent)
+        case .smartArtDesign: return _smartArtDesign(deck, fluent)
         case .slideMaster: return _slideMasterTab(deck, fluent)
         case .tableDesign: return _slideTableDesign(deck, fluent)
         case .animations: return _animationsTab(deck, fluent)
@@ -693,6 +694,39 @@ extension Ribbon {
     }
 
     /// The selected chart's tab: its kind, its data, the parts it shows.
+    /// The SmartArt Design tab: the graphic's shapes added, moved and levelled, acting on the node the user is on (the
+    /// last top-level one when the whole graphic is selected), and its Text pane.
+    private func _smartArtDesign(_ deck: DeckController, _ fluent: FluentThemeData) -> [Widget] {
+        guard deck.selectedSmartArt != nil else { return [] }
+        let ink = fluent.resources.textFillColorPrimary
+        func add(_ name: String, _ place: DeckController.SmartArtAdd) -> MenuFlyoutItemBase {
+            MenuFlyoutItem(text: Text(name), leading: Icon(FluentSystemIcons.add, size: Chrome.iconSize, color: ink),
+                           onPressed: { deck.smartArtAddShape(place) })
+        }
+        func move(_ icon: IconData, _ name: String, _ m: DeckController.SmartArtMove) -> Widget {
+            Chrome.small(icon, name, fluent, enabled: deck.smartArtCanMove(m)) { deck.smartArtMove(m) }
+        }
+        return [
+            Chrome.group("Create Graphic", fluent, [
+                Chrome.rows([
+                    Chrome.menuButton(FluentSystemIcons.add, "Add Shape", "Add a shape to the graphic", fluent, items: [
+                        add("Add Shape After", .after), add("Add Shape Before", .before),
+                        add("Add Shape Above", .above), add("Add Shape Below", .below),
+                    ]),
+                    Chrome.small(FluentSystemIcons.bulletList, "Text Pane", fluent) { [session] in session.onSmartArtTextPane?() },
+                ]),
+                Chrome.rows([
+                    move(FluentSystemIcons.indentDecrease, "Promote", .promote),
+                    move(FluentSystemIcons.indentIncrease, "Demote", .demote),
+                ]),
+                Chrome.rows([
+                    move(FluentSystemIcons.chevronUp, "Move Up", .up),
+                    move(FluentSystemIcons.chevronDown, "Move Down", .down),
+                ]),
+            ]),
+        ]
+    }
+
     private func _chartDesign(_ deck: DeckController, _ fluent: FluentThemeData) -> [Widget] {
         guard let shape = deck.selectedChart, let chart = shape.chart else { return [] }
         return chartDesignGroups(chart, fluent, theme: deck.theme, set: { deck.setChart(shape, $0) },
@@ -702,11 +736,11 @@ extension Ribbon {
     /// The Chart Design tab of `chart` (Slides' and Word's): its kind, its data, the parts it shows. `set` makes a
     /// changed chart the selected one's; Edit Data opens the host's data pane (`onChartData`).
     func chartDesignGroups(_ chart: Chart, _ fluent: FluentThemeData, theme: DeckTheme, set apply: @escaping (Chart) -> Void,
-                           altText: @escaping () -> Void, delete: @escaping () -> Void) -> [Widget] {
+                           altText: @escaping () -> Void, delete: @escaping () -> Void,
+                           styles: [(name: String, current: Bool, apply: () -> Void)] = []) -> [Widget] {
         func set(_ edit: @escaping (inout Chart) -> Void) -> () -> Void {
             { var c = chart; edit(&c); apply(c) }
         }
-        let axes = chart.type.hasAxes
         let stackable = [.column, .bar, .line, .area].contains(chart.type)
         let groupings: [(String, Bool, Bool)] = [("Clustered", false, false), ("Stacked", true, false), ("100% Stacked", true, true)]
         let layouts = ChartQuickLayout.layouts(for: chart)
@@ -721,6 +755,12 @@ extension Ribbon {
                     menu: _chartTypeItems(fluent, current: chart.type) { type in apply(chart.converted(to: type)) }),
             ]),
             Chrome.group("Data", fluent, [
+                Chrome.rows([
+                    Chrome.small(FluentSystemIcons.sort, "Switch Row/Column", fluent, enabled: ChartElements.canSwitch(chart)) {
+                        apply(ChartElements.switched(chart))
+                    },
+                    Chrome.small(FluentSystemIcons.table, "Select Data", fluent) { [session] in session.onChartData?(true) },
+                ]),
                 Chrome.big(FluentSystemIcons.tableEdit, "Edit Data", fluent) { [session] in session.onChartData?(true) },
             ]),
         ] + (layouts.isEmpty ? [] : [
@@ -737,23 +777,20 @@ extension Ribbon {
             Chrome.group("Chart Styles", fluent, [Chrome.rows([
                 Chrome.menuButton(FluentSystemIcons.paintBrush, "Change Colors", "Colour the series from the theme", fluent,
                                   items: _paletteItems(chart, fluent, theme: theme, apply: apply)),
-            ])]),
+            ] + (styles.isEmpty ? [] : [
+                // (Word: the chart's styles, as Word writes each into the chart; WordChartStyles)
+                Chrome.menuButton(FluentSystemIcons.chartColumn, "Chart Styles", "Format the whole chart in one step", fluent,
+                                  items: styles.map { s in
+                                      MenuFlyoutItem(text: Text(s.name),
+                                                     leading: Icon(s.current ? FluentSystemIcons.check : FluentSystemIcons.chartColumn,
+                                                                   size: Chrome.iconSize, color: fluent.resources.textFillColorPrimary),
+                                                     onPressed: s.apply)
+                                  }),
+            ] as [Widget]))]),
             Chrome.group("Chart Elements", fluent, [
                 Chrome.rows([
-                    Chrome.small(chart.title != nil ? FluentSystemIcons.check : FluentSystemIcons.textT, "Chart Title", fluent,
-                                 action: set { $0.title = $0.title == nil ? ($0.series.count == 1 ? $0.series[0].name : "Chart Title") : nil }),
-                    Chrome.small(chart.legend ? FluentSystemIcons.check : FluentSystemIcons.bulletList, "Legend", fluent,
-                                 action: set { $0.legend.toggle() }),
-                    Chrome.small(chart.dataLabels ? FluentSystemIcons.check : FluentSystemIcons.pageNumber, "Data Labels", fluent,
-                                 action: set { $0.dataLabels.toggle() }),
-                ]),
-                Chrome.rows([
-                    Chrome.small(chart.valueAxisTitle != nil ? FluentSystemIcons.check : FluentSystemIcons.textT, "Axis Titles", fluent,
-                                 enabled: axes, action: set { c in
-                                     let on = c.valueAxisTitle != nil
-                                     c.valueAxisTitle = on ? nil : "Axis Title"
-                                     c.categoryAxisTitle = on ? nil : "Axis Title"
-                                 }),
+                    Chrome.menuButton(FluentSystemIcons.add, "Add Chart Element", "Add or change the chart's title, axes, labels, gridlines and legend",
+                                      fluent, items: addChartElementItems(chart, fluent, apply: apply)),
                     Chrome.menuButton(FluentSystemIcons.chartColumn, "Grouping", "Clustered or stacked", fluent,
                                       items: stackable ? groupings.map { name, stacked, percent in
                                           MenuFlyoutItem(text: Text(name),
@@ -761,13 +798,6 @@ extension Ribbon {
                                                                        ? FluentSystemIcons.check : chart.type.icon,
                                                                        size: Chrome.iconSize, color: fluent.resources.textFillColorPrimary),
                                                          onPressed: set { $0.stacked = stacked; $0.percent = percent })
-                                      } : []),
-                    Chrome.menuButton(FluentSystemIcons.bulletList, "Legend Position", "Where the legend sits", fluent,
-                                      items: chart.legend ? [("Right", "r"), ("Top", "t"), ("Left", "l"), ("Bottom", "b")].map { name, pos in
-                                          MenuFlyoutItem(text: Text(name),
-                                                         leading: Icon(chart.legendPosition == pos ? FluentSystemIcons.check : FluentSystemIcons.bulletList,
-                                                                       size: Chrome.iconSize, color: fluent.resources.textFillColorPrimary),
-                                                         onPressed: set { $0.legendPosition = pos })
                                       } : []),
                 ]),
             ]),
@@ -840,12 +870,12 @@ extension Ribbon {
                 _pictureTransparencyMenu(deck, fluent),
             ]),
             // Picture Styles: the border (colour, weight, dashes; no arrowheads) and the effects (shadow, glow,
-            // reflection, soft edges) a shape has; bevel and 3-D rotation are not offered (pictures do not save scene3d/sp3d yet). (The gallery of PowerPoint's named styles waits on its values.)
+            // reflection, soft edges, bevel, 3-D rotation) a shape has. (The gallery of PowerPoint's named styles waits on its values.)
             Chrome.group("Picture Styles", fluent, [Chrome.rows([
                 _shapeColorMenu(FluentSystemIcons.edit, "Picture Border", deck, fluent, outline: true, arrows: false),
                 Chrome.vgap(4),
                 Chrome.menuButton(FluentSystemIcons.textEffects, "Picture Effects", "Shadow, glow, reflection, soft edges",
-                                  fluent, items: _effectItems(deck, fluent, threeD: false)),
+                                  fluent, items: _effectItems(deck, fluent)),
             ])]),
             Chrome.group("Size", fluent, [
                 Chrome.bigToggle(FluentSystemIcons.cut, "Crop", deck.cropping != nil, fluent) {

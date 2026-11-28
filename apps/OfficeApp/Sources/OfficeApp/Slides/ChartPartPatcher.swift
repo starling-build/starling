@@ -48,6 +48,12 @@ enum ChartPartPatcher {
         let space = ChartXML.canonical(parsed)
         guard space.name == "c:chartSpace", let chart = space.first("c:chart"), let plot = chart.first("c:plotArea") else { return nil }
         var writes: [CellWrite] = []
+        var old = old
+        // Select Data: series removed or moved keep their own nodes (look, cells), so the rest compares like with like.
+        if let picked = ChartElements.picked(old, new) {
+            guard regroup(plot, old: old, picked: picked) else { return nil }
+            old.series = picked.map { ChartElements.pinned(old.series)[$0] }
+        }
         let dataChanged = old.categories != new.categories || old.series.map(\.name) != new.series.map(\.name)
             || old.series.map(\.values) != new.series.map(\.values)
         if old.type != new.type {
@@ -60,6 +66,8 @@ enum ChartPartPatcher {
         if old.valueGrid != new.valueGrid { valueGrid(plot, new.valueGrid) }
         if old.gapWidth != new.gapWidth || old.overlap != new.overlap { spacing(plot, new) }
         if old.valueAxisDeleted != new.valueAxisDeleted { valueAxis(plot, deleted: new.valueAxisDeleted) }
+        if old.categoryGrid != new.categoryGrid { categoryGrid(plot, new.categoryGrid) }
+        if old.categoryAxisDeleted != new.categoryAxisDeleted { categoryAxis(plot, deleted: new.categoryAxisDeleted) }
         if old.dataTable != new.dataTable { guard dataTable(plot, new.dataTable) else { return nil } }
         // Labels set series by series (a Quick Layout's size, position, or labels on one series only).
         let perSeries = old.series.count == new.series.count && zip(old.series, new.series).contains {
@@ -67,7 +75,12 @@ enum ChartPartPatcher {
         }
         if perSeries { seriesLabels(plot, new) }
         if dataChanged {
-            guard rewriteData(plot, new, covered: old.series.count, writes: &writes) else { return nil }
+            // Switch Row/Column: the same cells read the other way, so only the references change, not the workbook.
+            if ChartElements.isSwitch(old, new) {
+                guard switchData(plot, old: old, new: new) else { return nil }
+            } else {
+                guard rewriteData(plot, new, covered: old.series.count, writes: &writes) else { return nil }
+            }
         }
         // Title and legend: the shared patches (Charts/ChartPartPatch) on the part's text.
         var out = PptxXML.serialize(space)
@@ -81,6 +94,12 @@ enum ChartPartPatcher {
         }
         if old.categoryAxisTitle != new.categoryAxisTitle {
             out = ChartPartPatch.axisTitle(out, .category, new.categoryAxisTitle.map { .set($0) } ?? .remove)
+        }
+        // Above the plot or over it (Add Chart Element > Chart Title), once the title above exists.
+        if old.titleOverlay != new.titleOverlay, new.title != nil, let t = XNode.parse(Data(out.utf8)).map(ChartXML.canonical),
+           let title = t.first("c:chart")?.first("c:title") {
+            titleOverlay(title, new.titleOverlay)
+            out = PptxXML.serialize(t)
         }
         // Colours set as theme colours (Change Colors): each series' fill, or a pie's slices.
         var colours: [ChartColorEdit] = []
@@ -124,6 +143,30 @@ enum ChartPartPatcher {
             let at = (ax.children.firstIndex { $0.name == "c:axPos" }).map { $0 + 1 } ?? ax.children.count
             ax.children.insert(ChartPartType.node("c:majorGridlines", [:]), at: at)
         }
+    }
+
+    /// The category axis' major gridlines (lines between the categories) added bare, as Office writes a new one, or removed.
+    static func categoryGrid(_ plot: XNode, _ on: Bool) {
+        guard let ax = plot.children.first(where: { $0.name == "c:catAx" || $0.name == "c:dateAx" }) else { return }
+        if !on { ax.children.removeAll { $0.name == "c:majorGridlines" }; return }
+        guard ax.first("c:majorGridlines") == nil else { return }
+        let at = (ax.children.firstIndex { $0.name == "c:axPos" }).map { $0 + 1 } ?? ax.children.count
+        ax.children.insert(ChartPartType.node("c:majorGridlines", [:]), at: at)
+    }
+
+    /// The category axis deleted (no labels and no room for them) or shown again; the rest of it kept.
+    static func categoryAxis(_ plot: XNode, deleted: Bool) {
+        guard let ax = plot.children.first(where: { $0.name == "c:catAx" || $0.name == "c:dateAx" }) else { return }
+        if let d = ax.first("c:delete") { d.attrs["val"] = deleted ? "1" : "0"; return }
+        let at = (ax.children.firstIndex { $0.name == "c:scaling" }).map { $0 + 1 } ?? 0
+        ax.children.insert(ChartPartType.node("c:delete", ["val": deleted ? "1" : "0"]), at: at)
+    }
+
+    /// The title's `c:overlay`: over the plot (1) or above it (0), after its text and layout as the schema orders it.
+    static func titleOverlay(_ title: XNode, _ on: Bool) {
+        if let o = title.first("c:overlay") { o.attrs["val"] = on ? "1" : "0"; return }
+        let at = (title.children.lastIndex { $0.name == "c:tx" || $0.name == "c:layout" }).map { $0 + 1 } ?? 0
+        title.children.insert(ChartPartType.node("c:overlay", ["val": on ? "1" : "0"]), at: at)
     }
 
     /// The value axis (the one across the categories, where a chart has two) deleted, as Word's Quick Layout 2 hides
@@ -428,12 +471,22 @@ enum ChartPartPatcher {
             alloc.nextCol = (spans.map { max($0.c1, $0.c0) }.max() ?? tv.c1) + 1
             alloc.cat = span(template.ser, scatter ? "c:xVal" : "c:cat")
         }
-        // Drop the extra ones.
-        if all.count > wanted.count {
-            for (g, s) in all[wanted.count...] { g.children.removeAll { $0 === s } }
-            all = Array(all[..<wanted.count])
+        resize(plot, &all, to: wanted.count)
+        var shown = c
+        shown.series = wanted
+        for (i, e) in all.enumerated() { fill(e.ser, index: i, shown, scatter: scatter, alloc: &alloc, writes: &writes) }
+        return true
+    }
+
+    /// `all` (the series in order) cut or grown to `count`: extra ones dropped, new ones cloned from the last (without its
+    /// colour, its points or its data, so the style's next colour shows), with the next free index and order.
+    private static func resize(_ plot: XNode, _ all: inout [(group: XNode, ser: XNode)], to count: Int) {
+        guard let template = all.last else { return }
+        if all.count > count {
+            for (g, s) in all[count...] { g.children.removeAll { $0 === s } }
+            all = Array(all[..<count])
         }
-        while all.count < wanted.count {
+        while all.count < count {
             let clone = ChartPartType.copy(template.ser)
             clone.children.removeAll { ["c:spPr", "c:dPt", "c:dLbls", "c:trendline", "c:errBars", "c:marker", "c:extLst",
                                         "c:tx", "c:cat", "c:val", "c:xVal", "c:yVal"].contains($0.name) }
@@ -447,9 +500,85 @@ enum ChartPartPatcher {
             template.group.children.insert(clone, at: at)
             all.append((template.group, clone))
         }
-        var shown = c
-        shown.series = wanted
-        for (i, e) in all.enumerated() { fill(e.ser, index: i, shown, scatter: scatter, alloc: &alloc, writes: &writes) }
+    }
+
+    /// Select Data's removals and moves on the part: the series nodes kept are `picked` (old positions, in their new
+    /// order), each with its own index, look and cells; the orders they had are handed out again in the new sequence.
+    /// Series the app did not read (a second chart group's) stay as they are. false where the ones it read are not all
+    /// one group's (the caller then writes a chart of its own).
+    private static func regroup(_ plot: XNode, old: Chart, picked: [Int]) -> Bool {
+        var all: [(group: XNode, ser: XNode)] = []
+        for g in ChartPartType.groups(plot) { for s in g.all("c:ser") { all.append((g, s)) } }
+        guard old.series.count <= all.count, let g = all.first?.group else { return false }
+        let sers = all.prefix(old.series.count).map(\.ser)
+        guard all.prefix(old.series.count).allSatisfy({ $0.group === g }), Set(picked).count == picked.count,
+              picked.allSatisfy({ sers.indices.contains($0) }) else { return false }
+        let orders = sers.map { Int($0.first("c:order")?["val"] ?? "") ?? 0 }.sorted()
+        guard let first = g.children.firstIndex(where: { $0 === sers[0] }) else { return false }
+        g.children.removeAll { n in sers.contains { $0 === n } }
+        for (k, i) in picked.enumerated() { sers[i].first("c:order")?.attrs["val"] = "\(orders[k])" }
+        g.children.insert(contentsOf: picked.map { sers[$0] }, at: first)
+        return true
+    }
+
+    /// Switch Row/Column on the part: series j now reads category j's row of cells across the old series, named by that
+    /// category's cell, over the old series' name cells. Each series keeps its look; points past the new count lose
+    /// their own fills and labels. false where the cells do not form that grid (literal data, a second sheet, cells
+    /// that do not run on), and the caller writes a chart of its own.
+    private static func switchData(_ plot: XNode, old: Chart, new: Chart) -> Bool {
+        let gs = ChartPartType.groups(plot)
+        guard !gs.isEmpty, plot.first("c:dateAx") == nil,
+              !gs.contains(where: { ["c:stockChart", "c:bubbleChart", "c:scatterChart", "c:pieChart", "c:pie3DChart",
+                                     "c:doughnutChart", "c:ofPieChart"].contains($0.name) }) else { return false }
+        var all: [(group: XNode, ser: XNode)] = []
+        for g in gs { for s in g.all("c:ser") { all.append((g, s)) } }
+        let m = old.series.count, n = old.categories.count
+        guard all.count == m, m > 0, n > 0, new.series.count == n else { return false }
+        var names: [Span] = [], vals: [Span] = []
+        for e in all {
+            guard let t = span(e.ser, "c:tx"), t.count == 1, let v = span(e.ser, "c:val"), v.count == n else { return false }
+            names.append(t); vals.append(v)
+        }
+        guard let catNode = all[0].ser.first("c:cat"), catNode.first("c:strRef") != nil || catNode.first("c:numRef") != nil,
+              let cats = span(all[0].ser, "c:cat"), cats.count == n else { return false }
+        guard Set(names.map(\.sheet) + vals.map(\.sheet) + [cats.sheet]).count == 1 else { return false }
+        /// Cells that run on along one row or one column, as one span.
+        func line(_ cells: [(row: Int, col: Int)]) -> Span? {
+            guard let a = cells.first, let z = cells.last else { return nil }
+            let across = cells.count > 1 && a.row == z.row
+            for (k, c) in cells.enumerated() where across ? (c.row != a.row || c.col != a.col + k) : (c.col != a.col || c.row != a.row + k) {
+                return nil
+            }
+            return Span(sheetText: cats.sheetText, sheet: cats.sheet, c0: a.col, r0: a.row, c1: z.col, r1: z.row)
+        }
+        guard let newCat = line(names.map { ($0.r0, $0.c0) }) else { return false }
+        var newVals: [Span] = []
+        for j in 0 ..< n {
+            guard let s = line(vals.map { $0.cell(j) }) else { return false }
+            newVals.append(s)
+        }
+        let fmt = all[0].ser.first("c:val")?.descendant("c:formatCode")?.text
+        resize(plot, &all, to: n)
+        for (j, e) in all.enumerated() {
+            let ser = e.ser, s = new.series[j], c = cats.cell(j)
+            let nameSpan = Span(sheetText: cats.sheetText, sheet: cats.sheet, c0: c.col, r0: c.row, c1: c.col, r1: c.row)
+            let tx = XNode(name: "c:tx", attrs: [:])
+            tx.children = [ref("c:strRef", nameSpan.text, strings: [s.name], text: true)]
+            put(ser, "c:tx", tx, before: ["c:spPr", "c:invertIfNegative", "c:marker", "c:dPt", "c:dLbls", "c:trendline", "c:errBars",
+                                          "c:cat", "c:val", "c:smooth"])
+            let cat = XNode(name: "c:cat", attrs: [:])
+            cat.children = [ref("c:strRef", newCat.text, strings: new.categories, text: true)]
+            put(ser, "c:cat", cat, before: ["c:val", "c:smooth"])
+            let val = XNode(name: "c:val", attrs: [:])
+            val.children = [ref("c:numRef", newVals[j].text, strings: s.values.map { $0.map { ChartXML.number($0) } ?? "" }, text: false)]
+            if let fmt { val.first("c:numRef")?.first("c:numCache")?.first("c:formatCode")?.text = fmt }
+            put(ser, "c:val", val, before: ["c:smooth", "c:shape"])
+            // A point's own fill or label past the new count has no point left.
+            ser.children.removeAll { $0.name == "c:dPt" && (Int($0.first("c:idx")?["val"] ?? "") ?? 0) >= m }
+            if let dl = ser.first("c:dLbls") {
+                dl.children.removeAll { $0.name == "c:dLbl" && (Int($0.first("c:idx")?["val"] ?? "") ?? 0) >= m }
+            }
+        }
         return true
     }
 

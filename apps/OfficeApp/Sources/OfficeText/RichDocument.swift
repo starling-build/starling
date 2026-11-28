@@ -3281,6 +3281,26 @@ public struct RichDocument: Hashable, Codable, Sendable {
     /// reach — by package path. The body refers into them (`NoteReference`);
     /// the format writer copies them back verbatim.
     public var keptParts: [String: Data] = [:]
+    /// Restrict Editing set to "Filling in forms" and enforced (settings' `w:documentProtection w:edit="forms"`, its
+    /// `w:enforcement` on): only form fields and content controls take edits, as in Word (W-RV-3).
+    public var formsProtected: Bool { protectionKind == "forms" }
+    /// The settings' `w:documentProtection` element as written (Restrict Editing), or nil; a save writes it back in
+    /// its place in the settings. Read from the file, set by Start Enforcing / Stop Protection.
+    public var documentProtection: String?
+    /// The kind of editing Restrict Editing allows while it is enforced ("forms", "readOnly", "comments",
+    /// "trackedChanges"), or nil when nothing is enforced.
+    public var protectionKind: String? {
+        guard let element = documentProtection,
+              ["1", "true", "on"].contains(where: { element.containsSubstring("w:enforcement=\"\($0)\"") }) else { return nil }
+        return Self.protectionAttribute(element, "w:edit").flatMap { $0 == "none" ? nil : $0 }
+    }
+    /// One attribute's value in a protection element.
+    public static func protectionAttribute(_ element: String, _ name: String) -> String? {
+        guard let r = element.rangeOfSubstring(" \(name)=\"") else { return nil }
+        let tail = element[r.upperBound...]
+        guard let end = tail.firstIndex(of: "\"") else { return nil }
+        return String(tail[..<end])
+    }
     /// Track changes is on (Word's `w:trackRevisions` in the settings): the
     /// editor's own edits are recorded as tracked changes, as Word records them.
     public var trackRevisions = false

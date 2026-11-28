@@ -3174,6 +3174,13 @@ enum DocxFormat {
         }
         document.keptParts = notes.kept
         document.trackRevisions = part("word/settings.xml").flatMap(XNode.parse)?.first("w:trackRevisions").map { !_isOff($0) } ?? false
+        document.documentProtection = part("word/settings.xml").flatMap { data -> String? in
+            let xml = String(decoding: data, as: UTF8.self)
+            guard let r = xml.rangeOfSubstring("<w:documentProtection"), let close = xml[r.upperBound...].firstIndex(of: ">") else { return nil }
+            return String(xml[r.lowerBound ... close])
+        }
+        // Word keeps Track Changes on under tracked-changes protection, whatever the settings' own switch says.
+        if document.protectionKind == "trackedChanges" { document.trackRevisions = true }
         document.keptPartTypes = notes.keptTypes
         if let data = part("_rels/.rels"), let rr = XNode.parse(data) {
             document.keptRootRels = rr.relationships().compactMap { r in

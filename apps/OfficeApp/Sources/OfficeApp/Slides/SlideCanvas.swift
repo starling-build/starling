@@ -40,6 +40,8 @@ final class SlideCanvas: StatefulWidget {
     /// The node that holds the keyboard while nothing is edited (the deck's): a click on a shape keeps it there, so
     /// the modifiers it tracks survive (Shift held over several clicks adds each shape).
     let keyboardHome: FocusNode?
+    /// A click on a SmartArt already selected: type into it, at the node drawn under the pointer (nil: none).
+    let onSmartArt: ((SlideShape, String?) -> Void)?
 
     init(key: (any Key)? = nil, deck: DeckController, cache: SlideTextCache, active: SlideShape?,
          onEdit: @escaping (SlideShape?) -> Void,
@@ -48,7 +50,9 @@ final class SlideCanvas: StatefulWidget {
          spellChecker: RichSpellChecker?, animationBadges: Bool = false,
          onContextMenu: ((Offset, SlideShape?) -> Void)? = nil,
          onPasteOptions: ((Offset) -> Void)? = nil,
-         onFollowLink: ((String) -> Void)? = nil, keyboardHome: FocusNode? = nil) {
+         onFollowLink: ((String) -> Void)? = nil, keyboardHome: FocusNode? = nil,
+         onSmartArt: ((SlideShape, String?) -> Void)? = nil) {
+        self.onSmartArt = onSmartArt
         self.onFollowLink = onFollowLink
         self.keyboardHome = keyboardHome
         self.modifiers = modifiers
@@ -347,6 +351,8 @@ final class SlideCanvasState: State<StatefulWidget> {
                 guard let self else { return }
                 if self._eyedrop(e) { return }
                 if e.kind == .touch { self._touchSeen = true }
+                // A shape picked to draw is drawn wherever the drag starts, over a placeholder's text too (Mac job 121).
+                if self._w.active !== shape, self._beginDraw(e) { return }
                 if e.buttons & kSecondaryMouseButton != 0, let menu = self._w.onContextMenu {
                     if self._w.active !== shape, !self.deck.isSelected(shape) { self.deck.selectWholeGroup(of: shape) }
                     self._rightClickAt = Date().timeIntervalSince1970
@@ -367,6 +373,9 @@ final class SlideCanvasState: State<StatefulWidget> {
                 self.deck.selectShapes([shape])
                 self._w.onEdit(shape)
             },
+            // (Only a drawing drag: anything else here is the text's own.)
+            onPointerMove: { [weak self] e in if self?._drawing == true { self?._pointerMove(e) } },
+            onPointerUp: { [weak self] e in if self?._drawing == true { self?._pointerUp(e) } },
             behavior: .translucent,
             child: RichEditable(
                 key: ValueKey(shape.id),
@@ -729,6 +738,9 @@ final class SlideCanvasState: State<StatefulWidget> {
     }
 
     /// A shape chosen from the gallery waits for the drag (or click) that places it.
+    /// A shape being drawn by dragging.
+    private var _drawing: Bool { if case .draw = _drag { return true } else { return false } }
+
     private func _beginDraw(_ e: PointerDownEvent) -> Bool {
         guard let preset = deck.pendingInsert, e.buttons & kSecondaryMouseButton == 0 else { return false }
         // Keep the deck's keyboard when nothing is edited: losing it forgets a Shift or Ctrl already held.
@@ -1012,6 +1024,10 @@ final class SlideCanvasState: State<StatefulWidget> {
                       deck.selection.count == deck.groupMembers(of: shape).count {
                 // A second click on a selected group picks the member.
                 deck.selectShapes([shape])
+            } else if wasSelected, !_additive, let doc = shape.opaque?.diagram, let open = _w.onSmartArt {
+                // A click on a SmartArt already selected types into the node under the pointer, in the Text pane.
+                let p = _slidePoint(e.position)
+                open(shape, doc.point(at: Offset(p.dx - shape.frame.left, p.dy - shape.frame.top)))
             } else if wasSelected, shape.text != nil, _w.active !== shape {
                 // A click on a shape already selected starts typing into it,
                 // at the end of its text.

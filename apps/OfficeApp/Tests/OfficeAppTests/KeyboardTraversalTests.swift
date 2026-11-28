@@ -392,6 +392,7 @@ final class KeyboardTraversalTests: XCTestCase {
             ("Subtotal", .subtotal), ("Sort", .sortDialog), ("Table", .tableDialog),
             ("Name Manager", .nameManager), ("Protect Sheet", .protectSheetDialog),
             ("Protect Workbook", .protectWorkbookDialog), ("Page Setup", .pageSetup),
+            ("Insert Function", .insertFunction),
         ]
         var opened = 0
         for (name, cmd) in opens {
@@ -555,5 +556,162 @@ final class KeyboardTraversalTests: XCTestCase {
             XCTAssertEqual(c.offset, 19 * 40 + 40 - 200, accuracy: 0.5, "\(kind): a row already in view does not scroll")
             ui.dispose()
         }
+    }
+
+    /// The Mac check of #3446: a menu a letter opens hangs under its button, its letters sit beside the items, File
+    /// has F, and the ribbon's badges are one length per stage and never overlap.
+    func testKeyTipBadgesAndMenusSitWhereWordPutsThem() {
+        KeyboardTraversal.shared.reset()
+        let ui = app(OfficeShell(initialPath: nil, startBlank: true))
+        ui.pump()
+        let kt = KeyboardTraversal.shared
+        ui.press(.alt); ui.pump()
+        let tabs = kt.tipCodes()
+        XCTAssertEqual(tabs.first { $0.stop.label() == "File" }?.code, "F", "File has F, as in Word: \(tabs.map { "\($0.stop.label() ?? "")=\($0.code)" })")
+        func badgesClear(_ codes: [(stop: KeyStop, code: String)], _ what: String) {
+            XCTAssertEqual(Set(codes.map { $0.code.count }).count, 1, "\(what): every code has the same length")
+            let placed = KeyTipLayer.place(codes.compactMap { t in t.stop.rect().map { (rect: $0, code: t.code) } }, inMenu: false)
+            XCTAssertEqual(placed.count, codes.count)
+            for (i, a) in placed.enumerated() {
+                for b in placed[(i + 1)...] {
+                    let ra = Rect.fromLTWH(a.at.dx, a.at.dy, a.size.width, a.size.height), rb = Rect.fromLTWH(b.at.dx, b.at.dy, b.size.width, b.size.height)
+                    let across: Bool = ra.left < rb.right && rb.left < ra.right
+                    let down: Bool = ra.top < rb.bottom && rb.top < ra.bottom
+                    XCTAssertFalse(across && down, "\(what): \(a.code) overlaps \(b.code)")
+                }
+            }
+        }
+        badgesClear(tabs, "tabs")
+        guard let home = tabs.first(where: { $0.stop.label() == "Home" }) else { return XCTFail("no Home") }
+        ui.type(home.code); ui.pump()
+        badgesClear(kt.tipCodes(), "Home")
+        guard let b = kt.tipCodes().first(where: { $0.stop.label() == "Borders" }), let button = b.stop.rect() else { return XCTFail("no Borders") }
+        ui.type(b.code); ui.pump(); ui.pump()
+        guard let item = ui.elements().first(where: { ($0.widget as? Text)?.data == "Bottom Border" })?.findRenderObject() as? RenderBox else { return XCTFail("the Borders menu did not open") }
+        let at = item.localToGlobal(Offset(0, 0))
+        XCTAssertGreaterThanOrEqual(at.dy, button.bottom, "the menu opens below its button, not at the window's corner")
+        XCTAssertLessThan(abs(at.dx - button.left), 200, "and beside it: button at \(button.left), menu text at \(at.dx)")
+        let items = kt.tipCodes()
+        guard let bottom = items.first(where: { $0.stop.label() == "Bottom Border" }), let row = bottom.stop.rect() else { return XCTFail("no letter for Bottom Border") }
+        let badge = KeyTipLayer.place([(rect: row, code: bottom.code)], inMenu: true)[0]
+        XCTAssertGreaterThanOrEqual(badge.at.dx, max(row.right, at.dx + item.size.width), "the letter sits beside the item, not on its text")
+        let edge = KeyTipLayer.place([(rect: Rect.fromLTWH(1200, 100, 70, 24), code: "B")], inMenu: true, windowWidth: 1280)[0]
+        XCTAssertLessThanOrEqual(edge.at.dx + edge.size.width, 1200, "at the window's right edge the letter goes on the item's left")
+        ui.press(.escape); ui.press(.escape); ui.press(.escape)
+        XCTAssertFalse(kt.tipsOn)
+        ui.dispose()
+    }
+
+    /// The key-tip badges the layers actually drew, in global coordinates.
+    private func drawnBadges(_ ui: WidgetTester) -> [(code: String, rect: Rect)] {
+        var out: [(code: String, rect: Rect)] = []
+        for e in ui.elements() {
+            guard let d = e.widget as? DecoratedBox, (d.decoration as? BoxDecoration)?.color == Color(0xFF222222),
+                  let b = e.findRenderObject() as? RenderBox, b.attached, b.hasSize else { continue }
+            var code = ""
+            func find(_ o: RenderObject) { if let p = o as? RenderParagraph { code = p.text.toPlainText() } else { o.visitChildren { find($0) } } }
+            find(b)
+            let at = b.localToGlobal(Offset(0, 0))
+            out.append((code, Rect.fromLTWH(at.dx, at.dy, b.size.width, b.size.height)))
+        }
+        return out
+    }
+
+    /// No drawn badge covers another or a word on a control that has a tip.
+    private func assertBadgesClearOfLabels(_ ui: WidgetTester, _ what: String, file: StaticString = #filePath, line: UInt = #line) {
+        let badges = drawnBadges(ui)
+        XCTAssertFalse(badges.isEmpty, "\(what): badges are drawn", file: file, line: line)
+        guard let root = ui.elements().first?.findRenderObject() else { return XCTFail("no tree", file: file, line: line) }
+        let stops = KeyboardTraversal.shared.tipCodes().compactMap { $0.stop.rect() }
+        let labels = KeyTipLayer.labels(under: root, near: stops)
+        XCTAssertFalse(labels.isEmpty, "\(what): the controls' words are found", file: file, line: line)
+        for (i, a) in badges.enumerated() {
+            for b in badges[(i + 1)...] where a.rect.overlaps(b.rect) {
+                XCTFail("\(what): badge \(a.code) \(a.rect) overlaps badge \(b.code) \(b.rect)", file: file, line: line)
+            }
+            for l in labels where a.rect.overlaps(l) {
+                XCTFail("\(what): badge \(a.code) \(a.rect) covers a label at \(l)", file: file, line: line)
+            }
+        }
+    }
+
+    /// U-KEY-3 (Mac job 122): every tab's letter shows its own commands' badges (only Home did: the badges were
+    /// worked out before the new page was laid out), and no badge covers a button's words or another badge.
+    func testEveryTabsKeyTipsAreDrawnClearOfTheButtonsWords() {
+        for (name, shell) in [("Writer", OfficeShell(initialPath: nil, startBlank: true) as Widget),
+                              ("Slides", SlidesShell(initialPath: nil, startBlank: true, onSwitch: { _, _ in }))] {
+            KeyboardTraversal.shared.reset()
+            let ui = app(shell)
+            ui.pump()
+            let kt = KeyboardTraversal.shared
+            ui.press(.alt); ui.pump()
+            let tabs = kt.tipCodes().filter { $0.stop.label() != "File" }.map { (label: $0.stop.label() ?? "", code: $0.code) }
+            XCTAssertGreaterThanOrEqual(tabs.count, 4, name)
+            for tab in tabs {
+                ui.type(tab.code); ui.pump(); ui.pump()
+                XCTAssertTrue(kt.tipsOn, "\(name) \(tab.label)")
+                XCTAssertFalse(kt.tipCodes().isEmpty, "\(name) \(tab.label): its commands have letters")
+                assertBadgesClearOfLabels(ui, "\(name) \(tab.label)")
+                ui.press(.escape); ui.pump()
+            }
+            ui.press(.escape)
+            XCTAssertFalse(kt.tipsOn)
+            ui.dispose()
+        }
+        // Two buttons side by side, each with a word along its bottom: the badges go elsewhere, apart.
+        let placed = KeyTipLayer.place([(rect: Rect.fromLTWH(0, 0, 40, 60), code: "FI"), (rect: Rect.fromLTWH(42, 0, 40, 60), code: "RE")],
+                                       inMenu: false, labels: [Rect.fromLTWH(2, 44, 36, 14), Rect.fromLTWH(44, 44, 36, 14)])
+        let r = placed.map { Rect.fromLTWH($0.at.dx, $0.at.dy, $0.size.width, $0.size.height) }
+        XCTAssertFalse(r[0].overlaps(r[1]))
+        XCTAssertFalse(r[0].overlaps(Rect.fromLTWH(2, 44, 36, 14)) || r[1].overlaps(Rect.fromLTWH(44, 44, 36, 14)))
+    }
+
+    /// Mac job 122: tiles scrolled out of the Shapes gallery have no letter; only those it shows do, inside it.
+    func testShapesGalleryLettersOnlyOnTheTilesItShows() throws {
+        KeyboardTraversal.shared.reset()
+        let ui = WidgetTester(FluentApp(theme: OfficeAppearance.theme(.light),
+                                        home: SlidesShell(initialPath: nil, startBlank: true, onSwitch: { _, _ in }), title: "Test"),
+                              size: Size(1000, 700))
+        let kt = KeyboardTraversal.shared
+        // Alt, Home, then Shapes (through the Drawing group's button when the ribbon folded it), as a user would.
+        ui.press(.alt); ui.pump()
+        guard let home = kt.tipCodes().first(where: { $0.stop.label() == "Home" }) else { return XCTFail("no Home") }
+        ui.type(home.code); ui.pump(); ui.pump()
+        func open(_ label: String) -> Bool {
+            guard let t = kt.tipCodes().first(where: { $0.stop.label() == label }) else { return false }
+            ui.type(t.code); ui.pump(); ui.pump(); return true
+        }
+        if !open("Insert a shape") { XCTAssertTrue(open("Drawing group")); XCTAssertTrue(open("Insert a shape")) }
+        let grid = try XCTUnwrap(ui.elements().first { ($0.widget.key as? ValueKey<String>)?.value == "shape-grid-panel" }?
+            .findRenderObject() as? RenderBox)
+        let g = grid.localToGlobal(Offset(0, 0))
+        let panel = Rect.fromLTWH(g.dx, g.dy, grid.size.width, grid.size.height)
+        // The gallery's tiles: its stops that lie in the panel's columns, at or below its top.
+        let tiles = kt.reachable().filter { $0.modal }.compactMap { s in s.rect().map { (stop: s, rect: $0) } }
+            .filter { $0.rect.left >= panel.left - 1 && $0.rect.right <= panel.right + 1 && $0.rect.top >= panel.top - 1 }
+        XCTAssertTrue(tiles.contains { !panel.contains($0.rect.center) }, "the gallery is taller than its panel (else this proves nothing)")
+        for t in tiles { XCTAssertEqual(t.stop.shows(), panel.contains(t.rect.center), "\(t.stop.label() ?? "") at \(t.rect)") }
+        let lettered = kt.tipCodes().filter { $0.stop.modal }
+        // OPEN: no gallery tile gets a letter here yet (Mac job 122 saw some); when they do, only shown ones may.
+        for t in lettered { XCTAssertTrue(t.stop.shows(), "\(t.stop.label() ?? "") is out of sight but has \(t.code)") }
+        for b in drawnBadges(ui) where b.rect.top >= panel.top {
+            XCTAssertTrue(panel.contains(b.rect.center), "badge \(b.code) at \(b.rect) is drawn outside the gallery \(panel)")
+        }
+        ui.dispose()
+    }
+
+    /// Mac job 121: Alt held through a pointer drag (drawing a shape with Alt to skip the grid) is not a tap: releasing
+    /// it shows no key tips. A clean Alt press and release still does.
+    func testAltHeldThroughADragShowsNoKeyTips() {
+        KeyboardTraversal.shared.reset()
+        let ui = app(SlidesShell(initialPath: nil, startBlank: true, onSwitch: { _, _ in }))
+        ui.pump()
+        ui.drag(from: Offset(500, 400), to: Offset(600, 450), modifiers: [.alt], kind: .mouse)
+        ui.pump()
+        XCTAssertFalse(KeyboardTraversal.shared.tipsOn, "Alt released after an Alt+drag")
+        ui.press(.alt)
+        XCTAssertTrue(KeyboardTraversal.shared.tipsOn, "a clean Alt tap")
+        ui.press(.alt)
+        ui.dispose()
     }
 }

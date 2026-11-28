@@ -240,6 +240,9 @@ final class DgmPresNode {
 
 /// The interpreter: builds the presentation tree, lays it out, emits shapes.
 struct DiagramLayout {
+    /// The attribute an emitted shape carries naming the data points (nodes or assistants) whose text it shows,
+    /// separated by spaces, in order.
+    static let pointAttr = "starling:pt"
     let model: DgmModel
     let layout: XNode
     let colors: XNode?
@@ -1938,7 +1941,9 @@ struct DiagramLayout {
     /// The shape for `n` — and, when it is turned a quarter round, its text
     /// as a second, upright shape over where its text area turned to.
     private func shape(_ n: DgmPresNode, look: Look, id: Int, root: DgmPresNode) -> [XNode] {
-        let sp = XNode(name: "p:sp", attrs: [:])
+        // (Which data point the shape shows, for the editor's clicks: `DiagramLayout.pointAttr`.)
+        let shown = n.presOf.filter { $0.type == "node" || $0.type == "asst" }.map(\.id).joined(separator: " ")
+        let sp = XNode(name: "p:sp", attrs: shown.isEmpty ? [:] : [Self.pointAttr: shown])
         let nvSpPr = XNode(name: "p:nvSpPr", attrs: [:])
         nvSpPr.children = [XNode(name: "p:cNvPr", attrs: ["id": String(id), "name": n.name]),
                            XNode(name: "p:cNvSpPr", attrs: [:]), XNode(name: "p:nvPr", attrs: [:])]
@@ -2126,7 +2131,7 @@ struct DiagramLayout {
         let across = abs(apart - 90) < 0.01 || abs(apart - 270) < 0.01
         let box = across ? Rect.fromCenter(center: centre, width: rb.dy - lt.dy, height: rb.dx - lt.dx)
             : Rect.fromCenter(center: centre, width: rb.dx - lt.dx, height: rb.dy - lt.dy)
-        let tx = XNode(name: "p:sp", attrs: [:])
+        let tx = XNode(name: "p:sp", attrs: sp.attrs)
         let tnv = XNode(name: "p:nvSpPr", attrs: [:])
         tnv.children = [XNode(name: "p:cNvPr", attrs: ["id": String(id + 100000), "name": n.name + " text"]),
                         XNode(name: "p:cNvSpPr", attrs: [:]), XNode(name: "p:nvPr", attrs: [:])]
@@ -2180,6 +2185,15 @@ struct DiagramLayout {
         return geom
     }
 
+    /// The visible shape that shows the same points as `n`, a text box drawn as nothing.
+    private func shownIn(_ n: DgmPresNode) -> DgmPresNode? {
+        var root = n
+        while let p = root.parent { root = p }
+        let ids = Set(n.presOf.map(\.id))
+        guard !ids.isEmpty else { return nil }
+        return root.descendants.first { $0 !== n && $0.shapeType != nil && !$0.hideGeom && !$0.isConnector && Set($0.presOf.map(\.id)) == ids }
+    }
+
     /// The node's text: the points it presents, the node's own paragraphs
     /// first and its descendants' as bulleted levels below, at the font
     /// size the constraints allow (shrunk to fit by the reader).
@@ -2192,7 +2206,10 @@ struct DiagramLayout {
         // centred, no bullet in PowerPoint, where they were bulleted at the
         // second size, top left.
         let top = points.map(\.depth).min() ?? n.point.depth
-        let bullets = n.variable("bulletEnabled") == "1"
+        // (A text box drawn as nothing has its text drawn in the shape under it that shows the same points, with that
+        // shape's bullets: every PowerPoint drawing of such a layout puts the text in the visible shape — hProcess6's
+        // arrow, venn's circles, the matrix's tiles — and hProcess6 switches bullets on only there.)
+        let bullets = n.variable("bulletEnabled") == "1" || (n.hideGeom && shownIn(n)?.variable("bulletEnabled") == "1")
         // Bullets from the second level unless the algorithm says otherwise
         // (`stBulletLvl="1"`: the bracket list's "•A", alone in its shape).
         let startLevel = Int(n.params["stBulletLvl"] ?? "2") ?? 2

@@ -101,6 +101,7 @@ final class OfficeShellState: State<StatefulWidget> {
     /// The tab the Find and Replace dialog opens on (Word: 0 Find, 1 Replace, 2 Go To).
     private var _findDialogTab = 1
     private var _symbolOpen = false
+    private var _equationOpen = false
     private var _fontOpen = false
     private var _pageSetupOpen = false
     private var _columnsOpen = false
@@ -248,9 +249,7 @@ final class OfficeShellState: State<StatefulWidget> {
             // (a .docx picked in Slides) arrive by name, not on disk.
             if let data = PickedFile.take(path) { _open(path, data: data, handle: PickedFile.takenHandle) } else { _open(path) }
         } else if (widget as! OfficeShell).startBlank {
-            var blank = RichDocument()
-            blank.styles = OfficeStyles.sheet
-            controller.load(blank)
+            controller.load(WordDesign.blank(defaultLine: OfficeSettings.string(WordDesign.defaultKey)))
         } else if let row = OfficeHost.browserRecovery?.take("docx"),
                   let opened = try? OfficeFormats.read(row.data, named: row.name) {
             // A tab closed with unsaved changes: its copy, under the name it would have saved as.
@@ -445,7 +444,16 @@ final class OfficeShellState: State<StatefulWidget> {
         }
         session.onToggleNavigation = { [weak self] in
             guard let self else { return }
-            self.setState { self.session.showNavigation.toggle() }
+            self.setState {
+                self.session.showNavigation.toggle()
+                // Closing the pane ends its search: the yellow wash goes with it, as in Word.
+                if !self.session.showNavigation { self.session.controller.highlightPattern = nil }
+                else { self.session.controller.highlightPattern = self.session.navigation.pattern() }
+            }
+        }
+        session.onNavigationChanged = { [weak self] in
+            guard let self else { return }
+            self.setState {}
         }
         session.onToggleStyles = { [weak self] in
             guard let self else { return }
@@ -453,7 +461,11 @@ final class OfficeShellState: State<StatefulWidget> {
         }
         session.onToggleSelectionPane = { [weak self] in
             guard let self else { return }
-            self.setState { self.session.showSelectionPane.toggle() }
+            self.setState { self.session.showSelectionPane.toggle(); self.session.showRestrictEditing = false }
+        }
+        session.onToggleRestrictEditing = { [weak self] in
+            guard let self else { return }
+            self.setState { self.session.showRestrictEditing.toggle(); self.session.showSelectionPane = false }
         }
         session.onToggleSpelling = { [weak self] in
             guard let self else { return }
@@ -584,7 +596,7 @@ final class OfficeShellState: State<StatefulWidget> {
         }
         #endif
         session.onShortcuts = { [weak self] in self?.setState { self?._backstage = nil; self?._shortcutsOpen = true } }
-        session.onFind = { [weak self] replace in self?._openFind(replace: replace) }
+        session.onFind = { [weak self] replace in if replace { self?._openFind(replace: true) } else { self?._openNavigationSearch() } }
         session.onHeaderFooter = { [weak self] in
             guard let self else { return }
             self._headerText.text = self.controller.document.header
@@ -620,6 +632,12 @@ final class OfficeShellState: State<StatefulWidget> {
             self.setState { self._captionOpen = true }
         }
         session.onWatermark = { [weak self] choice in self?._applyWatermark(choice) }
+        session.onDesign = { [weak self] change in self?._applyDesign(change) }
+        session.onDesignSetDefault = { [weak self] in
+            guard let self else { return }
+            OfficeSettings.setString(WordDesign.defaultKey, WordDesign.encodeDefault(of: self.controller.document, page: self.session.pageSetup))
+            self._flash("New documents will use this theme and paragraph spacing")
+        }
         for (hook, kind) in [(\OfficeSession.onWatermarkDialog, PageDesignDialog.watermark), (\.onPageBordersDialog, .pageBorders), (\.onLineNumbersDialog, .lineNumbers)] {
             session[keyPath: hook] = { [weak self] in
                 guard let self else { return }
@@ -647,6 +665,11 @@ final class OfficeShellState: State<StatefulWidget> {
             guard let self else { return }
             self.controller.breakUndoCoalescing()
             self.setState { self._symbolOpen = true }
+        }
+        session.onEquationDialog = { [weak self] in
+            guard let self else { return }
+            self.controller.breakUndoCoalescing()
+            self.setState { self._equationOpen = true }
         }
         session.onParagraphDialog = { [weak self] in
             guard let self else { return }
@@ -696,6 +719,7 @@ final class OfficeShellState: State<StatefulWidget> {
             self.controller.breakUndoCoalescing()
             self.setState { self._noteOptionsOpen = true }
         }
+        session.onFocusDocument = { [weak self] in self?._editorFocus.requestFocus() }
         session.onNextNote = { [weak self] kind in
             self?.controller.goToNextNote(kind)
             self?._editorFocus.requestFocus()
@@ -973,8 +997,7 @@ final class OfficeShellState: State<StatefulWidget> {
     // MARK: Documents
 
     private func _new() {
-        var blank = RichDocument()
-        blank.styles = OfficeStyles.sheet
+        let blank = WordDesign.blank(defaultLine: OfficeSettings.string(WordDesign.defaultKey))
         _autosaveGeneration += 1
         _recovered = false
         _browserHandle = nil
@@ -1377,6 +1400,19 @@ final class OfficeShellState: State<StatefulWidget> {
         }
     }
 
+    /// W-ST-2: a Design tab theme, colours, fonts, effects or paragraph spacing, made as one undo step.
+    private func _applyDesign(_ change: WordDesign.Change) {
+        do {
+            let d = try WordDesign.applying(change, to: controller.document, page: session.pageSetup)
+            setState {
+                controller.replaceDocument(with: d)
+                session.summary = session.summarize()
+            }
+        } catch {
+            _flash("The design could not be changed")
+        }
+    }
+
     private func _setWatermark(_ mark: WordWatermark?) {
         guard mark != nil || WordWatermark.has(in: controller.document) else { return }
         do {
@@ -1427,6 +1463,24 @@ final class OfficeShellState: State<StatefulWidget> {
     }
 
     // MARK: Find
+
+    /// Ctrl+F (⌘F on the Mac), as Word: the Navigation pane opens, or stays open, with its search box focused and
+    /// the selection's text in it when the selection is a short run within one paragraph.
+    private func _openNavigationSearch() {
+        let nav = session.navigation, c = session.controller
+        let sel = c.selection
+        if !sel.isCollapsed, sel.start.paragraph == sel.end.paragraph {
+            let text = c.document.paragraphs[sel.start.paragraph].text
+            let u = Array(text.utf16)
+            let lo = min(sel.start.offset, u.count), hi = min(sel.end.offset, u.count)
+            if hi > lo, hi - lo <= 255 { nav.query.text = String(decoding: u[lo ..< hi], as: UTF16.self) }
+        }
+        nav.focusGeneration += 1
+        setState {
+            session.showNavigation = true
+            c.highlightPattern = nav.pattern()
+        }
+    }
 
     private func _openFind(replace: Bool) {
         setState {
@@ -1974,6 +2028,11 @@ final class OfficeShellState: State<StatefulWidget> {
         setState { session.summary = session.summarize() }
     }
 
+    /// Ctrl+L / E / R / J: in Writer each means the side it shows, whatever the paragraph's direction (W-PA-5).
+    private func _align(_ side: ParagraphAlignment) {
+        if session.deck == nil { controller.setAlignmentShown(side) } else { controller.setAlignment(side) }
+    }
+
     func _shortcut(_ key: KeyData, _ mods: KeyModifiers) -> Bool {
         let named = KeyChordTracker.named(key.logical)
         if named == .escape {
@@ -1983,7 +2042,7 @@ final class OfficeShellState: State<StatefulWidget> {
             if _shortcutsOpen { return false }   // the dialog's own Esc closes it
             if LinkCard.link(caret: _cardLink, hover: _hoverCard, dismissed: _cardDismissed) != nil { setState { _cardDismissed = true }; return true }
             if _listSymbolPick != nil { setState { _listSymbolPick = nil }; return true }
-            if _paragraphOpen || _tablePropsOpen || _fontOpen || _insertTableOpen || _splitCellOpen || _contentsOpen || _noteOptionsOpen || _convertTextTable != nil || _formulaOpen || _sortTable != nil || _bordersOpen || _pictureDialog != nil || _linkDialogOpen || _numberingValueOpen || _multilevelOpen || _listStyleOpen || _adjustIndentsOpen || _commentOpen || _dateTimeOpen || _fieldOpen || _bookmarkOpen || _crossReferenceOpen || _captionOpen || _pageDesign != nil || _propertiesOpen || _listFormatOpen != nil || _newStyleOpen || _pasteSpecialData != nil { return false }   // the dialog's own Esc closes it
+            if _paragraphOpen || _tablePropsOpen || _fontOpen || _insertTableOpen || _splitCellOpen || _contentsOpen || _noteOptionsOpen || _convertTextTable != nil || _formulaOpen || _equationOpen || _sortTable != nil || _bordersOpen || _pictureDialog != nil || _linkDialogOpen || _numberingValueOpen || _multilevelOpen || _listStyleOpen || _adjustIndentsOpen || _commentOpen || _dateTimeOpen || _fieldOpen || _bookmarkOpen || _crossReferenceOpen || _captionOpen || _pageDesign != nil || _propertiesOpen || _listFormatOpen != nil || _newStyleOpen || _pasteSpecialData != nil { return false }   // the dialog's own Esc closes it
             if _headerFooterOpen { setState { _headerFooterOpen = false }; return true }
             if _findOpen { setState { _findOpen = false }; _editorFocus.requestFocus(); return true }
             if _backstage != nil { setState { _backstage = nil }; return true }
@@ -2073,7 +2132,7 @@ final class OfficeShellState: State<StatefulWidget> {
             if mods.contains(.shift) { session.onSaveAs?() } else { _save() }
         case "o": session.onOpen?()
         case "n": session.replacing { [weak self] in self?._new() }
-        case "f": _openFind(replace: false)
+        case "f": _openNavigationSearch()
         case "h": if mods.contains(.shift) { _openFindDialog() } else { _openFind(replace: true) }
         case "g":
             switch PrimaryG.of(mac: PrimaryG.platformIsMac, shift: mods.contains(.shift)) {
@@ -2093,11 +2152,11 @@ final class OfficeShellState: State<StatefulWidget> {
         case "v" where mods.contains(.shift): c.pasteFormat(session.paintedStyle ?? c.copyFormat()); setState { session.summary = session.summarize() }
         // Word's alignment keys; Export lives in Backstage.
         case "e" where mods.contains(.shift): session.onToggleTrackChanges?()   // ⌘⇧E: Track Changes, as Word's Ctrl+Shift+E
-        case "e": c.setAlignment(.center)
+        case "e": _align(.center)
         case "l" where mods.contains(.shift): c.toggleList(.bullet)   // ⌘⇧L: bullets, as in Word
-        case "l": c.setAlignment(.left)
-        case "r": c.setAlignment(.right)
-        case "j": c.setAlignment(.justify)
+        case "l": _align(.left)
+        case "r": _align(.right)
+        case "j": _align(.justify)
         // Word's indent keys: ⌘M / ⌘⇧M move the left indent a default tab stop in or out, ⌘T / ⌘⇧T hang the paragraph.
         case "m": c.stepIndent(forward: !mods.contains(.shift), hanging: false)
         case "t": c.stepIndent(forward: !mods.contains(.shift), hanging: true)
@@ -2217,6 +2276,10 @@ final class OfficeShellState: State<StatefulWidget> {
         let selectionPane: Widget? = session.showSelectionPane
             ? KeyboardRegion(name: "pane", child: WordSelectionPane(controller: session.controller,
                                                                      onClose: { [session] in session.onToggleSelectionPane?() }))
+            // Restrict Editing shares the slot (W-RV-3).
+            : session.showRestrictEditing
+            ? KeyboardRegion(name: "pane", child: RestrictEditingPane(controller: session.controller,
+                                                                      onClose: { [session] in session.onToggleRestrictEditing?() }))
             : nil
         // The chart's data, while a chart is selected.
         var chartPane: Widget? = nil
@@ -2294,6 +2357,22 @@ final class OfficeShellState: State<StatefulWidget> {
                         insert: { [weak self] text, font in self?.controller.insertSymbol(text, font: font) }),
                     onClose: { [weak self] in
                         self?.setState { self?._symbolOpen = false }
+                        self?._editorFocus.requestFocus()
+                    })),
+            ])
+        }
+        if _equationOpen {
+            return Stack(children: [
+                window,
+                Positioned(left: 0, top: 0, right: 0, bottom: 0, child: EquationDialog(
+                    onOK: { [weak self] text in
+                        guard let self else { return }
+                        WordEquationInsert.insertTyped(text, into: self.controller)
+                        self.setState { self._equationOpen = false }
+                        self._editorFocus.requestFocus()
+                    },
+                    onCancel: { [weak self] in
+                        self?.setState { self?._equationOpen = false }
                         self?._editorFocus.requestFocus()
                     })),
             ])
@@ -3164,7 +3243,7 @@ final class OfficeShellState: State<StatefulWidget> {
 /// untitled document (one did, 2026-09-30).
 enum OfficeRecovery {
     static func untitled(_ ext: String) -> String {
-        let dir = ProcessInfo.processInfo.environment["OFFICE_RECOVERY_DIR"].flatMap { $0.isEmpty ? nil : $0 }
+        let dir = officeStateDirectory()
             ?? homeDirectory() + "/.config/starling/office-recovery"
         try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
         return dir + "/untitled.\(ext)~"
@@ -3175,8 +3254,9 @@ enum OfficeRecovery {
 /// recent-files list (`key=value` lines). A driven instance keeps its own,
 /// as it does its recent files.
 enum OfficeSettings {
-    private static var _file: String {
-        let dir = ProcessInfo.processInfo.environment["OFFICE_RECOVERY_DIR"].flatMap { $0.isEmpty ? nil : $0 }
+    /// Where the settings live; internal so a unit test can check a run never reads the user's own copy.
+    static var settingsFile: String {
+        let dir = officeStateDirectory()
             ?? homeDirectory() + "/.config/starling"
         try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
         return dir + "/office-settings.txt"
@@ -3186,7 +3266,7 @@ enum OfficeSettings {
         if let v = _values { return v }
         var v: [String: String] = [:]
         #if !os(WASI)
-        if let text = try? String(contentsOfFile: _file, encoding: .utf8) {
+        if let text = try? String(contentsOfFile: settingsFile, encoding: .utf8) {
             for line in text.split(separator: "\n") {
                 let parts = line.split(separator: "=", maxSplits: 1).map { String($0).trimmingWhitespace() }
                 if parts.count == 2 { v[parts[0]] = parts[1] }
@@ -3201,7 +3281,7 @@ enum OfficeSettings {
         v[key] = value
         _values = v
         #if !os(WASI)
-        try? v.keys.sorted().map { "\($0)=\(v[$0]!)" }.joined(separator: "\n").write(toFile: _file, atomically: true, encoding: .utf8)
+        try? v.keys.sorted().map { "\($0)=\(v[$0]!)" }.joined(separator: "\n").write(toFile: settingsFile, atomically: true, encoding: .utf8)
         #endif
     }
 
@@ -3225,7 +3305,7 @@ enum OfficeRecent {
         // (A driven instance keeps its list with its recovery copies:
         // the test drivers' scratch files filled the user's own Recent
         // list — fourteen of its twenty places, 2026-10-13.)
-        let dir = ProcessInfo.processInfo.environment["OFFICE_RECOVERY_DIR"].flatMap { $0.isEmpty ? nil : $0 }
+        let dir = officeStateDirectory()
             ?? homeDirectory() + "/.config/starling"
         try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
         return dir + "/office-recent.txt"

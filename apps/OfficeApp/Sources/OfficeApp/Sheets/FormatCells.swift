@@ -29,7 +29,11 @@ struct CellFormatEdit: Equatable {
     /// Superscript (1), subscript (-1) or neither (0): the font's `vertAlign`.
     var script: CellFieldEdit<Int> = .keep
     var color: CellFieldEdit<UInt32?> = .keep
+    /// The background colour (a pattern's background, or the solid fill).
     var fill: CellFieldEdit<UInt32?> = .keep
+    /// The Pattern Style (a `CellPattern` kind; nil none, "solid" the Pattern Color as a solid fill) and Pattern Color (nil automatic).
+    var pattern: CellFieldEdit<String?> = .keep
+    var patternColor: CellFieldEdit<UInt32?> = .keep
     var hAlign: CellFieldEdit<CellStyle.HAlign> = .keep
     var vAlign: CellFieldEdit<CellStyle.VAlign> = .keep
     var wrap: CellFieldEdit<Bool> = .keep
@@ -61,6 +65,7 @@ struct CellFormatEdit: Equatable {
         var underline: String?
         var script: Int
         var color: UInt32?, fill: UInt32?
+        var pattern: String?, patternColor: UInt32?
         var hAlign: CellStyle.HAlign, vAlign: CellStyle.VAlign
         var wrap: Bool, shrink: Bool
         var justify: Bool, indent: Int, rotation: Int
@@ -71,7 +76,9 @@ struct CellFormatEdit: Equatable {
         init(_ s: CellStyle) {
             numberFormat = s.numberFormat; fontName = s.fontName; fontSize = s.fontSize
             bold = s.bold; italic = s.italic; underline = s.underlineKind; strike = s.strike; script = s.script
-            color = s.color; fill = s.fill; hAlign = s.hAlign; vAlign = s.vAlign; wrap = s.wrap; shrink = s.shrink
+            color = s.color; fill = s.pattern.map { $0.background } ?? s.fill
+            pattern = s.pattern?.kind; patternColor = s.pattern?.color
+            hAlign = s.hAlign; vAlign = s.vAlign; wrap = s.wrap; shrink = s.shrink
             justify = s.justify; indent = s.indent; rotation = s.rotation
             locked = s.locked; formulaHidden = s.formulaHidden
             top = s.borders.top; left = s.borders.left; bottom = s.borders.bottom; right = s.borders.right
@@ -94,6 +101,7 @@ struct CellFormatEdit: Equatable {
         e.underline = .diff(new.underline, from: old.underline); e.strike = .diff(new.strike, from: old.strike)
         e.script = .diff(new.script, from: old.script)
         e.color = .diff(new.color, from: old.color); e.fill = .diff(new.fill, from: old.fill)
+        e.pattern = .diff(new.pattern, from: old.pattern); e.patternColor = .diff(new.patternColor, from: old.patternColor)
         e.hAlign = .diff(new.hAlign, from: old.hAlign); e.vAlign = .diff(new.vAlign, from: old.vAlign)
         e.wrap = .diff(new.wrap, from: old.wrap); e.shrink = .diff(new.shrink, from: old.shrink)
         e.justify = .diff(new.justify, from: old.justify); e.indent = .diff(new.indent, from: old.indent)
@@ -110,7 +118,14 @@ struct CellFormatEdit: Equatable {
         numberFormat.apply(&s.numberFormat)
         fontName.apply(&s.fontName); fontSize.apply(&s.fontSize)
         bold.apply(&s.bold); italic.apply(&s.italic); underline.apply(&s.underlineKind); strike.apply(&s.strike); script.apply(&s.script)
-        color.apply(&s.color); fill.apply(&s.fill)
+        color.apply(&s.color)
+        if fill != .keep || pattern != .keep || patternColor != .keep {
+            var bg = s.pattern.map { $0.background } ?? s.fill, kind = s.pattern?.kind, pc = s.pattern?.color
+            fill.apply(&bg); pattern.apply(&kind); patternColor.apply(&pc)
+            if kind == "solid" { s.pattern = nil; s.fill = pc ?? 0x000000 }
+            else if let kind { s.pattern = CellPattern(kind: kind, color: pc, background: bg) }
+            else { s.pattern = nil; s.fill = bg }
+        }
         hAlign.apply(&s.hAlign); vAlign.apply(&s.vAlign); wrap.apply(&s.wrap); shrink.apply(&s.shrink)
         justify.apply(&s.justify); indent.apply(&s.indent); rotation.apply(&s.rotation)
         locked.apply(&s.locked); formulaHidden.apply(&s.formulaHidden)

@@ -24,9 +24,23 @@ struct ActionExtra: Equatable {
 }
 
 /// A shape's extras for its click action and its mouse-over action.
+/// Boxed: it sits in every shape's state, which must stay small (DeepGroupTests), so it costs one pointer.
 struct LinkExtras: Equatable {
-    var click = ActionExtra()
-    var hover = ActionExtra()
+    private final class Store {
+        var click: ActionExtra, hover: ActionExtra
+        init(_ click: ActionExtra, _ hover: ActionExtra) { self.click = click; self.hover = hover }
+    }
+    private var store: Store
+    init(click: ActionExtra = ActionExtra(), hover: ActionExtra = ActionExtra()) { store = Store(click, hover) }
+    var click: ActionExtra {
+        get { store.click }
+        set { if !isKnownUniquelyReferenced(&store) { store = Store(store.click, store.hover) }; store.click = newValue }
+    }
+    var hover: ActionExtra {
+        get { store.hover }
+        set { if !isKnownUniquelyReferenced(&store) { store = Store(store.click, store.hover) }; store.hover = newValue }
+    }
+    static func == (a: LinkExtras, b: LinkExtras) -> Bool { a.click == b.click && a.hover == b.hover }
     /// nil when neither has any, so a shape without them compares equal to one read without them.
     static func make(click: ActionExtra, hover: ActionExtra) -> LinkExtras? {
         click.isEmpty && hover.isEmpty ? nil : LinkExtras(click: click, hover: hover)

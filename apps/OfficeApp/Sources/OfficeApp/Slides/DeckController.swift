@@ -24,6 +24,12 @@ struct Boxed<Value: Equatable>: Equatable {
 }
 
 /// Everything a shape is, as a value: what undo stores and restores.
+/// What a placeholder's runs inherit from its layout and master (see `SlideShape.inherits`).
+struct InheritedText: Equatable {
+    var bold = false
+    var italic = false
+}
+
 struct ShapeState: Equatable {
     var id: Int
     var name: String
@@ -43,6 +49,7 @@ struct ShapeState: Equatable {
     var listIndent: Double
     var phType: String? = nil
     var phIdx: String? = nil
+    var inherits: InheritedText? = nil
     var fillScheme: String? = nil
     /// The same for the outline (`SchemeColor`).
     var outlineScheme: String? = nil
@@ -93,7 +100,7 @@ struct ShapeState: Equatable {
     var group: ShapeGroup? = nil
     /// The group Ungroup took this shape out of, for Regroup. Not saved: PowerPoint forgets it on closing too.
     var formerGroup: ShapeGroup? = nil
-    var keptLine: KeptLine? = nil
+    // keptLine: in `_rare` (ShapeRare)
     var altText: String? = nil
     /// The alt text's title (`cNvPr title`): a short name for the object.
     var altTitle: String? = nil
@@ -101,8 +108,8 @@ struct ShapeState: Equatable {
     var linkTip: String? = nil
     var hoverLink: String? = nil
     var hoverLinkTip: String? = nil
-    var linkExtras: LinkExtras? = nil
-    var keptPicture: KeptPicture? = nil
+    // linkExtras: in `_rare` (ShapeRare)
+    // keptPicture: in `_rare` (ShapeRare)
     var autofit = false
     var fontScale = 1.0
     /// A chart's own drawing (`c:userShapes`), drawn over it, never written.
@@ -130,7 +137,7 @@ struct ShapeState: Equatable {
     var sidewaysDigits = false
     var textSpin = 0.0
     var textRev = 0.0
-    var textScene: Scene3D? = nil
+    // textScene: in `_rare` (ShapeRare)
     var naturalLines = false
     var shadow: CharShadow? = nil
     var reflection: Reflection? = nil
@@ -155,14 +162,68 @@ struct ShapeState: Equatable {
     var columnGap = 0.0
     var warp: TextWarp? = nil
     var runLooks: [[RunLook]] = []
-    var scene3d: Scene3D? = nil
+    // scene3d: in `_rare` (ShapeRare)
     var camera: String? = nil
-    var cameraTurned = false
-    var flatText = false
+    // cameraTurned: in `_rare` (ShapeRare)
+    // flatText: in `_rare` (ShapeRare)
     var lineReduction = 0.0
     var keptLook: KeptLook? = nil
     /// Set for a text shape read from a file: see `ReadShape`.
     var readShape: ReadShape? = nil
+    /// The rarely set, large or new parts (3-D scenes, kept XML, actions' extras), boxed: every shape's state is copied
+    /// by value, deep groups nest it, and it must stay well under 4 KB (DeepGroupTests.testShapeStateStaysSmall).
+    /// New rarely set fields go in ShapeRare, not here.
+    var _rare: ShapeRareBox? = nil
+}
+
+/// A shape state's rarely set parts (see `ShapeState._rare`).
+struct ShapeRare: Equatable {
+    var keptLine: KeptLine? = nil
+    var linkExtras: LinkExtras? = nil
+    var keptPicture: KeptPicture? = nil
+    var textScene: Scene3D? = nil
+    var scene3d: Scene3D? = nil
+    var cameraTurned: Bool = false
+    var flatText: Bool = false
+}
+
+/// ShapeRare shared by value (never changed once made); nil when every part is at its default.
+final class ShapeRareBox: Equatable {
+    let v: ShapeRare
+    private init(_ v: ShapeRare) { self.v = v }
+    static func make(_ v: ShapeRare) -> ShapeRareBox? { v == ShapeRare() ? nil : ShapeRareBox(v) }
+    static func == (a: ShapeRareBox, b: ShapeRareBox) -> Bool { a === b || a.v == b.v }
+}
+
+extension ShapeState {
+    var keptLine: KeptLine? {
+        get { _rare?.v.keptLine ?? nil }
+        set { var r = _rare?.v ?? ShapeRare(); r.keptLine = newValue; _rare = ShapeRareBox.make(r) }
+    }
+    var linkExtras: LinkExtras? {
+        get { _rare?.v.linkExtras ?? nil }
+        set { var r = _rare?.v ?? ShapeRare(); r.linkExtras = newValue; _rare = ShapeRareBox.make(r) }
+    }
+    var keptPicture: KeptPicture? {
+        get { _rare?.v.keptPicture ?? nil }
+        set { var r = _rare?.v ?? ShapeRare(); r.keptPicture = newValue; _rare = ShapeRareBox.make(r) }
+    }
+    var textScene: Scene3D? {
+        get { _rare?.v.textScene ?? nil }
+        set { var r = _rare?.v ?? ShapeRare(); r.textScene = newValue; _rare = ShapeRareBox.make(r) }
+    }
+    var scene3d: Scene3D? {
+        get { _rare?.v.scene3d ?? nil }
+        set { var r = _rare?.v ?? ShapeRare(); r.scene3d = newValue; _rare = ShapeRareBox.make(r) }
+    }
+    var cameraTurned: Bool {
+        get { _rare?.v.cameraTurned ?? false }
+        set { var r = _rare?.v ?? ShapeRare(); r.cameraTurned = newValue; _rare = ShapeRareBox.make(r) }
+    }
+    var flatText: Bool {
+        get { _rare?.v.flatText ?? false }
+        set { var r = _rare?.v ?? ShapeRare(); r.flatText = newValue; _rare = ShapeRareBox.make(r) }
+    }
 }
 
 /// A shape state's Shape Styles entry and look, shared by value (never changed once made).
@@ -229,6 +290,8 @@ struct DeckState: Equatable {
     var recolourTheme: Bool? = nil
     /// `p:presentation firstSlideNum`: the number the first slide shows in a slide-number field (PowerPoint prints 0 when a deck says 0).
     var firstSlideNum = 1
+    /// The `p:sldSz type` the Slide Size dialog chose ("" for none: Widescreen, Custom); nil keeps the file's own.
+    var slideSizeKind: String? = nil
     /// The background Apply to All wrote on the master (solid or gradient); nil leaves the file's own.
     var masterBackground: SlideFill? = nil
     /// How the last Slide Size change scaled the content; the writer scales the file's own master and layouts the same way.
@@ -269,6 +332,8 @@ final class DeckController: ChangeNotifier {
     /// default since 2013 (13.333 x 7.5 in).
     private(set) var slideSize = Size(960, 540)
     private(set) var firstSlideNum = 1
+    /// The `p:sldSz type` the Slide Size dialog chose ("" for none); nil keeps the file's own while the size is unchanged.
+    private(set) var slideSizeKind: String?
     /// Set Up Slide Show, and the custom shows; both saved with the deck.
     private(set) var show = ShowSettings()
     private(set) var sourceShow: ShowSettings? = nil
@@ -462,9 +527,34 @@ final class DeckController: ChangeNotifier {
     /// Ensure Fit by the smaller (everything still fits).
     enum SlideScaling: Equatable { case maximize, ensureFit }
 
-    func setSlideSize(_ size: Size, scaling: SlideScaling = .ensureFit) {
-        guard size != slideSize else { return }
+    /// `kind` is the `p:sldSz type` of the size PowerPoint's list names (`screen4x3`, `A4`, ..., "" for Widescreen or
+    /// Custom); nil leaves the file's own while the size is unchanged.
+    func setSlideSize(_ size: Size, scaling: SlideScaling = .ensureFit, kind: String? = nil) {
+        if size == slideSize {
+            guard let kind, kind != slideSizeKind else { return }
+            _checkpoint()
+            slideSizeKind = kind
+            _changed()
+            return
+        }
         _checkpoint()
+        _resize(to: size, scaling: scaling)
+        slideSizeKind = kind
+        _changed()
+    }
+
+    /// The Slide Size dialog's OK: the size, its kind and Number slides from, one undo step.
+    func setSlideSize(_ c: SlideSizeChoice) {
+        let first = min(max(c.firstSlideNum, 0), 9999)
+        guard c.size != slideSize || c.kind != slideSizeKind || first != firstSlideNum else { return }
+        _checkpoint()
+        if c.size != slideSize { _resize(to: c.size, scaling: c.scaling) }
+        slideSizeKind = c.kind
+        firstSlideNum = first
+        _changed()
+    }
+
+    private func _resize(to size: Size, scaling: SlideScaling) {
         let sx = size.width / slideSize.width
         let sy = size.height / slideSize.height
         let k = Self.slideScale(from: slideSize, to: size, scaling)
@@ -475,9 +565,34 @@ final class DeckController: ChangeNotifier {
                 shape.frame = Rect.fromLTWH((f.left + f.width / 2) * sx - w / 2, (f.top + f.height / 2) * sy - h / 2, w, h)
                 _scaleText(of: shape, by: k)
             }
+            // The footer, date and number places a slide adds its placeholders at move the same way.
+            slide.footerFrames = slide.footerFrames.mapValues { f in
+                let w = f.width * k, h = f.height * k
+                return Rect.fromLTWH((f.left + f.width / 2) * sx - w / 2, (f.top + f.height / 2) * sy - h / 2, w, h)
+            }
         }
         slideSize = size
         slideScaling = scaling
+    }
+
+    /// The kind the Slide Size dialog opens on: the one chosen here, else the file's own while the size is unchanged.
+    var shownSlideSizeKind: String? {
+        if let slideSizeKind { return slideSizeKind }
+        guard let package, let part = package.parts.keys.sorted().first(where: { $0.hasPrefix("ppt/") && $0.hasSuffix("presentation.xml") }),
+              let xml = package.parts[part].map({ String(decoding: $0, as: UTF8.self) }),
+              let r = xml.rangeOfSubstring("<p:sldSz "), let e = xml.rangeOfSubstring("/>", in: r.upperBound ..< xml.endIndex),
+              PptxWriter._slideSize(xml) == slideSize else { return nil }
+        let tag = xml[r.upperBound ..< e.lowerBound]
+        guard let t = tag.rangeOfSubstring("type=\""), let q = tag.rangeOfSubstring("\"", in: t.upperBound ..< tag.endIndex) else { return "" }
+        return String(tag[t.upperBound ..< q.lowerBound])
+    }
+
+    /// Slide Size's Number slides from: the number the first slide's slide-number field shows (0 to 9999).
+    func setFirstSlideNum(_ n: Int) {
+        let n = min(max(n, 0), 9999)
+        guard n != firstSlideNum else { return }
+        _checkpoint()
+        firstSlideNum = n
         _changed()
     }
 
@@ -501,6 +616,12 @@ final class DeckController: ChangeNotifier {
             doc.paragraphs[i].style.lineHeightPoints = doc.paragraphs[i].style.lineHeightPoints.map { $0 * k }
             for j in doc.paragraphs[i].runs.indices {
                 doc.paragraphs[i].runs[j].style.fontSize = doc.paragraphs[i].runs[j].style.fontSize.map { $0 * k }
+            }
+            // A table cell's margins shrink with its column: kept at 0.1 in, a Banner's columns had no room left.
+            if var cell = doc.paragraphs[i].cell {
+                let p = cell.padding ?? EdgeInsets(left: 7.2, top: 3.6, right: 7.2, bottom: 3.6)
+                cell.padding = EdgeInsets(left: p.left * k, top: p.top * k, right: p.right * k, bottom: p.bottom * k)
+                doc.paragraphs[i].cell = cell
             }
         }
         // A table's grid goes with its frame: column widths and any row heights it states.
@@ -559,8 +680,11 @@ final class DeckController: ChangeNotifier {
 
     /// A copy of a slide with new ids, its animations aimed at the copies of
     /// its shapes. Not yet in the deck.
-    func _cloneSlide(_ source: Slide) -> Slide {
-        let shapes = source.shapes.map { _copy($0) }
+    /// `keepSource`: a copy inside this deck (Duplicate Slide, Duplicate Layout) keeps each ungrouped shape's
+    /// original XML, as PowerPoint's duplicate does, so an untouched title still inherits from its layout and
+    /// master instead of being written out with every size and style spelled.
+    func _cloneSlide(_ source: Slide, keepSource: Bool = false) -> Slide {
+        let shapes = source.shapes.map { keepSource && $0.group == nil ? _copy($0, keepSource: true) : _copy($0) }
         let copy = Slide(id: _id(), layout: source.layout, shapes: shapes,
                          notes: _textController(source.notes.document))
         copy.hidden = source.hidden
@@ -586,7 +710,7 @@ final class DeckController: ChangeNotifier {
     func duplicateSlide(_ index: Int) {
         guard slides.indices.contains(index) else { return }
         _checkpoint()
-        let copy = _cloneSlide(slides[index])
+        let copy = _cloneSlide(slides[index], keepSource: true)
         _watch(copy)
         slides.insert(copy, at: index + 1)
         _adoptSection(index + 1 ..< index + 2)
@@ -778,7 +902,7 @@ final class DeckController: ChangeNotifier {
         _checkpoint()
         var at = picked.last! + 1
         let first = at
-        let copies = picked.map { _cloneSlide(slides[$0]) }
+        let copies = picked.map { _cloneSlide(slides[$0], keepSource: true) }
         for copy in copies { _watch(copy); slides.insert(copy, at: at); at += 1 }
         _adoptSection(first ..< at)
         current = at - 1
@@ -1640,7 +1764,20 @@ final class DeckController: ChangeNotifier {
         shape.phType = type
         shape.phIdx = type == "dt" ? "10" : type == "ftr" ? "11" : "12"
         shape.field = field
+        // After a resize the saved master's footers are scaled (PptxWriter._scaleMasters), so a footer added now
+        // takes the same scale: its text and margins, as the slide's other text was scaled.
+        _scaleText(of: shape, by: _masterTextScale)
         return shape
+    }
+
+    /// The factor the saved file's masters and layouts are scaled by: the opened file's slide size to this one.
+    /// 1 for a new deck, whose masters are written at its size with their own text sizes.
+    private var _masterTextScale: Double {
+        guard let slideScaling, let package,
+              let part = package.parts.keys.sorted().first(where: { $0.hasPrefix("ppt/") && $0.hasSuffix("presentation.xml") }),
+              let xml = package.parts[part].map({ String(decoding: $0, as: UTF8.self) }),
+              let old = PptxWriter._slideSize(xml), old != slideSize else { return 1 }
+        return Self.slideScale(from: old, to: slideSize, slideScaling)
     }
 
     // MARK: Charts
@@ -1691,6 +1828,122 @@ final class DeckController: ChangeNotifier {
         _chartEdit = key.map { ($0, edits) }
         shape.kind = .chart(chart)
         _changed()
+    }
+
+    /// A SmartArt's content edited: `edit` changes its data model (a node's text, the outline), and the diagram
+    /// is drawn again from the new data. A text edit keeps the file's drawing with the text brought up to date; one
+    /// that changes the hierarchy drops it, and the diagram is laid out here from its layout definition, as
+    /// PowerPoint lays it out from the data. Edits with the same `coalesce` key in a row are one undo step.
+    @discardableResult
+    func editSmartArt(_ shape: SlideShape, coalesce key: String? = nil, _ edit: (SmartArtData) -> Void) -> Bool {
+        guard case .opaque(var obj) = shape.kind, let doc = obj.diagram, let model = SmartArtData(doc.data),
+              var p = package else { return false }
+        let before = model.outline
+        edit(model)
+        let after = model.outline
+        let data = model.xml
+        guard data != SmartArtData(doc.data)?.xml else { return false }
+        var drawing: String? = nil
+        if after.map({ [$0.id: $0.depth] }) == before.map({ [$0.id: $0.depth] }), let d = doc.drawing {
+            let old = Dictionary(before.map { ($0.id, $0.text) }, uniquingKeysWith: { a, _ in a })
+            drawing = model.patchDrawing(d, Set(after.filter { old[$0.id] != $0.text }.map(\.id)))
+        }
+        if drawing == nil, doc.drawing != nil { model.apply(after) }   // (drops the data's tie to the drawing)
+        let final = model.xml
+        p.parts[doc.dataPart] = Data(final.utf8)
+        if let dp = doc.drawingPart {
+            if let drawing { p.parts[dp] = Data(drawing.utf8) } else { p.parts[dp] = nil }
+        }
+        let (rendering, redrawn) = PptxReader.smartArt(p, slidePart: doc.slidePart, frameXML: obj.xml, frame: shape.frame, id: _id)
+        if let key, let last = _smartArtEdit, last.key == key, last.at == edits {
+            edits += 1
+        } else {
+            _checkpoint()
+        }
+        _smartArtEdit = key.map { ($0, edits) }
+        obj.rendering = rendering
+        obj.diagram = doc.with(data: final, drawing: drawing, hits: redrawn?.hits ?? [])
+        var st = _state(shape)
+        st.kind = .opaque(obj)
+        _apply(st, to: shape)
+        _changed()
+        return true
+    }
+    private var _smartArtEdit: (key: String, at: Int)? = nil
+
+    /// The one selected SmartArt, for the SmartArt Design tab.
+    var selectedSmartArt: SlideShape? {
+        guard selection.count == 1, let s = selection.first, s.opaque?.diagram != nil else { return nil }
+        return s
+    }
+
+    /// The SmartArt node the user is on (clicked, or typing into in the Text pane): what the Design tab's Add Shape,
+    /// Promote, Demote and Move act on. A node no longer in the selected diagram counts as none.
+    var smartArtNode: String? {
+        get {
+            guard let id = _smartArtNode, selectedSmartArt?.opaque?.diagram?.outline.contains(where: { $0.id == id }) == true
+            else { return nil }
+            return id
+        }
+        set { _smartArtNode = newValue }
+    }
+    private var _smartArtNode: String? = nil
+
+    enum SmartArtAdd { case after, before, above, below }
+
+    /// Line of the node acted on: the current node, or with none the last line at the top level (PowerPoint adds after
+    /// the last shape when the whole graphic is selected).
+    private func _smartArtLine(_ lines: [SmartArtLine]) -> Int? {
+        if let id = smartArtNode, let i = lines.firstIndex(where: { $0.id == id }) { return i }
+        return lines.lastIndex { $0.depth == 0 }
+    }
+
+    /// Add Shape: a new empty node beside, above or below the current one, which becomes the current node.
+    @discardableResult
+    func smartArtAddShape(_ place: SmartArtAdd) -> Bool {
+        guard let shape = selectedSmartArt else { return false }
+        return editSmartArt(shape) { m in
+            let lines = m.outline
+            let i = _smartArtLine(lines)
+            let id = m.addNode([""])
+            _smartArtNode = id
+            guard let i else { m.apply([SmartArtLine(id: id, depth: 0, text: [""])]); return }
+            switch place {
+            case .after: m.apply(SmartArtOutline.after(lines, i, id: id))
+            case .before: m.apply(SmartArtOutline.before(lines, i, id: id))
+            case .above: m.apply(SmartArtOutline.above(lines, i, id: id))
+            case .below: m.apply(SmartArtOutline.below(lines, i, id: id))
+            }
+        }
+    }
+
+    enum SmartArtMove { case promote, demote, up, down }
+
+    /// Promote, Demote, Move Up and Move Down on the current node and the nodes under it.
+    @discardableResult
+    func smartArtMove(_ move: SmartArtMove) -> Bool {
+        guard let shape = selectedSmartArt, let lines = shape.opaque?.diagram?.outline, let i = _smartArtLine(lines) else { return false }
+        let to: [SmartArtLine]?
+        switch move {
+        case .promote: to = SmartArtOutline.promote(lines, i)
+        case .demote: to = SmartArtOutline.demote(lines, i)
+        case .up: to = SmartArtOutline.move(lines, i, up: true)
+        case .down: to = SmartArtOutline.move(lines, i, up: false)
+        }
+        guard let to else { return false }
+        smartArtNode = lines[i].id
+        return editSmartArt(shape) { $0.apply(to) }
+    }
+
+    /// Whether `move` can act on the current node now (for the buttons' enabled state).
+    func smartArtCanMove(_ move: SmartArtMove) -> Bool {
+        guard let lines = selectedSmartArt?.opaque?.diagram?.outline, let i = _smartArtLine(lines) else { return false }
+        switch move {
+        case .promote: return SmartArtOutline.promote(lines, i) != nil
+        case .demote: return SmartArtOutline.demote(lines, i) != nil
+        case .up: return SmartArtOutline.move(lines, i, up: true) != nil
+        case .down: return SmartArtOutline.move(lines, i, up: false) != nil
+        }
     }
 
     /// The selected pictures back to their natural proportions (the width
@@ -3291,7 +3544,7 @@ final class DeckController: ChangeNotifier {
                        transition: slide.transition, timingXML: slide.timingXML,
                        footerFrames: slide.footerFrames, animations: slide.animations,
                        sourceAnimations: slide.sourceAnimations, commentsFrom: slide.commentsFrom ?? slide.sourcePart)
-        }, current: current, slideSize: slideSize, theme: theme, ownTemplates: ownTemplates, recolourTheme: recolourTheme, firstSlideNum: firstSlideNum, masterBackground: masterBackground, slideScaling: slideScaling, show: show, customShows: customShows, sections: sections, sourceShow: sourceShow, grid: grid, sourceGrid: sourceGrid)
+        }, current: current, slideSize: slideSize, theme: theme, ownTemplates: ownTemplates, recolourTheme: recolourTheme, firstSlideNum: firstSlideNum, slideSizeKind: slideSizeKind, masterBackground: masterBackground, slideScaling: slideScaling, show: show, customShows: customShows, sections: sections, sourceShow: sourceShow, grid: grid, sourceGrid: sourceGrid)
     }
 
     /// Put the deck back as `state` was. Objects that still exist are kept
@@ -3360,6 +3613,7 @@ final class DeckController: ChangeNotifier {
         slides = next
         slideSize = state.slideSize
         firstSlideNum = state.firstSlideNum
+        slideSizeKind = state.slideSizeKind
         masterBackground = state.masterBackground
         slideScaling = state.slideScaling
         show = state.show
@@ -3383,20 +3637,23 @@ final class DeckController: ChangeNotifier {
                    insets: s.insets, prompt: s.prompt, text: s.text?.document,
                    font: s.textTheme?.fontFamily, size: s.textTheme?.fontSize ?? 18,
                    color: s.textTheme?.textColor ?? theme.text, listIndent: s.textTheme?.listIndent ?? 18,
-                   phType: s.phType, phIdx: s.phIdx, fillScheme: s.fillScheme, crop: s.crop,
+                   phType: s.phType, phIdx: s.phIdx, inherits: s.inherits, fillScheme: s.fillScheme, crop: s.crop,
                    flipH: s.flipH, flipV: s.flipV, aspectLock: s.aspectLock, pictureGeometry: s.pictureGeometry,
                    pictureAlpha: s.pictureAlpha, pictureDuotone: s.pictureDuotone, pictureColorChange: s.pictureColorChange,
                    pictureInset: s.pictureInset,
                    fillsWithBackground: s.fillsWithBackground, inheritedPreset: s.inheritedPreset,
                    customPath: s.customPath, fillStyle: s.fillStyle, invisible: s.invisible, fileId: s.fileId,
                    sourceXML: s.sourceXML, sourceText: s.sourceText, sourcePart: s.sourcePart,
-                   sourceChart: s.sourceChart, field: s.field, group: s.group, keptLine: s.keptLine,
-                   altText: s.altText, altTitle: s.altTitle, link: s.link, linkTip: s.linkTip, hoverLink: s.hoverLink, hoverLinkTip: s.hoverLinkTip, linkExtras: s.linkExtras, keptPicture: s.keptPicture, autofit: s.autofit, fontScale: s.fontScale,
+                   sourceChart: s.sourceChart, field: s.field, group: s.group,
+                   altText: s.altText, altTitle: s.altTitle, link: s.link, linkTip: s.linkTip, hoverLink: s.hoverLink, hoverLinkTip: s.hoverLinkTip, autofit: s.autofit, fontScale: s.fontScale,
                    insetsFollowFont: s.insetsFollowFont, keptLook: s.keptLook)
         // A read shape keeps its own XML and an edit patches only what changed, so a run says only what it
         // said in the file or what the user set: regenerating it would pin every resolved size, bold and
         // italic onto the run and stop it following its layout and master.
         st.readShape = s.readShape
+        st.keptLine = s.keptLine
+        st.linkExtras = s.linkExtras
+        st.keptPicture = s.keptPicture
         st.formerGroup = s.formerGroup
         st.lineReduction = s.lineReduction
         st.pictureLevels = s.pictureLevels
@@ -3476,6 +3733,7 @@ final class DeckController: ChangeNotifier {
         shape.prompt = st.prompt
         shape.phType = st.phType
         shape.phIdx = st.phIdx
+        shape.inherits = st.inherits
         // The text's look: a new theme object when it differs (undoing a
         // theme), never an edit in place.
         if st.text != nil, let tt = shape.textTheme,
@@ -3702,15 +3960,17 @@ final class DeckController: ChangeNotifier {
         notifyListeners()
     }
 
-    private func _copy(_ shape: SlideShape, offset: Double = 0, keepGroup: Bool = false) -> SlideShape {
+    private func _copy(_ shape: SlideShape, offset: Double = 0, keepGroup: Bool = false, keepSource: Bool = false) -> SlideShape {
         var st = _state(shape)
         st.id = _id()
         st.fileId = nil
-        st.sourceXML = nil
+        if !keepSource {
+            st.sourceXML = nil
+            st.keptLine = nil
+            st.keptPicture = nil
+        }
         if !keepGroup { st.group = nil }
         st.formerGroup = nil
-        st.keptLine = nil
-        st.keptPicture = nil
         st.frame = st.frame.shift(Offset(offset, offset))
         return _make(st)
     }

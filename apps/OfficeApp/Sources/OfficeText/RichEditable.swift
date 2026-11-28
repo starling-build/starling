@@ -206,6 +206,8 @@ public final class RichEditableState: State<StatefulWidget> {
     private var _scrollY = 0.0
     /// Ctrl is down with no other key since: a tap opens Paste Options.
     private var _ctrlTap = false
+    /// A Shift pressed with only Ctrl held, until another key comes: which one (true for the right Shift).
+    private var _directionShift: Bool?
     private var _viewport = Size.zero
     /// Where the canvas's left edge sits in the widget (pages are centred).
     private var _originX = 0.0
@@ -565,6 +567,18 @@ public final class RichEditableState: State<StatefulWidget> {
         } else if keyData.type == .down {
             _ctrlTap = false
         }
+        // Ctrl+Right Shift / Ctrl+Left Shift, let go with no other key between: Word's Right-to-Left /
+        // Left-to-Right Text Direction for the selected paragraphs (W-PA-5).
+        if KeyChordTracker.named(keyData.logical) == .shift {
+            let right = keyData.logical == 0xFFE2 || keyData.logical == 0x2_0000_0103
+            if keyData.type == .down { _directionShift = _chords.modifiers == .control ? right : nil }
+            else if keyData.type == .up, let r = _directionShift, r == right, _chords.modifiers.contains(.control) {
+                _directionShift = nil
+                _controller.setParagraphDirection(rightToLeft: r)
+            }
+        } else if keyData.type == .down {
+            _directionShift = nil
+        }
         defer { _controller.heldModifiers = _chords.modifiers }
         if _chords.track(keyData) {
             // Shift let go after a keyboard selection: that selection has
@@ -599,16 +613,25 @@ public final class RichEditableState: State<StatefulWidget> {
         let plainArrow = !shift && !_chords.word && !_chords.primary && !_chords.alt && (key == .left || key == .right || key == .up || key == .down)
         if plainArrow, let out = _w.onArrowOut, _arrowLeavesDocument(key), out(key == .right || key == .down) { _stickyX = nil; return true }
         let before = c.caret.paragraph
+        // A selected floating picture is nudged by the arrows, as Word moves it, one undo step a press; one in line with the text
+        // is a character, and the arrows move the caret past it.
+        if plainArrow, let at = c.selectedImageIndex ?? c.selectedInlineImage?.paragraph,
+           c.movePicture(at: at, inline: c.selectedImageIndex == nil ? c.selectedInlineImage?.id : nil,
+                         dx: key == .left ? -Self.nudgeStep : key == .right ? Self.nudgeStep : 0,
+                         dy: key == .up ? -Self.nudgeStep : key == .down ? Self.nudgeStep : 0) {
+            _repaint.notifyListeners()
+            return true
+        }
 
         switch key {
         case .left:
-            if _chords.word { c.moveWordLeft(extend: shift) }
+            if _chords.word { c.moveLeftShown(extend: shift, byWord: true) }
             else if _chords.primary && KeyModifiers.primary == .meta { _moveLineEdge(home: true, extend: shift) }
-            else { c.moveLeft(extend: shift) }
+            else { c.moveLeftShown(extend: shift) }
         case .right:
-            if _chords.word { c.moveWordRight(extend: shift) }
+            if _chords.word { c.moveRightShown(extend: shift, byWord: true) }
             else if _chords.primary && KeyModifiers.primary == .meta { _moveLineEdge(home: false, extend: shift) }
-            else { c.moveRight(extend: shift) }
+            else { c.moveRightShown(extend: shift) }
         case .up:
             keepStickyX = true
             // (To the document's start or end shows it, whether or not
@@ -646,7 +669,9 @@ public final class RichEditableState: State<StatefulWidget> {
             if _chords.primary { if shift { c.insertColumnBreak() } else { c.insertPageBreak() } }
             else if shift { c.insertLineBreak() } else { c.insertParagraphBreak() }
         case .tab:
-            if c.isInCell { c.moveToAdjacentCell(forward: !shift) }
+            // (A form protected for filling in: Tab and ⇧Tab go to the next and previous field, as in Word.)
+            if c.document.formsProtected { c.selectAdjacentFormField(forward: !shift) }
+            else if c.isInCell { c.moveToAdjacentCell(forward: !shift) }
             // (At the start of a list item Tab is the item's level, as in
             // Word and as the welcome page says — it typed a tab
             // character after the bullet instead: seen 2026-10-13.)
@@ -867,11 +892,11 @@ public final class RichEditableState: State<StatefulWidget> {
         var drawn: [(o: (index: Int, id: String?), rect: Rect, z: Int64)] = []
         for i in doc.paragraphs.indices {
             let p = doc.paragraphs[i]
-            if let image = p.image, image.float != nil, let flow = _layout.imageRect(i), let c = _layout.floatCanvasRect(i, flow) {
+            if let image = p.image, image.float != nil, !image.isHiddenObject, let flow = _layout.imageRect(i), let c = _layout.floatCanvasRect(i, flow) {
                 drawn.append(((i, nil), c, Self._stackKey(image)))
             }
             for (_, id) in _controller.inlineImageOffsets(in: i) {
-                guard let image = p.inlineImages[id], image.float != nil, let r = _layout.inlineFloatRect(i, id: id),
+                guard let image = p.inlineImages[id], image.float != nil, !image.isHiddenObject, let r = _layout.inlineFloatRect(i, id: id),
                       let c = _layout.floatCanvasRect(i, r) else { continue }
                 drawn.append(((i, id), c, Self._stackKey(image)))
             }
@@ -891,7 +916,7 @@ public final class RichEditableState: State<StatefulWidget> {
 
     /// For tests: the layout it draws, and a point of that drawing back in the editable's own coordinates.
     var layoutForTesting: RichLayout { _layout }
-    func localPointForTesting(canvas c: Offset) -> Offset { Offset(c.dx + _originX, c.dy - _scrollY + _w.padding.top) }
+    public func localPointForTesting(canvas c: Offset) -> Offset { Offset(c.dx + _originX, c.dy - _scrollY + _w.padding.top) }
 
     /// The two ends of a touch selection as caret boxes in the editable's own
     /// coordinates; nil unless the last touch was a finger and text is selected.
@@ -1016,6 +1041,9 @@ public final class RichEditableState: State<StatefulWidget> {
         return ((picture.left - page.left) / pt, (picture.top - page.top) / pt)
     }
 
+    /// How far one arrow press nudges a selected floating picture, in points.
+    static let nudgeStep = 1.0
+
     private func _selectedImageBox(group: Bool = false) -> (index: Int, rect: Rect, inline: String?)? {
         if _layout.width > 0 { _syncLayoutIfNeeded() }
         guard _layout.width > 0 else { return nil }
@@ -1025,9 +1053,11 @@ public final class RichEditableState: State<StatefulWidget> {
         if let i = _controller.selectedImageIndex, let flow = _layout.imageRect(i), let c = _layout.floatCanvasRect(i, flow) {
             canvas = c; index = i
         } else if let hit = _controller.selectedInlineImage,
-                  let c = _layout.canvasSelectionRects(_controller.selection, _shownDocument).first {
-            // (A picture set in a line of text: the box its character takes; one that floats, the box it is drawn in.)
-            canvas = _layout.inlineFloatRect(hit.paragraph, id: hit.id).flatMap { _layout.floatCanvasRect(hit.paragraph, $0) } ?? c
+                  let c = _layout.inlineFloatRect(hit.paragraph, id: hit.id).flatMap({ _layout.floatCanvasRect(hit.paragraph, $0) })
+                      ?? _layout.canvasSelectionRects(_controller.selection, _shownDocument).first {
+            // (A picture set in a line of text: the box its character takes; one that floats, the box it is drawn in. Its
+            // character has no box of its own then, so the float's is asked first: selobj's floats drew no frame.)
+            canvas = c
             index = hit.paragraph; inline = hit.id
         } else { return nil }
         var rect = Rect.fromLTWH(canvas.left + _originX, canvas.top + _w.padding.top - _scrollY,
@@ -1040,6 +1070,20 @@ public final class RichEditableState: State<StatefulWidget> {
         if let d = _dragSize, !(group && _controller.groupChild != nil) { rect = Rect.fromLTWH(rect.left, rect.top, d.width, d.height) }
         if let d = _moveDelta, !(group && _controller.groupChild != nil) { rect = rect.shift(d) }
         return (index, rect, inline)
+    }
+
+    /// The boxes (editable coordinates) that draw a frame and eight handles: the selected picture's, then every object
+    /// picked with it, floats set in a line of text included.
+    func _framedObjects() -> [Rect] {
+        var framed: [Rect] = []
+        if let box = _selectedImageBox() { framed.append(box.rect) }
+        guard !_controller.shapePicks.isEmpty else { return framed }
+        for o in _controller.pickedObjects.dropFirst() {
+            guard let flow = o.id.map({ _layout.inlineFloatRect(o.index, id: $0) }) ?? _layout.imageRect(o.index),
+                  let c = _layout.floatCanvasRect(o.index, flow) else { continue }
+            framed.append(Rect.fromLTWH(c.left + _originX, c.top + _w.padding.top - _scrollY, c.width, c.height))
+        }
+        return framed
     }
 
     /// The page's layout of the nested table at paragraph `i` (`RichLayout.boxFrame`).
@@ -1068,7 +1112,7 @@ public final class RichEditableState: State<StatefulWidget> {
         // (The one on top where they overlap: the highest in the stack, then the latest in the text — the paint's order.)
         var best: (z: Int64, i: Int)? = nil
         for i in doc.paragraphs.indices where doc.paragraphs[i].isImage && _controller.pictureWrap(at: i) != nil {
-            guard let image = doc.paragraphs[i].image, let flow = _layout.imageRect(i),
+            guard let image = doc.paragraphs[i].image, !image.isHiddenObject, let flow = _layout.imageRect(i),
                   _layout.floatCanvasRect(i, flow)?.contains(canvasPoint) == true else { continue }
             let z = Self._stackKey(image)
             if best.map({ (z, i) > ($0.z, $0.i) }) ?? true { best = (z, i) }
@@ -1095,7 +1139,7 @@ public final class RichEditableState: State<StatefulWidget> {
         for (k, p) in doc.paragraphs.enumerated() where !p.inlineImages.isEmpty {
             for (_, id) in _controller.inlineImageOffsets(in: k) where p.inlineImages[id]?.float != nil {
                 n += 1
-                guard let image = p.inlineImages[id], let r = _layout.inlineFloatRect(k, id: id), _layout.floatCanvasRect(k, r)?.contains(canvasPoint) == true else { continue }
+                guard let image = p.inlineImages[id], !image.isHiddenObject, let r = _layout.inlineFloatRect(k, id: id), _layout.floatCanvasRect(k, r)?.contains(canvasPoint) == true else { continue }
                 let z = Self._stackKey(image)
                 if best.map({ (z, k, n) > ($0.z, $0.k, $0.n) }) ?? true { best = (z, k, n, id) }
             }
@@ -1207,6 +1251,13 @@ public final class RichEditableState: State<StatefulWidget> {
     private func _toggle(_ box: (paragraph: Int, id: Int?, offset: Int)) {
         if let id = box.id { _controller.toggleCheckBox(in: box.paragraph, control: id) }
         else { _controller.toggleFormCheckBox(in: box.paragraph, at: box.offset) }
+        // (Under forms protection the box clicked is then the field Tab goes on from, as in Word.)
+        if _controller.document.formsProtected {
+            let i = box.paragraph, p = _controller.document.paragraphs[i]
+            let r = box.id.flatMap { id in p.checkBoxes.first(where: { $0.id == id })?.range } ?? box.offset ..< box.offset + 1
+            _controller.selection = RichSelection(anchor: RichPosition(paragraph: i, offset: r.lowerBound),
+                                                  focus: RichPosition(paragraph: i, offset: r.upperBound))
+        }
     }
 
     /// The note on the page under a point (its box in the editable's coordinates), if the page has painted one there.
@@ -2133,6 +2184,8 @@ public final class RichEditableState: State<StatefulWidget> {
             paper.style = .fill
             canvas.drawRect(rect, paper)
         }
+        // The Navigation pane's search hits, washed yellow (only on the document being edited, not the Original markup).
+        _layout.highlightHits = _layout.theme.markup == .original ? [] : _controller.highlightedHits
         _layout.paint(canvas, visible: visible, document: _shownDocument,
                       selection: _controller.selection,
                       caret: (focused && _caretVisible && _controller.showsCaret) ? caretRect : nil,
@@ -2260,9 +2313,8 @@ public final class RichEditableState: State<StatefulWidget> {
                                editableSize: size, transform: TextInputChannel.windowTransform(of: box))
         }
 
-        // A selected picture: its outline and eight handles.
-        if focused, let box = _selectedImageBox() {
-            let r = box.rect
+        // A selected picture: its outline and eight handles; so has every other object picked with it.
+        for r in focused ? _framedObjects() : [] {
             let line = Paint()
             line.style = .stroke
             line.strokeWidth = 1
@@ -2307,20 +2359,6 @@ public final class RichEditableState: State<StatefulWidget> {
             line.strokeWidth = 1
             line.color = _layout.theme.selectionColor.withOpacity(1)
             canvas.drawRect(r, line)
-        }
-
-        // Shapes picked along with it (Shift-click): their outlines.
-        if focused, !_controller.shapePicks.isEmpty {
-            let line = Paint()
-            line.style = .stroke
-            line.strokeWidth = 1
-            line.color = _layout.theme.selectionColor.withOpacity(1)
-            for o in _controller.pickedObjects.dropFirst() {
-                guard let flow = o.id.map({ _layout.inlineFloatRect(o.index, id: $0) }) ?? _layout.imageRect(o.index),
-                      let c = _layout.floatCanvasRect(o.index, flow) else { continue }
-                let r = Rect.fromLTWH(c.left + _originX, c.top + _w.padding.top - _scrollY, c.width, c.height)
-                canvas.drawRect(Rect.fromLTRB(r.left.rounded() + 0.5, r.top.rounded() + 0.5, r.right.rounded() - 0.5, r.bottom.rounded() - 0.5), line)
-            }
         }
 
         // A placed caret: a knob under it, to drag.

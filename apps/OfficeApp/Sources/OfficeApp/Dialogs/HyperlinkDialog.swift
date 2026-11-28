@@ -207,10 +207,10 @@ final class HyperlinkDialogState: State<StatefulWidget> {
         }
         if h.hasDisplayText {
             page.append(gap)
-            page.append(Row(crossAxisAlignment: .center, children: [label("Text to display"), field(_text, "link-text")]))
+            page.append(Row(crossAxisAlignment: .center, children: [label("Text to display"), field(_text, "link-text", clearsPlace: false)]))
         }
         page.append(gap)
-        page.append(Row(crossAxisAlignment: .center, children: [label("Screen tip"), field(_tip, "link-tip")]))
+        page.append(Row(crossAxisAlignment: .center, children: [label("Screen tip"), field(_tip, "link-tip", clearsPlace: false)]))
         // One size whatever it shows: Remove Link (Edit Hyperlink only) and the message line keep their room when empty,
         // so the centred dialog does not move as a message appears or between Insert and Edit.
         page.append(gap)

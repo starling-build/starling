@@ -96,6 +96,7 @@ final class SheetsShellState: State<StatefulWidget> {
     private var _goToSpecialOpen = false
     private var _scnOpen = false
     private var _goalOpen = false
+    private var _insertFunctionOpen = false
     private var _chartTitlesOpen: Int? = nil
     private var _dtOpen = false
     private var _chartSeriesOpen: Int? = nil
@@ -534,6 +535,10 @@ final class SheetsShellState: State<StatefulWidget> {
             _flash(m)
         case .editNote:
             _editNote(at: wb.active)
+        case .newComment:
+            _editComment(at: wb.active)
+        case .showComments:
+            setState { wb.commentsPaneShown.toggle() }
         case .conditionalFormat:
             setState { _cfOpen = true }
         case .conditionalRules:
@@ -570,6 +575,8 @@ final class SheetsShellState: State<StatefulWidget> {
             setState { _sparklineOpen = true; _sparklineKind = kind }
         case .goalSeek:
             setState { _goalOpen = true }
+        case .insertFunction:
+            setState { _insertFunctionOpen = true }
         case .removeDuplicates:
             if let region = wb.sortRegion() { setState { _dupOpen = region } }
             else { _flash(DuplicatesProblem.nothingToCheck.message) }
@@ -1033,7 +1040,9 @@ final class SheetsShellState: State<StatefulWidget> {
                     Chrome.icon(FluentSystemIcons.check, "Enter", fluent, enabled: _formulaEditing || _grid?.edit != nil) { [weak self] in
                         self?._commitFormula(self?._formula.text ?? "")
                     },
-                    Text("fx", style: fluent.typography.bodyStrong?.copyWith(fontStyle: .italic)),
+                    Tooltip(message: "Insert Function", child: SizedBox(key: ValueKey("sheets-fx"), width: 28, height: 28, child: FlatButton(
+                        child: Center(child: Text("fx", style: fluent.typography.bodyStrong?.copyWith(fontStyle: .italic))),
+                        checked: false, width: 28, height: 28, action: { [weak self] in self?.wb.onCommand?(.insertFunction) }))),
                     Chrome.gap(8),
                     Expanded(child: SizedBox(width: nil, height: 28, child: FluentTextBox(
                         controller: _formula, semanticLabel: "Formula Bar",
@@ -1375,7 +1384,9 @@ final class SheetsShellState: State<StatefulWidget> {
                 KeyboardRegion(name: "pane", child: PivotFieldsPane(controller: wb, onChange: { [weak self] in self?.setState {} },
                                 onValueSettings: { [weak self] k in self?.setState { self?._pvValueOpen = k } },
                                 onGroup: { [weak self] f in self?.setState { self?._pvGroupOpen = f } })),
-            ])),
+            ] + (wb.commentsPaneShown ? [KeyboardRegion(name: "comments", child: CommentsPane(controller: wb,
+                                onReply: { [weak self] a in self?._editComment(at: a) },
+                                onClose: { [weak self] in self?.setState { self?.wb.commentsPaneShown = false } }))] : []))),
             _sheetTabs(fluent),
             _statusBar(fluent),
         ]
@@ -1503,6 +1514,13 @@ final class SheetsShellState: State<StatefulWidget> {
             return Stack(children: [window, Positioned(left: 0, top: 0, right: 0, bottom: 0, child: DataTableDialog(
                 controller: wb, onClose: { [weak self] in
                     self?.setState { self?._dtOpen = false }
+                    self?._grid?.focus.requestFocus()
+                }))])
+        }
+        if _insertFunctionOpen {
+            return Stack(children: [window, Positioned(left: 0, top: 0, right: 0, bottom: 0, child: InsertFunctionDialog(
+                controller: wb, onClose: { [weak self] in
+                    self?.setState { self?._insertFunctionOpen = false }
                     self?._grid?.focus.requestFocus()
                 }))])
         }
@@ -1882,6 +1900,25 @@ final class SheetsShellState: State<StatefulWidget> {
             NoteEditor(initial: initial, onSave: { text in
                 menu.closeFlyout()
                 self?.wb.setNote(text, at: a)
+                self?._grid?.focus.requestFocus()
+            }, onCancel: {
+                menu.closeFlyout()
+                self?._grid?.focus.requestFocus()
+            })
+        }
+    }
+
+    /// New Comment, or Reply on a cell with a thread: the editor beside the cell, posting to the thread.
+    func _editComment(at a: CellAddress) {
+        guard let context, let grid = _grid else { return }
+        _ = grid.commitEdit()
+        let menu = _noteFlyout
+        let reply = wb.thread(at: a) != nil
+        if !reply, wb.note(at: a) != nil { _flash("This cell has a note; a cell takes a note or a comment, not both"); return }
+        menu.showFlyout(in: context, at: grid.globalTopRight(of: a)) { [weak self] _ in
+            NoteEditor(initial: "", title: reply ? "Reply" : "New comment", placeholder: reply ? "Reply" : "Start a conversation", saveLabel: "Post", onSave: { text in
+                menu.closeFlyout()
+                self?.wb.newComment(text, at: a)
                 self?._grid?.focus.requestFocus()
             }, onCancel: {
                 menu.closeFlyout()
