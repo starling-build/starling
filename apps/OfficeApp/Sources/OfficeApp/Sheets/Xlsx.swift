@@ -1250,6 +1250,7 @@ enum Xlsx {
         for n in noteParts {
             generated.merge(n.parts) { $1 }
             extraTypes += n.overrides
+            droppedDrawings.formUnion(n.dropped)
         }
         for sp in slicerParts {
             generated.merge(sp.parts) { $1 }

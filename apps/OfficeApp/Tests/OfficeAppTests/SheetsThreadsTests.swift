@@ -101,6 +101,32 @@ final class SheetsThreadsTests: XCTestCase {
         XCTAssertEqual(c.threads.map(\.at), [a("A1"), a("D4")])
     }
 
+    /// The last thread deleted from a saved file: its comments, threaded comments and VML parts go, with their relationships,
+    /// content types and the sheet's <legacyDrawing>; an empty <commentList> is a file Excel repairs.
+    func testDeletingTheLastThreadDropsItsParts() throws {
+        let c = WorkbookController()
+        c.load(Workbook(sheets: [Worksheet(name: "S")]))
+        c.newComment("only", at: a("B2"))
+        let saved = try Xlsx.write(c.book)
+        let back = WorkbookController()
+        back.load(try Xlsx.read(saved))
+        let before = try parts(back.book)
+        XCTAssertNotNil(before.first { $0.key.hasPrefix("xl/threadedComments/") })
+        back.deleteThread(at: a("B2"))
+        XCTAssertTrue(back.threads.isEmpty)
+        let p = try parts(back.book)
+        for k in p.keys { XCTAssertFalse(k.hasPrefix("xl/threadedComments/") || k.hasPrefix("xl/comments") || k.hasSuffix(".vml"), k) }
+        let sheetRels = p["xl/worksheets/_rels/sheet1.xml.rels"] ?? ""
+        for t in ["/comments\"", "/threadedComment\"", "/vmlDrawing\""] { XCTAssertFalse(sheetRels.containsSubstring(t), t) }
+        let types = try XCTUnwrap(p["[Content_Types].xml"])
+        XCTAssertFalse(types.containsSubstring("comments1.xml") || types.containsSubstring("threadedComment1.xml"))
+        XCTAssertFalse(try XCTUnwrap(p["xl/worksheets/sheet1.xml"]).containsSubstring("legacyDrawing"))
+        // It still opens, with no comment, and Undo brings the thread back to the save.
+        XCTAssertTrue(try Xlsx.read(try Xlsx.write(back.book)).sheets[0].notes.isEmpty)
+        back.undo()
+        XCTAssertNotNil(try parts(back.book).first { $0.key.hasPrefix("xl/threadedComments/") })
+    }
+
     func testANoteCellTakesNoComment() {
         let c = WorkbookController()
         c.load(Workbook(sheets: [Worksheet(name: "S")]))
