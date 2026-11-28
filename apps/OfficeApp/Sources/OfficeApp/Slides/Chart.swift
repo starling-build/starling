@@ -3106,7 +3106,7 @@ enum ChartXML {
 
     private static func _esc(_ s: String) -> String { PptxXML.escape(s, attribute: false) }
 
-    private static func _rich(_ text: String, size: Int?, rotated: Bool = false, bold: Bool = false, color: Color? = nil) -> String {
+    private static func _rich(_ text: String, size: Int?, rotated: Bool = false, bold: Bool = false, color: Color? = nil, overlay: Bool = false) -> String {
         let body = rotated ? "<a:bodyPr rot=\"-5400000\" vert=\"horz\"/>" : "<a:bodyPr/>"
         let fill = color.map { "<a:solidFill><a:srgbClr val=\"\(PptxText.hex($0))\"/></a:solidFill>" } ?? ""
         let def = size.map { "<a:pPr><a:defRPr sz=\"\($0)\" b=\"\(bold ? 1 : 0)\">\(fill)</a:defRPr></a:pPr>" } ?? ""
@@ -3114,7 +3114,7 @@ enum ChartXML {
         let paragraphs = text.split(separator: "\n", omittingEmptySubsequences: false).map {
             "<a:p>\(def)<a:r><a:rPr lang=\"en-US\"/><a:t>\(_esc(String($0)))</a:t></a:r></a:p>"
         }.joined()
-        return "<c:title><c:tx><c:rich>\(body)<a:lstStyle/>\(paragraphs)</c:rich></c:tx><c:overlay val=\"0\"/></c:title>"
+        return "<c:title><c:tx><c:rich>\(body)<a:lstStyle/>\(paragraphs)</c:rich></c:tx><c:overlay val=\"\(overlay ? 1 : 0)\"/></c:title>"
     }
 
     /// A chart's data table (`c:dTable`) as Word writes one (Quick Layout 5, lab wobql): its rules and keys, the
@@ -3275,13 +3275,13 @@ enum ChartXML {
             if c.type == .scatter {
                 plot += "<c:valAx><c:axId val=\"500000001\"/><c:scaling><c:orientation val=\"minMax\"/></c:scaling><c:delete val=\"0\"/><c:axPos val=\"b\"/>\(c.scatterXGrid ? "<c:majorGridlines><c:spPr>\(_gridLine)</c:spPr></c:majorGridlines>" : "")\(catTitle)<c:numFmt formatCode=\"General\" sourceLinked=\"1\"/>\(tail)<c:spPr><a:noFill/>\(_gridLine)</c:spPr><c:crossAx val=\"500000002\"/><c:crosses val=\"autoZero\"/><c:crossBetween val=\"midCat\"/></c:valAx>"
             } else {
-                plot += "<c:catAx><c:axId val=\"500000001\"/><c:scaling><c:orientation val=\"minMax\"/></c:scaling><c:delete val=\"\(c.categoryAxisDeleted ? 1 : 0)\"/><c:axPos val=\"\(catPos)\"/>\(catTitle)<c:numFmt formatCode=\"General\" sourceLinked=\"1\"/>\(tail)<c:spPr><a:noFill/>\(_gridLine)</c:spPr><c:crossAx val=\"500000002\"/><c:crosses val=\"autoZero\"/><c:auto val=\"1\"/><c:lblAlgn val=\"ctr\"/><c:lblOffset val=\"100\"/><c:noMultiLvlLbl val=\"0\"/></c:catAx>"
+                plot += "<c:catAx><c:axId val=\"500000001\"/><c:scaling><c:orientation val=\"minMax\"/></c:scaling><c:delete val=\"\(c.categoryAxisDeleted ? 1 : 0)\"/><c:axPos val=\"\(catPos)\"/>\(c.categoryGrid ? "<c:majorGridlines><c:spPr>\(_gridLine)</c:spPr></c:majorGridlines>" : "")\(catTitle)<c:numFmt formatCode=\"General\" sourceLinked=\"1\"/>\(tail)<c:spPr><a:noFill/>\(_gridLine)</c:spPr><c:crossAx val=\"500000002\"/><c:crosses val=\"autoZero\"/><c:auto val=\"1\"/><c:lblAlgn val=\"ctr\"/><c:lblOffset val=\"100\"/><c:noMultiLvlLbl val=\"0\"/></c:catAx>"
             }
             plot += valAx
             if let t = c.dataTable { plot += dataTable(t) }
         }
         let title = c.title.map {
-            _rich($0, size: c.titleSize.map { Int(($0 * 100).rounded()) } ?? 1862, bold: c.titleBold, color: c.titleColor)
+            _rich($0, size: c.titleSize.map { Int(($0 * 100).rounded()) } ?? 1862, bold: c.titleBold, color: c.titleColor, overlay: c.titleOverlay)
         } ?? ""
         let plotFill = c.plotFill.map { "<c:spPr><a:solidFill><a:srgbClr val=\"\(PptxText.hex($0))\"/></a:solidFill></c:spPr>" } ?? ""
         // The chart area as the chart has it (no fill and no line, for one

@@ -79,17 +79,19 @@ final class ScreenMarksTests: XCTestCase {
             "--- " + head + "\n" + ScreenMarks.lines(root: ui.elements().first, view: Self.size).joined(separator: "\n") + "\n"
         }
         var out = marks("chart design")
-        XCTAssertTrue(ui.tap(text: "Axis Titles")); ui.pump()
-        // Each menu: its marks open, then the entry the Mac script applies.
-        for (menu, entry) in [("Legend Position", "Top"), ("Grouping", "Stacked"), ("Quick Layout", "Layout 4"),
-                              ("Change Chart Type", "Bar")] {
-            XCTAssertTrue(ui.tap(text: menu), menu); ui.pump()
-            out += marks(menu)
+        // Each menu: its marks open, then the entries the Mac script applies (a submenu, then its item).
+        func tapLast(_ entry: String) {
             // The menu is the last layer, so its entry is the last text that names it.
             let box = ui.elements().last { ($0.widget as? Text)?.data?.hasPrefix(entry) == true }?.findRenderObject() as? RenderBox
             XCTAssertNotNil(box, entry)
             if let box { ui.tap(at: box.localToGlobal(Offset(box.size.width / 2, box.size.height / 2))); ui.pump() }
-            out += marks("after " + entry)
+        }
+        for path in [["Add Chart Element", "Axis Titles", "Primary Horizontal"], ["Add Chart Element", "Legend", "Top"],
+                     ["Grouping", "Stacked"], ["Quick Layout", "Layout 4"], ["Change Chart Type", "Bar"]] {
+            XCTAssertTrue(ui.tap(text: path[0]), path[0]); ui.pump()
+            out += marks(path[0])
+            for entry in path.dropFirst() { tapLast(entry) }
+            out += marks("after " + path.last!)
         }
         XCTAssertTrue(ui.tap(text: "Edit Data")); ui.pump()
         out += marks("edit data")

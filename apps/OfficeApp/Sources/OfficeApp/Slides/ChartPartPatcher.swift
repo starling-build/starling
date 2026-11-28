@@ -60,6 +60,8 @@ enum ChartPartPatcher {
         if old.valueGrid != new.valueGrid { valueGrid(plot, new.valueGrid) }
         if old.gapWidth != new.gapWidth || old.overlap != new.overlap { spacing(plot, new) }
         if old.valueAxisDeleted != new.valueAxisDeleted { valueAxis(plot, deleted: new.valueAxisDeleted) }
+        if old.categoryGrid != new.categoryGrid { categoryGrid(plot, new.categoryGrid) }
+        if old.categoryAxisDeleted != new.categoryAxisDeleted { categoryAxis(plot, deleted: new.categoryAxisDeleted) }
         if old.dataTable != new.dataTable { guard dataTable(plot, new.dataTable) else { return nil } }
         // Labels set series by series (a Quick Layout's size, position, or labels on one series only).
         let perSeries = old.series.count == new.series.count && zip(old.series, new.series).contains {
@@ -81,6 +83,12 @@ enum ChartPartPatcher {
         }
         if old.categoryAxisTitle != new.categoryAxisTitle {
             out = ChartPartPatch.axisTitle(out, .category, new.categoryAxisTitle.map { .set($0) } ?? .remove)
+        }
+        // Above the plot or over it (Add Chart Element > Chart Title), once the title above exists.
+        if old.titleOverlay != new.titleOverlay, new.title != nil, let t = XNode.parse(Data(out.utf8)).map(ChartXML.canonical),
+           let title = t.first("c:chart")?.first("c:title") {
+            titleOverlay(title, new.titleOverlay)
+            out = PptxXML.serialize(t)
         }
         // Colours set as theme colours (Change Colors): each series' fill, or a pie's slices.
         var colours: [ChartColorEdit] = []
@@ -124,6 +132,30 @@ enum ChartPartPatcher {
             let at = (ax.children.firstIndex { $0.name == "c:axPos" }).map { $0 + 1 } ?? ax.children.count
             ax.children.insert(ChartPartType.node("c:majorGridlines", [:]), at: at)
         }
+    }
+
+    /// The category axis' major gridlines (lines between the categories) added bare, as Office writes a new one, or removed.
+    static func categoryGrid(_ plot: XNode, _ on: Bool) {
+        guard let ax = plot.children.first(where: { $0.name == "c:catAx" || $0.name == "c:dateAx" }) else { return }
+        if !on { ax.children.removeAll { $0.name == "c:majorGridlines" }; return }
+        guard ax.first("c:majorGridlines") == nil else { return }
+        let at = (ax.children.firstIndex { $0.name == "c:axPos" }).map { $0 + 1 } ?? ax.children.count
+        ax.children.insert(ChartPartType.node("c:majorGridlines", [:]), at: at)
+    }
+
+    /// The category axis deleted (no labels and no room for them) or shown again; the rest of it kept.
+    static func categoryAxis(_ plot: XNode, deleted: Bool) {
+        guard let ax = plot.children.first(where: { $0.name == "c:catAx" || $0.name == "c:dateAx" }) else { return }
+        if let d = ax.first("c:delete") { d.attrs["val"] = deleted ? "1" : "0"; return }
+        let at = (ax.children.firstIndex { $0.name == "c:scaling" }).map { $0 + 1 } ?? 0
+        ax.children.insert(ChartPartType.node("c:delete", ["val": deleted ? "1" : "0"]), at: at)
+    }
+
+    /// The title's `c:overlay`: over the plot (1) or above it (0), after its text and layout as the schema orders it.
+    static func titleOverlay(_ title: XNode, _ on: Bool) {
+        if let o = title.first("c:overlay") { o.attrs["val"] = on ? "1" : "0"; return }
+        let at = (title.children.lastIndex { $0.name == "c:tx" || $0.name == "c:layout" }).map { $0 + 1 } ?? 0
+        title.children.insert(ChartPartType.node("c:overlay", ["val": on ? "1" : "0"]), at: at)
     }
 
     /// The value axis (the one across the categories, where a chart has two) deleted, as Word's Quick Layout 2 hides
