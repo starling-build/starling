@@ -53,8 +53,11 @@ enum ChartFormat {
         }
     }
 
-    /// Reverse order applies (the bar chart's axes are the ones drawn reversed so far).
+    /// Values in reverse order applies (the bar chart's value axis is the one drawn reversed so far).
     static func canReverse(_ c: Chart) -> Bool { c.type == .bar }
+
+    /// Categories in reverse order applies: a bar chart's run top to bottom, a column, line or area chart's right to left.
+    static func canReverseCategories(_ c: Chart) -> Bool { [.bar, .column, .line, .area].contains(c.type) }
 
     /// Whether series `i` is drawn as a line (its colour is the line's, and it has no border of its own).
     static func isLine(_ c: Chart) -> Bool { c.type == .line || c.type == .scatter || (c.type == .radar && !c.radarFilled) }
@@ -229,7 +232,7 @@ final class FormatChartPaneState: State<StatefulWidget> {
                      gap(8), Text("Text", style: fluent.typography.bodyStrong), gap(6), sizeField("Label size")]
         } else if i == ChartFormat.categoryAxis {
             rows += [Text("Axis Options", style: fluent.typography.bodyStrong), gap(6),
-                     !ChartFormat.canReverse(chart) ? gap(0) : Checkbox(key: ValueKey("fmtchart.category.reversed"), checked: chart.categoryReversed, onChanged: { [weak self] v in
+                     !ChartFormat.canReverseCategories(chart) ? gap(0) : Checkbox(key: ValueKey("fmtchart.category.reversed"), checked: chart.categoryReversed, onChanged: { [weak self] v in
                          self?._edit { $0.categoryReversed = v ?? false }
                      }, content: Text("Categories in reverse order")),
                      gap(8), Text("Text", style: fluent.typography.bodyStrong), gap(6), sizeField("Label size")]
