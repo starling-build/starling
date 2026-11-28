@@ -1,0 +1,153 @@
+// Copyright the Starling authors
+// SPDX-License-Identifier: Apache-2.0
+
+// W-OB-5: Chart Design > Chart Styles in Word. A chart style is written into the chart part as explicit formatting,
+// as Word writes it: each place of the chart (the chart area, the title, the legend, the plot area, the axes and their
+// gridlines, the series, a pie's slices, the data labels) gets what Word wrote there for that style, and an element
+// the style does not show (gridlines, labels, a value axis, the legend) is taken out. The table
+// (WordChartStylesData.swift) is generated from Word's own output for every style (test/lab/wobstyle). Series and
+// slices take their colour from the chart's palette (Change Colors), the n-th item the palette's n-th colour.
+// Word's styles are numbered per kind of chart; the lab holds the clustered column's (201-214) and the pie's (251-262).
+
+import Foundation
+
+enum WordChartStyles {
+    enum Family { case column, pie }
+
+    /// The family of styles the chart part offers: a 2-D clustered column chart, or a 2-D pie; nil for any other.
+    static func family(_ space: XNode) -> Family? {
+        guard space.name == "c:chartSpace", let chart = space.first("c:chart"), chart.first("c:view3D") == nil,
+              let plot = chart.first("c:plotArea") else { return nil }
+        let groups = plot.children.filter { $0.name.hasSuffix("Chart") }
+        guard groups.count == 1, let g = groups.first else { return nil }
+        if g.name == "c:pieChart" { return .pie }
+        if g.name == "c:barChart", g.first("c:barDir")?["val"] == "col",
+           (g.first("c:grouping")?["val"] ?? "clustered") == "clustered",
+           plot.first("c:catAx") != nil, plot.first("c:valAx") != nil { return .column }
+        return nil
+    }
+
+    static func ids(_ f: Family) -> [Int] { table(f).keys.sorted() }
+    /// Word's name for the style: "Style 1" ... in the family's order.
+    static func name(_ id: Int, _ f: Family) -> String { "Style \((ids(f).firstIndex(of: id) ?? 0) + 1)" }
+
+    private static func table(_ f: Family) -> [Int: [(String, Int?)]] { f == .column ? column : pie }
+
+    /// Child orders of the elements a style writes into (ECMA-376 Part 1, the chart schema).
+    private static let orders: [String: [String]] = [
+        "c:chartSpace": ["c:date1904", "c:lang", "c:roundedCorners", "mc:AlternateContent", "c:style", "c:clrMapOvr",
+                         "c:pivotSource", "c:protection", "c:chart", "c:spPr", "c:txPr", "c:externalData",
+                         "c:printSettings", "c:userShapes", "c:extLst"],
+        "c:chart": ["c:title", "c:autoTitleDeleted", "c:pivotFmts", "c:view3D", "c:floor", "c:sideWall", "c:backWall",
+                    "c:plotArea", "c:legend", "c:plotVisOnly", "c:dispBlanksAs", "c:showDLblsOverMax", "c:extLst"],
+        "c:title": ["c:tx", "c:layout", "c:overlay", "c:spPr", "c:txPr", "c:extLst"],
+        "c:legend": ["c:legendPos", "c:legendEntry", "c:layout", "c:overlay", "c:spPr", "c:txPr", "c:extLst"],
+        "c:plotArea": ["c:layout", "c:dTable", "c:spPr", "c:extLst"],
+        "c:barChart": ["c:barDir", "c:grouping", "c:varyColors", "c:ser", "c:dLbls", "c:gapWidth", "c:overlap",
+                       "c:serLines", "c:axId", "c:extLst"],
+        "c:pieChart": ["c:varyColors", "c:ser", "c:dLbls", "c:firstSliceAng", "c:extLst"],
+        "bar:c:ser": ["c:idx", "c:order", "c:tx", "c:spPr", "c:invertIfNegative", "c:pictureOptions", "c:dPt", "c:dLbls",
+                      "c:trendline", "c:errBars", "c:cat", "c:val", "c:shape", "c:extLst"],
+        "pie:c:ser": ["c:idx", "c:order", "c:tx", "c:spPr", "c:explosion", "c:dPt", "c:dLbls", "c:cat", "c:val", "c:extLst"],
+        "c:catAx": axis, "c:valAx": axis,
+    ]
+    private static let axis = ["c:axId", "c:scaling", "c:delete", "c:axPos", "c:majorGridlines", "c:minorGridlines",
+                               "c:title", "c:numFmt", "c:majorTickMark", "c:minorTickMark", "c:tickLblPos", "c:spPr",
+                               "c:txPr", "c:crossAx", "c:crosses", "c:crossesAt", "c:crossBetween", "c:auto",
+                               "c:lblAlgn", "c:lblOffset", "c:majorUnit", "c:minorUnit", "c:noMultiLvlLbl", "c:extLst"]
+
+    /// `node`'s child `name` set to `new` (in schema order where it is new), or taken out where `new` is nil.
+    private static func put(_ node: XNode, _ name: String, _ new: XNode?, order: [String]) {
+        node.children.removeAll { $0.name == name }
+        guard let new else { return }
+        let rank = order.firstIndex(of: name) ?? order.count
+        let at = node.children.firstIndex { (order.firstIndex(of: $0.name) ?? -1) > rank } ?? node.children.count
+        node.children.insert(new, at: at)
+    }
+
+    private static let declarations = " xmlns:c=\"http://schemas.openxmlformats.org/drawingml/2006/chart\""
+        + " xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\""
+
+    private static func node(_ xml: String) -> XNode? {
+        XNode.parse(Data(("<r" + declarations + ">" + xml + "</r>").utf8))?.children.first
+    }
+
+    /// A templated fragment for item `i` of `n` in `palette`: {C} its colour element, {O} that element's opening (with
+    /// its variation) where the fragment adds children, {I} its index; {L}...{L} repeated for each of `points`.
+    static func fill(_ fragment: String, item i: Int, of n: Int, palette: ChartPalette, points: Int) -> String {
+        var x = fragment
+        if let a = x.rangeOfSubstring("{L}"), let b = x.rangeOfSubstring("{L}", in: a.upperBound ..< x.endIndex) {
+            let one = String(x[a.upperBound ..< b.lowerBound])
+            let each = (0 ..< points).map { one.replacingAll("{I}", with: String($0)) }.joined()
+            x = String(x[..<a.lowerBound]) + each + String(x[b.upperBound...])
+        }
+        let colour = palette.element(i, of: n)
+        var open = colour
+        if open.hasSuffix("/>") { open = String(open.dropLast(2)) + ">" }
+        else if let end = open.rangeOfSubstring("</a:schemeClr>") { open = String(open[..<end.lowerBound]) }
+        return x.replacingAll("{C}", with: colour).replacingAll("{O}", with: open).replacingAll("{I}", with: String(i))
+    }
+
+    /// The number of points of a series (its values' cache).
+    private static func points(_ ser: XNode) -> Int {
+        let val = ser.first("c:val")
+        if let n = val?.descendant("c:ptCount")?["val"].flatMap(Int.init) { return n }
+        return val?.descendants("c:pt").count ?? 0
+    }
+
+    /// The chart part `xml` in style `id`, its series and slices in `palette`; nil where the part does not take it.
+    static func apply(_ id: Int, to xml: String, palette: ChartPalette = ChartPalette(id: 10)) -> String? {
+        guard let space = XNode.parse(Data(xml.utf8)), let f = family(space), let roles = table(f)[id],
+              let chart = space.first("c:chart"), let plot = chart.first("c:plotArea"),
+              let group = plot.children.first(where: { $0.name.hasSuffix("Chart") }) else { return nil }
+        let sers = group.all("c:ser")
+        let serOrder = orders[(f == .pie ? "pie:" : "bar:") + "c:ser"] ?? []
+        if roles.contains(where: { $0.0 == "legend" && $0.1 == nil }) {
+            chart.children.removeAll { $0.name == "c:legend" }
+        } else if chart.first("c:legend") == nil, roles.contains(where: { $0.0.hasPrefix("legend/") }) {
+            put(chart, "c:legend", XNode(name: "c:legend", attrs: [:]), order: orders["c:chart"] ?? [])
+        }
+        for (role, k) in roles where role != "legend" {
+            guard let slash = role.lastIndex(of: "/") else { continue }
+            let place = String(role[..<slash]), name = String(role[role.index(after: slash)...])
+            let fragment = k.map { fragments[$0] }
+            if place == "ser" {
+                for (i, ser) in sers.enumerated() {
+                    if name == "c:dPt" {
+                        // A pie's slices: one c:dPt each, in the palette's colour of the slice.
+                        ser.children.removeAll { $0.name == "c:dPt" }
+                        guard let fragment else { continue }
+                        let n = points(ser)
+                        let at = ser.children.firstIndex { (serOrder.firstIndex(of: $0.name) ?? -1) > (serOrder.firstIndex(of: "c:dPt") ?? 0) }
+                            ?? ser.children.count
+                        let dpts = (0 ..< n).compactMap { node(fill(fragment, item: $0, of: n, palette: palette, points: n)) }
+                        ser.children.insert(contentsOf: dpts, at: at)
+                    } else {
+                        put(ser, name, fragment.flatMap { node(fill($0, item: i, of: sers.count, palette: palette, points: points(ser))) },
+                            order: serOrder)
+                    }
+                }
+                continue
+            }
+            let target: XNode?
+            switch place {
+            case "space": target = space
+            case "title": target = chart.first("c:title")
+            case "legend": target = chart.first("c:legend")
+            case "plotArea": target = plot
+            case "group": target = group
+            default: target = plot.first(place)
+            }
+            guard let target, let order = orders[target.name] else { continue }
+            put(target, name, fragment.flatMap(node), order: order)
+        }
+        return "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\r\n" + PptxXML.serialize(space)
+    }
+
+    /// The style the part is in: the one whose every place holds what that style writes there; nil for none.
+    static func current(_ xml: String, palette: ChartPalette = ChartPalette(id: 10)) -> Int? {
+        guard let space = XNode.parse(Data(xml.utf8)), let f = family(space) else { return nil }
+        let now = PptxXML.serialize(space)
+        return ids(f).first { apply($0, to: xml, palette: palette)?.hasSuffix(now) == true }
+    }
+}

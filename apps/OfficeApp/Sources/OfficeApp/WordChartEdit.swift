@@ -57,6 +57,25 @@ enum WordChartEdit {
         return true
     }
 
+    /// Chart Design > Chart Styles: the styles Word offers for the chart of `image` (none for a kind of chart it has no
+    /// table for), each applied as one undo step in the colours the chart has now (Change Colors), the current one ticked.
+    static func styles(of image: ImageAttachment, chart: Chart, in c: RichDocumentController)
+        -> [(name: String, current: Bool, apply: () -> Void)] {
+        guard let path = partPath(image), let data = c.document.keptParts[path], let space = XNode.parse(data),
+              let family = WordChartStyles.family(space) else { return [] }
+        let theme = WriterCharts.theme(image.id) ?? DeckTheme()
+        let palette = ChartPalette.all.first { $0.matches(chart, accents: theme.accents, dark: theme.text) } ?? ChartPalette(id: 10)
+        let xml = String(decoding: data, as: UTF8.self)
+        let now = WordChartStyles.current(xml, palette: palette)
+        return WordChartStyles.ids(family).map { id in
+            (WordChartStyles.name(id, family), id == now, {
+                guard let data = c.document.keptParts[path],
+                      let out = WordChartStyles.apply(id, to: String(decoding: data, as: UTF8.self), palette: palette) else { return }
+                c.setKeptParts([(path, Data(out.utf8))], label: "Chart Style")
+            })
+        }
+    }
+
     /// After the part at `path` changed (an edit, an undo, a redo): every chart drawn from it is read again.
     static func partChanged(_ path: String, _ data: Data?, in document: RichDocument) {
         guard let data, path.hasPrefix("word/charts/") else { return }
