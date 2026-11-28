@@ -1605,8 +1605,11 @@ struct SlideContext {
         m.frame = Rect.fromCenter(center: m.frame.center, width: m.frame.width * sy / sx, height: m.frame.height * sx / sy)
         // A connector kept as read is kept at the frame it now has: otherwise a plain save sees it
         // moved and writes it fresh, without its p:style or ids (lo-tdf149124's elbow).
-        if m.keptLine?.line == read { m.keptLine?.line = m.frame }
-        if m.keptLine?.box == read { m.keptLine?.box = m.frame }
+        if var kept = m.keptLine {
+            if kept.line == read { kept.line = m.frame }
+            if kept.box == read { kept.box = m.frame }
+            m.keptLine = kept
+        }
     }
 
     /// An indent past the margin (a first-line indent, the paragraph's own)
