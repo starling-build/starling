@@ -122,7 +122,7 @@ enum PptxWriter {
             ids += "<p:sldId id=\"\(256 + i)\" r:id=\"rIdS\(i + 1)\"/>"
         }
         b.rels("ppt/presentation.xml", presRels)
-        b.add("ppt/presentation.xml", _setSections(_setCustomShows(t.presentation(slideIds: ids), state), state, slideIds: state.slides.indices.map { 256 + $0 }), type: CT.presentation)
+        b.add("ppt/presentation.xml", _setSections(_setCustomShows(_setFirstSlideNum(t.presentation(slideIds: ids, kind: state.slideSizeKind), state.firstSlideNum), state), state, slideIds: state.slides.indices.map { 256 + $0 }), type: CT.presentation)
         b.add("ppt/presProps.xml", _applyShowPr(PptxTemplates.presProps, state.show), type: CT.presProps)
     }
 
@@ -256,16 +256,36 @@ enum PptxWriter {
         // The size as the file wrote it, its kind (`type`, a paper or screen
         // name PowerPoint's size menu shows) included, while it is unchanged.
         var size = "<p:sldSz cx=\"\(cx)\" cy=\"\(cy)\"/>"
-        if let r = presOut.rangeOfSubstring("<p:sldSz "), let e = presOut.rangeOfSubstring("/>", in: r.upperBound ..< presOut.endIndex) {
+        if let kind = state.slideSizeKind {
+            // The kind the Slide Size dialog chose: PowerPoint's list shows it.
+            if !kind.isEmpty { size = "<p:sldSz cx=\"\(cx)\" cy=\"\(cy)\" type=\"\(kind)\"/>" }
+        } else if let r = presOut.rangeOfSubstring("<p:sldSz "), let e = presOut.rangeOfSubstring("/>", in: r.upperBound ..< presOut.endIndex) {
             let old = String(presOut[r.lowerBound ..< e.upperBound])
             if old.containsSubstring(" cx=\"\(cx)\""), old.containsSubstring(" cy=\"\(cy)\""),
                !String(old.dropLast(2)).containsSubstring(">") { size = old }
         }
         presOut = _replaceElement("p:sldSz", in: presOut, with: size,
                                   after: "</p:sldIdLst>", orAfter: nil)
+        presOut = _setFirstSlideNum(presOut, state.firstSlideNum)
         // Always a presentation: a macro-enabled deck, a template or a show
         // read in becomes a plain .pptx, which is what this writes.
         b.add(pres, presOut, type: CT.presentation)
+    }
+
+    /// `p:presentation firstSlideNum`: written when it is not 1 (the default), taken out when it is.
+    static func _setFirstSlideNum(_ xml: String, _ n: Int) -> String {
+        guard let r = xml.rangeOfSubstring("<p:presentation"), let e = xml.rangeOfSubstring(">", in: r.upperBound ..< xml.endIndex) else { return xml }
+        var tag = String(xml[r.lowerBound ..< e.lowerBound])
+        if let a = tag.rangeOfSubstring(" firstSlideNum=\""), let q = tag.rangeOfSubstring("\"", in: a.upperBound ..< tag.endIndex) {
+            tag.removeSubrange(a.lowerBound ..< q.upperBound)
+        }
+        if n != 1 {
+            let at = tag.hasSuffix("/") ? tag.index(before: tag.endIndex) : tag.endIndex
+            tag.insert(contentsOf: " firstSlideNum=\"\(n)\"", at: at)
+        }
+        var out = xml
+        out.replaceSubrange(r.lowerBound ..< e.lowerBound, with: tag)
+        return out
     }
 
     /// Copy a part, its relationships, and everything they reach.
