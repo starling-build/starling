@@ -709,6 +709,7 @@ final class OfficeShellState: State<StatefulWidget> {
             self.controller.breakUndoCoalescing()
             self.setState { self._noteOptionsOpen = true }
         }
+        session.onFocusDocument = { [weak self] in self?._editorFocus.requestFocus() }
         session.onNextNote = { [weak self] kind in
             self?.controller.goToNextNote(kind)
             self?._editorFocus.requestFocus()

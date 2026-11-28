@@ -212,7 +212,7 @@ final class NavigationPane: StatelessWidget {
                     Column(crossAxisAlignment: .stretch, children: [
                         Self._dropLine(fluent, on: !over.isEmpty), SizedBox(width: nil, height: 40, child: nil)])
                 }, onWillAccept: { from in from.map { session.controller.canMoveHeadingSection($0, before: count) } ?? false },
-                   onAccept: { from in session.controller.moveHeadingSection(from, before: count); session.onNavigationChanged?() })
+                   onAccept: { from in session.controller.moveHeadingSection(from, before: count); session.onNavigationChanged?(); session.onFocusDocument?() })
             }
             let item = items[i]
             let fold: Widget = item.hasChildren
@@ -230,6 +230,7 @@ final class NavigationPane: StatelessWidget {
                     session.controller.moveTo(RichPosition(paragraph: item.index, offset: 0), reveal: .top)
                     session.onStatus?("Heading \(i + 1) of \(items.count)")
                     session.onNavigationChanged?()
+                    session.onFocusDocument?()
                 },
                 text: marked.contains(item.index) ? DecoratedBox(decoration: BoxDecoration(color: wash), child: label) : label,
                 margin: EdgeInsets(left: 0, top: 0, right: 0, bottom: 1),
@@ -251,7 +252,7 @@ final class NavigationPane: StatelessWidget {
                 Column(crossAxisAlignment: .stretch, children: [Self._dropLine(fluent, on: !over.isEmpty),
                     Padding(padding: EdgeInsets(left: 6, top: 0, right: 8, bottom: 0), child: draggable)])
             }, onWillAccept: { from in from.map { session.controller.canMoveHeadingSection($0, before: item.index) } ?? false },
-               onAccept: { from in session.controller.moveHeadingSection(from, before: item.index); session.onNavigationChanged?() })
+               onAccept: { from in session.controller.moveHeadingSection(from, before: item.index); session.onNavigationChanged?(); session.onFocusDocument?() })
         }
     }
 
@@ -264,7 +265,7 @@ final class NavigationPane: StatelessWidget {
     private func _menu(_ context: any BuildContext, at point: Offset, heading index: Int, all: [(index: Int, level: Int, text: String)]) {
         let session = self.session, c = session.controller, model = session.navigation
         let menu = ContextMenuBuilder()
-        let done: () -> Void = { session.onNavigationChanged?() }
+        let done: () -> Void = { session.onNavigationChanged?(); session.onFocusDocument?() }
         let level = all.first { $0.index == index }?.level ?? 1
         menu.item("Promote", enabled: level > 1) { c.shiftHeadingLevel(index, by: -1); done() }
         menu.item("Demote", enabled: level < 9) { c.shiftHeadingLevel(index, by: 1); done() }
@@ -344,6 +345,7 @@ final class NavigationPane: StatelessWidget {
                         session.controller.moveTo(session.controller.document.clamped(at), reveal: .top)
                         session.onStatus?("Page \(p + 1)")
                         session.onNavigationChanged?()
+                        session.onFocusDocument?()
                     })))
             }
             return Padding(padding: EdgeInsets(left: 12, top: 0, right: 12, bottom: 0), child: Row(children: cells))
@@ -372,6 +374,7 @@ final class NavigationPane: StatelessWidget {
                     session.controller.moveTo(h.start, reveal: .visible)
                     session.controller.selection = h
                     session.onNavigationChanged?()
+                    session.onFocusDocument?()
                 },
                 text: rich, margin: EdgeInsets(left: 0, top: 0, right: 0, bottom: 2), selected: i == current))
         }

@@ -74,4 +74,35 @@ final class NavigationPaneHarnessTests: XCTestCase {
         let g2 = try XCTUnwrap(ui.centre(ofText: "Gamma")), a2 = try XCTUnwrap(ui.centre(ofText: "Alpha"))
         XCTAssertLessThan(g2.dy, a2.dy, "Gamma dragged above Alpha")
     }
+
+    /// Mac job 124: after a heading click or a drag in the pane, the document
+    /// has the keyboard again, so Cmd+Z undoes in the document, not the empty search box.
+    func testHeadingClickAndDropGiveTheDocumentFocus() throws {
+        let ui = WidgetTester(FluentApp(theme: OfficeAppearance.theme(.light),
+                                        home: OfficeShell(initialPath: nil, startBlank: true), title: "Test"),
+                              size: Size(1440, 932))
+        defer { ui.dispose() }
+        ui.pump()
+        for text in ["Alpha", "Beta"] {
+            ui.type(text); ui.pump()
+            XCTAssertTrue(ui.tap(text: "Heading 1")); ui.pump()
+            ui.press(.enter); ui.pump()
+            ui.type("Body \(text)."); ui.pump()
+            ui.press(.enter); ui.pump()
+        }
+        XCTAssertTrue(ui.tap(text: "View")); ui.pump()
+        XCTAssertTrue(ui.tap(text: "Navigation Pane")); ui.pump()
+        func label() -> String? { FocusManager.instance.focusedNode?.debugLabel }
+        ui.tap(at: try XCTUnwrap(ui.centre(ofText: "Search document"))); ui.pump()
+        XCTAssertNotEqual(label(), "Writer document", "the search box has the keyboard")
+        ui.tap(at: try XCTUnwrap(ui.centre(ofText: "Beta"))); ui.pump()
+        XCTAssertEqual(label(), "Writer document")
+        // Drag Beta above Alpha: the section moves and the document has the keyboard.
+        ui.tap(at: try XCTUnwrap(ui.centre(ofText: "Search document"))); ui.pump()
+        let from = try XCTUnwrap(ui.centre(ofText: "Beta")), to = try XCTUnwrap(ui.centre(ofText: "Alpha"))
+        ui.drag(from: from, to: Offset(to.dx, to.dy - 6)); ui.pump()
+        let session = try XCTUnwrap(ui.state(OfficeShellState.self)).session
+        XCTAssertEqual(session.controller.document.paragraphs.first?.text, "Beta")
+        XCTAssertEqual(label(), "Writer document")
+    }
 }
