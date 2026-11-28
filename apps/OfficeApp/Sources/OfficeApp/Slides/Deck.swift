@@ -1205,6 +1205,8 @@ final class Slide {
     var commentsFrom: String? = nil
     /// The source part slide-level kept things (background, controls, comments, drawings) are carried from.
     var carryPart: String? { commentsFrom ?? sourcePart }
+    /// The comment threads as edited here; nil while the file's own comment parts are carried as they are.
+    var comments: [SlideCommentThread]? = nil
 
     /// The file's animations are kept as they are and cannot be edited here.
     var animationsKept: Bool { timingXML != nil && sourceAnimations == nil }

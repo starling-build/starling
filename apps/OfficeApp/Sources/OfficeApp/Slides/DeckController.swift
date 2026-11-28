@@ -276,6 +276,8 @@ struct SlideState: Equatable {
     var commentsFrom: String? = nil
     /// The source part slide-level kept things are carried from.
     var carryPart: String? { commentsFrom ?? sourcePart }
+    /// The comment threads as edited here (SlideComments.swift); nil while they are as the file has them.
+    var comments: [SlideCommentThread]? = nil
     /// The notes as read; while `notes` still equals them the save keeps the file's own notes page.
     var sourceNotes: RichDocument? = nil
 }
@@ -704,6 +706,7 @@ final class DeckController: ChangeNotifier {
         copy.footerFrames = source.footerFrames
         copy.layoutPart = source.layoutPart
         copy.commentsFrom = source.commentsFrom ?? source.sourcePart
+        copy.comments = source.comments.map { $0.map { t in var t = t; t.shapeId = t.shapeId.flatMap { map[$0] }; if t.shapeId == nil { t.anchorXML = nil }; return t } }
         return copy
     }
 
@@ -875,6 +878,7 @@ final class DeckController: ChangeNotifier {
             let copy = _cloneSlide(s)
             copy.layoutPart = nil
             copy.commentsFrom = nil
+            copy.comments = nil
             copy.section = nil
             copy.clrMapOvrXML = nil
             copy.controlsXML = nil
@@ -3663,7 +3667,7 @@ final class DeckController: ChangeNotifier {
                        sourcePart: slide.sourcePart,
                        transition: slide.transition, timingXML: slide.timingXML,
                        footerFrames: slide.footerFrames, animations: slide.animations,
-                       sourceAnimations: slide.sourceAnimations, commentsFrom: slide.commentsFrom ?? slide.sourcePart)
+                       sourceAnimations: slide.sourceAnimations, commentsFrom: slide.commentsFrom ?? slide.sourcePart, comments: slide.comments)
         }, current: current, slideSize: slideSize, theme: theme, ownTemplates: ownTemplates, recolourTheme: recolourTheme, firstSlideNum: firstSlideNum, slideSizeKind: slideSizeKind, masterBackground: masterBackground, slideScaling: slideScaling, show: show, customShows: customShows, sections: sections, sourceShow: sourceShow, grid: grid, sourceGrid: sourceGrid)
     }
 
@@ -3724,6 +3728,7 @@ final class DeckController: ChangeNotifier {
             slide.animations = ss.animations
             slide.sourceAnimations = ss.sourceAnimations
             slide.commentsFrom = ss.commentsFrom
+            slide.comments = ss.comments
             next.append(slide)
         }
         for slide in slides {
