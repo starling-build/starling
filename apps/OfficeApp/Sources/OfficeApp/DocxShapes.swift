@@ -1410,6 +1410,7 @@ extension DocxFormat {
         var pendingCheckboxData: String? = nil   // and its w:ffData as the file had it (kept for the save)
         var pendingDropdown: String? = nil // a FORMDROPDOWN field's chosen entry, from its begin
         var pendingDropdownData: String? = nil   // and its w:ffData (kept for the save)
+        var formTextData: [Int: String] = [:]    // a FORMTEXT field's w:ffData by field id (kept on its result for the save)
         func walkRun(_ r: XNode, link: String?, revision: RevisionMark? = nil) {
             // (A run nested in a run, which the schema does not allow: Word prints the inner run's text. lab gridlift2 / f42177d2's title holds
             // <w:r><w:rPr/><w:r><w:t>共感性</w:t></w:r></w:r>; ours dropped the text, so its title line was 55pt short and never wrapped.)
@@ -1466,6 +1467,7 @@ extension DocxFormat {
             if let f = notes.fields.last, f.result {
                 cs.fieldResult = f.id
                 let instr = f.instr.trimmingWhitespace(newlines: true)
+                if let ff = formTextData[f.id], instr.uppercased().hasPrefix("FORMTEXT") { cs.formField = ff }
                 if Self._preservesField(instr), !(notes.inHeaderFooter && DocxFormat._isPageField(instr)) {
                     cs.preservedField = instr
                     cs.preservedFieldProperties = f.properties
@@ -1763,6 +1765,9 @@ extension DocxFormat {
                     // no result text of its own: zh-cd8987db's cover picks
                     // "（征求意见稿）", the fourth of its list, which Word
                     // prints and ours had left out.
+                    if child["w:fldCharType"] == "begin", let data = child.first("w:ffData"), data.first("w:textInput") != nil {
+                        formTextData[notes.fieldCount] = PptxXML.serialize(data)
+                    }
                     if child["w:fldCharType"] == "begin", let list = child.first("w:ffData")?.first("w:ddList") {
                         let entries = list.all("w:listEntry").compactMap { $0["w:val"] }
                         let chosen = Int(list.first("w:result")?["w:val"] ?? list.first("w:default")?["w:val"] ?? "0") ?? 0

@@ -646,7 +646,9 @@ public final class RichEditableState: State<StatefulWidget> {
             if _chords.primary { if shift { c.insertColumnBreak() } else { c.insertPageBreak() } }
             else if shift { c.insertLineBreak() } else { c.insertParagraphBreak() }
         case .tab:
-            if c.isInCell { c.moveToAdjacentCell(forward: !shift) }
+            // (A form protected for filling in: Tab and ⇧Tab go to the next and previous field, as in Word.)
+            if c.document.formsProtected { c.selectAdjacentFormField(forward: !shift) }
+            else if c.isInCell { c.moveToAdjacentCell(forward: !shift) }
             // (At the start of a list item Tab is the item's level, as in
             // Word and as the welcome page says — it typed a tab
             // character after the bullet instead: seen 2026-10-13.)

@@ -2027,6 +2027,16 @@ extension DocxFormat {
                     if !sameField(next) {
                         runXML += "<w:r>\(rPrXML)<w:fldChar w:fldCharType=\"end\"/></w:r>"
                     }
+                } else if let ff = s.formField, ff.containsSubstring("<w:textInput") {
+                    // A legacy text form field (FORMTEXT) goes back as the field, its settings as read and its result
+                    // the text it now shows (W-RV-3: a form filled in under Restrict Editing stays a form).
+                    func sameForm(_ other: Run?) -> Bool { other?.style.formField == ff && other?.style.fieldResult == s.fieldResult }
+                    let prior = p.runs.prefix(runIndex).last { $0.length > 0 }
+                    let next = p.runs.dropFirst(runIndex + 1).first { $0.length > 0 }
+                    if !sameForm(prior) {
+                        runXML = "<w:r>\(rPrXML)<w:fldChar w:fldCharType=\"begin\">\(ff)</w:fldChar></w:r><w:r>\(rPrXML)<w:instrText xml:space=\"preserve\"> FORMTEXT </w:instrText></w:r><w:r>\(rPrXML)<w:fldChar w:fldCharType=\"separate\"/></w:r>\(runXML)"
+                    }
+                    if !sameForm(next) { runXML += "<w:r>\(rPrXML)<w:fldChar w:fldCharType=\"end\"/></w:r>" }
                 }
                 var joinsRevision = false, revisionInner = ""
                 if let rev = s.revision {
