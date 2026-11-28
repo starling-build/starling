@@ -135,4 +135,36 @@ final class SlidesLinkLookTests: XCTestCase {
         ui3.click(at: try point(ui3, "Jump", 12), modifiers: .primary, kind: .mouse); ui3.pump()
         XCTAssertEqual(deck3.current, 2, "⌘/Ctrl+click while typing shows its slide")
     }
+
+    func testASlidePickSurvivesTypingTheTipAndTheText() throws {
+        let (ui, shell) = try openDeck()
+        ui.tap(at: try point(ui, "Link me")); ui.pump()
+        let c = shell.session.controller
+        c.selectAll()
+        XCTAssertTrue(ui.tap(text: "Insert")); ui.pump()
+        XCTAssertTrue(ui.tap(text: "Link")); ui.pump()
+        let deck = try XCTUnwrap(shell.session.deck)
+        let second = deck.slideLinkTargets()[1].key
+        XCTAssertTrue(ui.tap(id: "link-place-" + second)); ui.pump()
+        XCTAssertTrue(ui.tap(id: "link-tip")); ui.type("Go on"); ui.pump()
+        XCTAssertTrue(ui.tap(id: "link-text")); ui.type(" now"); ui.pump()
+        ui.press(.enter); ui.pump()
+        XCTAssertFalse(ui.has(text: "Insert Hyperlink"), "Enter applies the picked slide")
+        let run = try XCTUnwrap(c.document.paragraphs[0].runs.first)
+        XCTAssertEqual(run.style.link, "slide:" + second)
+        XCTAssertEqual(run.style.linkTip, "Go on")
+    }
+
+    func testEndingTheShowLeavesTheEditorOnTheLastSlideShown() throws {
+        let (ui, shell) = try openDeck()
+        let deck = try XCTUnwrap(shell.session.deck)
+        XCTAssertEqual(deck.current, 0)
+        shell.session.onSlideShow?(false); ui.pump()
+        XCTAssertNotNil(ui.state(SlideShowState.self))
+        ui.press(.right); ui.pump()
+        ui.press(.right); ui.pump()
+        ui.press(.escape); ui.pump()
+        XCTAssertNil(ui.state(SlideShowState.self))
+        XCTAssertEqual(deck.current, 2, "PowerPoint leaves you on the last slide shown")
+    }
 }

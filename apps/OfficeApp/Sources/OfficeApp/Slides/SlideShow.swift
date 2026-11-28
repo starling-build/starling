@@ -26,10 +26,12 @@ final class SlideShowView: StatefulWidget {
     let onEnd: () -> Void
     let landing: Bool
     let onSlideChanged: ((Int) -> Void)?
+    /// The deck index of each slide the show puts up (not the black end screen): the editor goes back to the last one.
+    let onShown: ((Int) -> Void)?
 
     init(deck: DeckController, images: SlideTextCache, start: Int, presenter: Bool = false, rehearse: Bool = false,
          onEnd: @escaping () -> Void, key: (any Key)? = nil, landing: Bool = false,
-         onSlideChanged: ((Int) -> Void)? = nil) {
+         onSlideChanged: ((Int) -> Void)? = nil, onShown: ((Int) -> Void)? = nil) {
         self.deck = deck
         self.images = images
         self.start = start
@@ -38,6 +40,7 @@ final class SlideShowView: StatefulWidget {
         self.onEnd = onEnd
         self.landing = landing
         self.onSlideChanged = onSlideChanged
+        self.onShown = onShown
         super.init(key: key)
     }
 
@@ -239,6 +242,7 @@ final class SlideShowState: State<StatefulWidget>, TickerProvider {
             _enterSlide(forward: !back)
         }
         _w.onSlideChanged?(t)
+        if t < _order.count { _w.onShown?(_order[t]) }
     }
 
     /// What a finger's travel from `start` to `end` does in the show: a tap goes on as a click does, a swipe to the left goes
