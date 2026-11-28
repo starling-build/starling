@@ -255,6 +255,8 @@ extension SlideContext {
         s.flipV = xfrm?["flipV"] == "1"
         s.aspectLock = el.first("p:nvPicPr")?.first("p:cNvPicPr")?.first("a:picLocks")?["noChangeAspect"] == "1"
         if let spPr = el.first("p:spPr") { s.scene3d = Extrusion.read(spPr, colors: colors) }
+        // Its bevel, as a shape's (its own `a:sp3d`, else its style's), unless it is a solid seen at an angle.
+        if s.scene3d == nil { s.bevel = _shapeBevel(el.first("p:spPr"), el.first("p:style")) }
         if let prst = el.first("p:spPr")?.first("a:prstGeom")?["prst"], prst != "rect" {
             s.pictureGeometry = ShapePreset(rawValue: prst)
         } else if let geom = el.first("p:spPr")?.first("a:custGeom") {

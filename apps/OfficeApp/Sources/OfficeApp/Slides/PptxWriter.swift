@@ -1275,7 +1275,7 @@ private struct SlideXML {
             // picture as it was, at its frame — its recolouring, transparency,
             // shape crop, flip, fill and outline are not modelled here.
             if let xml = s.sourceXML, let k = s.keptPicture, k.imageId == image.id, k.crop == s.crop,
-               k.rotation == s.rotation, k.alpha == s.pictureAlpha, k.brightness == s.pictureBrightness, k.contrast == s.pictureContrast, k.geometry == s.pictureGeometry, k.look == s.pictureLook, k.freeform == (s.customPath != nil), let p = source, let part = s.sourcePart {
+               k.rotation == s.rotation, k.alpha == s.pictureAlpha, k.brightness == s.pictureBrightness, k.contrast == s.pictureContrast, k.geometry == s.pictureGeometry, k.look == s.pictureLook, !k.bevelEdited, s.camera == nil, k.freeform == (s.customPath != nil), let p = source, let part = s.sourcePart {
                 return kept(xml, sourcePart: part, package: p, builder: &builder, patch: s.frame, fileId: s.fileId, alt: _altChange(s, pictureAlt: .some(k.alt)))
             }
             // The same image, turned or cropped since it was read: the picture as it was with only the turn and the crop changed, so its
@@ -1296,6 +1296,7 @@ private struct SlideXML {
                 oldEffects.outline = look.outline; oldEffects.outlineWidth = look.outlineWidth
                 oldEffects.outlineDash = look.outlineDash; oldEffects.outlineScheme = look.outlineScheme
                 let lineChanged = oldLine != look, effectsChanged = oldEffects != look
+                let bevelChanged = k.bevelEdited
                 let out = kept(xml, sourcePart: part, package: p, builder: &builder, patch: s.frame, fileId: s.fileId, alt: _altChange(s, pictureAlt: .some(k.alt)), edit: { node in
                     if let lock { Self._lockEdit(lock)(node) }
                     if swapped != nil, let blip = node.first("p:blipFill")?.first("a:blip") {
@@ -1319,6 +1320,9 @@ private struct SlideXML {
                     }
                     if lineChanged || effectsChanged, let spPr = node.first("p:spPr") {
                         Self._patchPictureLook(spPr, look, line: lineChanged, effects: effectsChanged, styled: node.first("p:style") != nil)
+                    }
+                    if bevelChanged || s.camera != nil, let spPr = node.first("p:spPr") {
+                        Self._patchPicture3D(spPr, s, bevel: bevelChanged)
                     }
                     guard let fill = node.first("p:blipFill") else { return }
                     if alphaChanged, let blip = fill.first("a:blip") {
@@ -1347,7 +1351,7 @@ private struct SlideXML {
             return "<p:pic><p:nvPicPr><p:cNvPr id=\"\(id)\" name=\"\(name)\"\(PptxText.altAttrs(s))\(hid)\(PptxText.cNvPrEnd(s))<p:cNvPicPr>\(s.aspectLocked ? "<a:picLocks noChangeAspect=\"1\"/>" : "<a:picLocks/>")</p:cNvPicPr><p:nvPr/></p:nvPicPr>"
                 + "<p:blipFill><a:blip r:embed=\"\(rid)\"\(Self._blipEffects(s))\(Self._crop(s.crop))<a:stretch><a:fillRect/></a:stretch></p:blipFill>"
                 + "<p:spPr>\(Self._xfrm(s.frame, rotation: s.rotation, flipH: s.flipH, flipV: s.flipV))"
-                + "<a:prstGeom prst=\"\(s.pictureGeometry?.rawValue ?? "rect")\"><a:avLst/></a:prstGeom>\(Self._pictureLookXML(s.pictureLook))</p:spPr></p:pic>"
+                + "<a:prstGeom prst=\"\(s.pictureGeometry?.rawValue ?? "rect")\"><a:avLst/></a:prstGeom>\(Self._pictureLookXML(s.pictureLook))\(Self._picture3DXML("", s, bevel: true))</p:spPr></p:pic>"
         case .table:
             // Unedited since it was read: the table as it was, in place.
             if let xml = s.sourceXML, let doc = s.text, doc == s.sourceText, let p = source, let part = s.sourcePart {
@@ -2290,6 +2294,26 @@ extension SlideXML {
             spPr.children.removeAll { $0.name == "a:effectLst" }
             if let n = _fragment(_pictureEffectsXML(l, over: oldList)) { spPr.children.insert(n, at: min(at, spPr.children.count)) }
         }
+    }
+
+    /// A picture's `a:scene3d` and `a:sp3d`: `old` (as the file had them) with the bevel swapped for the model's when
+    /// `bevel`, and the camera set to the 3-D Rotation chosen, when one was.
+    static func _picture3DXML(_ old: String, _ s: ShapeState, bevel: Bool) -> String {
+        var xml = _effectsEdited(old, shadow: nil, glow: nil, reflection: nil, softEdge: nil, bevel: s.bevel, lists: false, bevelEdit: bevel)
+        if let cam = s.camera { xml = _effectsWithCamera(xml, cam, turn: s.scene3d, turned: s.cameraTurned) }
+        return xml
+    }
+
+    /// A kept picture's changed bevel and/or 3-D Rotation written in place of its `a:scene3d` and `a:sp3d` (after its
+    /// border and effects, before its extLst); their other settings stay.
+    static func _patchPicture3D(_ spPr: XNode, _ s: ShapeState, bevel: Bool) {
+        let old = ["a:scene3d", "a:sp3d"].compactMap { spPr.first($0).map { PptxXML.serialize($0) } }.joined()
+        let xml = _picture3DXML(old, s, bevel: bevel)
+        let at = spPr.children.firstIndex { $0.name == "a:scene3d" || $0.name == "a:sp3d" }
+            ?? spPr.children.firstIndex { $0.name == "a:extLst" } ?? spPr.children.count
+        spPr.children.removeAll { $0.name == "a:scene3d" || $0.name == "a:sp3d" }
+        guard !xml.isEmpty, let root = XNode.parse(Data("<r>\(xml)</r>".utf8)) else { return }
+        spPr.children.insert(contentsOf: root.children, at: min(at, spPr.children.count))
     }
 
     /// One element parsed from its XML text (prefixed names, no namespace declarations needed).

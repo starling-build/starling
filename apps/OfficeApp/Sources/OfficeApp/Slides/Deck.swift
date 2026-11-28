@@ -172,6 +172,10 @@ struct KeptPicture: Equatable {
     /// The picture file Compress Pictures put in place of the one read: the kept element is written with its blip pointed
     /// at the new file (and its crop patched), everything else as read.
     var compressedImageId: String? = nil
+    /// Its bevel set since it was read (Picture Effects > Bevel): the shape's bevel is written in place of the old
+    /// `a:bevelT`, the rest of its 3-D settings kept. (A 3-D Rotation chosen since is the shape's `camera`.) A flag, not
+    /// the bevel as read, so a shape's state stays small (DeepGroupTests.testShapeStateStaysSmall).
+    var bevelEdited = false
 }
 
 /// A picture's border (`a:ln`) and effects (`a:effectLst`) as the deck models them.
@@ -961,7 +965,12 @@ final class SlideShape {
     var hoverLinkTip: String? = nil
     /// The sounds and highlight of the click and mouse-over actions (Action Settings), nil when there are none.
     var linkExtras: LinkExtras? = nil
-    var keptPicture: KeptPicture? = nil
+    /// Held in an array so a shape's state stays small (DeepGroupTests.testShapeStateStaysSmall).
+    var keptPicture: KeptPicture? {
+        get { _keptPicture.first }
+        set { _keptPicture = newValue.map { [$0] } ?? [] }
+    }
+    var _keptPicture: [KeptPicture] = []
     /// Shrink the text to fit the shape (PowerPoint's `normAutofit`), and
     /// the scale it is drawn at now (its sizes stay as typed).
     var autofit = false
