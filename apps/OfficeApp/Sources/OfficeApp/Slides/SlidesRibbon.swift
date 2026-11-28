@@ -26,6 +26,7 @@ extension Ribbon {
         case .pictureFormat: return _slidePictureFormat(deck, fluent)
         case .shapeFormat: return _slideShapeFormat(deck, fluent)
         case .chartDesign: return _chartDesign(deck, fluent)
+        case .smartArtDesign: return _smartArtDesign(deck, fluent)
         case .slideMaster: return _slideMasterTab(deck, fluent)
         case .tableDesign: return _slideTableDesign(deck, fluent)
         case .animations: return _animationsTab(deck, fluent)
@@ -693,6 +694,39 @@ extension Ribbon {
     }
 
     /// The selected chart's tab: its kind, its data, the parts it shows.
+    /// The SmartArt Design tab: the graphic's shapes added, moved and levelled, acting on the node the user is on (the
+    /// last top-level one when the whole graphic is selected), and its Text pane.
+    private func _smartArtDesign(_ deck: DeckController, _ fluent: FluentThemeData) -> [Widget] {
+        guard deck.selectedSmartArt != nil else { return [] }
+        let ink = fluent.resources.textFillColorPrimary
+        func add(_ name: String, _ place: DeckController.SmartArtAdd) -> MenuFlyoutItemBase {
+            MenuFlyoutItem(text: Text(name), leading: Icon(FluentSystemIcons.add, size: Chrome.iconSize, color: ink),
+                           onPressed: { deck.smartArtAddShape(place) })
+        }
+        func move(_ icon: IconData, _ name: String, _ m: DeckController.SmartArtMove) -> Widget {
+            Chrome.small(icon, name, fluent, enabled: deck.smartArtCanMove(m)) { deck.smartArtMove(m) }
+        }
+        return [
+            Chrome.group("Create Graphic", fluent, [
+                Chrome.rows([
+                    Chrome.menuButton(FluentSystemIcons.add, "Add Shape", "Add a shape to the graphic", fluent, items: [
+                        add("Add Shape After", .after), add("Add Shape Before", .before),
+                        add("Add Shape Above", .above), add("Add Shape Below", .below),
+                    ]),
+                    Chrome.small(FluentSystemIcons.bulletList, "Text Pane", fluent) { [session] in session.onSmartArtTextPane?() },
+                ]),
+                Chrome.rows([
+                    move(FluentSystemIcons.indentDecrease, "Promote", .promote),
+                    move(FluentSystemIcons.indentIncrease, "Demote", .demote),
+                ]),
+                Chrome.rows([
+                    move(FluentSystemIcons.chevronUp, "Move Up", .up),
+                    move(FluentSystemIcons.chevronDown, "Move Down", .down),
+                ]),
+            ]),
+        ]
+    }
+
     private func _chartDesign(_ deck: DeckController, _ fluent: FluentThemeData) -> [Widget] {
         guard let shape = deck.selectedChart, let chart = shape.chart else { return [] }
         return chartDesignGroups(chart, fluent, theme: deck.theme, set: { deck.setChart(shape, $0) },

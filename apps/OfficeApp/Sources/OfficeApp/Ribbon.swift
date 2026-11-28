@@ -29,6 +29,8 @@ enum RibbonTab: Int, CaseIterable {
     case design, transitions, slideShow, animations
     /// Sheets only.
     case formulas, data
+    /// Slides only; contextual while a SmartArt graphic is selected.
+    case smartArtDesign
 
     /// The tabs a kind shows, in strip order (contextual ones aside).
     static func strip(for kind: DocumentKind) -> [RibbonTab] {
@@ -60,10 +62,11 @@ enum RibbonTab: Int, CaseIterable {
         case .animations: return "Animations"
         case .formulas: return "Formulas"
         case .data: return "Data"
+        case .smartArtDesign: return "SmartArt Design"
         }
     }
 
-    var isContextual: Bool { self == .pictureFormat || self == .shapeFormat || self == .tableLayout || self == .tableDesign || self == .chartDesign || self == .slideMaster || self == .headerFooter }
+    var isContextual: Bool { self == .pictureFormat || self == .shapeFormat || self == .tableLayout || self == .tableDesign || self == .chartDesign || self == .smartArtDesign || self == .slideMaster || self == .headerFooter }
 }
 
 final class Ribbon: StatelessWidget {
@@ -118,6 +121,7 @@ final class Ribbon: StatelessWidget {
         if slideTable || session.summary.inCell { items.append(_tab(.tableDesign, fluent)) }
         if session.summary.inCell { items.append(_tab(.tableLayout, fluent)) }
         if session.deck?.selectedChart != nil || session.wordChart != nil { items.append(_tab(.chartDesign, fluent)) }
+        if session.deck?.selectedSmartArt != nil { items.append(_tab(.smartArtDesign, fluent)) }
         if session.headerFooterOpen, session.kind == .document { items.append(_tab(.headerFooter, fluent)) }
         if session.deck?.inMasterView ?? false { items.insert(_tab(.slideMaster, fluent), at: 1) }
         return ColoredBox(color: OfficeAppearance.surface(fluent),
@@ -207,7 +211,7 @@ final class Ribbon: StatelessWidget {
                                      altText: { [session] in session.onPictureDialog?(.altText) },
                                      delete: { c.deleteForward() })
         case .headerFooter: return session.headerFooterOpen ? _headerFooter(fluent) : []
-        case .transitions, .slideShow, .chartDesign, .slideMaster, .animations, .formulas, .data: return []
+        case .transitions, .slideShow, .chartDesign, .slideMaster, .animations, .formulas, .data, .smartArtDesign: return []
         }
     }
 
