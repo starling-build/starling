@@ -3216,7 +3216,7 @@ final class OfficeShellState: State<StatefulWidget> {
 /// untitled document (one did, 2026-09-30).
 enum OfficeRecovery {
     static func untitled(_ ext: String) -> String {
-        let dir = ProcessInfo.processInfo.environment["OFFICE_RECOVERY_DIR"].flatMap { $0.isEmpty ? nil : $0 }
+        let dir = officeStateDirectory()
             ?? homeDirectory() + "/.config/starling/office-recovery"
         try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
         return dir + "/untitled.\(ext)~"
@@ -3227,8 +3227,9 @@ enum OfficeRecovery {
 /// recent-files list (`key=value` lines). A driven instance keeps its own,
 /// as it does its recent files.
 enum OfficeSettings {
-    private static var _file: String {
-        let dir = ProcessInfo.processInfo.environment["OFFICE_RECOVERY_DIR"].flatMap { $0.isEmpty ? nil : $0 }
+    /// Where the settings live; internal so a unit test can check a run never reads the user's own copy.
+    static var settingsFile: String {
+        let dir = officeStateDirectory()
             ?? homeDirectory() + "/.config/starling"
         try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
         return dir + "/office-settings.txt"
@@ -3238,7 +3239,7 @@ enum OfficeSettings {
         if let v = _values { return v }
         var v: [String: String] = [:]
         #if !os(WASI)
-        if let text = try? String(contentsOfFile: _file, encoding: .utf8) {
+        if let text = try? String(contentsOfFile: settingsFile, encoding: .utf8) {
             for line in text.split(separator: "\n") {
                 let parts = line.split(separator: "=", maxSplits: 1).map { String($0).trimmingWhitespace() }
                 if parts.count == 2 { v[parts[0]] = parts[1] }
@@ -3253,7 +3254,7 @@ enum OfficeSettings {
         v[key] = value
         _values = v
         #if !os(WASI)
-        try? v.keys.sorted().map { "\($0)=\(v[$0]!)" }.joined(separator: "\n").write(toFile: _file, atomically: true, encoding: .utf8)
+        try? v.keys.sorted().map { "\($0)=\(v[$0]!)" }.joined(separator: "\n").write(toFile: settingsFile, atomically: true, encoding: .utf8)
         #endif
     }
 
@@ -3277,7 +3278,7 @@ enum OfficeRecent {
         // (A driven instance keeps its list with its recovery copies:
         // the test drivers' scratch files filled the user's own Recent
         // list — fourteen of its twenty places, 2026-10-13.)
-        let dir = ProcessInfo.processInfo.environment["OFFICE_RECOVERY_DIR"].flatMap { $0.isEmpty ? nil : $0 }
+        let dir = officeStateDirectory()
             ?? homeDirectory() + "/.config/starling"
         try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
         return dir + "/office-recent.txt"
