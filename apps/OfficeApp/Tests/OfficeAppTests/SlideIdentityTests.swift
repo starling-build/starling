@@ -424,4 +424,56 @@ final class SlideIdentityTests: XCTestCase {
         XCTAssertEqual(try geoms(rect), ["2:rect"])
         XCTAssertNil(try picture(try load(rect)).pictureGeometry)
     }
+
+    /// Writes the Picture Border / Picture Effects lab when PICLOOK_LAB_OUT names a file and PICLOOK_LAB_PNG a picture
+    /// (skipped otherwise). Six pictures: four read back from a first save (kept elements, patched in place), two added
+    /// after the reload (written new). README beside the deck in test/lab/piclook.
+    func testWritePictureLookLab() throws {
+        let env = ProcessInfo.processInfo.environment
+        guard let out = env["PICLOOK_LAB_OUT"], let png = env["PICLOOK_LAB_PNG"] else { throw XCTSkip("no PICLOOK_LAB_OUT") }
+        let bytes = try Data(contentsOf: URL(fileURLWithPath: png))
+        func image() -> ImageAttachment {
+            ImageAttachment(data: bytes, width: 200, height: 150, name: "picture.png", naturalWidth: 400, naturalHeight: 300)
+        }
+        func cell(_ i: Int) -> Rect { Rect.fromLTWH(80 + Double(i % 3) * 290, 70 + Double(i / 3) * 250, 220, 165) }
+        func label(_ d: DeckController, _ i: Int, _ text: String) {
+            let r = cell(i)
+            d.addTextBox(text: text, at: Rect.fromLTWH(r.left - 20, r.top - 50, r.width + 40, 40))
+        }
+        // First save: four plain pictures, except the fourth (green border and a reflection).
+        let first = DeckController()
+        _ = first.addSlide(.blank)
+        for i in 0..<4 { _ = first.addPicture(image(), naturalSize: Size(400, 300), at: cell(i)) }
+        let fourth = try XCTUnwrap(first.currentSlide.shapes.last)
+        first.selectShapes([fourth])
+        first.setOutline(Color(0xFF00B050)); first.setOutlineWidth(4.5)
+        first.setReflection(ShapeEffectPresets.reflection(ShapeEffectPresets.reflections[4]))
+        while first.slides.count > 1 { first.deleteSlide(0) }
+        let d = try load(try Pptx.write(first))
+        let kept = d.currentSlide.shapes.filter { $0.picture != nil }
+        XCTAssertEqual(kept.count, 4); XCTAssertTrue(kept.allSatisfy { $0.keptPicture != nil })
+        // 1. Kept: red 3 pt dashed border.
+        d.selectShapes([kept[0]]); d.setOutline(Color(0xFFC00000)); d.setOutlineWidth(3); d.setOutlineDash("dash")
+        // 2. Kept: blue 6 pt border and the Offset: Bottom Right shadow.
+        d.selectShapes([kept[1]]); d.setOutline(Color(0xFF4472C4)); d.setOutlineWidth(6)
+        d.setShadow(ShapeEffectPresets.shadow(angle: 45))
+        // 3. Kept: orange 18 pt glow and 10 pt soft edges, no border.
+        d.selectShapes([kept[2]]); d.setGlow(radius: 18, color: ShapeEffectPresets.glowColor(Color(0xFFED7D31))); d.setSoftEdge(10)
+        // 4. Kept, already styled: border taken off, reflection kept, 5 pt soft edges added.
+        d.selectShapes([kept[3]]); d.setOutline(nil); d.setSoftEdge(5)
+        // 5. New: black 1 pt round-dot border and the centred shadow.
+        let p5 = d.addPicture(image(), naturalSize: Size(400, 300), at: cell(4))
+        d.selectShapes([p5]); d.setOutline(Color(0xFF000000)); d.setOutlineWidth(1); d.setOutlineDash("sysDot")
+        d.setShadow(ShapeEffectPresets.shadow(angle: nil))
+        // 6. New: purple 2.25 pt border and the tight touching reflection.
+        let p6 = d.addPicture(image(), naturalSize: Size(400, 300), at: cell(5))
+        d.selectShapes([p6]); d.setOutline(Color(0xFF7030A0)); d.setOutlineWidth(2.25)
+        d.setReflection(ShapeEffectPresets.reflection(ShapeEffectPresets.reflections[0]))
+        for (i, t) in ["1 kept: red 3 pt dash border", "2 kept: blue 6 pt border, shadow bottom right",
+                       "3 kept: orange 18 pt glow, 10 pt soft edges", "4 kept: green border removed, reflection kept, 5 pt soft edges",
+                       "5 new: black 1 pt round dot, centred shadow", "6 new: purple 2.25 pt border, tight reflection"].enumerated() {
+            label(d, i, t)
+        }
+        try Pptx.write(d).write(to: URL(fileURLWithPath: out))
+    }
 }

@@ -835,6 +835,7 @@ extension Ribbon {
                 Chrome.big(FluentSystemIcons.image, "Change Picture", fluent) { [session] in session.onChangePicture?() },
                 Chrome.big(FluentSystemIcons.refresh, "Reset Picture", fluent) { deck.resetPictures() },
                 Chrome.big(FluentSystemIcons.info, "Alt Text", fluent) { [session] in session.onAltText?() },
+                Chrome.big(FluentSystemIcons.zip, "Compress Pictures", fluent) { [session] in session.onCompressPictures?() },
                 _pictureCorrectionsMenu(deck, fluent),
                 _pictureTransparencyMenu(deck, fluent),
             ]),
