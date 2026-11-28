@@ -754,6 +754,11 @@ extension Ribbon {
                     menu: _chartTypeItems(fluent, current: chart.type) { type in apply(chart.converted(to: type)) }),
             ]),
             Chrome.group("Data", fluent, [
+                Chrome.rows([
+                    Chrome.small(FluentSystemIcons.sort, "Switch Row/Column", fluent, enabled: ChartElements.canSwitch(chart)) {
+                        apply(ChartElements.switched(chart))
+                    },
+                ]),
                 Chrome.big(FluentSystemIcons.tableEdit, "Edit Data", fluent) { [session] in session.onChartData?(true) },
             ]),
         ] + (layouts.isEmpty ? [] : [

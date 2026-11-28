@@ -82,6 +82,44 @@ enum ChartElements {
         c.legend = pos != nil
         if let pos { c.legendPosition = pos }
     }
+
+    /// Switch Row/Column applies: a chart of categories (not x values or a pie's one series), one chart group.
+    static func canSwitch(_ c: Chart) -> Bool {
+        c.type.hasAxes && c.type != .scatter && c.lineSeries.isEmpty && !c.series.isEmpty && !c.categories.isEmpty
+    }
+
+    /// The chart with its rows and columns swapped: the series become the categories and the categories the series.
+    /// Series k keeps old series k's look where there was one; the ones past those take the style's next colours.
+    static func switched(_ c: Chart) -> Chart {
+        var out = c
+        out.categories = c.series.map(\.name)
+        out.pointColorXML = [:]
+        out.series = c.categories.indices.map { j in
+            var s: ChartSeries
+            if j < c.series.count {
+                s = c.series[j]
+            } else {
+                s = c.series[c.series.count - 1]
+                s.color = nil; s.colorXML = nil; s.scheme = nil; s.autoIndex = nil; s.outline = nil
+                s.cellLabels = [:]
+            }
+            s.name = c.categories[j]
+            s.values = c.series.map { j < $0.values.count ? $0.values[j] : nil }
+            return s
+        }
+        return out
+    }
+
+    /// Whether `new` is `old` with its rows and columns switched (and its data otherwise the same).
+    static func isSwitch(_ old: Chart, _ new: Chart) -> Bool {
+        guard canSwitch(old), new.categories == old.series.map(\.name), new.series.map(\.name) == old.categories,
+              old.series.count > 0 else { return false }
+        for (j, s) in new.series.enumerated() {
+            guard s.values.count == old.series.count else { return false }
+            for (k, o) in old.series.enumerated() where s.values[k] != (j < o.values.count ? o.values[j] : nil) { return false }
+        }
+        return true
+    }
 }
 
 extension Ribbon {

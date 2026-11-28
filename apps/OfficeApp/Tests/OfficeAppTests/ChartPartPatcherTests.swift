@@ -295,6 +295,38 @@ final class ChartPartPatcherTests: XCTestCase {
         XCTAssertFalse(bar.legend)
     }
 
+    /// Switch Row/Column: the part reads the same cells the other way (no workbook change), keeps the series' looks and
+    /// the rest, and switching back gives the first references again.
+    func testSwitchRowColumnOnAFileChart() throws {
+        let c = Chart(type: .column, categories: ["a", "b", "c"],
+                      series: [ChartSeries(name: "S1", values: [1, 2, 3]), ChartSeries(name: "S2", values: [4, 5, 6])])
+        let xml = part(c)
+        let old = try XCTUnwrap(readBack(xml))
+        XCTAssertTrue(ChartElements.canSwitch(old))
+        let new = ChartElements.switched(old)
+        XCTAssertEqual(new.categories, ["S1", "S2"])
+        XCTAssertEqual(new.series.map(\.name), ["a", "b", "c"])
+        XCTAssertEqual(new.series.map(\.values), [[1, 4], [2, 5], [3, 6]])
+        XCTAssertTrue(ChartElements.isSwitch(old, new))
+        let r = try XCTUnwrap(ChartPartPatcher.patch(xml, old: old, new: new))
+        XCTAssertTrue(r.writes.isEmpty)
+        let back = try XCTUnwrap(readBack(r.xml))
+        XCTAssertEqual(back.categories, new.categories)
+        XCTAssertEqual(back.series.map(\.name), new.series.map(\.name))
+        XCTAssertEqual(back.series.map(\.values), new.series.map(\.values))
+        XCTAssertTrue(r.xml.contains("<c:style val=\"42\"/>"))
+        // Series "a" reads row 2 across the old value columns, named by A2, over the old name cells B1:C1.
+        XCTAssertTrue(r.xml.contains("Sheet1!$B$2:$C$2"), r.xml)
+        XCTAssertTrue(r.xml.contains("Sheet1!$A$2<"), r.xml)
+        XCTAssertTrue(r.xml.contains("Sheet1!$B$1:$C$1"), r.xml)
+        let r2 = try XCTUnwrap(ChartPartPatcher.patch(r.xml, old: back, new: ChartElements.switched(back)))
+        XCTAssertTrue(r2.writes.isEmpty)
+        let again = try XCTUnwrap(readBack(r2.xml))
+        XCTAssertEqual(again.series.map(\.values), old.series.map(\.values))
+        XCTAssertTrue(r2.xml.contains("Sheet1!$B$2:$B$4"), r2.xml)
+        XCTAssertEqual(r2.xml.components(separatedBy: "<c:ser>").count - 1, 2)
+    }
+
     func testTypeChangeKeepsIdsCellsAndTheSecondAxis() throws {
         var xml = twoGroupPart
         xml = xml.replacingOccurrences(of: "<c:lineChart>", with: "<c:barChart><c:barDir val=\"col\"/>", options: [], range: xml.range(of: "<c:lineChart>"))
