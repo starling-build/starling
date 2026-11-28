@@ -87,6 +87,29 @@ func homeDirectory() -> String {
     #endif
 }
 
+/// Where settings, the recent lists and recovery copies go instead of ~/.config/starling, or nil for there:
+/// `OFFICE_RECOVERY_DIR` when a script or driver sets it, else, inside a unit-test process (any runner: the binary is
+/// `*.xctest` on Linux and Windows, `xctest` on macOS), a fresh folder of its own. Unit tests that press Design >
+/// Set as Default wrote the user's real settings file, and its line then failed other tests (amd-8, 2026-11-28).
+func officeStateDirectory() -> String? {
+    if let d = ProcessInfo.processInfo.environment["OFFICE_RECOVERY_DIR"], !d.isEmpty { return d }
+    return testProcessStateDirectory
+}
+
+private let testProcessStateDirectory: String? = {
+    #if os(WASI)
+    return nil
+    #else
+    let exe = (CommandLine.arguments.first ?? "").portablePath
+    let name = exe.split(separator: "/").last.map(String.init) ?? ""
+    guard name.hasSuffix(".xctest") || name == "xctest" || name == "xctest.exe" else { return nil }
+    let dir = NSTemporaryDirectory().portablePath + "/office-unit-state-\(ProcessInfo.processInfo.processIdentifier)"
+    try? FileManager.default.removeItem(atPath: dir)
+    try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+    return dir
+    #endif
+}()
+
 /// Why a file could not be written, as a person would say it. Foundation's
 /// own description of the error is a dump of its userInfo.
 func plainFailure(_ error: Error) -> String {
