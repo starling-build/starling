@@ -71,7 +71,9 @@ enum WordChartEdit {
             (WordChartStyles.name(id, family), id == now, {
                 guard let data = c.document.keptParts[path],
                       let out = WordChartStyles.apply(id, to: String(decoding: data, as: UTF8.self), palette: palette) else { return }
-                c.setKeptParts([(path, Data(out.utf8))], label: "Chart Style")
+                // The style part too, so Word's gallery ticks the style: one undo step with the chart part.
+                let style = WordChartStyles.styleParts(id, chart: path, parts: c.document.keptParts)
+                c.setKeptParts([(path, Data(out.utf8))] + (style?.parts ?? []), label: "Chart Style", types: style?.types ?? [:])
             })
         }
     }

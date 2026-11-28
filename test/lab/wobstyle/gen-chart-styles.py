@@ -195,6 +195,40 @@ def main():
           'extension WordChartStyles {',
           '    /// Role -> index into `fragments`, or nil where the style takes the element out.']
     sw += lines
+    # Word's chart style part (cs:chartStyle id=NNN) for each style: its entries, each an index into `styleEntries`.
+    epool, eindex = [], {}
+    sparts = {}
+    for fam, (part, kind, ids) in families.items():
+        for i in ids:
+            p = parts(os.path.join(src, 'style-%d.xml' % i))
+            rels = p['/' + part.replace('charts/', 'charts/_rels/') + '.rels']
+            target = re.search(r'Type="[^"]*/chartStyle" Target="([^"]+)"', rels).group(1)
+            x = p['/word/charts/' + target]
+            root = span(x, 'cs:chartStyle')
+            assert re.search(r'<cs:chartStyle [^>]*id="%d"' % i, x), ('style part id', i)
+            row = []
+            j = x.index('>', root[0]) + 1
+            while True:
+                m = re.compile(r'\s*<([\w:]+)').match(x, j)
+                if not m:
+                    break
+                e = span(x, m.group(1), m.start(1) - 1)
+                body = x[e[0]:e[1]]
+                if body not in eindex:
+                    eindex[body] = len(epool)
+                    epool.append(body)
+                row.append(eindex[body])
+                j = e[1]
+            sparts[i] = row
+    sw.append('    /// Word\'s chart style part for each style: its entries in order, each an index into `styleEntries`.')
+    sw.append('    static let styleParts: [Int: [Int]] = [')
+    for i in sorted(sparts):
+        sw.append('        %d: [%s],' % (i, ', '.join(map(str, sparts[i]))))
+    sw.append('    ]')
+    sw.append('    static let styleEntries: [String] = [')
+    for x in epool:
+        sw.append('        "' + x.replace('\\', '\\\\').replace('"', '\\"') + '",')
+    sw.append('    ]')
     sw.append('    static let fragments: [String] = [')
     for x in pool:
         sw.append('        "' + x.replace('\\', '\\\\').replace('"', '\\"') + '",')

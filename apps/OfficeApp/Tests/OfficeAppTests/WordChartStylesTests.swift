@@ -47,6 +47,21 @@ final class WordChartStylesTests: XCTestCase {
         XCTAssertEqual(WordChartEdit.styles(of: image, chart: try XCTUnwrap(WriterCharts.chart(image.id)), in: c).firstIndex { $0.current }, 1,
                        "Style 2 ticked")
 
+        // Word's style part, so its gallery ticks Style 2: word/charts/styleN.xml (N the chart's number), id 202,
+        // reached from the chart's relationships, with its content type.
+        let path = try XCTUnwrap(WordChartEdit.partPath(image))
+        let relsPath = path.replacingAll("charts/", with: "charts/_rels/") + ".rels"
+        let relsBefore = c.document.keptParts[relsPath]
+        let stylePath = path.replacingAll("charts/chart", with: "charts/style")
+        let style = try XCTUnwrap(XNode.parse(try XCTUnwrap(c.document.keptParts[stylePath])))
+        XCTAssertEqual(style.name, "cs:chartStyle")
+        XCTAssertEqual(style["id"], "202")
+        XCTAssertEqual(style.children.count, 31)
+        XCTAssertEqual(c.document.keptPartTypes[stylePath], "application/vnd.ms-office.chartstyle+xml")
+        let rels = try XCTUnwrap(XNode.parse(try XCTUnwrap(c.document.keptParts[relsPath]))).relationships()
+        XCTAssertEqual(rels.filter { $0["Type"] == WordChartStyles.styleRelType }.map { $0["Target"] }, [String(stylePath.split(separator: "/").last!)])
+        XCTAssertEqual(Set(rels.compactMap { $0["Id"] }).count, rels.count)
+
         // Style 1 (201) back: the value axis and its gridlines return, the labels go.
         styles[0].apply()
         space = try part(c, image)
@@ -58,7 +73,12 @@ final class WordChartStylesTests: XCTestCase {
         XCTAssertNil(plot.first("c:catAx")?.first("c:majorGridlines"))
         XCTAssertNil(bar.all("c:ser").first?.first("c:dLbls"))
 
+        XCTAssertEqual(try XCTUnwrap(XNode.parse(try XCTUnwrap(c.document.keptParts[stylePath])))["id"], "201")
+        XCTAssertEqual(c.document.keptParts[relsPath], relsBefore, "the style part reused, no second relationship")
+
         c.undo(); c.undo()
+        XCTAssertNil(c.document.keptParts[stylePath])
+        XCTAssertEqual(XNode.parse(try XCTUnwrap(c.document.keptParts[relsPath]))?.relationships().count, 1)
         XCTAssertEqual(c.document.keptParts[try XCTUnwrap(WordChartEdit.partPath(image))], before, "each style one undo step")
     }
 
