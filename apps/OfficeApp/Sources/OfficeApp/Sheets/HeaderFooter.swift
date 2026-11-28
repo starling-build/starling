@@ -115,7 +115,15 @@ enum HeaderFooterText {
         var file = ""
         var sheet = ""
         var path = ""
-        var date = Date()
+        var date = HeaderFooterText.printTime()
+    }
+
+    /// When the page is printed, for &D and &T: OFFICE_NOW when a test script pins the clock (the sweep and the gate pin it, as they do for
+    /// NOW()), else the machine's clock. Unpinned, two renders of one book a minute apart drew different footers (amd-8, 2026-11-28).
+    static func printTime() -> Date {
+        guard let c = FieldClock.pinned() else { return Date() }
+        let d = DateComponents(year: c.year, month: c.month, day: c.day, hour: c.hour, minute: c.minute, second: c.second)
+        return Calendar(identifier: .gregorian).date(from: d) ?? Date()
     }
 
     /// A resolved run: text in one style.
