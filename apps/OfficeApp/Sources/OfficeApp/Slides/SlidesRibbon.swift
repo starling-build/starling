@@ -736,7 +736,8 @@ extension Ribbon {
     /// The Chart Design tab of `chart` (Slides' and Word's): its kind, its data, the parts it shows. `set` makes a
     /// changed chart the selected one's; Edit Data opens the host's data pane (`onChartData`).
     func chartDesignGroups(_ chart: Chart, _ fluent: FluentThemeData, theme: DeckTheme, set apply: @escaping (Chart) -> Void,
-                           altText: @escaping () -> Void, delete: @escaping () -> Void) -> [Widget] {
+                           altText: @escaping () -> Void, delete: @escaping () -> Void,
+                           styles: [(name: String, current: Bool, apply: () -> Void)] = []) -> [Widget] {
         func set(_ edit: @escaping (inout Chart) -> Void) -> () -> Void {
             { var c = chart; edit(&c); apply(c) }
         }
@@ -776,7 +777,16 @@ extension Ribbon {
             Chrome.group("Chart Styles", fluent, [Chrome.rows([
                 Chrome.menuButton(FluentSystemIcons.paintBrush, "Change Colors", "Colour the series from the theme", fluent,
                                   items: _paletteItems(chart, fluent, theme: theme, apply: apply)),
-            ])]),
+            ] + (styles.isEmpty ? [] : [
+                // (Word: the chart's styles, as Word writes each into the chart; WordChartStyles)
+                Chrome.menuButton(FluentSystemIcons.chartColumn, "Chart Styles", "Format the whole chart in one step", fluent,
+                                  items: styles.map { s in
+                                      MenuFlyoutItem(text: Text(s.name),
+                                                     leading: Icon(s.current ? FluentSystemIcons.check : FluentSystemIcons.chartColumn,
+                                                                   size: Chrome.iconSize, color: fluent.resources.textFillColorPrimary),
+                                                     onPressed: s.apply)
+                                  }),
+            ] as [Widget]))]),
             Chrome.group("Chart Elements", fluent, [
                 Chrome.rows([
                     Chrome.menuButton(FluentSystemIcons.add, "Add Chart Element", "Add or change the chart's title, axes, labels, gridlines and legend",

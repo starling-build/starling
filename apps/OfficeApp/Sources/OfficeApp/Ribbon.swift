@@ -209,7 +209,8 @@ final class Ribbon: StatelessWidget {
             return chartDesignGroups(chart, fluent, theme: WriterCharts.theme(image.id) ?? DeckTheme(),
                                      set: { WordChartEdit.set($0, of: image, in: c) },
                                      altText: { [session] in session.onPictureDialog?(.altText) },
-                                     delete: { c.deleteForward() })
+                                     delete: { c.deleteForward() },
+                                     styles: WordChartEdit.styles(of: image, chart: chart, in: c))
         case .headerFooter: return session.headerFooterOpen ? _headerFooter(fluent) : []
         case .transitions, .slideShow, .chartDesign, .slideMaster, .animations, .formulas, .data, .smartArtDesign: return []
         }
