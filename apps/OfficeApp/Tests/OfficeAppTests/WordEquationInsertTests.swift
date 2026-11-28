@@ -49,6 +49,25 @@ final class WordEquationInsertTests: XCTestCase {
         XCTAssertFalse(WordEquationInsert.insertTyped("  ", into: inText), "nothing typed, nothing inserted")
     }
 
+    /// Each of Word's built-in equations (the Equation dialog's Built-in list) goes in as a drawn display equation and
+    /// comes back from a saved file as the same markup.
+    func testBuiltInEquationsInsertAndSurviveSaving() throws {
+        for g in WordLinearMath.gallery {
+            let c = RichDocumentController(document: RichDocument(paragraphs: [RichParagraph(text: "")]))
+            XCTAssertTrue(WordEquationInsert.insertTyped(g.linear, into: c), g.name)
+            let att = try XCTUnwrap(c.document.paragraphs[0].inlineImages.values.first, g.name)
+            XCTAssertEqual(att.name, "m:oMathPara", g.name)
+            XCTAssertTrue(WriterMath.has(att), g.name)
+            XCTAssertGreaterThan(att.width, 20, g.name)
+            let docx = try DocxFormat.write(c.document, pageSetup: .letter)
+            let back = try DocxFormat.read(docx).document
+            // (alone in its paragraph, it is read back as the paragraph's one object, as a lone picture is)
+            let read = back.paragraphs[0].image ?? back.paragraphs[0].inlineImages.values.first
+            XCTAssertEqual(read?.name, "m:oMathPara", g.name)
+            XCTAssertEqual(read?.sourceXML.map { $0.containsSubstring("<m:nary>") || !g.linear.containsSubstring("∑") }, true, g.name)
+        }
+    }
+
     func testNotEquationMarkupIsRefused() {
         XCTAssertNil(WordEquationInsert.attachment("<w:r><w:t>x</w:t></w:r>", size: 11))
     }
