@@ -107,4 +107,131 @@ final class SlideCommentsTests: XCTestCase {
         print("CENSUS decks changed: \(lost)")
         XCTAssertEqual(lost, 0)
     }
+
+    /// S-CO-1 UI: comments made here are written as PowerPoint writes them (a modern part per slide, authors.xml),
+    /// and read back as made: text, replies, resolved, the shape they are on.
+    func testNewCommentsRoundTrip() throws {
+        _ = OfficeFonts.register()
+        let deck = SlidesSample.make()
+        deck.select(0)
+        XCTAssertEqual(deck.newComment("  Check the title  "), 0)
+        deck.replyComment(slide: 0, thread: 0, "Done & dusted\nsecond line")
+        deck.select(1)
+        let shape = deck.currentSlide.shapes[0]
+        deck.selectShapes([shape])
+        deck.newComment("On a shape <b>")
+        deck.resolveComment(slide: 1, thread: 0, true)
+        XCTAssertEqual(deck.commentCount, 2)
+        deck.undo()
+        XCTAssertFalse(deck.commentThreads(1)[0].resolved, "undo takes the resolve back")
+        deck.redo()
+
+        let bytes = try Pptx.write(deck)
+        let p = PptxPackage(try Zip.read(bytes))
+        let c = Self.census(p)
+        XCTAssertEqual(c["modern cm"], 2)
+        XCTAssertEqual(c["modern reply"], 1)
+        XCTAssertEqual(c["modern authors"], 1, "one author, named once")
+        XCTAssertEqual(c["dangling commentRel", default: 0], 0)
+        XCTAssertEqual(c["ctype comments"], 2)
+        XCTAssertEqual(c["ctype authors"], 1)
+        XCTAssertEqual(c["rels to authors"], 1)
+        let names = p.parts.keys.filter { $0.hasPrefix("ppt/comments/") }.sorted()
+        XCTAssertTrue(names.allSatisfy { $0.hasPrefix("ppt/comments/modernComment_10") }, "\(names)")
+        for n in names { XCTAssertNotNil(p.xml(n), "\(n) parses") }
+        XCTAssertNotNil(p.xml("ppt/authors.xml"))
+        let s2 = String(decoding: p.parts["ppt/slides/slide2.xml"]!, as: UTF8.self)
+        XCTAssertTrue(s2.contains("p14:creationId"), "a commented slide gets the creation id its anchor names")
+
+        let (state, theme, package) = try Pptx.read(bytes)
+        let back = DeckController()
+        back.load(state, theme: theme, package: package)
+        let t0 = back.commentThreads(0), t1 = back.commentThreads(1)
+        XCTAssertEqual(t0.map(\.top.text), ["Check the title"])
+        XCTAssertEqual(t0.first?.replies.map(\.text), ["Done & dusted\nsecond line"])
+        XCTAssertNil(t0.first?.shapeId)
+        XCTAssertEqual(t1.first?.top.text, "On a shape <b>")
+        XCTAssertEqual(t1.first?.resolved, true)
+        XCTAssertEqual(t1.first?.shapeId.flatMap { id in back.slides[1].shapes.first { $0.id == id }?.name }, shape.name)
+        XCTAssertFalse(t1.first?.top.author.isEmpty ?? true)
+
+        // A second save of the read-back deck, untouched, keeps the parts byte for byte.
+        let again = PptxPackage(try Zip.read(try Pptx.write(back)))
+        for n in names { XCTAssertEqual(again.parts[n], p.parts[n], n) }
+
+        // Deleting the last thread on a slide takes the part and the pointer with it.
+        back.deleteComment(slide: 1, thread: 0)
+        let gone = PptxPackage(try Zip.read(try Pptx.write(back)))
+        XCTAssertEqual(Self.census(gone)["modern cm"], 1)
+        XCTAssertEqual(Self.census(gone)["dangling commentRel", default: 0], 0)
+        XCTAssertFalse(String(decoding: gone.parts["ppt/slides/slide2.xml"]!, as: UTF8.self).contains("commentRel"))
+    }
+
+    /// A reply on an opened deck's thread: modern threads keep their ids and anchors, the file's authors.xml gains the
+    /// new author; a legacy slide's comments come over as modern ones (the lab decks, test/lab/comments1).
+    func testReplyingInOpenedDecks() throws {
+        _ = OfficeFonts.register()
+        let dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../../test/lab/comments1").standardized
+        for name in ["modern-pt.pptx", "45545_Comment.pptx"] {
+            guard let data = try? Data(contentsOf: dir.appendingPathComponent(name)) else { throw XCTSkip("lab deck \(name) not restored") }
+            let (state, theme, package) = try Pptx.read(data)
+            let deck = DeckController()
+            deck.load(state, theme: theme, package: package)
+            guard let i = deck.slides.indices.first(where: { !deck.commentThreads($0).isEmpty }) else { XCTFail(name); continue }
+            let before = deck.commentThreads(i)
+            let authorsBefore = Self.census(package)["modern authors", default: 0]
+            deck.replyComment(slide: i, thread: 0, "Seen")
+            let bytes = try Pptx.write(deck)
+            let p = PptxPackage(try Zip.read(bytes))
+            let c = Self.census(p)
+            XCTAssertEqual(c["dangling commentRel", default: 0], 0, name)
+            let (s2, t2, p2) = try Pptx.read(bytes)
+            let back = DeckController()
+            back.load(s2, theme: t2, package: p2)
+            let after = back.commentThreads(i)
+            XCTAssertEqual(after.count, before.count, name)
+            XCTAssertEqual(after.map(\.top.text), before.map(\.top.text), name)
+            XCTAssertEqual(after.first?.replies.last?.text, "Seen", name)
+            XCTAssertEqual(after.first?.replies.count, (before.first?.replies.count ?? 0) + 1, name)
+            if name.hasPrefix("modern") {
+                XCTAssertEqual(after.map(\.top.id), before.map(\.top.id))
+                XCTAssertEqual(after.map(\.top.author), before.map(\.top.author))
+                XCTAssertEqual(c["modern authors"], authorsBefore + (before.contains { $0.top.author == PdfExport.authorName() } ? 0 : 1))
+            } else {
+                XCTAssertEqual(after.map(\.top.author), before.map(\.top.author), "legacy authors come over by name")
+            }
+            print("REPLY \(name) slide \(i + 1): threads \(after.count), parts \(p.parts.keys.filter { $0.hasPrefix("ppt/comments/") }.sorted())")
+        }
+    }
+
+    /// Writes the PowerPoint lab decks (S-CO-1 UI) to COMMENT_LAB_OUT: comments made here, on a new deck and on opened ones.
+    func testWriteCommentLab() throws {
+        guard let out = ProcessInfo.processInfo.environment["COMMENT_LAB_OUT"] else { throw XCTSkip("COMMENT_LAB_OUT not set") }
+        _ = OfficeFonts.register()
+        let deck = SlidesSample.make()
+        deck.select(0)
+        deck.newComment("Slide comment from Starling")
+        deck.replyComment(slide: 0, thread: 0, "A reply")
+        deck.replyComment(slide: 0, thread: 0, "Second reply")
+        deck.select(1)
+        deck.selectShapes([deck.currentSlide.shapes[0]])
+        deck.newComment("On the first shape, resolved")
+        deck.resolveComment(slide: 1, thread: 0, true)
+        deck.newComment("Second thread, deleted reply")
+        deck.replyComment(slide: 1, thread: 1, "gone")
+        deck.deleteReply(slide: 1, thread: 1, reply: 0)
+        if deck.slides.count > 2 { deck.select(2); deck.newComment("Thread to delete"); deck.deleteComment(slide: 2, thread: 0) }
+        try Pptx.write(deck).write(to: URL(fileURLWithPath: out + "/new-deck.pptx"))
+        let dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../../test/lab/comments1").standardized
+        for name in ["modern-pt.pptx", "45545_Comment.pptx"] {
+            let (state, theme, package) = try Pptx.read(try Data(contentsOf: dir.appendingPathComponent(name)))
+            let d = DeckController()
+            d.load(state, theme: theme, package: package)
+            guard let i = d.slides.indices.first(where: { !d.commentThreads($0).isEmpty }) else { continue }
+            d.replyComment(slide: i, thread: 0, "Reply from Starling")
+            d.select(i)
+            d.newComment("New thread from Starling")
+            try Pptx.write(d).write(to: URL(fileURLWithPath: out + "/edited-" + name))
+        }
+    }
 }

@@ -386,6 +386,9 @@ final class OfficeSession {
     var onAnimationPane: (() -> Void)?
     /// Show or hide the Selection Pane (Slides).
     var onSelectionPane: (() -> Void)?
+    /// Slides: show or hide the Comments pane; true opens it with a new comment's box (Review > New Comment).
+    var onCommentsPane: ((Bool) -> Void)?
+    var commentsPaneOpen = false
     /// Slides: show or hide the selected SmartArt's Text pane.
     var onSmartArtTextPane: (() -> Void)?
     var onFormatShape: (() -> Void)?

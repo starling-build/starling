@@ -312,6 +312,22 @@ final class Ribbon: StatelessWidget {
 
     // MARK: Review
 
+    /// Review > Comments for a deck, as PowerPoint 365's: New Comment (on the selected shape, else the slide),
+    /// Delete (this slide's comments), Previous, Next, Show Comments.
+    func _slideComments(_ deck: DeckController, _ fluent: FluentThemeData) -> Widget {
+        let has = !deck.commentThreads(deck.current).isEmpty
+        let any = has || deck.commentCount > 0
+        return Chrome.group("Comments", fluent, [
+            Chrome.big(FluentSystemIcons.comment, "New Comment", fluent) { [session] in session.onCommentsPane?(true) },
+            Chrome.rows([
+                Chrome.small(FluentSystemIcons.delete, "Delete", fluent, enabled: has) { deck.deleteSlideComments() },
+                Chrome.small(FluentSystemIcons.chevronUp, "Previous", fluent, enabled: any) { deck.goToComment(forward: false) },
+                Chrome.small(FluentSystemIcons.chevronDown, "Next", fluent, enabled: any) { deck.goToComment(forward: true) },
+            ]),
+            Chrome.bigToggle(FluentSystemIcons.comment, "Show Comments", session.commentsPaneOpen, fluent) { [session] in session.onCommentsPane?(false) },
+        ])
+    }
+
     /// Word's Review tab: Proofing (spelling, the word count; a deck counts every slide's text), and for a
     /// document Tracking (Track Changes, Show Markup) and Changes (Accept, Reject, Previous, Next).
     func _review(_ fluent: FluentThemeData) -> [Widget] {
@@ -334,7 +350,8 @@ final class Ribbon: StatelessWidget {
                 session.onStatus?("\(d.wordCount) words, \(d.characterCount) characters, \(d.paragraphs.count) paragraphs")
             },
         ])
-        guard session.kind == .document, session.deck == nil else { return [proofing] }
+        if let deck = session.deck { return [proofing, _slideComments(deck, fluent)] }
+        guard session.kind == .document else { return [proofing] }
         let markup = session.theme.markup
         func mode(_ m: RichTextTheme.Markup, _ name: String) -> MenuFlyoutItem {
             MenuFlyoutItem(text: Text(name), leading: Icon(markup == m ? FluentSystemIcons.check : FluentSystemIcons.textT, size: Chrome.iconSize,

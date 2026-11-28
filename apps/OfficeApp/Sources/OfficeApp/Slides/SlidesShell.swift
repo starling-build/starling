@@ -124,6 +124,9 @@ final class SlidesShellState: State<StatefulWidget> {
     /// The Animation Pane is open beside the slide.
     private var _animationPane = false
     private var _selectionPane = false
+    /// Review > Show Comments; `_composeComment` counts New Comment presses (each opens the box).
+    private var _commentsPane = false
+    private var _composeComment = 0
     /// The SmartArt Text pane, and the node to type into when it opens.
     private var _smartArtPane = false
     private var _smartArtFocus: String? = nil
@@ -480,6 +483,14 @@ final class SlidesShellState: State<StatefulWidget> {
         }
         session.onSelectionPane = { [weak self] in
             self?.setState { self?._selectionPane.toggle() }
+        }
+        session.onCommentsPane = { [weak self] compose in
+            guard let self else { return }
+            self.setState {
+                if compose { self._commentsPane = true; self._composeComment += 1 } else { self._commentsPane.toggle() }
+                if !self._commentsPane { self._composeComment = 0 }
+                self.session.commentsPaneOpen = self._commentsPane
+            }
         }
         session.onAnimationPane = { [weak self] in
             self?.setState { self?._animationPane.toggle() }
@@ -1950,6 +1961,11 @@ final class SlidesShellState: State<StatefulWidget> {
             if _smartArtPane {
                 panes.append(SmartArtTextPane(deck: deck, focus: _smartArtFocus,
                                               onClose: { [weak self] in self?.setState { self?._smartArtPane = false } }))
+            }
+            if _commentsPane {
+                panes.append(SlideCommentsPane(deck: deck, compose: _composeComment,
+                                               onClose: { [weak self] in
+                                                   self?.setState { self?._commentsPane = false; self?._composeComment = 0; self?.session.commentsPaneOpen = false } }))
             }
             if _selectionPane {
                 panes.append(SelectionPane(deck: deck, modifiers: { [weak self] in self?._deckChords.modifiers ?? [] },

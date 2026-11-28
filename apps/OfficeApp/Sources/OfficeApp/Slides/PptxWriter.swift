@@ -121,6 +121,7 @@ enum PptxWriter {
             presRels.append(Rel(id: "rIdS\(i + 1)", type: RT.slide, target: "slides/slide\(i + 1).xml"))
             ids += "<p:sldId id=\"\(256 + i)\" r:id=\"rIdS\(i + 1)\"/>"
         }
+        SlideComments.writeAuthors(state.slides, presPart: "ppt/presentation.xml", presRels: &presRels, into: &b)
         b.rels("ppt/presentation.xml", presRels)
         b.add("ppt/presentation.xml", _setSections(_setCustomShows(_setFirstSlideNum(t.presentation(slideIds: ids, kind: state.slideSizeKind), state.firstSlideNum), state), state, slideIds: state.slides.indices.map { 256 + $0 }), type: CT.presentation)
         b.add("ppt/presProps.xml", _applyShowPr(PptxTemplates.presProps, state.show), type: CT.presProps)
@@ -246,6 +247,7 @@ enum PptxWriter {
             presRels.append(Rel(id: "rIdS\(i + 1)", type: RT.slide, target: Pptx.relative(part, from: pres)))
             ids += "<p:sldId id=\"\(slideIds[i])\" r:id=\"rIdS\(i + 1)\"/>"
         }
+        SlideComments.writeAuthors(state.slides, presPart: pres, presRels: &presRels, into: &b)
         b.rels(pres, presRels)
         presOut = _replaceElement("p:sldIdLst", in: presOut, with: "<p:sldIdLst>\(ids)</p:sldIdLst>",
                                   after: "</p:notesMasterIdLst>", orAfter: "</p:sldMasterIdLst>")
@@ -383,7 +385,8 @@ enum PptxWriter {
         // Modern comments are also named from the slide's extLst (p188:commentRel r:id): that pointer follows the new id, and goes when no comments came along.
         var commentIds = [String: String]()
         if let src = slide.carryPart, let p = source {
-            for (n, c) in p.rels(src).filter({ $0.kind == "comments" && !$0.external && p.parts[$0.target] != nil }).enumerated() {
+            // Threads edited here (slide.comments) are written fresh below, in place of the file's parts.
+            for (n, c) in p.rels(src).filter({ slide.comments == nil && $0.kind == "comments" && !$0.external && p.parts[$0.target] != nil }).enumerated() {
                 var done = [String: String]()
                 // A modern thread another slide already took goes out as PowerPoint names it: modernComment_<slide id in hex>_0.xml.
                 let fresh = c.type.containsSubstring("/2018/10/") ? slideId.map { "ppt/comments/modernComment_\(String($0, radix: 16, uppercase: true))_0.xml" } : nil
@@ -452,6 +455,16 @@ enum PptxWriter {
         timing = timing.isEmpty ? MediaTiming.write(clips) : MediaTiming.merge(clips, into: timing)
         rels += w.rels
         rels += links.rels
+        var extLst = Pptx.relinkComments(slide.extLstXML, commentIds)
+        if let threads = slide.comments {
+            if threads.isEmpty {
+                extLst = Pptx.relinkComments(slide.extLstXML, [:])
+            } else {
+                let written = SlideComments.write(threads, slideId: slideId ?? 256 + number - 1, extLst: slide.extLstXML, shapeIds: writtenIds, into: &b)
+                rels.append(Rel(id: "rIdCmt1", type: SlideComments.relType, target: Pptx.relative(written.part, from: part)))
+                extLst = written.extLst
+            }
+        }
         for s in links.sounds { b.addBinary(s.part, s.data) }
         // The colour map as read when the slide was; a slide of ours maps
         // through the master.
@@ -459,7 +472,7 @@ enum PptxWriter {
             .flatMap { $0.isEmpty ? nil : $0 } ?? "<p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>"
         let xml = """
         <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-        <p:sld \(ns)\(hidden)><p:cSld>\(bg)<p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>\(body)</p:spTree>\(custData)\(controls)\(slide.cSldExtLstXML ?? "")</p:cSld>\(clrMapOvr)\(transition)\(timing)\(Pptx.relinkComments(slide.extLstXML, commentIds) ?? "")</p:sld>
+        <p:sld \(ns)\(hidden)><p:cSld>\(bg)<p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>\(body)</p:spTree>\(custData)\(controls)\(slide.cSldExtLstXML ?? "")</p:cSld>\(clrMapOvr)\(transition)\(timing)\(extLst ?? "")</p:sld>
         """
 
         // Notes, when there are any and a notes master to hang them on.
