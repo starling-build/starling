@@ -183,13 +183,32 @@ final class ChartDataPaneState: State<StatefulWidget> {
                 icon: Icon(icon, size: 12, color: edit == nil ? fluent.resources.textFillColorDisabled : fluent.resources.textFillColorPrimary),
                 onPressed: edit.map { e in { [weak self] in self?._reshape(e) } }))
         }
-        let legendEntries: [Widget] = chart.type.isPie ? [] : chart.series.indices.map { i in
+        // Each entry's box draws or hides it (hidden ones stay in the file, as PowerPoint keeps them), in the order the file
+        // keeps them all.
+        func entry(_ name: String, _ shown: Bool, _ toggle: ((inout Chart) -> Void)?, tools: [Widget]) -> Widget {
             Row(children: [
-                Expanded(child: Text(chart.series[i].name.isEmpty ? "Series \(i + 1)" : chart.series[i].name, style: caption)),
-                tool(FluentSystemIcons.chevronUp, "Move Up", i > 0 ? { c in c = ChartElements.moved(c, i, by: -1) } : nil),
-                tool(FluentSystemIcons.chevronDown, "Move Down", i + 1 < chart.series.count ? { c in c = ChartElements.moved(c, i, by: 1) } : nil),
-                tool(FluentSystemIcons.delete, "Remove", chart.series.count > 1 ? { c in c = ChartElements.removed(c, i) } : nil),
-            ])
+                Checkbox(checked: shown, onChanged: toggle.map { e in { [weak self] (_: Bool?) in self?._reshape(e) } }),
+                SizedBox(width: 4, height: nil, child: nil),
+                Expanded(child: Text(name, style: caption)),
+            ] + tools)
+        }
+        var legendEntries: [Widget] = []
+        if !chart.type.isPie {
+            let n = chart.series.count
+            for p in 0...n {
+                for (k, f) in chart.filtered.enumerated() where min(f.at, n) == p {
+                    legendEntries.append(entry(f.series.name.isEmpty ? "Series" : f.series.name, false,
+                                               { c in c = ChartElements.shown(c, k) }, tools: []))
+                }
+                guard p < n else { continue }
+                let i = p
+                legendEntries.append(entry(chart.series[i].name.isEmpty ? "Series \(i + 1)" : chart.series[i].name, true,
+                                           n > 1 ? { c in c = ChartElements.hidden(c, i) } : nil, tools: [
+                    tool(FluentSystemIcons.chevronUp, "Move Up", i > 0 ? { c in c = ChartElements.moved(c, i, by: -1) } : nil),
+                    tool(FluentSystemIcons.chevronDown, "Move Down", i + 1 < n ? { c in c = ChartElements.moved(c, i, by: 1) } : nil),
+                    tool(FluentSystemIcons.delete, "Remove", n > 1 ? { c in c = ChartElements.removed(c, i) } : nil),
+                ]))
+            }
         }
 
         let header = Row(children: [

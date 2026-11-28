@@ -48,6 +48,7 @@ extension SlideContext {
         let chartex = space.name == "cx:chartSpace"
         guard var chart = chartex ? ChartXML.readChartex(space, color: { colors.color(in: $0) }) : ChartXML.read(space, color: { colors.color(in: $0) }),
               var frame = el.first("p:xfrm").flatMap(_xfrmRect) else { return nil }
+        if !chartex { chart.filtered = ChartXML.filtered(space, color: { colors.color(in: $0) }) }
         if chartex {
             chart.waterfallLegendTotal = true
             // (A pareto's cumulative line has no legend entry in PowerPoint's print, only the columns' series: chartex-lab pareto-gapwidth.)

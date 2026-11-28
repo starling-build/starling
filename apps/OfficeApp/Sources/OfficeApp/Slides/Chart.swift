@@ -247,6 +247,32 @@ struct Chart: Equatable {
     /// second `c:lvl` on): each the first category of a group and its name.
     var categoryLevels: [[ChartLevelGroup]] = []
     var series: [ChartSeries]
+    /// The chart with its hidden series back among the drawn ones, each at its place (before the drawn series it
+    /// stood before), and their positions in that list.
+    func withFiltered() -> (chart: Chart, hidden: [Int]) {
+        var out = self
+        out.filtered = []
+        out.series = []
+        var hidden: [Int] = []
+        let drawn = ChartElements.pinned(series)
+        let n = drawn.count
+        for p in 0...n {
+            for f in filtered where min(f.at, n) == p {
+                hidden.append(out.series.count)
+                out.series.append(f.series)
+            }
+            if p < n { out.series.append(drawn[p]) }
+        }
+        return (out, hidden)
+    }
+
+    /// Series hidden in Select Data (PowerPoint's unticked boxes): kept in the file, not drawn. `at` is the place among
+    /// the drawn series it comes back to.
+    var filtered: [FilteredSeries] = []
+    struct FilteredSeries: Equatable {
+        var series: ChartSeries
+        var at: Int
+    }
     var legend = true
     /// `c:legendPos`: "b" below the plot (what a new chart gets), "t" above,
     /// "r", "l" or "tr" beside it, one entry to a line.
@@ -1610,6 +1636,43 @@ enum ChartXML {
             "http://schemas.microsoft.com/office/drawing/2012/chart": "c15",
             "http://schemas.openxmlformats.org/markup-compatibility/2006": "mc",
         ])
+    }
+
+    /// The ser nodes a chart group keeps hidden (`c15:filtered…Series` in its extension list), in file order.
+    static func filteredNodes(_ group: XNode) -> [XNode] {
+        guard let ext = group.first("c:extLst") else { return [] }
+        return ext.children.flatMap { e in
+            e.children.filter { $0.name.hasPrefix("c15:filtered") && $0.name.hasSuffix("Series") }
+                .flatMap { w in w.children.filter { $0.name == "c15:ser" } }
+        }
+    }
+
+    /// Series hidden in Select Data, read as series of their own: each keeps its look and cached values, and the place
+    /// among the drawn series its order gives it. A copy of the part is read, so the drawn chart is untouched.
+    static func filtered(_ space: XNode, color: (XNode) -> Color?) -> [Chart.FilteredSeries] {
+        guard let plot = space.first("c:chart")?.first("c:plotArea") else { return [] }
+        let groups = ChartPartType.groups(plot)
+        guard let g = groups.first(where: { !filteredNodes($0).isEmpty }) else { return [] }
+        let hidden = filteredNodes(g)
+        let shown = g.all("c:ser").map { Int($0.first("c:order")?["val"] ?? "") ?? 0 }
+        let copy = SmartArtData.copy(space)
+        guard let cplot = copy.first("c:chart")?.first("c:plotArea"),
+              let k = groups.firstIndex(where: { $0 === g }), let cg = ChartPartType.groups(cplot)[safe: k] else { return [] }
+        let others = ChartPartType.groups(cplot).filter { $0 !== cg }
+        cplot.children.removeAll { n in others.contains { $0 === n } }
+        cg.children.removeAll { $0.name == "c:ser" || $0.name == "c:extLst" }
+        let at = cg.children.firstIndex { $0.name != "c:varyColors" && $0.name != "c:barDir" && $0.name != "c:grouping"
+            && $0.name != "c:radarStyle" && $0.name != "c:scatterStyle" && $0.name != "c:ofPieType" && $0.name != "c:wireframe" }
+            ?? cg.children.count
+        let sers = hidden.map { h -> XNode in let n = SmartArtData.copy(h); n.name = "c:ser"; return n }
+        cg.children.insert(contentsOf: sers, at: at)
+        guard let read = ChartXML.read(copy, allowEmpty: true, color: color), read.series.count == sers.count else { return [] }
+        return zip(hidden, read.series).enumerated().map { i, e in
+            var s = e.1
+            if s.autoIndex == nil { s.autoIndex = Int(e.0.first("c:idx")?["val"] ?? "") ?? i }
+            let order = Int(e.0.first("c:order")?["val"] ?? "") ?? 0
+            return Chart.FilteredSeries(series: s, at: shown.filter { $0 < order }.count)
+        }
     }
 
     static func read(_ space: XNode, allowEmpty: Bool = false, color: (XNode) -> Color?) -> Chart? {
@@ -3184,6 +3247,19 @@ enum ChartXML {
     /// The chart part, cached values and all, pointing at its workbook
     /// through relationship `rId1`.
     static func chartSpace(_ c: Chart) -> String {
+        if !c.filtered.isEmpty {
+            // Series hidden in Select Data are written as drawn ones, then moved into the group's hidden list.
+            let (full, hidden) = c.withFiltered()
+            let xml = chartSpace(full)
+            guard let start = xml.rangeOfSubstring("<c:chartSpace"), let space = XNode.parse(Data(xml.utf8)),
+                  let plot = space.first("c:chart")?.first("c:plotArea"), let g = ChartPartType.groups(plot).first else { return xml }
+            let sers = g.all("c:ser")
+            for i in hidden where sers.indices.contains(i) {
+                g.children.removeAll { $0 === sers[i] }
+                ChartPartPatcher.hide(sers[i], in: g)
+            }
+            return String(xml[..<start.lowerBound]) + PptxXML.serialize(space)
+        }
         let xml = _chartSpaceBase(c)
         // Labels set in Data Labels go on each series, as Excel writes them from its own dialog.
         guard c.dataLabels, let e = c.labelEdit else { return xml }
@@ -3326,6 +3402,7 @@ enum ChartXML {
     /// a series per column from B, names in row 1 — the table PowerPoint's
     /// Edit Data opens.
     static func workbook(_ c: Chart) throws -> Data {
+        if !c.filtered.isEmpty { return try workbook(c.withFiltered().chart) }
         func cell(_ ref: String, _ s: String) -> String {
             "<c r=\"\(ref)\" t=\"inlineStr\"><is><t xml:space=\"preserve\">\(_esc(s))</t></is></c>"
         }

@@ -10,7 +10,61 @@ final class ChartPartPatcherTests: XCTestCase {
     }
     private func readBack(_ xml: String) -> Chart? {
         guard let n = XNode.parse(Data(xml.utf8)) else { return nil }
-        return ChartXML.read(ChartXML.canonical(n), color: { _ in nil })
+        let space = ChartXML.canonical(n)
+        var c = ChartXML.read(space, color: { _ in nil })
+        c?.filtered = ChartXML.filtered(space, color: { _ in nil })
+        return c
+    }
+
+    func testSelectDataHidesAndShowsASeriesAsPowerPointKeepsIt() throws {
+        let c = Chart(type: .column, categories: ["a", "b"],
+                      series: [ChartSeries(name: "S1", values: [1, 2]), ChartSeries(name: "S2", values: [3, 4]),
+                               ChartSeries(name: "S3", values: [5, 6])])
+        let xml = part(c).replacingOccurrences(of: "<c:idx val=\"1\"/><c:order val=\"1\"/>",
+                                               with: "<c:idx val=\"1\"/><c:order val=\"1\"/><c:spPr><a:solidFill><a:srgbClr val=\"123456\"/></a:solidFill></c:spPr>")
+        let old = try XCTUnwrap(readBack(xml))
+        XCTAssertTrue(old.filtered.isEmpty)
+        // Hide S2: it leaves the drawn series for the group's hidden list, its formulas in c15:formulaRef.
+        let hid = ChartElements.hidden(old, 1)
+        XCTAssertEqual(hid.series.map(\.name), ["S1", "S3"])
+        let r = try XCTUnwrap(ChartPartPatcher.patch(xml, old: old, new: hid))
+        XCTAssertTrue(r.writes.isEmpty)
+        XCTAssertTrue(r.xml.contains("<c15:filteredBarSeries><c15:ser><c:idx val=\"1\"/><c:order val=\"1\"/>"), r.xml)
+        XCTAssertTrue(r.xml.contains("<c15:sqref>Sheet1!$C$1</c15:sqref>"), r.xml)
+        XCTAssertTrue(r.xml.contains("<c15:sqref>Sheet1!$C$2:$C$3</c15:sqref>"), r.xml)
+        XCTAssertFalse(r.xml.contains("<c:f>Sheet1!$C$1</c:f>"), r.xml)
+        XCTAssertEqual(r.xml.components(separatedBy: "<c:ser>").count - 1, 2)
+        let back = try XCTUnwrap(readBack(r.xml))
+        XCTAssertEqual(back.series.map(\.name), ["S1", "S3"])
+        XCTAssertEqual(back.series.map(\.values), [[1, 2], [5, 6]])
+        XCTAssertEqual(back.filtered.map(\.series.name), ["S2"])
+        XCTAssertEqual(back.filtered.map(\.at), [1])
+        XCTAssertEqual(back.filtered.first?.series.values, [3, 4])
+        XCTAssertEqual(ChartElements.pinned(back.series).map(\.autoIndex), [0, 2], "S3 keeps its colour while S2 is hidden")
+        // Show it again: back between S1 and S3 with its own fill, its formulas in c:f.
+        let shown = ChartElements.shown(back, 0)
+        XCTAssertEqual(shown.series.map(\.name), ["S1", "S2", "S3"])
+        let r2 = try XCTUnwrap(ChartPartPatcher.patch(r.xml, old: back, new: shown))
+        XCTAssertFalse(r2.xml.contains("c15:filtered"), r2.xml)
+        XCTAssertFalse(r2.xml.contains("c15:sqref"), r2.xml)
+        let back2 = try XCTUnwrap(readBack(r2.xml))
+        XCTAssertEqual(back2.series.map(\.name), ["S1", "S2", "S3"])
+        XCTAssertTrue(back2.filtered.isEmpty)
+        let sers = r2.xml.components(separatedBy: "<c:ser>").dropFirst()
+        XCTAssertEqual(sers.map { String($0.prefix(37)) }, ["<c:idx val=\"0\"/><c:order val=\"0\"/><c:", "<c:idx val=\"1\"/><c:order val=\"1\"/><c:",
+                                                            "<c:idx val=\"2\"/><c:order val=\"2\"/><c:"])
+        XCTAssertTrue(sers.dropFirst().first!.contains("123456"), "S2's own fill came back with it")
+        XCTAssertTrue(r2.xml.contains("<c:f>Sheet1!$C$1</c:f>"), r2.xml)
+        // A new chart writes its hidden series the same way, and its workbook keeps their cells.
+        let fresh = ChartXML.chartSpace(hid)
+        XCTAssertTrue(fresh.hasPrefix("<?xml"), String(fresh.prefix(60)))
+        XCTAssertTrue(fresh.contains("<c15:filteredBarSeries>"), fresh)
+        let freshBack = try XCTUnwrap(readBack(fresh))
+        XCTAssertEqual(freshBack.series.map(\.name), ["S1", "S3"])
+        XCTAssertEqual(freshBack.filtered.map(\.series.name), ["S2"])
+        XCTAssertEqual(freshBack.filtered.map(\.at), [1])
+        let book = try XCTUnwrap(Xlsx.read(try ChartXML.workbook(hid)))
+        XCTAssertEqual(book.sheets.first?.cells[CellAddress(row: 0, col: 2)]?.input, "S2")
     }
 
     func testTitleLegendAndDataPatchKeepsTheRest() throws {
