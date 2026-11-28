@@ -1022,7 +1022,13 @@ enum Extrusion {
     /// Paints a bevel on `outline` as the lit slope it is: bands in from the
     /// edge, each as bright as a surface tilted as the profile says would be
     /// under the rig (`rotatedShare`). False for a rig with no light model.
-    static func paintBevel(_ b: ShapeBevel, _ outline: Path, _ box: Rect, _ canvas: any Canvas, pxPerPt px: Double, fill: Color, face: Bool = true) -> Bool {
+    ///
+    /// On a picture (`image` draws it) the face stays the picture as drawn and each band is the picture
+    /// scaled by its slope's light over the face's, with no glint added (lab pic3d, PowerPoint's print
+    /// over the same picture flat: Angle 6 x 6 pt under threePt, each side one constant ratio on every
+    /// channel, left .80 top 1.02 right .57 bottom .54, the face 1.00; Cross a dark groove 2.5-3 pt in).
+    static func paintBevel(_ b: ShapeBevel, _ outline: Path, _ box: Rect, _ canvas: any Canvas, pxPerPt px: Double, fill: Color, face: Bool = true,
+                           image: (() -> Void)? = nil) -> Bool {
         guard rotatedRigs[b.rig] != nil else { return false }
         let profile = bevelProfiles[b.preset] ?? bevelProfiles["circle"]!
         let w = min(b.width * px, min(box.width, box.height) / 2)
@@ -1058,7 +1064,10 @@ enum Extrusion {
             p.color = tint(share(P3(x: 0, y: 0, z: 1)))
         }
         // (Text keeps the face the solid already drew.)
-        if face { canvas.drawRect(box, p) }
+        if face, image == nil { canvas.drawRect(box, p) }
+        let faceLight = b.rig == "threePt" ? threePtSlope(P3(x: 0, y: 0, z: 1), rot: rot).diffuse : share(P3(x: 0, y: 0, z: 1))
+        // A picture's bands, grouped by their light (in 1/256 steps) so the picture is drawn once a group.
+        var lit: [Int: Path] = [:]
         let steps = 15
         let rings = fineContours(outline)
         // Every chord of the outline, for the reach of an inward offset: a
@@ -1123,6 +1132,11 @@ enum Extrusion {
                     q.addPolygon([prev[i], prev[i2], cur[i2], cur[i]], true)
                     // A slope facing up catches a glint on a glossy material.
                     let up = max(0, -o.dy) * g / (1 + g * g).squareRoot()
+                    if image != nil {
+                        let key = Int((k / max(1e-6, faceLight) * 256).rounded())
+                        if key != 256 { (lit[key] ?? { let n = Path(); lit[key] = n; return n }()).addPolygon([prev[i], prev[i2], cur[i2], cur[i]], true) }
+                        continue
+                    }
                     if let sl = slope {
                         func ch(_ v: Int) -> Int { max(0, min(255, Int((Double(v) * k + 255 * sl.white).rounded()))) }
                         p.color = Color(argb: fill.alpha, ch(fill.red), ch(fill.green), ch(fill.blue))
@@ -1134,6 +1148,20 @@ enum Extrusion {
                     p.style = .fill
                 }
                 prev = cur
+            }
+        }
+        if let image {
+            // (Sorted: never draw by walking a dictionary.)
+            for key in lit.keys.sorted() {
+                let s = Double(key) / 256
+                let layer = Paint()
+                layer.colorFilter = ColorFilter(matrix: [s, 0, 0, 0, 0, 0, s, 0, 0, 0, 0, 0, s, 0, 0, 0, 0, 0, 1, 0])
+                canvas.save()
+                canvas.clipPath(lit[key]!)
+                canvas.saveLayer(box, layer)
+                image()
+                canvas.restore()
+                canvas.restore()
             }
         }
         canvas.restore()
