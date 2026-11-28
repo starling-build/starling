@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // S-CH-1: the chart's Format pane (PowerPoint's Format Data Series and Format Axis): one element at a time, picked at
-// the top. A series' fill and border; the value axis' bounds, major unit and order; the category axis' order. Each
+// the top. A series' fill and border; the value axis' bounds, major unit and order; the category axis' order; the text
+// size of the chart, its title, legend and each axis' labels. Each
 // change is one undo step, and a chart from a file saves it through its own part (ChartPartPatcher).
 
 import Flutter
@@ -13,10 +14,12 @@ import Foundation
 /// The edits behind the Format pane, apart from it so they can be tested.
 enum ChartFormat {
     /// The elements the pane formats: series by place, then the two axes.
-    static let valueAxis = -1, categoryAxis = -2
+    static let valueAxis = -1, categoryAxis = -2, chartArea = -3, chartTitle = -4, legend = -5
 
     static func elements(_ c: Chart) -> [(Int, String)] {
-        var out: [(Int, String)] = []
+        var out: [(Int, String)] = [(chartArea, "Chart Area")]
+        if c.title != nil { out.append((chartTitle, "Chart Title")) }
+        if c.legend { out.append((legend, "Legend")) }
         if !c.type.isPie {
             out += c.series.indices.map { i in (i, "Series \"\(c.series[i].name.isEmpty ? "Series \(i + 1)" : c.series[i].name)\"") }
         }
@@ -25,6 +28,29 @@ enum ChartFormat {
             out.append((categoryAxis, c.type == .bar ? "Vertical (Category) Axis" : "Horizontal (Category) Axis"))
         }
         return out
+    }
+
+    /// The size an element's text is drawn in (its own, else what it takes from the chart), in points.
+    static func size(_ c: Chart, _ e: Int) -> Double {
+        switch e {
+        case chartTitle: return c.titleSize ?? c.textSize.map { ($0 * 1.2).rounded() } ?? 18.6
+        case legend: return c.legendSize ?? c.baseTextSize
+        case valueAxis: return c.valueLabelSize ?? c.baseTextSize
+        case categoryAxis: return c.categoryLabelSize ?? c.baseTextSize
+        default: return c.baseTextSize
+        }
+    }
+
+    /// The element's text set in `pt` points. The chart's own size is what the rest takes where it says none.
+    static func setSize(_ c: inout Chart, _ e: Int, _ pt: Double) {
+        switch e {
+        case chartTitle: c.titleSize = pt
+        case legend: c.legendSize = pt; c.legendSized = true
+        case valueAxis: c.valueLabelSize = pt
+        case categoryAxis: c.categoryLabelSize = pt
+        case chartArea: c.textSize = pt; c.sizeUnstated = false
+        default: break
+        }
     }
 
     /// Reverse order applies (the bar chart's axes are the ones drawn reversed so far).
@@ -156,6 +182,12 @@ final class FormatChartPaneState: State<StatefulWidget> {
 
         var rows: [Widget] = []
         let i = _element
+        let sizeField = { [weak self] (label: String) -> Widget in
+            field("size", label, FormatShapePaneState.text(ChartFormat.size(chart, i)), unit: "pt", parse: number(false, min: 1)) { v in
+                guard let v, v <= 400 else { return }
+                self?._edit { ChartFormat.setSize(&$0, i, v) }
+            }
+        }
         if chart.series.indices.contains(i) {
             let s = chart.series[i]
             let line = ChartFormat.isLine(chart)
@@ -193,12 +225,16 @@ final class FormatChartPaneState: State<StatefulWidget> {
                      },
                      ChartFormat.canReverse(chart) ? Checkbox(key: ValueKey("fmtchart.value.reversed"), checked: chart.valueReversed, onChanged: { [weak self] v in
                          self?._edit { $0.valueReversed = v ?? false }
-                     }, content: Text("Values in reverse order")) : gap(0)]
+                     }, content: Text("Values in reverse order")) : gap(0),
+                     gap(8), Text("Text", style: fluent.typography.bodyStrong), gap(6), sizeField("Label size")]
         } else if i == ChartFormat.categoryAxis {
             rows += [Text("Axis Options", style: fluent.typography.bodyStrong), gap(6),
-                     !ChartFormat.canReverse(chart) ? Text("No options for this axis yet", style: caption) : Checkbox(key: ValueKey("fmtchart.category.reversed"), checked: chart.categoryReversed, onChanged: { [weak self] v in
+                     !ChartFormat.canReverse(chart) ? gap(0) : Checkbox(key: ValueKey("fmtchart.category.reversed"), checked: chart.categoryReversed, onChanged: { [weak self] v in
                          self?._edit { $0.categoryReversed = v ?? false }
-                     }, content: Text("Categories in reverse order"))]
+                     }, content: Text("Categories in reverse order")),
+                     gap(8), Text("Text", style: fluent.typography.bodyStrong), gap(6), sizeField("Label size")]
+        } else {
+            rows += [Text("Text", style: fluent.typography.bodyStrong), gap(6), sizeField("Font size")]
         }
 
         let header = Row(children: [

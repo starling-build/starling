@@ -112,6 +112,30 @@ enum ChartPartPatcher {
             titleOverlay(title, new.titleOverlay)
             out = PptxXML.serialize(t)
         }
+        // Format pane font sizes: the title's, the legend's, each axis' labels' and the chart's own text.
+        if old.titleSize != new.titleSize || old.legendSize != new.legendSize || old.textSize != new.textSize
+            || old.valueLabelSize != new.valueLabelSize || old.categoryLabelSize != new.categoryLabelSize,
+           let t = XNode.parse(Data(out.utf8)).map(ChartXML.canonical), let ch = t.first("c:chart") {
+            if old.textSize != new.textSize, let v = new.textSize {
+                textSize(t, v, before: ["c:externalData", "c:printSettings", "c:userShapes", "c:extLst"])
+            }
+            if old.titleSize != new.titleSize, let v = new.titleSize, let title = ch.first("c:title") {
+                textSize(title, v, before: ["c:extLst"])
+            }
+            if old.legendSize != new.legendSize, let v = new.legendSize, let legend = ch.first("c:legend") {
+                textSize(legend, v, before: ["c:extLst"])
+            }
+            if let plot = ch.first("c:plotArea") {
+                if old.valueLabelSize != new.valueLabelSize, let v = new.valueLabelSize, let ax = primaryValueAxis(plot) {
+                    textSize(ax, v, before: ["c:crossAx"])
+                }
+                if old.categoryLabelSize != new.categoryLabelSize, let v = new.categoryLabelSize,
+                   let ax = plot.children.first(where: { $0.name == "c:catAx" || $0.name == "c:dateAx" }) {
+                    textSize(ax, v, before: ["c:crossAx"])
+                }
+            }
+            out = PptxXML.serialize(t)
+        }
         // Colours set as theme colours (Change Colors): each series' fill, or a pie's slices.
         var colours: [ChartColorEdit] = []
         for (i, s) in new.series.enumerated() where s.colorXML != nil && s.colorXML != old.series[safe: i]?.colorXML {
@@ -178,6 +202,35 @@ enum ChartPartPatcher {
         if let o = title.first("c:overlay") { o.attrs["val"] = on ? "1" : "0"; return }
         let at = (title.children.lastIndex { $0.name == "c:tx" || $0.name == "c:layout" }).map { $0 + 1 } ?? 0
         title.children.insert(ChartPartType.node("c:overlay", ["val": on ? "1" : "0"]), at: at)
+    }
+
+    /// An element's text set in `size` points: every paragraph's default run properties and every run of its own text
+    /// (a title's `c:rich`) or of its `c:txPr`, which is made, ahead of the first of `before`, where it has none.
+    /// Everything else the text says (face, colour, weight) stays.
+    static func textSize(_ host: XNode, _ size: Double, before: [String]) {
+        let sz = String(Int((size * 100).rounded()))
+        let body = host.first("c:tx")?.first("c:rich") ?? host.first("c:txPr") ?? {
+            let tx = ChartPartType.node("c:txPr", [:])
+            let p = ChartPartType.node("a:p", [:])
+            p.children = [ChartPartType.node("a:pPr", [:]), ChartPartType.node("a:endParaRPr", ["lang": "en-US"])]
+            tx.children = [ChartPartType.node("a:bodyPr", [:]), ChartPartType.node("a:lstStyle", [:]), p]
+            let at = host.children.firstIndex { before.contains($0.name) } ?? host.children.count
+            host.children.insert(tx, at: at)
+            return tx
+        }()
+        for p in body.children where p.name == "a:p" {
+            let pPr = p.first("a:pPr") ?? { let n = ChartPartType.node("a:pPr", [:]); p.children.insert(n, at: 0); return n }()
+            let def = pPr.first("a:defRPr") ?? {
+                let n = ChartPartType.node("a:defRPr", [:])
+                // CT_TextParagraphProperties: lnSpc, spcBef, spcAft, bullets..., tabLst, then defRPr, extLst.
+                let at = pPr.children.firstIndex { $0.name == "a:extLst" } ?? pPr.children.count
+                pPr.children.insert(n, at: at)
+                return n
+            }()
+            def.attrs["sz"] = sz
+            for r in p.children where r.name == "a:r" || r.name == "a:fld" { r.first("a:rPr")?.attrs["sz"] = sz }
+            p.first("a:endParaRPr")?.attrs["sz"] = sz
+        }
     }
 
     /// The value axis that crosses the categories (where a chart has two), else the first.

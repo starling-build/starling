@@ -440,4 +440,37 @@ final class ChartPartPatcherTests: XCTestCase {
         XCTAssertEqual(fresh.valueMax, 10); XCTAssertTrue(fresh.valueReversed); XCTAssertTrue(fresh.categoryReversed)
         XCTAssertEqual(fresh.series[0].outline, Color(0xFFFF_0000)); XCTAssertEqual(fresh.series[0].outlineWidth, 2)
     }
+
+    func testFormatPaneFontSizesOnAFileChart() throws {
+        var c = Chart(type: .column, categories: ["a", "b"], series: [ChartSeries(name: "S", values: [1, 2])])
+        c.title = "Sales"; c.legend = true
+        // The file's title states its own run size and face: the size changes, the face stays.
+        let xml = part(c).replacingOccurrences(of: "<a:rPr lang=\"en-US\"/><a:t>Sales", with: "<a:rPr lang=\"en-US\" sz=\"1400\"><a:latin typeface=\"Georgia\"/></a:rPr><a:t>Sales")
+        XCTAssertTrue(xml.contains("Georgia"))
+        let old = try XCTUnwrap(readBack(xml))
+        var new = old
+        ChartFormat.setSize(&new, ChartFormat.chartTitle, 24)
+        ChartFormat.setSize(&new, ChartFormat.legend, 9)
+        ChartFormat.setSize(&new, ChartFormat.valueAxis, 10)
+        ChartFormat.setSize(&new, ChartFormat.categoryAxis, 16)
+        ChartFormat.setSize(&new, ChartFormat.chartArea, 13)
+        let r = try XCTUnwrap(ChartPartPatcher.patch(xml, old: old, new: new))
+        XCTAssertTrue(r.xml.contains("<c:style val=\"42\"/>"))
+        XCTAssertTrue(r.xml.contains("Georgia"), "the title's face stays")
+        XCTAssertFalse(r.xml.contains("sz=\"1400\""), "the title run takes the new size")
+        XCTAssertTrue(r.xml.contains("</c:txPr><c:crossAx"), "an axis' text goes ahead of c:crossAx")
+        let back = try XCTUnwrap(readBack(r.xml))
+        XCTAssertEqual(back.titleSize, 24); XCTAssertEqual(back.legendSize, 9)
+        XCTAssertEqual(back.valueLabelSize, 10); XCTAssertEqual(back.categoryLabelSize, 16); XCTAssertEqual(back.textSize, 13)
+        XCTAssertEqual(ChartFormat.size(back, ChartFormat.legend), 9)
+        XCTAssertEqual(ChartFormat.size(back, ChartFormat.chartArea), 13)
+        // A fresh chart's own writer saves the same.
+        let fresh = try XCTUnwrap(readBack(ChartXML.chartSpace(new)))
+        XCTAssertEqual(fresh.titleSize, 24); XCTAssertEqual(fresh.legendSize, 9)
+        XCTAssertEqual(fresh.valueLabelSize, 10); XCTAssertEqual(fresh.categoryLabelSize, 16); XCTAssertEqual(fresh.textSize, 13)
+        // A pie offers the chart's text, title and legend.
+        var pie = Chart(type: .pie, categories: ["a"], series: [ChartSeries(name: "S", values: [1])])
+        pie.title = "P"; pie.legend = true
+        XCTAssertEqual(ChartFormat.elements(pie).map(\.0), [ChartFormat.chartArea, ChartFormat.chartTitle, ChartFormat.legend])
+    }
 }
