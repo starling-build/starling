@@ -115,6 +115,8 @@ final class SheetsShellState: State<StatefulWidget> {
     private var _cfOpen = false
     private var _cfRulesOpen = false
     private var _tableOpen = false
+    /// Insert Slicers (nil inside) or a slicer's settings (its name); nil: closed.
+    private var _slicerOpen: String?? = nil
     private var _pivotOpen = false
     private var _filterOpen: (col: Int, kind: String)?
     private let _tabProbes = SheetTabProbes()
@@ -599,6 +601,11 @@ final class SheetsShellState: State<StatefulWidget> {
             setState { _pivotOpen = true }
         case .tableDialog:
             setState { _tableOpen = true }
+        case .insertSlicer:
+            if wb.slicerHost() == nil { _flash("Select a cell in a table or PivotTable, then insert a slicer.") }
+            else { setState { _slicerOpen = .some(nil) } }
+        case .slicerSettings:
+            if let n = wb.selectedSlicer { setState { _slicerOpen = .some(n) } }
         case .columnFilter(let col, let kind):
             setState { _filterOpen = (col, kind) }
         case .nameManager:
@@ -1352,7 +1359,7 @@ final class SheetsShellState: State<StatefulWidget> {
                 self._findQuery.text = q
                 self._openFind(replace: false)
             }),
-            Ribbon(session: session, tab: _tab, collapsed: _ribbonCollapsed,
+            Ribbon(session: session, tab: _tab == .slicer && wb.selectedSlicer == nil ? .home : _tab, collapsed: _ribbonCollapsed,
                    onTab: { [weak self] t in self?.setState { self?._tab = t } },
                    onCollapse: { [weak self] in self?.setState { self?._ribbonCollapsed.toggle() } }),
         ]
@@ -1578,6 +1585,17 @@ final class SheetsShellState: State<StatefulWidget> {
                 controller: wb, onClose: { [weak self] in
                     self?.setState { self?._pivotOpen = false }
                     self?._grid?.focus.requestFocus()
+                })))
+        }
+        if let open = _slicerOpen {
+            layers.append(Positioned(left: 0, top: 0, right: 0, bottom: 0, child: SlicerDialog(
+                controller: wb, slicer: open, onClose: { [weak self] in
+                    guard let self else { return }
+                    self.setState {
+                        self._slicerOpen = nil
+                        if open == nil, self.wb.selectedSlicer != nil { self._tab = .slicer }
+                    }
+                    self._grid?.focus.requestFocus()
                 })))
         }
         if _tableOpen {

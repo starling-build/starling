@@ -31,6 +31,8 @@ enum RibbonTab: Int, CaseIterable {
     case formulas, data
     /// Slides only; contextual while a SmartArt graphic is selected.
     case smartArtDesign
+    /// Sheets only; contextual while a slicer is selected.
+    case slicer
 
     /// The tabs a kind shows, in strip order (contextual ones aside).
     static func strip(for kind: DocumentKind) -> [RibbonTab] {
@@ -63,10 +65,11 @@ enum RibbonTab: Int, CaseIterable {
         case .formulas: return "Formulas"
         case .data: return "Data"
         case .smartArtDesign: return "SmartArt Design"
+        case .slicer: return "Slicer"
         }
     }
 
-    var isContextual: Bool { self == .pictureFormat || self == .shapeFormat || self == .tableLayout || self == .tableDesign || self == .chartDesign || self == .smartArtDesign || self == .slideMaster || self == .headerFooter }
+    var isContextual: Bool { self == .pictureFormat || self == .shapeFormat || self == .tableLayout || self == .tableDesign || self == .chartDesign || self == .smartArtDesign || self == .slideMaster || self == .headerFooter || self == .slicer }
 }
 
 final class Ribbon: StatelessWidget {
@@ -122,6 +125,7 @@ final class Ribbon: StatelessWidget {
         if session.summary.inCell { items.append(_tab(.tableLayout, fluent)) }
         if session.deck?.selectedChart != nil || session.wordChart != nil { items.append(_tab(.chartDesign, fluent)) }
         if session.deck?.selectedSmartArt != nil { items.append(_tab(.smartArtDesign, fluent)) }
+        if session.workbook?.selectedSlicer != nil { items.append(_tab(.slicer, fluent)) }
         if session.headerFooterOpen, session.kind == .document { items.append(_tab(.headerFooter, fluent)) }
         if session.deck?.inMasterView ?? false { items.insert(_tab(.slideMaster, fluent), at: 1) }
         return ColoredBox(color: OfficeAppearance.surface(fluent),
@@ -212,7 +216,7 @@ final class Ribbon: StatelessWidget {
                                      delete: { c.deleteForward() },
                                      styles: WordChartEdit.styles(of: image, chart: chart, in: c))
         case .headerFooter: return session.headerFooterOpen ? _headerFooter(fluent) : []
-        case .transitions, .slideShow, .chartDesign, .slideMaster, .animations, .formulas, .data, .smartArtDesign: return []
+        case .transitions, .slideShow, .chartDesign, .slideMaster, .animations, .formulas, .data, .smartArtDesign, .slicer: return []
         }
     }
 

@@ -40,6 +40,15 @@ struct SheetTable: Equatable, Sendable {
     /// the columns that carry one, by position in the table.
     var totalsLabels: [Int: String] = [:]
     var totalsFunctions: [Int: String] = [:]
+    /// The part's `id` (what a table slicer names), nil for one made here.
+    var id: Int? = nil
+    /// Its own filter: by position in the table, the shown texts let through ("" is blanks). A
+    /// table slicer's picks live here. `filtersModelled` is false when the file's filter has a kind
+    /// not modelled (custom, top 10, colour): it is then kept as written and not changed here.
+    var filters: [Int: Set<String>] = [:]
+    var filtersModelled = true
+    /// The filter changed here: its `filterColumn`s are written again on save.
+    var filtersEdited = false
     /// Made here, with no part in the file yet.
     var isNew: Bool { path.isEmpty }
 }
@@ -64,6 +73,14 @@ enum TablesXML {
             t.totalsRow = (Int(root["totalsRowCount"] ?? "0") ?? 0) > 0
             t.name = root["displayName"] ?? root["name"] ?? ""
             t.columnNames = root.child("tableColumns")?.kids("tableColumn").map { $0["name"] ?? "" } ?? []
+            t.id = Int(root["id"] ?? "")
+            for fc in root.child("autoFilter")?.kids("filterColumn") ?? [] {
+                guard let pos = Int(fc["colId"] ?? ""), fc.children.count == 1, let f = fc.child("filters"),
+                      f.children.allSatisfy({ $0.name == "filter" || $0.name.hasSuffix(":filter") }) else { t.filtersModelled = false; continue }
+                var allowed = Set(f.kids("filter").compactMap { $0["val"] })
+                if f["blank"] == "1" { allowed.insert("") }
+                t.filters[pos] = allowed
+            }
             return t
         }
     }
@@ -89,7 +106,8 @@ enum TablesXML {
         for kid in RawXML.split([UInt8](block.utf8)).children where kid.name == "tableColumn" {
             if let id = _attr(kid.text, "id").flatMap({ Int($0) }) { byId[id] = kid.text }
         }
-        var nextId = (byId.keys.max() ?? 0) + 1
+        // (A column given an id here, for a slicer, keeps it.)
+        var nextId = max(byId.keys.max() ?? 0, t.columnIds.compactMap { $0 }.max() ?? 0) + 1
         var used = Set<String>()
         var cols = ""
         for (i, id) in t.columnIds.enumerated() {
@@ -109,8 +127,8 @@ enum TablesXML {
             if let id, let text = byId[id] {
                 col = _setAttr(text, "name", Xlsx._esc(unique))
             } else {
-                col = "<tableColumn id=\"\(nextId)\" name=\"\(Xlsx._esc(unique))\"/>"
-                nextId += 1
+                col = "<tableColumn id=\"\(id ?? nextId)\" name=\"\(Xlsx._esc(unique))\"/>"
+                if id == nil { nextId += 1 }
             }
             if t.edited {
                 // The totals row made or removed here.
@@ -136,6 +154,7 @@ enum TablesXML {
                 xml.removeSubrange(f.lowerBound ..< e.upperBound)
             }
         }
+        if t.filtersEdited && t.filtersModelled { xml = _writeFilters(xml, t.filters) }
         if t.edited {
             if let r = xml.findRange(of: "<table "), let e = xml.findRange(of: ">", in: r.upperBound ..< xml.endIndex) {
                 var tag = String(xml[r.lowerBound ..< e.upperBound])
@@ -152,6 +171,37 @@ enum TablesXML {
             }
         }
         return Data(xml.utf8)
+    }
+
+    /// The table's own filter put back as `filters`: its `filterColumn`s replaced, by position, each a list of the
+    /// texts let through (blanks as `blank="1"`).
+    static func _writeFilters(_ text: String, _ filters: [Int: Set<String>]) -> String {
+        var xml = text
+        while let f = xml.findRange(of: "<filterColumn") {
+            let selfClosed = xml.findRange(of: ">", in: f.upperBound ..< xml.endIndex).map { xml[xml.index(before: $0.lowerBound)] == "/" } ?? true
+            if !selfClosed, let e = xml.findRange(of: "</filterColumn>", in: f.upperBound ..< xml.endIndex) {
+                xml.removeSubrange(f.lowerBound ..< e.upperBound)
+            } else if let e = xml.findRange(of: "/>", in: f.upperBound ..< xml.endIndex) {
+                xml.removeSubrange(f.lowerBound ..< e.upperBound)
+            } else { break }
+        }
+        guard let a = xml.findRange(of: "<autoFilter"), let gt = xml.findRange(of: ">", in: a.upperBound ..< xml.endIndex) else { return xml }
+        var cols = ""
+        for pos in filters.keys.sorted() {
+            let allowed = filters[pos] ?? []
+            cols += "<filterColumn colId=\"\(pos)\"><filters\(allowed.contains("") ? " blank=\"1\"" : "")>"
+            for v in allowed.filter({ !$0.isEmpty }).sorted() { cols += "<filter val=\"\(Xlsx._esc(v))\"/>" }
+            cols += "</filters></filterColumn>"
+        }
+        if cols.isEmpty { return xml }
+        if xml[xml.index(before: gt.lowerBound)] == "/" {
+            // <autoFilter …/> opened up to take the columns.
+            let slash = xml.index(before: gt.lowerBound)
+            xml.replaceSubrange(slash ..< gt.upperBound, with: ">" + cols + "</autoFilter>")
+        } else {
+            xml.insert(contentsOf: cols, at: gt.upperBound)
+        }
+        return xml
     }
 
     /// The part for a table made here: its ranges, columns and style are
@@ -175,7 +225,7 @@ enum TablesXML {
     }
 
     /// `name="value"` in an element's start tag, replaced or added.
-    private static func _setAttr(_ text: String, _ name: String, _ value: String) -> String {
+    static func _setAttr(_ text: String, _ name: String, _ value: String) -> String {
         var s = text
         let tagEnd = s.firstIndex(of: ">") ?? s.endIndex
         if let a = s.findRange(of: " \(name)=\"", in: s.startIndex ..< tagEnd), let b = s.findRange(of: "\"", in: a.upperBound ..< s.endIndex) {
@@ -221,6 +271,8 @@ struct SheetPivot: Equatable, Sendable {
     var editBlocker: String? = nil
     /// The cache id the file gave it (kept when an edit turns it into one made here).
     var cacheId: Int? = nil
+    /// Its cache's x14 `pivotCacheId`, which slicers name it by.
+    var slicerCacheId: Int? = nil
 }
 
 enum PivotsXML {
@@ -241,11 +293,15 @@ enum PivotsXML {
             // above, and fewer items than fields (tabular form puts the
             // first inner item beside it).
             p.path = path; p.originalRef = ref
-            p.fileSpec = spec(root, formats: formats)
-            p.cacheId = root["cacheId"].flatMap { Int($0) }
-            p.editBlocker = blocker(root, name: root["name"] ?? "", path: path, parts: parts)
             let cacheRoot = SheetDrawingsXML._relTargets(parts, of: path).values.sorted().first(where: { $0.containsSubstring("pivotCacheDefinition") })
                 .flatMap { c in Xlsx._part(parts, c).flatMap { XNode.parse($0) }.map { (c, $0) } }
+            p.fileSpec = spec(root, formats: formats, labels: { f in
+                guard let cf = cacheRoot?.1.child("cacheFields")?.kids("cacheField"), cf.indices.contains(f) else { return nil }
+                return (cf[f].child("fieldGroup")?.child("groupItems") ?? cf[f].child("sharedItems"))?.children.map(SlicersXML._label)
+            })
+            p.cacheId = root["cacheId"].flatMap { Int($0) }
+            p.slicerCacheId = cacheRoot.flatMap { SlicersXML._anyLocal($0.1, "pivotCacheDefinition") }.flatMap { Int($0["pivotCacheId"] ?? "") }
+            p.editBlocker = blocker(root, name: root["name"] ?? "", path: path, parts: parts)
             if let (_, croot) = cacheRoot, p.fileSpec != nil {
                 // (Groups live in the cache, where Excel keeps them for every pivot over it; a kind we cannot group the same way leaves the pivot to Excel.)
                 if let g = groups(cache: croot) { p.fileSpec?.groups = g } else { p.fileSpec = nil }
@@ -268,15 +324,22 @@ enum PivotsXML {
 
 extension PivotsXML {
     /// The spec of a file's pivot table, or nil when it uses anything the compact layout here would not reproduce.
-    static func spec(_ root: XNode, formats: [Int: String] = [:]) -> PivotSpec? {
+    /// `labels` gives a field's shared items as shown, for the items the file hides.
+    static func spec(_ root: XNode, formats: [Int: String] = [:], labels: (Int) -> [String]? = { _ in nil }) -> PivotSpec? {
         func idx(_ n: XNode?, _ tag: String, _ attr: String) -> [Int] { (n?.kids(tag) ?? []).compactMap { Int($0[attr] ?? "") } }
         if root["compact"] == "0" || root["outline"] == "0" || root["rowGrandTotals"] == "0" || root["colGrandTotals"] == "0"
             || root["dataOnRows"] == "1" { return nil }
         let fields = root.child("pivotFields")?.kids("pivotField") ?? []
-        for f in fields {
+        var hidden: [Int: Set<String>] = [:]
+        for (k, f) in fields.enumerated() {
             if f["compact"] == "0" || f["outline"] == "0" || f["defaultSubtotal"] == "0" || f["sortType"] != nil && f["sortType"] != "manual"
                 || f.child("fieldGroup") != nil || f["calculatedField"] == "1" { return nil }
-            for i in f.child("items")?.kids("item") ?? [] where i["h"] == "1" || i["sd"] == "0" || i["f"] == "1" { return nil }
+            for i in f.child("items")?.kids("item") ?? [] where i["sd"] == "0" || i["f"] == "1" { return nil }
+            // Items hidden (by a slicer, or the field's own list): by label, as the pivot here filters.
+            for i in f.child("items")?.kids("item") ?? [] where i["h"] == "1" {
+                guard i["t"] == nil, let x = Int(i["x"] ?? ""), let ls = labels(k), ls.indices.contains(x) else { return nil }
+                hidden[k, default: []].insert(ls[x])
+            }
         }
         let rows = idx(root.child("rowFields"), "field", "x").filter { $0 >= 0 }
         let cols = idx(root.child("colFields"), "field", "x").filter { $0 >= 0 }
@@ -302,7 +365,9 @@ extension PivotsXML {
             filters.append(PivotFilter(field: f, item: nil))
         }
         if rows.isEmpty || data.isEmpty { return nil }
-        return PivotSpec(name: root["name"] ?? "PivotTable1", rows: rows, cols: cols, data: data, filters: filters, origin: CellAddress(row: 0, col: 0))
+        var out = PivotSpec(name: root["name"] ?? "PivotTable1", rows: rows, cols: cols, data: data, filters: filters, origin: CellAddress(row: 0, col: 0))
+        out.hidden = hidden
+        return out
     }
 
     /// The custom number formats of the file's styles, by id.
@@ -331,9 +396,10 @@ extension PivotsXML {
                 return "This PivotTable has calculated fields or items, so it cannot be changed here yet. Change it in Excel."
             }
         }
-        for (k, v) in parts where (k.hasPrefix("xl/slicerCaches/") || k.hasPrefix("xl/timelineCaches/")) && k.hasSuffix(".xml") {
+        // (A slicer is kept: its items are written again over the pivot's new cache. A timeline is not modelled.)
+        for (k, v) in parts where k.hasPrefix("xl/timelineCaches/") && k.hasSuffix(".xml") {
             if String(decoding: v, as: UTF8.self).containsSubstring("name=\"" + Xlsx._esc(name) + "\"") {
-                return "A slicer or timeline uses this PivotTable, so it cannot be changed here yet. Change it in Excel."
+                return "A timeline uses this PivotTable, so it cannot be changed here yet. Change it in Excel."
             }
         }
         for (k, v) in parts where k.hasPrefix("xl/charts/chart") && k.hasSuffix(".xml") {

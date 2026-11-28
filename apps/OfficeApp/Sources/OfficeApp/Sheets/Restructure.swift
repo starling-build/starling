@@ -110,6 +110,8 @@ extension WorkbookController {
             }
             ws.filteredRows = ws.autoFilter == nil || axis == .cols ? (ws.autoFilter == nil ? [] : ws.filteredRows)
                                                                     : Set(ws.filteredRows.compactMap(moved))
+        } else if axis == .rows {
+            ws.filteredRows = Set(ws.filteredRows.compactMap(moved))   // (rows a table's own filter hides)
         }
         // Pictures and charts move and size with their cells.
         func shift(_ m: SheetMarker) -> SheetMarker {
@@ -148,12 +150,19 @@ extension WorkbookController {
                     let a = max(index, r.left) - r.left, b = min(deleteEnd, r.right + 1) - r.left
                     if a < b { table.columnIds.removeSubrange(a ..< b) }
                 }
+                // Its own filter is by position: each column's goes with it.
+                if !table.filters.isEmpty {
+                    var out: [Int: Set<String>] = [:]
+                    for (pos, allowed) in table.filters { if let c = moved(r.left + pos) { out[c - lo] = allowed } }
+                    if out != table.filters { table.filters = out; table.filtersEdited = true }
+                }
             }
             table.ref = axis == .rows ? CellRange(top: lo, left: r.left, bottom: hi, right: r.right)
                                       : CellRange(top: r.top, left: lo, bottom: r.bottom, right: hi)
             if table != ws.tables[t] { table.edited = true; ws.tables[t] = table }
         }
         for t in gone.reversed() { ws.removedTables.append(ws.tables.remove(at: t)) }
+        if ws.tables.contains(where: { !$0.filters.isEmpty }) { ws.filteredRows.formUnion(book.tableFilteredRows(ws)) }
         // Notes go with their cells; one whose cell was deleted goes too.
         for n in ws.notes.indices {
             guard let a = ws.notes[n].at else { continue }
