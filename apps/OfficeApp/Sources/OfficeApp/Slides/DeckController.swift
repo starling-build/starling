@@ -93,7 +93,7 @@ struct ShapeState: Equatable {
     var group: ShapeGroup? = nil
     /// The group Ungroup took this shape out of, for Regroup. Not saved: PowerPoint forgets it on closing too.
     var formerGroup: ShapeGroup? = nil
-    var keptLine: KeptLine? = nil
+    // keptLine: in `_rare` (ShapeRare)
     var altText: String? = nil
     /// The alt text's title (`cNvPr title`): a short name for the object.
     var altTitle: String? = nil
@@ -101,8 +101,8 @@ struct ShapeState: Equatable {
     var linkTip: String? = nil
     var hoverLink: String? = nil
     var hoverLinkTip: String? = nil
-    var linkExtras: LinkExtras? = nil
-    var keptPicture: KeptPicture? = nil
+    // linkExtras: in `_rare` (ShapeRare)
+    // keptPicture: in `_rare` (ShapeRare)
     var autofit = false
     var fontScale = 1.0
     /// A chart's own drawing (`c:userShapes`), drawn over it, never written.
@@ -130,7 +130,7 @@ struct ShapeState: Equatable {
     var sidewaysDigits = false
     var textSpin = 0.0
     var textRev = 0.0
-    var textScene: Scene3D? = nil
+    // textScene: in `_rare` (ShapeRare)
     var naturalLines = false
     var shadow: CharShadow? = nil
     var reflection: Reflection? = nil
@@ -155,14 +155,68 @@ struct ShapeState: Equatable {
     var columnGap = 0.0
     var warp: TextWarp? = nil
     var runLooks: [[RunLook]] = []
-    var scene3d: Scene3D? = nil
+    // scene3d: in `_rare` (ShapeRare)
     var camera: String? = nil
-    var cameraTurned = false
-    var flatText = false
+    // cameraTurned: in `_rare` (ShapeRare)
+    // flatText: in `_rare` (ShapeRare)
     var lineReduction = 0.0
     var keptLook: KeptLook? = nil
     /// Set for a text shape read from a file: see `ReadShape`.
     var readShape: ReadShape? = nil
+    /// The rarely set, large or new parts (3-D scenes, kept XML, actions' extras), boxed: every shape's state is copied
+    /// by value, deep groups nest it, and it must stay well under 4 KB (DeepGroupTests.testShapeStateStaysSmall).
+    /// New rarely set fields go in ShapeRare, not here.
+    var _rare: ShapeRareBox? = nil
+}
+
+/// A shape state's rarely set parts (see `ShapeState._rare`).
+struct ShapeRare: Equatable {
+    var keptLine: KeptLine? = nil
+    var linkExtras: LinkExtras? = nil
+    var keptPicture: KeptPicture? = nil
+    var textScene: Scene3D? = nil
+    var scene3d: Scene3D? = nil
+    var cameraTurned: Bool = false
+    var flatText: Bool = false
+}
+
+/// ShapeRare shared by value (never changed once made); nil when every part is at its default.
+final class ShapeRareBox: Equatable {
+    let v: ShapeRare
+    private init(_ v: ShapeRare) { self.v = v }
+    static func make(_ v: ShapeRare) -> ShapeRareBox? { v == ShapeRare() ? nil : ShapeRareBox(v) }
+    static func == (a: ShapeRareBox, b: ShapeRareBox) -> Bool { a === b || a.v == b.v }
+}
+
+extension ShapeState {
+    var keptLine: KeptLine? {
+        get { _rare?.v.keptLine ?? nil }
+        set { var r = _rare?.v ?? ShapeRare(); r.keptLine = newValue; _rare = ShapeRareBox.make(r) }
+    }
+    var linkExtras: LinkExtras? {
+        get { _rare?.v.linkExtras ?? nil }
+        set { var r = _rare?.v ?? ShapeRare(); r.linkExtras = newValue; _rare = ShapeRareBox.make(r) }
+    }
+    var keptPicture: KeptPicture? {
+        get { _rare?.v.keptPicture ?? nil }
+        set { var r = _rare?.v ?? ShapeRare(); r.keptPicture = newValue; _rare = ShapeRareBox.make(r) }
+    }
+    var textScene: Scene3D? {
+        get { _rare?.v.textScene ?? nil }
+        set { var r = _rare?.v ?? ShapeRare(); r.textScene = newValue; _rare = ShapeRareBox.make(r) }
+    }
+    var scene3d: Scene3D? {
+        get { _rare?.v.scene3d ?? nil }
+        set { var r = _rare?.v ?? ShapeRare(); r.scene3d = newValue; _rare = ShapeRareBox.make(r) }
+    }
+    var cameraTurned: Bool {
+        get { _rare?.v.cameraTurned ?? false }
+        set { var r = _rare?.v ?? ShapeRare(); r.cameraTurned = newValue; _rare = ShapeRareBox.make(r) }
+    }
+    var flatText: Bool {
+        get { _rare?.v.flatText ?? false }
+        set { var r = _rare?.v ?? ShapeRare(); r.flatText = newValue; _rare = ShapeRareBox.make(r) }
+    }
 }
 
 /// A shape state's Shape Styles entry and look, shared by value (never changed once made).
@@ -3390,13 +3444,16 @@ final class DeckController: ChangeNotifier {
                    fillsWithBackground: s.fillsWithBackground, inheritedPreset: s.inheritedPreset,
                    customPath: s.customPath, fillStyle: s.fillStyle, invisible: s.invisible, fileId: s.fileId,
                    sourceXML: s.sourceXML, sourceText: s.sourceText, sourcePart: s.sourcePart,
-                   sourceChart: s.sourceChart, field: s.field, group: s.group, keptLine: s.keptLine,
-                   altText: s.altText, altTitle: s.altTitle, link: s.link, linkTip: s.linkTip, hoverLink: s.hoverLink, hoverLinkTip: s.hoverLinkTip, linkExtras: s.linkExtras, keptPicture: s.keptPicture, autofit: s.autofit, fontScale: s.fontScale,
+                   sourceChart: s.sourceChart, field: s.field, group: s.group,
+                   altText: s.altText, altTitle: s.altTitle, link: s.link, linkTip: s.linkTip, hoverLink: s.hoverLink, hoverLinkTip: s.hoverLinkTip, autofit: s.autofit, fontScale: s.fontScale,
                    insetsFollowFont: s.insetsFollowFont, keptLook: s.keptLook)
         // A read shape keeps its own XML and an edit patches only what changed, so a run says only what it
         // said in the file or what the user set: regenerating it would pin every resolved size, bold and
         // italic onto the run and stop it following its layout and master.
         st.readShape = s.readShape
+        st.keptLine = s.keptLine
+        st.linkExtras = s.linkExtras
+        st.keptPicture = s.keptPicture
         st.formerGroup = s.formerGroup
         st.lineReduction = s.lineReduction
         st.pictureLevels = s.pictureLevels
