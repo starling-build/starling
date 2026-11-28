@@ -49,6 +49,10 @@ enum ChartPartPatcher {
         guard space.name == "c:chartSpace", let chart = space.first("c:chart"), let plot = chart.first("c:plotArea") else { return nil }
         var writes: [CellWrite] = []
         var old = old
+        // Select Data's tick boxes: a series hidden or shown again moves into or out of the group's hidden list.
+        if old.filtered != new.filtered {
+            guard hideOrShow(plot, old: &old, new: new) else { return nil }
+        }
         // Select Data: series removed or moved keep their own nodes (look, cells), so the rest compares like with like.
         if let picked = ChartElements.picked(old, new) {
             guard regroup(plot, old: old, picked: picked) else { return nil }
@@ -687,6 +691,127 @@ enum ChartPartPatcher {
             let at = (template.group.children.lastIndex { $0.name == "c:ser" } ?? template.group.children.count - 1) + 1
             template.group.children.insert(clone, at: at)
             all.append((template.group, clone))
+        }
+    }
+
+    static let c15URI = "http://schemas.microsoft.com/office/drawing/2012/chart"
+    static let filteredExt = "{02D57815-91ED-43cb-92C2-25804820EDAC}"
+
+    /// One series hidden or shown again (`new` is `ChartElements.hidden` or `.shown` of `old`, perhaps with more edits on top):
+    /// its own ser node moves into the group's `c15:filtered…Series` list, or back among the drawn series, and `old` is
+    /// changed to match, so the rest compares like with like. false for anything else, or a chart of more than one group.
+    private static func hideOrShow(_ plot: XNode, old: inout Chart, new: Chart) -> Bool {
+        let gs = ChartPartType.groups(plot)
+        guard gs.count == 1, let g = gs.first else { return false }
+        let sers = g.all("c:ser"), hidden = ChartXML.filteredNodes(g)
+        guard sers.count == old.series.count, hidden.count == old.filtered.count else { return false }
+        let was = ChartElements.pinned(old.series)
+        if new.filtered.count == old.filtered.count + 1, Array(new.filtered.prefix(old.filtered.count)).map(\.series) == old.filtered.map(\.series),
+           let f = new.filtered.last, let i = was.firstIndex(of: f.series) {
+            let n = sers[i]
+            g.children.removeAll { $0 === n }
+            hide(n, in: g)
+            old.series = was
+            old.series.remove(at: i)
+            old.filtered = new.filtered
+            return true
+        }
+        if new.filtered.count + 1 == old.filtered.count,
+           let k = old.filtered.indices.first(where: { k in var o = old.filtered; o.remove(at: k); return o.map(\.series) == new.filtered.map(\.series) }) {
+            let s = old.filtered[k].series
+            let now = ChartElements.pinned(new.series)
+            guard let j = now.firstIndex(of: s) else { return false }
+            let n = hidden[k]
+            guard let wrapper = (g.first("c:extLst")?.children ?? []).flatMap(\.children).first(where: { w in w.children.contains { $0 === n } }) else { return false }
+            if wrapper.children.count == 1 {
+                for e in g.first("c:extLst")?.children ?? [] { e.children.removeAll { $0 === wrapper } }
+            } else {
+                wrapper.children.removeAll { $0 === n }
+            }
+            if let ext = g.first("c:extLst") {
+                ext.children.removeAll { $0.attrs["uri"] == filteredExt && $0.children.isEmpty }
+                if ext.children.isEmpty { g.children.removeAll { $0 === ext } }
+            }
+            show(n)
+            var shown = was
+            let at = min(j, shown.count)
+            // Among the drawn series in the file, at the same place it takes in the app.
+            if at < sers.count, let pos = g.children.firstIndex(where: { $0 === sers[at] }) {
+                g.children.insert(n, at: pos)
+            } else if let last = sers.last, let pos = g.children.firstIndex(where: { $0 === last }) {
+                g.children.insert(n, at: pos + 1)
+            } else {
+                return false
+            }
+            // The orders handed out again in file order, so it is drawn where it stands.
+            let all = g.all("c:ser")
+            let orders = all.map { Int($0.first("c:order")?["val"] ?? "") ?? 0 }.sorted()
+            for (q, x) in all.enumerated() { x.first("c:order")?.attrs["val"] = "\(orders[q])" }
+            shown.insert(s, at: at)
+            old.series = shown
+            old.filtered = new.filtered
+            return true
+        }
+        return false
+    }
+
+    /// Ser node `n`, taken out of group `g`, written into its hidden list as PowerPoint writes one: `c15:ser` inside
+    /// a `c15:filtered…Series`, and each reference's formula in a `c15:formulaRef` (a hidden series has no `c:f`).
+    static func hide(_ n: XNode, in g: XNode) {
+        n.name = "c15:ser"
+        for ref in refs(n) {
+            guard let f = ref.first("c:f") else { continue }
+            ref.children.removeAll { $0 === f }
+            let sq = ChartPartType.node("c15:sqref", [:])
+            sq.text = f.text
+            let fr = ChartPartType.node("c15:formulaRef", [:])
+            fr.children = [sq]
+            let ext = ChartPartType.node("c:ext", ["uri": filteredExt, "xmlns:c15": c15URI])
+            ext.children = [fr]
+            let lst = ChartPartType.node("c:extLst", [:])
+            lst.children = [ext]
+            ref.children.insert(lst, at: 0)
+        }
+        let kind: String
+        switch g.name {
+        case "c:barChart", "c:bar3DChart": kind = "Bar"
+        case "c:lineChart", "c:line3DChart", "c:stockChart": kind = "Line"
+        case "c:areaChart", "c:area3DChart": kind = "Area"
+        case "c:pieChart", "c:pie3DChart", "c:doughnutChart", "c:ofPieChart": kind = "Pie"
+        case "c:scatterChart": kind = "Scatter"
+        case "c:radarChart": kind = "Radar"
+        case "c:bubbleChart": kind = "Bubble"
+        default: kind = "Surface"
+        }
+        let wrapper = ChartPartType.node("c15:filtered\(kind)Series", [:])
+        wrapper.children = [n]
+        let lst: XNode
+        if let have = g.first("c:extLst") { lst = have } else { lst = ChartPartType.node("c:extLst", [:]); g.children.append(lst) }
+        let ext: XNode
+        if let have = lst.children.first(where: { $0.attrs["uri"] == filteredExt }) { ext = have } else {
+            ext = ChartPartType.node("c:ext", ["uri": filteredExt, "xmlns:c15": c15URI])
+            lst.children.append(ext)
+        }
+        ext.children.append(wrapper)
+    }
+
+    /// A series' cell references (its name's, categories' and values').
+    private static func refs(_ n: XNode) -> [XNode] {
+        ["c:strRef", "c:numRef", "c:multiLvlStrRef"].flatMap { n.descendants($0) }
+    }
+
+    /// A hidden ser node made a drawn one again: `c:ser`, each reference's formula back in its `c:f`.
+    static func show(_ n: XNode) {
+        n.name = "c:ser"
+        for ref in refs(n) {
+            guard let lst = ref.first("c:extLst"),
+                  let ext = lst.children.first(where: { $0.attrs["uri"] == filteredExt && $0.first("c15:formulaRef") != nil }),
+                  let sq = ext.first("c15:formulaRef")?.first("c15:sqref") else { continue }
+            lst.children.removeAll { $0 === ext }
+            if lst.children.isEmpty { ref.children.removeAll { $0 === lst } }
+            let f = ChartPartType.node("c:f", [:])
+            f.text = sq.text
+            ref.children.insert(f, at: 0)
         }
     }
 

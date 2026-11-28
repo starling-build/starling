@@ -149,6 +149,29 @@ enum ChartElements {
         return out
     }
 
+    /// `c` with series `i` hidden (Select Data's unticked box): kept, with its colour, to come back at the same place.
+    static func hidden(_ c: Chart, _ i: Int) -> Chart {
+        guard c.series.count > 1, c.series.indices.contains(i), !c.type.isPie else { return c }
+        var out = c
+        out.series = pinned(c.series)
+        let s = out.series.remove(at: i)
+        for k in out.filtered.indices where out.filtered[k].at > i { out.filtered[k].at -= 1 }
+        out.filtered.append(Chart.FilteredSeries(series: s, at: i))
+        return out
+    }
+
+    /// `c` with hidden series `k` drawn again, at its place among the others.
+    static func shown(_ c: Chart, _ k: Int) -> Chart {
+        guard c.filtered.indices.contains(k) else { return c }
+        var out = c
+        out.series = pinned(c.series)
+        let f = out.filtered.remove(at: k)
+        let at = min(f.at, out.series.count)
+        out.series.insert(f.series, at: at)
+        for k in out.filtered.indices where out.filtered[k].at > at { out.filtered[k].at += 1 }
+        return out
+    }
+
     /// Whether `new` is `old` with its rows and columns switched (and its data otherwise the same).
     static func isSwitch(_ old: Chart, _ new: Chart) -> Bool {
         guard canSwitch(old), new.categories == old.series.map(\.name), new.series.map(\.name) == old.categories,

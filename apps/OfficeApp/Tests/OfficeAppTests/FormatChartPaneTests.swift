@@ -131,4 +131,56 @@ final class FormatChartPaneTests: XCTestCase {
         let fresh5 = try XCTUnwrap(back.slides[4].shapes.compactMap(\.chart).first)
         XCTAssertEqual([fresh5.legendSize, fresh5.categoryLabelSize], [20, 16])
     }
+
+    /// The hidden-series lab deck for PowerPoint (HIDE_LAB_OUT=<path>.pptx): Select Data's unticked boxes on kept and new
+    /// charts, one of them hidden, saved, reloaded and shown again.
+    func testWriteHiddenSeriesLab() throws {
+        guard let out = ProcessInfo.processInfo.environment["HIDE_LAB_OUT"] else { throw XCTSkip("no HIDE_LAB_OUT") }
+        let first = DeckController()
+        _ = first.addSlide(.blank)
+        _ = first.addChart(.column)
+        _ = first.addSlide(.blank)
+        _ = first.addChart(.line)
+        while first.slides.count > 2 { first.deleteSlide(0) }
+        func reload(_ deck: DeckController) throws -> DeckController {
+            let (state, theme, package) = try Pptx.read(try Pptx.write(deck))
+            let d = DeckController()
+            d.load(state, theme: theme, package: package)
+            return d
+        }
+        var d = try reload(first)
+        func edit(_ k: Int, _ change: (inout Chart) -> Void) throws {
+            let s = try XCTUnwrap(d.slides[k].shapes.first { $0.chart != nil })
+            var c = try XCTUnwrap(s.chart)
+            change(&c)
+            d.setChart(s, c)
+        }
+        typealias E = ChartElements
+        try edit(0) { c in c = E.hidden(c, 1) }
+        try edit(1) { c in c = E.hidden(E.hidden(c, 0), 1) }
+        d = try reload(d)
+        XCTAssertEqual(d.slides[1].shapes.compactMap(\.chart).first?.filtered.map(\.series.name), ["Series 1", "Series 3"])
+        try edit(1) { c in c = E.shown(c, 1) }
+        d.select(1)
+        _ = d.addSlide(.blank)
+        let fresh = d.addChart(.column)
+        var c = try XCTUnwrap(fresh.chart)
+        c = E.hidden(c, 2)
+        d.setChart(fresh, c)
+        let labels = [
+            "1 kept column: Series 2 hidden (Select Data: Series 2 unticked; Series 1 and 3 drawn in their own colours)",
+            "2 kept line: Series 1 and 3 hidden, saved, reopened, Series 3 shown again (drawn: Series 2, Series 3; Series 1 unticked)",
+            "3 new column: Series 3 hidden (drawn: Series 1, Series 2)",
+        ]
+        for (k, t) in labels.enumerated() {
+            d.select(k)
+            d.addTextBox(text: t, at: Rect.fromLTWH(40, 10, d.slideSize.width - 80, 50))
+        }
+        let data = try Pptx.write(d)
+        try data.write(to: URL(fileURLWithPath: out))
+        let (back, _, _) = try Pptx.read(data)
+        let charts = back.slides.map { $0.shapes.compactMap(\.chart).first }
+        XCTAssertEqual(charts.map { $0?.series.map(\.name) ?? [] }, [["Series 1", "Series 3"], ["Series 2", "Series 3"], ["Series 1", "Series 2"]])
+        XCTAssertEqual(charts.map { $0?.filtered.map(\.series.name) ?? [] }, [["Series 2"], ["Series 1"], ["Series 3"]])
+    }
 }
