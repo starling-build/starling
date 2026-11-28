@@ -534,6 +534,10 @@ final class SheetsShellState: State<StatefulWidget> {
             _flash(m)
         case .editNote:
             _editNote(at: wb.active)
+        case .newComment:
+            _editComment(at: wb.active)
+        case .showComments:
+            setState { wb.commentsPaneShown.toggle() }
         case .conditionalFormat:
             setState { _cfOpen = true }
         case .conditionalRules:
@@ -1375,7 +1379,9 @@ final class SheetsShellState: State<StatefulWidget> {
                 KeyboardRegion(name: "pane", child: PivotFieldsPane(controller: wb, onChange: { [weak self] in self?.setState {} },
                                 onValueSettings: { [weak self] k in self?.setState { self?._pvValueOpen = k } },
                                 onGroup: { [weak self] f in self?.setState { self?._pvGroupOpen = f } })),
-            ])),
+            ] + (wb.commentsPaneShown ? [KeyboardRegion(name: "comments", child: CommentsPane(controller: wb,
+                                onReply: { [weak self] a in self?._editComment(at: a) },
+                                onClose: { [weak self] in self?.setState { self?.wb.commentsPaneShown = false } }))] : []))),
             _sheetTabs(fluent),
             _statusBar(fluent),
         ]
@@ -1882,6 +1888,25 @@ final class SheetsShellState: State<StatefulWidget> {
             NoteEditor(initial: initial, onSave: { text in
                 menu.closeFlyout()
                 self?.wb.setNote(text, at: a)
+                self?._grid?.focus.requestFocus()
+            }, onCancel: {
+                menu.closeFlyout()
+                self?._grid?.focus.requestFocus()
+            })
+        }
+    }
+
+    /// New Comment, or Reply on a cell with a thread: the editor beside the cell, posting to the thread.
+    func _editComment(at a: CellAddress) {
+        guard let context, let grid = _grid else { return }
+        _ = grid.commitEdit()
+        let menu = _noteFlyout
+        let reply = wb.thread(at: a) != nil
+        if !reply, wb.note(at: a) != nil { _flash("This cell has a note; a cell takes a note or a comment, not both"); return }
+        menu.showFlyout(in: context, at: grid.globalTopRight(of: a)) { [weak self] _ in
+            NoteEditor(initial: "", title: reply ? "Reply" : "New comment", placeholder: reply ? "Reply" : "Start a conversation", saveLabel: "Post", onSave: { text in
+                menu.closeFlyout()
+                self?.wb.newComment(text, at: a)
                 self?._grid?.focus.requestFocus()
             }, onCancel: {
                 menu.closeFlyout()

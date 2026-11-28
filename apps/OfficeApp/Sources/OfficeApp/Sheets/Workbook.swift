@@ -595,6 +595,10 @@ final class Workbook {
     var themeColors: [UInt32] = Xlsx._themeColors(nil)
     /// What charts draw with: the file's theme, or Office's.
     var chartTheme = DeckTheme.office
+    /// Who wrote the threaded comments (xl/persons/person.xml), the part it came from, and whether it changed here.
+    var persons: [SheetPerson] = []
+    var personsPath: String? = nil
+    var personsChanged = false
 
     init(sheets: [Worksheet] = [Worksheet(name: "Sheet1")]) {
         self.sheets = sheets
