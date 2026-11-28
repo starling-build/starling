@@ -2148,7 +2148,7 @@ enum PptxText {
                 guard end > offset else { offset = end; continue }
                 let text = String(decoding: utf16[offset ..< end], as: UTF16.self)
                 offset = end
-                let rPr = _rPr(run.style, s, tag: "a:rPr")
+                let rPr = _rPr(run.style, s, tag: "a:rPr", level: st.listLevel)
                 let pieces = text.components(separatedBy: "\n")
                 for (i, piece) in pieces.enumerated() {
                     if i > 0 { out += "<a:br>\(rPr)</a:br>" }
@@ -2162,19 +2162,20 @@ enum PptxText {
                     }
                 }
             }
-            out += _rPr(p.runs.last?.style ?? CharStyle(), s, tag: "a:endParaRPr") + "</a:p>"
+            out += _rPr(p.runs.last?.style ?? CharStyle(), s, tag: "a:endParaRPr", level: st.listLevel) + "</a:p>"
         }
         return out
     }
 
-    private static func _rPr(_ c: CharStyle, _ s: ShapeState, tag: String) -> String {
+    private static func _rPr(_ c: CharStyle, _ s: ShapeState, tag: String, level: Int = 0) -> String {
         let size = c.fontSize ?? s.size
         let inherit = s.inherits
         var a = " lang=\"en-US\""
         // A placeholder that inherits (`ShapeState.inherits`) states only what differs from its layout and
         // master. Anything else is spelled out either way: a run that says nothing about bold inherits the
         // layout's bold (comparison headings), and this app's text is what the deck showed.
-        if inherit == nil || size != s.size { a += " sz=\"\(Int((size * 100).rounded()))\"" }
+        // A deeper list level keeps its size: the master's levels shrink (28, 24, 20 pt), this app's do not.
+        if inherit == nil || level > 0 || size != s.size { a += " sz=\"\(Int((size * 100).rounded()))\"" }
         if inherit == nil || c.bold != inherit!.bold { a += c.bold ? " b=\"1\"" : " b=\"0\"" }
         if inherit == nil || c.italic != inherit!.italic { a += c.italic ? " i=\"1\"" : " i=\"0\"" }
         if inherit == nil || c.underline { a += c.underline ? " u=\"sng\"" : " u=\"none\"" }

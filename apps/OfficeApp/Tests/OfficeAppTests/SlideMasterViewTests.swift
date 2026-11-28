@@ -302,6 +302,64 @@ final class SlideMasterViewTests: XCTestCase {
         XCTAssertNil(l2.range(of: "sz=\"4400\""))
     }
 
+    /// A new deck's slides say nothing of their own size, bold or italic, and its title layouts leave the size
+    /// to the master (Title Slide keeps its own 60, as PowerPoint's), so a master title change reaches them.
+    func testNewDeckFollowsTheMaster() throws {
+        let fresh = DeckController()
+        fresh.newDeck()
+        fresh.addSlide(.titleAndContent)
+        for slide in fresh.slides {
+            for sh in slide.shapes where sh.phType == "title" || sh.role == .ctrTitle || sh.role == .title {
+                sh.text?.load(RichDocument(paragraphs: [RichParagraph(text: "Hello")]))
+            }
+        }
+        let first = try Pptx.write(fresh)
+        try _assertUnpinned(first, "a new deck")
+        let p1 = PptxPackage(try Zip.read(first))
+        for k in p1.parts.keys where k.hasPrefix("ppt/slideLayouts/slideLayout") && k.hasSuffix(".xml") {
+            let x = String(decoding: p1.parts[k]!, as: UTF8.self)
+            XCTAssertNil(x.range(of: "sz=\"4400\""), k)
+        }
+        let d = try _open(first)
+        try d.enterMasterView()
+        d.select(d.slides.firstIndex { $0.masterRole?.kind == .master }!)
+        let t = d.currentSlide.shapes.first { $0.phType == "title" }!
+        _selectFirstParagraph(t)
+        t.text?.setFontSize(40)
+        t.text?.toggleItalic()
+        try d.closeMasterView()
+        let out = try Pptx.write(d)
+        try _assertUnpinned(out, "a new deck after the master edit")
+        let p = PptxPackage(try Zip.read(out))
+        _checkXML(p)
+        let m = XNode.parse(p.parts["ppt/slideMasters/slideMaster1.xml"]!)!
+        let tl = m.first("p:txStyles")!.first("p:titleStyle")!.first("a:lvl1pPr")!.first("a:defRPr")!
+        XCTAssertEqual(tl["sz"], "4000")
+        XCTAssertEqual(tl["i"], "1")
+    }
+
+    /// A new deck as PowerPoint's: text typed in a Comparison heading is bold (so the slide writes no b="0"
+    /// against its bold layout), and the title slide's subtitle is the theme's grey, on screen and in the layout.
+    func testNewDeckComparisonHeadingBoldAndSubtitleGrey() throws {
+        let fresh = DeckController()
+        fresh.newDeck()
+        fresh.addSlide(.comparison)
+        let sub = try XCTUnwrap(fresh.slides[0].shapes.first { $0.phType == "subTitle" })
+        XCTAssertEqual(sub.textTheme?.textColor, fresh.theme.subtle)
+        let head = try XCTUnwrap(fresh.slides[1].shapes.first { $0.phIdx == "1" })
+        head.text?.moveTo(RichPosition(paragraph: 0, offset: 0), extend: false)
+        head.text?.insertText("Left")
+        XCTAssertEqual(head.text?.document.paragraphs[0].runs.first?.style.bold, true)
+        let out = try Pptx.write(fresh)
+        let p = PptxPackage(try Zip.read(out))
+        let slide = String(decoding: p.parts["ppt/slides/slide2.xml"]!, as: UTF8.self)
+        XCTAssertNil(slide.range(of: " b=\"0\""), "the heading inherits its layout's bold")
+        let title = p.parts.keys.sorted().map { String(decoding: p.parts[$0]!, as: UTF8.self) }
+            .first { $0.range(of: "type=\"title\"") != nil && $0.range(of: "<p:cSld name=\"Title Slide\"") != nil }
+        let subSp = try XCTUnwrap(title?.components(separatedBy: "<p:sp>").first { $0.range(of: "type=\"subTitle\"") != nil })
+        XCTAssertNotNil(subSp.range(of: "<a:lumMod val=\"65000\"/><a:lumOff val=\"35000\"/>"), "the subtitle's layout is grey")
+    }
+
     /// The title and body run tags (rPr, endParaRPr) of one part.
     private func _placeholderRuns(_ data: Data, _ part: String, only type: String? = nil) throws -> [String] {
         let p = PptxPackage(try Zip.read(data))
@@ -421,6 +479,33 @@ final class SlideMasterViewTests: XCTestCase {
         d.insertMasterPlaceholder("body")
         try d.closeMasterView()
         try Pptx.write(d).write(to: URL(fileURLWithPath: out))
+    }
+
+    // PowerPoint check: STARLING_NEWDECK_DIR gets new-deck.pptx (a new deck: title slide, Title and Content, Section
+    // Header, Two Content, Comparison, with text) and new-deck-master.pptx (the same after the master title is set
+    // to 40 pt italic in Slide Master view).
+    func testWriteNewDeckCheckDeck() throws {
+        guard let dir = ProcessInfo.processInfo.environment["STARLING_NEWDECK_DIR"] else { return }
+        let fresh = DeckController()
+        fresh.newDeck()
+        for k in [SlideLayoutKind.titleAndContent, .sectionHeader, .twoContent, .comparison] { fresh.addSlide(k) }
+        for (i, slide) in fresh.slides.enumerated() {
+            for (j, sh) in slide.shapes.enumerated() where sh.phType != "dt" && sh.phType != "ftr" && sh.phType != "sldNum" {
+                sh.text?.moveTo(RichPosition(paragraph: 0, offset: 0), extend: false)
+                sh.text?.insertText("Slide \(i + 1) text \(j + 1)")
+            }
+        }
+        let first = try Pptx.write(fresh)
+        try first.write(to: URL(fileURLWithPath: dir + "/new-deck.pptx"))
+        let d = try _open(first)
+        try d.enterMasterView()
+        d.select(d.slides.firstIndex { $0.masterRole?.kind == .master }!)
+        let t = d.currentSlide.shapes.first { $0.phType == "title" }!
+        _selectFirstParagraph(t)
+        t.text?.setFontSize(40)
+        t.text?.toggleItalic()
+        try d.closeMasterView()
+        try Pptx.write(d).write(to: URL(fileURLWithPath: dir + "/new-deck-master.pptx"))
     }
 
     // Corpus count: STARLING_PIN_DIR (decks) to STARLING_PIN_OUT, one row per deck: the run tags on its slides

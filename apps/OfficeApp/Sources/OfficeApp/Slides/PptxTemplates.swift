@@ -86,7 +86,11 @@ struct PptxTemplates {
             if !spec.bullets { pPr += " marL=\"0\" indent=\"0\"" }
             let bu = spec.bullets ? "" : "<a:buNone/>"
             let color = spec.subtle ? "<a:solidFill><a:schemeClr val=\"tx1\"><a:lumMod val=\"65000\"/><a:lumOff val=\"35000\"/></a:schemeClr></a:solidFill>" : ""
-            lst = "<a:lstStyle><a:lvl1pPr\(pPr)>\(bu)<a:defRPr sz=\"\(Int(spec.fontSize * 100))\"\(spec.bold ? " b=\"1\"" : "")>\(color)</a:defRPr></a:lvl1pPr></a:lstStyle>"
+            // The master's own size (title 44, body 28) is left to the master, as PowerPoint's layouts do,
+            // so a master size change reaches these layouts.
+            let masterSize: Double = spec.role == .title || spec.role == .ctrTitle ? 44 : 28
+            let sz = spec.fontSize == masterSize ? "" : " sz=\"\(Int(spec.fontSize * 100))\""
+            lst = "<a:lstStyle><a:lvl1pPr\(pPr)>\(bu)<a:defRPr\(sz)\(spec.bold ? " b=\"1\"" : "")>\(color)</a:defRPr></a:lvl1pPr></a:lstStyle>"
         }
         let prompt = onLayout ? "<a:p><a:r><a:rPr lang=\"en-US\"/><a:t>\(spec.prompt)</a:t></a:r></a:p>" : "<a:p><a:endParaRPr lang=\"en-US\"/></a:p>"
         return "<p:sp><p:nvSpPr><p:cNvPr id=\"\(id)\" name=\"\(spec.name) Placeholder \(id - 1)\"/>"
