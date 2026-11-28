@@ -414,6 +414,8 @@ final class OfficeSession {
     var onAltText: (() -> Void)?
     var onTextOptions: (() -> Void)?
     var onLink: (() -> Void)?
+    /// S-TX-4: Insert > Action (Slides' Action Settings on the selected shapes).
+    var onAction: (() -> Void)?
     /// W-FN-1: insert a footnote or endnote at the caret and open its text; edit the note the caret is next to.
     var onInsertNote: ((NoteReference.Kind) -> Void)?
     /// W-FD-2: a table of contents made with these options, the Custom Table of Contents dialog, and brought up to date

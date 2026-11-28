@@ -349,6 +349,8 @@ final class SlideCanvasState: State<StatefulWidget> {
                     menu(e.position, shape)
                     return
                 }
+                // (The text under it followed a link on ⌘/Ctrl+click: that click selects nothing.)
+                if self._linkFollowed { self._linkFollowed = false; return }
                 guard self._w.active !== shape else { return }
                 if shape.group != nil, !self._additive {
                     // The first click on a group selects it, the second its member; the third types.
@@ -371,7 +373,8 @@ final class SlideCanvasState: State<StatefulWidget> {
                 onCellEdge: shape.kind == .table && deck.tableTool != .none
                     ? { [weak deck, weak shape] _, row, column, side in if let deck, let shape { deck.penTouch(shape, row: row, column: column, side: side) } } : nil,
                 onCellEdgeStroke: shape.kind == .table && deck.tableTool != .none ? { [weak deck] on in deck?.penStroke(on) } : nil,
-                onLinkActivate: _w.onFollowLink,
+                onLinkActivate: { [weak self] link in self?._linkFollowed = true; self?._w.onFollowLink?(link) },
+                linkChordHeld: { [weak self] in self?._w.modifiers().contains(.primary) ?? false },
                 onContextMenu: { [weak self] at in
                     // (A right click already opened the menu from the layer above: the editor's own would be a second.)
                     guard let self, Date().timeIntervalSince1970 - self._rightClickAt > 0.3 else { return }
@@ -690,6 +693,8 @@ final class SlideCanvasState: State<StatefulWidget> {
     /// Two fingers tapped together open the same menu a right click does (a finger held still is `_armLongPress`).
     private let _twoFinger = TouchMenuTrigger()
     private var _rightClickAt = 0.0
+    /// The editor under the pointer has just followed a link (it hears the press first).
+    private var _linkFollowed = false
     private func _twoFingerMenu(_ at: Offset, on shape: SlideShape?) {
         guard let menu = _w.onContextMenu else { return }
         _pressGeneration &+= 1

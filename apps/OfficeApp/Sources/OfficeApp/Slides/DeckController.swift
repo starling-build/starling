@@ -101,6 +101,7 @@ struct ShapeState: Equatable {
     var linkTip: String? = nil
     var hoverLink: String? = nil
     var hoverLinkTip: String? = nil
+    var linkExtras: LinkExtras? = nil
     var keptPicture: KeptPicture? = nil
     var autofit = false
     var fontScale = 1.0
@@ -1756,6 +1757,31 @@ final class DeckController: ChangeNotifier {
         return true
     }
 
+    /// The click and mouse-over actions of the first selected shape, for Action Settings to start from.
+    var selectedShapeActions: ShapeActions? {
+        guard let s = selection.first else { return nil }
+        return ShapeActions(click: s.link, clickTip: s.linkTip, hover: s.hoverLink, hoverTip: s.hoverLinkTip, extras: s.linkExtras)
+    }
+
+    /// Action Settings on every selected shape: both actions at once, one undo step. False with no shape selected.
+    @discardableResult
+    func setShapeActions(_ a: ShapeActions) -> Bool {
+        guard !selection.isEmpty else { return false }
+        func clean(_ s: String?) -> String? { (s?.isEmpty ?? true) ? nil : s }
+        var a = a
+        a.click = clean(a.click); a.hover = clean(a.hover)
+        a.clickTip = a.click == nil ? nil : clean(a.clickTip); a.hoverTip = a.hover == nil ? nil : clean(a.hoverTip)
+        if let e = a.extras { a.extras = LinkExtras.make(click: e.click, hover: e.hover) }
+        guard selection.contains(where: { $0.link != a.click || $0.linkTip != a.clickTip || $0.hoverLink != a.hover
+            || $0.hoverLinkTip != a.hoverTip || $0.linkExtras != a.extras }) else { return true }
+        _checkpoint()
+        for s in selection {
+            s.link = a.click; s.linkTip = a.clickTip; s.hoverLink = a.hover; s.hoverLinkTip = a.hoverTip; s.linkExtras = a.extras
+        }
+        _changed()
+        return true
+    }
+
     /// The alt text of the first selected picture, for the dialog to start from.
     var selectedAltText: String? { selection.first?.altText }
     var selectedAltTitle: String? { selection.first?.altTitle }
@@ -3355,7 +3381,7 @@ final class DeckController: ChangeNotifier {
                    customPath: s.customPath, fillStyle: s.fillStyle, invisible: s.invisible, fileId: s.fileId,
                    sourceXML: s.sourceXML, sourceText: s.sourceText, sourcePart: s.sourcePart,
                    sourceChart: s.sourceChart, field: s.field, group: s.group, keptLine: s.keptLine,
-                   altText: s.altText, altTitle: s.altTitle, link: s.link, linkTip: s.linkTip, hoverLink: s.hoverLink, hoverLinkTip: s.hoverLinkTip, keptPicture: s.keptPicture, autofit: s.autofit, fontScale: s.fontScale,
+                   altText: s.altText, altTitle: s.altTitle, link: s.link, linkTip: s.linkTip, hoverLink: s.hoverLink, hoverLinkTip: s.hoverLinkTip, linkExtras: s.linkExtras, keptPicture: s.keptPicture, autofit: s.autofit, fontScale: s.fontScale,
                    insetsFollowFont: s.insetsFollowFont, keptLook: s.keptLook)
         // A read shape keeps its own XML and an edit patches only what changed, so a run says only what it
         // said in the file or what the user set: regenerating it would pin every resolved size, bold and
@@ -3531,6 +3557,7 @@ final class DeckController: ChangeNotifier {
         shape.linkTip = st.linkTip
         shape.hoverLink = st.hoverLink
         shape.hoverLinkTip = st.hoverLinkTip
+        shape.linkExtras = st.linkExtras
         shape.autofit = st.autofit
         shape.fontScale = st.fontScale
         shape.insetsFollowFont = st.insetsFollowFont
@@ -3590,7 +3617,7 @@ final class DeckController: ChangeNotifier {
         var b = base
         b.frame = now.frame; b.rotation = now.rotation; b.flipH = now.flipH; b.flipV = now.flipV
         b.invisible = now.invisible; b.aspectLock = now.aspectLock
-        b.name = now.name; b.link = now.link; b.linkTip = now.linkTip; b.hoverLink = now.hoverLink; b.hoverLinkTip = now.hoverLinkTip; b.text = now.text; b.readShape = now.readShape
+        b.name = now.name; b.link = now.link; b.linkTip = now.linkTip; b.hoverLink = now.hoverLink; b.hoverLinkTip = now.hoverLinkTip; b.linkExtras = now.linkExtras; b.text = now.text; b.readShape = now.readShape
         // A yellow handle's drag: the adjust values are patched into the shape's own `a:prstGeom`, and the outline
         // and text rectangle drawn from them follow (the text frame's own margins unchanged).
         b.adjusts = now.adjusts; b.customPath = now.customPath

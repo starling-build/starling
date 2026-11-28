@@ -96,6 +96,14 @@ final class SlideShowState: State<StatefulWidget>, TickerProvider {
     private var _mediaGeneration = 0
     private var _decoding: Set<Int> = []
     private var _frameSerial = 0
+    /// S-TX-4 actions: the slides shown before (Last Slide Viewed), the action under the pointer, the sound an action
+    /// plays, and the shape Highlight click lights up for a moment.
+    private(set) var _viewed: [Int] = []
+    private var _hoverKey: String? = nil
+    private var _actionPlayer: MediaPlayer? = nil
+    private(set) var actionSoundsPlayed: [String] = []
+    private(set) var _highlight: Rect? = nil
+    private var _highlightGeneration = 0
 
     private var _w: SlideShowView { widget as! SlideShowView }
 
@@ -148,6 +156,7 @@ final class SlideShowState: State<StatefulWidget>, TickerProvider {
 
     override func dispose() {
         _stopMedia()
+        _stopActionSound()
         SystemFontsNotifier.shared.removeListeners(owner: self)
         _controller.removeListeners(owner: self)
         _controller.dispose()
@@ -210,6 +219,8 @@ final class SlideShowState: State<StatefulWidget>, TickerProvider {
         let t = _w.landing ? max(0, min(_order.count - 1, target))
             : (loops && target >= _order.count) ? 0 : max(0, min(_order.count, target))
         guard t != _at else { return }
+        if _at < _order.count { _viewed.append(_at); if _viewed.count > 64 { _viewed.removeFirst() } }
+        _hoverKey = nil
         _bankSlideTime()
         if _w.rehearse, t >= _order.count { _asking = true }
         _blank = nil
@@ -280,7 +291,8 @@ final class SlideShowState: State<StatefulWidget>, TickerProvider {
     /// A press that is not a swipe: a link or a clip under it takes it, otherwise it goes on a step (a right button goes back).
     private func _press(at position: Offset, secondary: Bool, context: any BuildContext) {
         if !secondary, let box = context.findRenderObject() as? RenderBox,
-           let l = _link(at: box.globalToLocal(position), size: box.size), _follow(l) { return }
+           let a = _action(at: box.globalToLocal(position), size: box.size), let l = a.click,
+           _act(l, extra: a.extras?.click, rect: a.rect) { return }
         if !secondary, let box = context.findRenderObject() as? RenderBox,
            let clip = _clip(at: box.globalToLocal(position), size: box.size) { _toggleMedia(clip); return }
         if _w.landing { _pointerStart = position }
@@ -393,7 +405,18 @@ final class SlideShowState: State<StatefulWidget>, TickerProvider {
     // MARK: Links
 
     /// The link under a click: the shape's own, else the one on the text run there.
-    private func _link(at p: Offset, size: Size) -> String? {
+    /// The actions under a point of the show: the shape's own, else the text run's.
+    struct ShowAction: Equatable {
+        var click: String? = nil
+        var hover: String? = nil
+        var extras: LinkExtras? = nil
+        /// The shape (and run) it belongs to, so a mouse-over acts once on entering it.
+        var key = ""
+        /// The shape's frame in the show's own pixels, for Highlight click.
+        var rect = Rect.fromLTWH(0, 0, 0, 0)
+    }
+
+    private func _action(at p: Offset, size: Size) -> ShowAction? {
         guard _at < _order.count else { return nil }
         let deck = _w.deck, slide = deck.slides[_order[_at]]
         let k = min(size.width / deck.slideSize.width, size.height / deck.slideSize.height)
@@ -409,16 +432,79 @@ final class SlideShowState: State<StatefulWidget>, TickerProvider {
                 q = Offset(c.dx + dx * cos(a) - dy * sin(a), c.dy + dx * sin(a) + dy * cos(a))
             }
             guard shape.frame.contains(q) else { continue }
-            if let l = shape.link, !l.isEmpty { return l }
+            let f = shape.frame
+            let rect = Rect.fromLTWH(left + f.left * k, top + f.top * k, f.width * k, f.height * k)
+            if (shape.link?.isEmpty == false) || (shape.hoverLink?.isEmpty == false) {
+                return ShowAction(click: shape.link, hover: shape.hoverLink, extras: shape.linkExtras, key: "\(shape.id)", rect: rect)
+            }
             guard let text = shape.text, let layout = _cache.layout(shape, pxPerPt: 1) else { continue }
             let lp = Offset(q.dx - shape.frame.left - shape.drawInsets.left, q.dy - shape.frame.top - _cache.textTop(shape, pxPerPt: 1))
             let pos = layout.position(at: lp, text.document)
             let para = text.document.paragraphs[pos.paragraph]
             guard !para.text.isEmpty else { continue }
-            let l = para.style(at: min(pos.offset, para.text.count - 1)).link
-            if let l, !l.isEmpty { return l }
+            let style = para.style(at: min(pos.offset, para.text.count - 1))
+            if (style.link?.isEmpty == false) || (style.hoverLink?.isEmpty == false) {
+                return ShowAction(click: style.link, hover: style.hoverLink, key: "\(shape.id)/\(pos.paragraph)/\(style.link ?? "")|\(style.hoverLink ?? "")",
+                                  rect: rect)
+            }
         }
         return nil
+    }
+
+    /// An action's sound, stop-sound and highlight, then its link. False when the show does nothing with it (the click
+    /// then advances as a click on the slide does).
+    private func _act(_ link: String, extra: ActionExtra?, rect: Rect) -> Bool {
+        let e = extra ?? ActionExtra()
+        if e.stopSound || e.sound != nil { _stopActionSound() }
+        if let sound = e.sound { _playActionSound(sound) }
+        if e.highlight { _flashHighlight(rect) }
+        if link == SlideLinks.noAction { return !e.isEmpty }
+        return _follow(link) || !e.isEmpty
+    }
+
+    /// The pointer moved over the show: the hand over an action, and a mouse-over action acts once on entering its shape.
+    func _hover(at p: Offset, size: Size) {
+        let a = _action(at: p, size: size)
+        let key = a?.key
+        let entered = key != _hoverKey
+        _hoverKey = key
+        if a != nil { _cursorGeneration += 1; hostSetMouseCursor?("click") } else { _hideCursorSoon() }
+        guard entered, let a, let l = a.hover else { return }
+        _ = _act(l, extra: a.extras?.hover, rect: a.rect)
+    }
+
+    private func _playActionSound(_ sound: ActionSound) {
+        actionSoundsPlayed.append(sound.name)
+        #if !os(WASI)
+        guard let player = makeMediaPlayer() else { return }
+        #if os(iOS)
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("starling-office-media")
+        #else
+        let dir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".cache/starling-office/media")
+        #endif
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let ext = sound.name.split(separator: ".").last.map(String.init) ?? "wav"
+        let file = dir.appendingPathComponent("action-\(sound.data.count)-\(sound.data.hashValue & 0xffffff).\(ext)")
+        guard (try? sound.data.write(to: file)) != nil else { return }
+        _actionPlayer = player
+        player.open(url: file.absoluteString)
+        player.play()
+        #endif
+    }
+
+    private func _stopActionSound() {
+        _actionPlayer?.stop()
+        _actionPlayer = nil
+    }
+
+    private func _flashHighlight(_ rect: Rect) {
+        _highlightGeneration += 1
+        let gen = _highlightGeneration
+        setState { _highlight = rect }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+            guard let self, self.mounted, self._highlightGeneration == gen else { return }
+            self.setState { self._highlight = nil }
+        }
     }
 
     /// Follows a link; false when it is not one the show acts on (the click then advances).
@@ -440,7 +526,14 @@ final class SlideShowState: State<StatefulWidget>, TickerProvider {
             else if a.hasSuffix("jump=firstslide") { _go(to: 0, animate: false) }
             else if a.hasSuffix("jump=lastslide") { _go(to: max(0, _order.count - 1), animate: false) }
             else if a.hasSuffix("jump=endshow") { _w.onEnd() }
-            else { return false }
+            else if a.hasSuffix("jump=lastslideviewed") {
+                guard let back = _viewed.last, back < _order.count else { return true }
+                _go(to: back, animate: false, back: true)
+            } else if let outside = SlideLinks.split(link) {
+                // Other File opens with the system (a file URL); Run program is kept in the file but never run here.
+                guard outside.action == SlideLinks.file, outside.target.lowercased().hasPrefix("file://") else { return true }
+                hostOpenURL?(outside.target)
+            } else { return false }
             return true
         }
         let lower = link.lowercased()
@@ -749,9 +842,11 @@ final class SlideShowState: State<StatefulWidget>, TickerProvider {
                     if dx > 0 { self._previous() } else { self._next() }
                 } else if abs(dx) < 12 && abs(dy) < 12 { self._next() }
             },
-            onPointerHover: { [weak self] _ in
+            onPointerHover: { [weak self] e in
                 guard let self, !self._w.presenter else { return }
-                self._hideCursorSoon()
+                if let box = context.findRenderObject() as? RenderBox {
+                    self._hover(at: box.globalToLocal(e.position), size: box.size)
+                } else { self._hideCursorSoon() }
             },
             onPointerCancel: { [weak self] e in
                 self?._pointerStart = nil
@@ -770,10 +865,14 @@ final class SlideShowState: State<StatefulWidget>, TickerProvider {
                 child: SizedBox(expand: ())))
         let body: Widget = _w.presenter ? _presenterView(context, show: show) : show
         var layers: [Widget] = [body]
+        if let r = _highlight, !_w.presenter {
+            layers.append(Positioned(left: r.left, top: r.top, width: r.width, height: r.height, child: IgnorePointer(ignoring: true,
+                child: DecoratedBox(decoration: BoxDecoration(color: Color(0x40FFFFFF), border: Border.all(color: Color(0xFF808080), width: 2)), child: SizedBox(expand: ())))))
+        }
         if _controlsShown, !_w.presenter { layers.append(_touchControls(context)) }
         if _w.rehearse { layers.append(_rehearseBar(context)) }
         // The show covers the editor: the keyboard and a screen reader stay in the show until it ends.
-        return KeyboardRegion(name: "Slide Show", modal: true, child: layers.count > 1 ? Stack(children: layers) : body)
+        return KeyboardRegion(name: "Slide Show", modal: true, child: layers.count > 1 ? Stack(alignment: Alignment.topLeft, children: layers) : body)
     }
 }
 

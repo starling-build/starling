@@ -260,11 +260,12 @@ struct ReadShape: Equatable {
     var linkTip: String?
     var hoverLink: String?
     var hoverLinkTip: String?
+    var linkExtras: LinkExtras?
     /// A preset's adjust values (`a:avLst`): its yellow handles. A change is patched into the shape's own `a:prstGeom`.
     var adjusts: [String: Double]
 
     init(_ s: ShapeState) {
-        link = s.link; linkTip = s.linkTip; hoverLink = s.hoverLink; hoverLinkTip = s.hoverLinkTip; adjusts = s.adjusts
+        link = s.link; linkTip = s.linkTip; hoverLink = s.hoverLink; hoverLinkTip = s.hoverLinkTip; linkExtras = s.linkExtras; adjusts = s.adjusts
         altText = s.altText; altTitle = s.altTitle
         name = s.name; kind = s.kind; frame = s.frame; rotation = s.rotation; flipH = s.flipH; flipV = s.flipV; aspectLock = s.aspectLock
         fill = s.fill; fillScheme = s.fillScheme; outlineScheme = s.outlineScheme; outline = s.outline; outlineWidth = s.outlineWidth
@@ -292,7 +293,7 @@ struct ReadShape: Equatable {
         a.frame = b.frame; a.rotation = b.rotation; a.flipH = b.flipH; a.flipV = b.flipV; a.invisible = b.invisible; a.aspectLock = b.aspectLock
         a.fill = b.fill; a.fillScheme = b.fillScheme; a.outlineScheme = b.outlineScheme; a.outline = b.outline; a.outlineWidth = b.outlineWidth
         a.anchor = b.anchor; a.insets = b.insets; a.autofit = b.autofit; a.fontScale = b.fontScale
-        a.name = b.name; a.link = b.link; a.linkTip = b.linkTip; a.hoverLink = b.hoverLink; a.hoverLinkTip = b.hoverLinkTip; a.altText = b.altText; a.altTitle = b.altTitle
+        a.name = b.name; a.link = b.link; a.linkTip = b.linkTip; a.hoverLink = b.hoverLink; a.hoverLinkTip = b.hoverLinkTip; a.linkExtras = b.linkExtras; a.altText = b.altText; a.altTitle = b.altTitle
         a.adjusts = b.adjusts
         return a == b
     }
@@ -952,9 +953,11 @@ final class SlideShape {
     /// The click action on the whole shape (a:hlinkClick on its cNvPr): a URL, "slide:<part>" or "action:<ppaction>".
     var link: String? = nil
     var linkTip: String? = nil
-    /// The mouse-over action on the whole shape (a:hlinkMouseOver on its cNvPr), kept like `link`.
+    /// The mouse-over action on the whole shape (a:hlinkHover on its cNvPr; files from older writers may say a:hlinkMouseOver), kept like `link`.
     var hoverLink: String? = nil
     var hoverLinkTip: String? = nil
+    /// The sounds and highlight of the click and mouse-over actions (Action Settings), nil when there are none.
+    var linkExtras: LinkExtras? = nil
     var keptPicture: KeptPicture? = nil
     /// Shrink the text to fit the shape (PowerPoint's `normAutofit`), and
     /// the scale it is drawn at now (its sizes stay as typed).
@@ -1055,6 +1058,8 @@ struct DeckTheme: Equatable {
     var backgroundStops: [Color] = []
     var text = Color(0xFF1B1B1B)
     var subtle = Color(0xFF595959)
+    /// The colour PowerPoint draws linked text in (the scheme's hlink), over the text's own.
+    var hlink = Color(0xFF0563C1)
     var accents: [Color] = [
         Color(0xFF2B6CB0), Color(0xFFDD6B20), Color(0xFF718096),
         Color(0xFFD69E2E), Color(0xFF319795), Color(0xFF38A169),

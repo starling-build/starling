@@ -55,6 +55,9 @@ public final class RichEditable: StatefulWidget {
     public let onLinkHover: ((String?) -> Void)?
     /// ⌘-click on a link. Nil opens it through the host.
     public let onLinkActivate: ((String) -> Void)?
+    /// Whether ⌘ (Ctrl off the Mac) is held where this editor's own keys cannot see it: a slide's text that is not open for
+    /// typing yet, whose ⌘-click still follows a link (PowerPoint's).
+    public let linkChordHeld: (() -> Bool)?
     /// A click in a note on the page, or a double-click on a note's mark: the note and its box in window coordinates.
     public let onNoteActivate: ((NoteReference, Rect) -> Void)?
     /// A click on a comment's balloon in the markup area: the comment's id and the balloon in window coordinates.
@@ -118,6 +121,7 @@ public final class RichEditable: StatefulWidget {
                 onDrawTable: ((DrawCell?, Double, Double) -> Void)? = nil,
                 onLinkHover: ((String?) -> Void)? = nil,
                 onLinkActivate: ((String) -> Void)? = nil,
+                linkChordHeld: (() -> Bool)? = nil,
                 onNoteActivate: ((NoteReference, Rect) -> Void)? = nil,
                 onCommentActivate: ((String, Rect) -> Void)? = nil,
                 onSelectionGestureEnd: (() -> Void)? = nil,
@@ -162,6 +166,7 @@ public final class RichEditable: StatefulWidget {
         self.onDrawTable = onDrawTable
         self.onLinkHover = onLinkHover
         self.onLinkActivate = onLinkActivate
+        self.linkChordHeld = linkChordHeld
         self.onNoteActivate = onNoteActivate
         self.onCommentActivate = onCommentActivate
         self.onSelectionGestureEnd = onSelectionGestureEnd
@@ -1441,7 +1446,7 @@ public final class RichEditableState: State<StatefulWidget> {
         }
         // ⌘-click follows a link while editing, as Word does; reading, a
         // plain click does, as a page does.
-        if _chords.primary || _controller.readOnly, let link = _link(at: event.localPosition) {
+        if _chords.primary || _controller.readOnly || (_w.linkChordHeld?() ?? false), let link = _link(at: event.localPosition) {
             if let activate = _w.onLinkActivate { activate(link) } else { hostOpenURL?(link) }
             return
         }

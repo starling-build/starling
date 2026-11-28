@@ -114,6 +114,7 @@ final class SlidesShellState: State<StatefulWidget> {
     private var _cellMargins = false
     /// The Insert Hyperlink dialog is up (text being edited, or the selected shapes).
     private var _linkOpen = false
+    private var _actionOpen = false
     private var _textOptions = false
     /// The Animation Pane is open beside the slide.
     private var _animationPane = false
@@ -420,6 +421,7 @@ final class SlidesShellState: State<StatefulWidget> {
             self.setState { self._slideSizeInitial = size ?? self.deck.slideSize; self._slideSize = true }
         }
         session.onLink = { [weak self] in self?._openLink() }
+        session.onAction = { [weak self] in self?._openAction() }
         // (The caret stays in its cell: the margins go to the cells chosen there.)
         session.onCellMarginsDialog = { [weak self] in
             guard let self, self.session.controller.currentCell != nil else { return }
@@ -1794,7 +1796,15 @@ final class SlidesShellState: State<StatefulWidget> {
     private func _openLink() {
         let typing = _active != nil || _notesActive
         guard typing || !deck.selection.isEmpty else { _flash("Select text or a shape to link"); return }
+        // Editing a link at the caret: the whole link is selected, so Text to display shows it (PowerPoint's Edit Hyperlink).
+        if typing { session.controller.selectLinkAtCaret() }
         setState { _linkOpen = true }
+    }
+
+    /// Insert > Action: Action Settings on the selected shapes (text keeps its links through Insert > Link).
+    private func _openAction() {
+        guard deck.selectedShapeActions != nil else { _flash("Select a shape to give it an action"); return }
+        setState { _actionOpen = true }
     }
 
     /// Link… with no link; Edit Link…, Open Link and Remove Link on one (text at the caret, or the selected shape).
@@ -1829,7 +1839,7 @@ final class SlidesShellState: State<StatefulWidget> {
                     shown = SlideLinks.relativePlaces.first { $0.id == place }?.title
                         ?? targets.first { $0.key == place }.map { SlideLinks.shownName($0.title) } ?? ""
                 }
-                guard self.session.controller.applyHyperlink(address: link, text: shown, tip: tip) else { return "Nothing to link" }
+                guard self.session.controller.applyHyperlink(address: link, text: shown, tip: tip, color: self.deck.theme.hlink) else { return "Nothing to link" }
             } else if !self.deck.setShapeLink(link, tip: tip) { return "Select text or a shape" }
             self._flash("Linked")
             return ""
@@ -1845,7 +1855,7 @@ final class SlidesShellState: State<StatefulWidget> {
         h.canRemove = now.0 != nil
         h.remove = { [weak self] in
             guard let self else { return }
-            if typing { self.session.controller.setLink(nil) } else { self.deck.setShapeLink(nil, tip: nil) }
+            if typing { self.session.controller.setLink(nil, linkColor: self.deck.theme.hlink) } else { self.deck.setShapeLink(nil, tip: nil) }
         }
         return h
     }
@@ -1988,6 +1998,19 @@ final class SlidesShellState: State<StatefulWidget> {
                         self?.setState { self?._textOptions = false }
                     },
                     onCancel: { [weak self] in self?.setState { self?._textOptions = false } })),
+            ])
+        }
+        if _actionOpen, deck.selectedShapeActions == nil { _actionOpen = false }
+        if _actionOpen, let actions = deck.selectedShapeActions {
+            return Stack(children: [
+                IgnorePointer(ignoring: true, child: window),
+                Positioned(left: 0, top: 0, right: 0, bottom: 0, child: ActionSettingsDialog(
+                    initial: actions, slides: deck.slideLinkTargets(),
+                    onApply: { [weak self] a in
+                        self?.deck.setShapeActions(a)
+                        self?.setState { self?._actionOpen = false }
+                    },
+                    onCancel: { [weak self] in self?.setState { self?._actionOpen = false } })),
             ])
         }
         if _linkOpen {
@@ -2532,7 +2555,7 @@ final class SlidesShellState: State<StatefulWidget> {
             m.miniButton(FluentSystemIcons.textBold, "Bold", on: c.selectionAll { $0.bold }) { c.toggleBold() }
             m.miniButton(FluentSystemIcons.textItalic, "Italic", on: c.selectionAll { $0.italic }) { c.toggleItalic() }
             m.miniButton(FluentSystemIcons.textUnderline, "Underline", on: c.selectionAll { $0.underline }) { c.toggleUnderline() }
-            _linkItems(m, link: c.currentLink, remove: { c.setLink(nil) })
+            _linkItems(m, link: c.currentLink, remove: { [deck] in c.setLink(nil, linkColor: deck.theme.hlink) })
             if c.isInCell {
                 m.separator()
                 m.item("Insert Row Above") { c.insertRow(below: false) }

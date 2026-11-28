@@ -771,16 +771,30 @@ extension PptxPackage {
     /// A click action (`a:hlinkClick`) as the model keeps it: the URL (web,
     /// mailto), "slide:<part>" for a jump to a slide, "action:<ppaction>" for
     /// one with no target (next slide, end show…). The tip is its tooltip.
-    func clickAction(_ n: XNode?, part: String) -> (link: String?, tip: String?) {
-        guard let n else { return (nil, nil) }
+    func clickAction(_ n: XNode?, part: String) -> (link: String?, tip: String?, extra: ActionExtra) {
+        guard let n else { return (nil, nil, ActionExtra()) }
         let tip = (n["tooltip"]).flatMap { $0.isEmpty ? nil : $0 }
-        if let rid = n["r:id"], !rid.isEmpty, let rel = rels(part).first(where: { $0.id == rid }) {
-            if rel.external { return (rel.target, tip) }
-            if rel.kind == "slide" { return ("slide:" + rel.target, tip) }
-            return (nil, nil)
+        // Its sound (`a:snd r:embed`), stopping the sound playing (`endSnd`) and the click's highlight.
+        var extra = ActionExtra()
+        extra.stopSound = n["endSnd"] == "1" || n["endSnd"] == "true"
+        extra.highlight = n["highlightClick"] == "1" || n["highlightClick"] == "true"
+        if let snd = n.first("a:snd"), let rid = snd["r:embed"], let rel = rels(part).first(where: { $0.id == rid }),
+           !rel.external, let data = parts[rel.target] {
+            extra.sound = ActionSound(name: snd["name"] ?? "sound.wav", data: data)
         }
-        if let a = n["action"], !a.isEmpty { return ("action:" + a, tip) }
-        return (nil, nil)
+        let action = n["action"] ?? ""
+        if let rid = n["r:id"], !rid.isEmpty, let rel = rels(part).first(where: { $0.id == rid }) {
+            // A program to run, another file, another presentation: the action with its target.
+            if rel.external, !action.isEmpty, !action.hasPrefix("ppaction://hlinksldjump") {
+                return (SlideLinks.withTarget(action, rel.target), tip, extra)
+            }
+            if rel.external { return (rel.target, tip, extra) }
+            if rel.kind == "slide" { return ("slide:" + rel.target, tip, extra) }
+            return (nil, nil, extra)
+        }
+        if !action.isEmpty { return ("action:" + action, tip, extra) }
+        // A sound or a highlight with no action at all.
+        return (extra.isEmpty ? nil : SlideLinks.noAction, tip, extra)
     }
 }
 
@@ -1569,6 +1583,7 @@ struct PptxReader {
         }
         d.background = c.scheme("bg1") ?? d.background
         d.text = c.scheme("tx1") ?? d.text
+        d.hlink = c.scheme("hlink") ?? d.hlink
         let accents = (1 ... 6).compactMap { t.colors["accent\($0)"] }
         if accents.count == 6 { d.accents = accents }
         return d
@@ -1689,8 +1704,9 @@ struct SlideContext {
             s.group = group
             let click = package.clickAction(el.descendant("p:cNvPr")?.first("a:hlinkClick"), part: part)
             s.link = click.link; s.linkTip = click.tip
-            let hover = package.clickAction(el.descendant("p:cNvPr")?.first("a:hlinkMouseOver"), part: part)
+            let hover = package.clickAction(el.descendant("p:cNvPr").flatMap { $0.first("a:hlinkHover") ?? $0.first("a:hlinkMouseOver") }, part: part)
             s.hoverLink = hover.link; s.hoverLinkTip = hover.tip
+            s.linkExtras = LinkExtras.make(click: click.extra, hover: hover.extra)
             // Alt text (`descr`) and its title, on any kind of shape.
             if let nv = el.descendant("p:cNvPr") {
                 let d = nv["descr"].flatMap { $0.isEmpty ? nil : $0 }, t = nv["title"].flatMap { $0.isEmpty ? nil : $0 }

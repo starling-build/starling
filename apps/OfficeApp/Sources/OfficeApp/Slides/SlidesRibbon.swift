@@ -374,6 +374,7 @@ extension Ribbon {
             _slidesGroup(deck, fluent),
             Chrome.group("Links", fluent, [
                 Chrome.big(FluentSystemIcons.link, "Link", fluent) { [session] in session.onLink?() },
+                Chrome.big(FluentSystemIcons.bolt, "Action", fluent, enabled: !deck.selection.isEmpty) { [session] in session.onAction?() },
             ]),
             Chrome.group("Accessibility", fluent, [
                 Chrome.big(FluentSystemIcons.info, "Alt Text", fluent, enabled: !deck.selection.isEmpty) { [session] in session.onAltText?() },
