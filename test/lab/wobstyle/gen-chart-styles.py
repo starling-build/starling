@@ -91,6 +91,16 @@ def colour_template(x, k):
     return x
 
 
+# Word's automatic marker shapes, series by series. The first three are from the lab (line Style 13, 239); the rest
+# follow Excel's documented order of automatic markers.
+SYMBOLS = ['diamond', 'square', 'triangle', 'x', 'star', 'circle', 'plus', 'dot', 'dash']
+
+
+def symbol_template(x, k):
+    """A marker whose shape is the series' automatic one: the shape becomes {S}."""
+    return x.replace('<c:symbol val="%s"/>' % SYMBOLS[k % len(SYMBOLS)], '<c:symbol val="{S}"/>', 1)
+
+
 def index_template(x, k):
     return x.replace('<c:idx val="%d"/>' % k, '<c:idx val="{I}"/>', 1)
 
@@ -134,26 +144,31 @@ def roles(t, kind):
     if child(t, plot, 'c:spPr'):
         r['plotArea/c:spPr'] = text(t, child(t, plot, 'c:spPr'))
     group = child(t, plot, kind)
-    for n in ('c:varyColors', 'c:dLbls', 'c:gapWidth', 'c:overlap', 'c:firstSliceAng'):
+    for n in ('c:scatterStyle', 'c:radarStyle', 'c:varyColors', 'c:dLbls', 'c:gapWidth', 'c:overlap', 'c:dropLines',
+              'c:hiLowLines', 'c:upDownBars', 'c:marker', 'c:smooth', 'c:firstSliceAng', 'c:holeSize'):
         if child(t, group, n):
             r['group/' + n] = text(t, child(t, group, n))
     sers = children(t, group, 'c:ser')
-    for role in ('c:spPr', 'c:dLbls'):
+    for role in ('c:spPr', 'c:marker', 'c:dLbls', 'c:smooth'):
         each = [text(t, child(t, s, role)) for s in sers]
         if any(each):
             tm = {colour_template(labels_template(strip_ext(x)), k) if x else None for k, x in enumerate(each)}
+            if len(tm) > 1 and role == 'c:marker':
+                tm = {symbol_template(colour_template(strip_ext(x), k), k) for k, x in enumerate(each)}
             assert len(tm) == 1, ('series differ', role)
             r['ser/' + role] = tm.pop()
-    if kind == 'c:pieChart':
+    if kind in ('c:pieChart', 'c:doughnutChart'):
         pts = children(t, sers[0], 'c:dPt')
         if pts:
             tm = {colour_template(index_template(strip_ext(text(t, p)), k), k) for k, p in enumerate(pts)}
             assert len(tm) == 1, 'slices differ'
             r['ser/c:dPt'] = tm.pop()
-    for ax in ('c:catAx', 'c:valAx'):
-        a = child(t, plot, ax)
-        if not a:
-            continue
+    # The axes in order; a second axis of the same name (a scatter chart's two value axes) is "c:valAx2".
+    seen = {}
+    for a in children(t, plot, 'c:catAx') + children(t, plot, 'c:valAx'):
+        name = re.match(r'<([\w:]+)', t[a[0]:]).group(1)
+        seen[name] = seen.get(name, 0) + 1
+        ax = name + (str(seen[name]) if seen[name] > 1 else '')
         for n in ('c:delete', 'c:majorGridlines', 'c:minorGridlines', 'c:majorTickMark', 'c:minorTickMark',
                   'c:tickLblPos', 'c:spPr', 'c:txPr'):
             if child(t, a, n):
@@ -163,8 +178,18 @@ def roles(t, kind):
 
 def main():
     src = os.path.join(HERE, 'word-win4')
-    families = {'column': ('word/charts/chart1.xml', 'c:barChart', range(201, 215)),
-                'pie': ('word/charts/chart2.xml', 'c:pieChart', range(251, 263))}
+    # Each kind's gallery: Style 1 is the style Word gives a new chart of the kind (lab 3, AddChart2 -1); it ends
+    # where the next kind's gallery starts, or before where the dumps (lab 2, test/lab/wobstyle2) show a value
+    # drawing the chart as plain style 201 does, the first style of another kind.
+    w2 = os.path.join(HERE, '../wobstyle2/word-win')
+    families = {'column': ('word/charts/chart1.xml', 'c:barChart', range(201, 215), src),
+                'pie': ('word/charts/chart2.xml', 'c:pieChart', range(251, 263), src),
+                'bar': ('word/charts/chart1.xml', 'c:barChart', range(216, 227), w2),
+                'line': ('word/charts/chart2.xml', 'c:lineChart', range(227, 240), w2),
+                'area': ('word/charts/chart3.xml', 'c:areaChart', range(276, 286), w2),
+                'scatter': ('word/charts/chart4.xml', 'c:scatterChart', range(240, 251), w2),
+                'doughnut': ('word/charts/chart5.xml', 'c:doughnutChart', range(251, 262), w2),
+                'radar': ('word/charts/chart6.xml', 'c:radarChart', range(317, 322), w2)}
     pool = []
     index = {}
 
@@ -175,10 +200,10 @@ def main():
         return index[x]
 
     lines = []
-    for fam, (part, kind, ids) in families.items():
+    for fam, (part, kind, ids, where) in families.items():
         styles = {}
         for i in ids:
-            p = parts(os.path.join(src, 'style-%d.xml' % i))
+            p = parts(os.path.join(where, 'style-%d.xml' % i))
             styles[i] = roles(p['/' + part], kind)
         keys = sorted({k for v in styles.values() for k in v if v[k] is not None})
         lines.append('    static let %s: [Int: [(String, Int?)]] = [' % fam)
@@ -198,9 +223,9 @@ def main():
     # Word's chart style part (cs:chartStyle id=NNN) for each style: its entries, each an index into `styleEntries`.
     epool, eindex = [], {}
     sparts = {}
-    for fam, (part, kind, ids) in families.items():
+    for fam, (part, kind, ids, where) in families.items():
         for i in ids:
-            p = parts(os.path.join(src, 'style-%d.xml' % i))
+            p = parts(os.path.join(where, 'style-%d.xml' % i))
             rels = p['/' + part.replace('charts/', 'charts/_rels/') + '.rels']
             target = re.search(r'Type="[^"]*/chartStyle" Target="([^"]+)"', rels).group(1)
             x = p['/word/charts/' + target]

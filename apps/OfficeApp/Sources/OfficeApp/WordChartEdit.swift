@@ -66,7 +66,8 @@ enum WordChartEdit {
         let theme = WriterCharts.theme(image.id) ?? DeckTheme()
         let palette = ChartPalette.all.first { $0.matches(chart, accents: theme.accents, dark: theme.text) } ?? ChartPalette(id: 10)
         let xml = String(decoding: data, as: UTF8.self)
-        let now = WordChartStyles.current(xml, palette: palette)
+        let now = WordChartStyles.current(xml, palette: palette,
+                                          hint: WordChartStyles.styleID(chart: path, parts: c.document.keptParts))
         return WordChartStyles.ids(family).map { id in
             (WordChartStyles.name(id, family), id == now, {
                 guard let data = c.document.keptParts[path],

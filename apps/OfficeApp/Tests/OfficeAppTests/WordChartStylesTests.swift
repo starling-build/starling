@@ -101,8 +101,40 @@ final class WordChartStylesTests: XCTestCase {
         }
     }
 
-    func testOtherChartsOfferNoStyles() throws {
+    /// Every kind the app inserts has Word's gallery (sizes from Word's lab: the style values each kind starts at, cut
+    /// where a value writes what another kind's Style 1 writes), and each style picked is the one ticked after, the
+    /// style part included (Word's pie Style 1 and Style 12 write the same chart part: the style part tells them apart).
+    func testEveryKindOffersWordsGalleryAndTicksThePick() throws {
+        let sizes: [(ChartType, Int)] = [(.column, 14), (.bar, 11), (.line, 13), (.pie, 12), (.area, 10), (.scatter, 11),
+                                         (.doughnut, 11), (.radar, 5)]
+        for (type, n) in sizes {
+            let (c, image, _) = try inserted(type)
+            XCTAssertEqual(WordChartEdit.styles(of: image, chart: try XCTUnwrap(WriterCharts.chart(image.id)), in: c).count, n, type.name)
+            for k in [n - 1, 0] {
+                WordChartEdit.styles(of: image, chart: try XCTUnwrap(WriterCharts.chart(image.id)), in: c)[k].apply()
+                let now = WordChartEdit.styles(of: image, chart: try XCTUnwrap(WriterCharts.chart(image.id)), in: c)
+                XCTAssertEqual(now.firstIndex { $0.current }, k, "\(type.name) Style \(k + 1) ticked")
+            }
+        }
+    }
+
+    /// Word's line Style 13 gives each series its own marker, in Word's order of automatic markers.
+    func testLineStyle13MarksEachSeriesInWordsOrder() throws {
         let (c, image, chart) = try inserted(.line)
+        WordChartEdit.styles(of: image, chart: chart, in: c)[12].apply()
+        let line = try XCTUnwrap(try part(c, image).descendant("c:lineChart"))
+        let symbols = line.all("c:ser").map { $0.first("c:marker")?.first("c:symbol")?["val"] }
+        XCTAssertEqual(Array(symbols.prefix(3)), ["diamond", "square", "triangle"])
+    }
+
+    /// A kind Word's lab has no table for (stacked column) offers no styles rather than a wrong gallery.
+    func testStackedColumnOffersNoStyles() throws {
+        let (c, image, chart) = try inserted(.column)
+        let path = try XCTUnwrap(WordChartEdit.partPath(image))
+        let xml = String(decoding: try XCTUnwrap(c.document.keptParts[path]), as: UTF8.self)
+        let stacked = xml.replacingAll("<c:grouping val=\"clustered\"/>", with: "<c:grouping val=\"stacked\"/>")
+        XCTAssertNotEqual(stacked, xml)
+        c.setKeptParts([(path, Data(stacked.utf8))], label: "test")
         XCTAssertTrue(WordChartEdit.styles(of: image, chart: chart, in: c).isEmpty)
     }
 }
