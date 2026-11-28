@@ -1126,6 +1126,16 @@ final class SlidePainter: CustomPainter {
           }
         }
         if !picture3D { drawPicture() }
+        // A bevel on a flat picture: its edge bands are the picture lit as the slopes are (Extrusion.paintBevel).
+        if !picture3D, let bevel = shape.bevel, shape.picture != nil, shape.chart == nil, shape.opaque == nil {
+            let outline: Path = {
+                if let g = shape.pictureGeometry, !g.isLine { return PresetGeometry.path(g.rawValue, in: r) ?? Self.geometryPath(g, r) }
+                if let custom = shape.customPath { return Self.combinedPath(custom, r) }
+                let q = Path(); q.addRect(r); return q
+            }()
+            RuleTrace.hit("slide-picture-bevel-lights-the-picture")
+            _ = Extrusion.paintBevel(bevel, outline, r, canvas, pxPerPt: px, fill: Color(0xFFFFFFFF), image: drawPicture)
+        }
         if let chart = shape.chart {
             if let style = shape.fillStyle { paintFill(style, r, canvas, cache: cache, pxPerPt: px, turn: shape.rotation) }
             var onSlide = chart
