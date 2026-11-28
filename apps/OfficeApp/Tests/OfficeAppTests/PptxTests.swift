@@ -69,14 +69,15 @@ final class PptxTests: XCTestCase {
     }
 
     func testRunLooksAreExplicit() throws {
-        // A heading placeholder whose layout says bold, typed into without
-        // bold, stays not bold after a round trip.
+        // A heading placeholder whose layout says bold: what is typed there is
+        // bold, as in PowerPoint (lab newdeck2, Comparison headings), and stays
+        // so after a round trip.
         let deck = SlidesSample.make()
         let (state, _, _) = try roundTrip(deck)
         let comparison = state.slides.first { $0.layout == .comparison }!
         let heading = comparison.shapes.first { $0.phIdx == "1" }!
         XCTAssertEqual(heading.text?.plainText(), "Before")
-        XCTAssertEqual(heading.text?.paragraphs.first?.runs.first?.style.bold, false)
+        XCTAssertEqual(heading.text?.paragraphs.first?.runs.first?.style.bold, true)
     }
 
     func testKeptObjectsAndTheirPartsGoThroughUntouched() throws {

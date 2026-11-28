@@ -4007,13 +4007,18 @@ final class DeckController: ChangeNotifier {
         let style = RichParagraphStyle(alignment: spec.alignment, spaceBefore: spec.bullets ? 10 : 0,
                                        spaceAfter: 0, lineSpacing: 0.9,
                                        list: spec.bullets ? .bullet : nil)
-        let doc = RichDocument(paragraphs: [RichParagraph(text: "", style: style)])
+        // A bold placeholder (Comparison's headings) starts with a bold empty run, so what is typed there is bold.
+        let doc = RichDocument(paragraphs: [RichParagraph(text: "", charStyle: CharStyle(bold: spec.bold), style: style)])
         let shape = SlideShape(id: _id(), name: spec.name, kind: .placeholder(spec.role),
                                frame: Rect.fromLTWH(f.left * sx, f.top * sy, f.width * sx, f.height * sy),
                                text: _textController(doc), textTheme: theme, anchor: spec.anchor,
                                prompt: spec.prompt)
         shape.phType = spec.phType
         shape.phIdx = spec.phIdx
+        // A new deck's layouts are this app's own (PptxTemplates), with this spec's look: its runs say nothing
+        // of their own, as PowerPoint's new decks, so a master change reaches them. An opened deck's layouts
+        // may differ from the spec, so its new slides keep stating what this app shows.
+        if package == nil { shape.inherits = InheritedText(bold: spec.bold) }
         // PowerPoint's placeholders shrink their text to fit.
         shape.autofit = true
         return shape

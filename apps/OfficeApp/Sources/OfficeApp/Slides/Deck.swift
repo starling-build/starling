@@ -1275,7 +1275,7 @@ extension SlideLayoutKind {
                 PlaceholderSpec(.ctrTitle, "Title", Rect.fromLTWH(120, 88.4, 720, 188), size: 60,
                                 heading: true, align: .center, anchor: .bottom, prompt: "Click to add title"),
                 PlaceholderSpec(.subTitle, "Subtitle", Rect.fromLTWH(120, 283.6, 720, 130.4), size: 24,
-                                align: .center, prompt: "Click to add subtitle", idx: "1"),
+                                align: .center, subtle: true, prompt: "Click to add subtitle", idx: "1"),
             ]
         case .titleAndContent:
             return [title, PlaceholderSpec(.body, "Content", Rect.fromLTWH(66, 143.75, 828, 342.6), size: 28,
