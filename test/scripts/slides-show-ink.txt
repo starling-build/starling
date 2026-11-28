@@ -1,0 +1,49 @@
+# Slides show ink (S-SS-1): pen, highlighter, eraser and laser in the slide show; keep or discard the ink at the end.
+# Run with a new blank deck (Slides, no OFFICE_FILE), window 1440x932; the show fills the window, slide letterboxed
+# (16:9 slide: x 0-1440, y 61-871). Every step is followed by a picture, so a miss shows at once.
+wait 1500
+# Start the show from the first slide.
+key f5
+wait 800
+shot ${OUT}/si-00-show.png
+# Cmd+P: the pen. A stroke draws red ink and does not move the show on.
+chord cmd p
+wait 200
+drag 300 300 700 400
+wait 300
+shot ${OUT}/si-01-pen-stroke.png
+# Cmd+I: the highlighter, a wide yellow band you can see through.
+chord cmd i
+wait 200
+drag 300 500 900 500
+wait 300
+shot ${OUT}/si-02-highlighter.png
+# Cmd+E: the eraser. A click on the red stroke takes it away; the yellow band stays.
+chord cmd e
+wait 200
+click 500 350
+wait 300
+shot ${OUT}/si-03-erased-one.png
+# Cmd+L: the laser. A red dot follows the pointer; a click still goes on (a one-slide deck shows "End of slide show").
+chord cmd l
+wait 200
+click 720 466
+wait 300
+shot ${OUT}/si-04-laser-click.png
+# The mouse near the bottom raises the bar with Laser, Pen, Highlighter, Eraser and the pen colours.
+click 720 900
+wait 400
+shot ${OUT}/si-05-bar.png
+# Esc puts the laser down; the next Esc asks "Keep your ink annotations?".
+key escape
+wait 200
+key escape
+wait 400
+shot ${OUT}/si-06-keep-question.png
+# Enter keeps it: back in the editor the band is a freeform shape on slide 1 (Cmd+Z takes it off).
+key enter
+wait 800
+shot ${OUT}/si-07-kept.png
+chord cmd z
+wait 300
+shot ${OUT}/si-08-undone.png
