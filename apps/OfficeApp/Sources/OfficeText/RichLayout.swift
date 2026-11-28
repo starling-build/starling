@@ -1760,6 +1760,8 @@ final class DecodeMailbox: @unchecked Sendable {
 }
 
 public final class RichLayout {
+    /// Ranges washed yellow under the selection: the Navigation pane's search hits (W-ED-5). Set by the editor before a paint.
+    public var highlightHits: [RichSelection] = []
     private let _leakProbe = LeakProbe("RichLayout")
     public let theme: RichTextTheme
     /// An image whose frame the page does not draw (the editor over it draws its own).

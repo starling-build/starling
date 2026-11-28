@@ -2133,6 +2133,8 @@ public final class RichEditableState: State<StatefulWidget> {
             paper.style = .fill
             canvas.drawRect(rect, paper)
         }
+        // The Navigation pane's search hits, washed yellow (only on the document being edited, not the Original markup).
+        _layout.highlightHits = _layout.theme.markup == .original ? [] : _controller.highlightedHits
         _layout.paint(canvas, visible: visible, document: _shownDocument,
                       selection: _controller.selection,
                       caret: (focused && _caretVisible && _controller.showsCaret) ? caretRect : nil,

@@ -445,7 +445,16 @@ final class OfficeShellState: State<StatefulWidget> {
         }
         session.onToggleNavigation = { [weak self] in
             guard let self else { return }
-            self.setState { self.session.showNavigation.toggle() }
+            self.setState {
+                self.session.showNavigation.toggle()
+                // Closing the pane ends its search: the yellow wash goes with it, as in Word.
+                if !self.session.showNavigation { self.session.controller.highlightPattern = nil }
+                else { self.session.controller.highlightPattern = self.session.navigation.pattern() }
+            }
+        }
+        session.onNavigationChanged = { [weak self] in
+            guard let self else { return }
+            self.setState {}
         }
         session.onToggleStyles = { [weak self] in
             guard let self else { return }
@@ -584,7 +593,7 @@ final class OfficeShellState: State<StatefulWidget> {
         }
         #endif
         session.onShortcuts = { [weak self] in self?.setState { self?._backstage = nil; self?._shortcutsOpen = true } }
-        session.onFind = { [weak self] replace in self?._openFind(replace: replace) }
+        session.onFind = { [weak self] replace in if replace { self?._openFind(replace: true) } else { self?._openNavigationSearch() } }
         session.onHeaderFooter = { [weak self] in
             guard let self else { return }
             self._headerText.text = self.controller.document.header
@@ -1428,6 +1437,24 @@ final class OfficeShellState: State<StatefulWidget> {
 
     // MARK: Find
 
+    /// Ctrl+F (⌘F on the Mac), as Word: the Navigation pane opens, or stays open, with its search box focused and
+    /// the selection's text in it when the selection is a short run within one paragraph.
+    private func _openNavigationSearch() {
+        let nav = session.navigation, c = session.controller
+        let sel = c.selection
+        if !sel.isCollapsed, sel.start.paragraph == sel.end.paragraph {
+            let text = c.document.paragraphs[sel.start.paragraph].text
+            let u = Array(text.utf16)
+            let lo = min(sel.start.offset, u.count), hi = min(sel.end.offset, u.count)
+            if hi > lo, hi - lo <= 255 { nav.query.text = String(decoding: u[lo ..< hi], as: UTF16.self) }
+        }
+        nav.focusGeneration += 1
+        setState {
+            session.showNavigation = true
+            c.highlightPattern = nav.pattern()
+        }
+    }
+
     private func _openFind(replace: Bool) {
         setState {
             _findOpen = true
@@ -2073,7 +2100,7 @@ final class OfficeShellState: State<StatefulWidget> {
             if mods.contains(.shift) { session.onSaveAs?() } else { _save() }
         case "o": session.onOpen?()
         case "n": session.replacing { [weak self] in self?._new() }
-        case "f": _openFind(replace: false)
+        case "f": _openNavigationSearch()
         case "h": if mods.contains(.shift) { _openFindDialog() } else { _openFind(replace: true) }
         case "g":
             switch PrimaryG.of(mac: PrimaryG.platformIsMac, shift: mods.contains(.shift)) {

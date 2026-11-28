@@ -183,6 +183,10 @@ final class OfficeSession {
     var viewMode = ViewMode.printLayout
     var showRuler = true
     var showNavigation = false
+    /// The Navigation pane's tab, search and folds (W-ED-5).
+    let navigation = NavigationModel()
+    /// The pane changed something it shows (a tab, a fold, a search): rebuild the window.
+    var onNavigationChanged: (() -> Void)?
     var showStyles = false
     /// Word's Selection Pane (Home > Select > Selection Pane), docked on the right.
     var showSelectionPane = false
