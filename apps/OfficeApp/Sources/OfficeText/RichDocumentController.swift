@@ -468,6 +468,9 @@ public final class RichDocumentController: ChangeNotifier {
     /// (points from the page's top left) and the size, it makes the picture to put there.
     /// The ids of the floating shapes picked in addition to the selected one (Shift-click), to be grouped with it.
     public internal(set) var shapePicks: [String] = []
+    /// Home > Select > Select Objects (W-ED-4): while on, a drag on the page draws a box that selects the floating objects
+    /// wholly inside it, and a click selects the one under it; no text is selected. Escape, or the command again, ends it.
+    public var selectingObjects = false { didSet { if selectingObjects != oldValue { notifyListeners() } } }
     /// The child picked inside the selected group (click on the selected group, then on the child): its place among the group's shapes.
     public internal(set) var groupChild: Int?
 

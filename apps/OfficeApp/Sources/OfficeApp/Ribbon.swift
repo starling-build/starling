@@ -427,7 +427,11 @@ final class Ribbon: StatelessWidget {
         let editing = Chrome.group("Editing", fluent, [Chrome.rows([
             Chrome.small(FluentSystemIcons.search, "Find", fluent) { [session] in session.onFind?(false) },
             Chrome.small(FluentSystemIcons.textGrammarWand, "Replace", fluent) { [session] in session.onFind?(true) },
-            Chrome.small(FluentSystemIcons.textT, "Select All", fluent) { c.selectAll() },
+            // Word's Select menu: Select All, and Select Objects, the arrow that boxes floating objects (W-ED-4).
+            Chrome.menuButton(FluentSystemIcons.textT, "Select", "Select text or objects", fluent, items: [
+                MenuFlyoutItem(text: Text("Select All"), onPressed: { c.selectAll() }),
+                MenuFlyoutItem(text: Text(c.selectingObjects ? "✓ Select Objects" : "Select Objects"), onPressed: { c.selectingObjects.toggle() }),
+            ]),
         ])])
 
         return [clipboard, font, paragraph, styles, editing]
