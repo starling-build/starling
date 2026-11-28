@@ -239,15 +239,53 @@ extension RichDocumentController {
         notifyListeners()
     }
 
+    /// The selected floating object (a picture paragraph, or a floating picture set in a line of text) first, then every one
+    /// picked along with it, in document order (inline ones by their place in the text).
+    public var pickedObjects: [(index: Int, id: String?)] {
+        var out: [(index: Int, id: String?)] = []
+        if let main = selectedImageIndex { out.append((main, nil)) }
+        else if let inl = selectedInlineImage, _floating(inl.paragraph, inl.id) != nil { out.append((inl.paragraph, inl.id)) }
+        else { return [] }
+        for (i, p) in document.paragraphs.enumerated() {
+            if let image = p.image, shapePicks.contains(image.id), !out.contains(where: { $0.index == i && $0.id == nil }) { out.append((i, nil)) }
+            for (_, id) in inlineImageOffsets(in: i) where shapePicks.contains(id) && !out.contains(where: { $0.index == i && $0.id == id }) {
+                out.append((i, id))
+            }
+        }
+        let order = { (o: (index: Int, id: String?)) -> (Int, Int) in
+            (o.index, o.id.flatMap { id in self.inlineImageOffsets(in: o.index).first { $0.1 == id }?.0 } ?? -1)
+        }
+        return [out[0]] + out.dropFirst().sorted { order($0) < order($1) }
+    }
+
+    /// Shift-click on the floating object at paragraph `index` (or its inline picture `id`): picks it along with the selected
+    /// one, or drops it again.
+    public func toggleObjectPick(at index: Int, inline id: String?) {
+        guard let image = _floating(index, id), let main = pickedObjects.first, !(main.index == index && main.id == id) else { return }
+        if let at = shapePicks.firstIndex(of: image.id) { shapePicks.remove(at: at) } else { shapePicks.append(image.id) }
+        notifyListeners()
+    }
+
     /// Select the floating objects at paragraphs `indices` together, as Select Objects' box does: the first in document
     /// order is the selected one, the others are picked along with it (as a Shift-click picks). Paragraphs that hold no
     /// floating object are left out. False when none is left.
     @discardableResult
-    public func pickObjects(_ indices: [Int]) -> Bool {
-        let floats = Set(indices).sorted().filter { $0 < document.paragraphs.count && _floating($0, nil) != nil }
+    public func pickObjects(_ indices: [Int]) -> Bool { pickObjects(indices.map { (index: $0, id: nil) }) }
+
+    /// The same for objects that may be floating pictures set in a line of text (`id`).
+    @discardableResult
+    public func pickObjects(_ objects: [(index: Int, id: String?)]) -> Bool {
+        var floats: [(index: Int, id: String?)] = []
+        for o in objects where o.index < document.paragraphs.count && _floating(o.index, o.id) != nil {
+            if !floats.contains(where: { $0.index == o.index && $0.id == o.id }) { floats.append(o) }
+        }
+        let order = { (o: (index: Int, id: String?)) -> (Int, Int) in
+            (o.index, o.id.flatMap { id in self.inlineImageOffsets(in: o.index).first { $0.1 == id }?.0 } ?? -1)
+        }
+        floats.sort { order($0) < order($1) }
         guard let first = floats.first else { return false }
-        selectImage(at: first)
-        shapePicks = floats.dropFirst().compactMap { _floating($0, nil)?.id }
+        if let id = first.id { selectInlineImage(in: first.index, id: id) } else { selectImage(at: first.index) }
+        shapePicks = floats.dropFirst().compactMap { _floating($0.index, $0.id)?.id }
         notifyListeners()
         return true
     }
@@ -268,7 +306,7 @@ extension RichDocumentController {
     }
 
     /// The floating picture at paragraph `index` (its own, or inline picture `id`) with its kept anchor markup, or nil.
-    private func _floating(_ index: Int, _ id: String?) -> ImageAttachment? {
+    func _floating(_ index: Int, _ id: String?) -> ImageAttachment? {
         guard index < document.paragraphs.count else { return nil }
         let image = id.map { document.paragraphs[index].inlineImages[$0] } ?? document.paragraphs[index].image
         guard let image, image.float != nil, image.sourceXML?.containsSubstring("<wp:anchor") == true else { return nil }
@@ -383,7 +421,7 @@ extension RichDocumentController {
         return true
     }
 
-    private func _store(_ index: Int, _ id: String?, old: ImageAttachment, new: ImageAttachment) {
+    func _store(_ index: Int, _ id: String?, old: ImageAttachment, new: ImageAttachment) {
         if let id { edit { perform(.setInlineImage(index, id: id, old: old, new: new)) } }
         else { edit { perform(.setImage(index, old: old, new: new)) } }
     }
@@ -522,7 +560,31 @@ extension RichDocumentController {
     /// height changes when there is room between its new neighbours; otherwise the layer is numbered up from below.
     @discardableResult
     public func arrangePicture(at index: Int, inline id: String? = nil, _ step: PictureArrange) -> Bool {
-        guard let me = _floating(index, id) else { return false }
+        _restack(index, id) { at, count in
+            switch step {
+            case .forward: return at + 1
+            case .backward: return at - 1
+            case .front: return count - 1
+            case .back: return 0
+            }
+        }
+    }
+
+    /// The floating objects of the stack layer (in front of the text, or behind it) that the one at `index` (or its inline
+    /// picture `id`) is in, from the back up, as Bring Forward counts them.
+    public func stackLayer(at index: Int, inline id: String? = nil) -> [(index: Int, id: String?)] {
+        _stackLayer(index, id)?.order.map { ($0.index, $0.id) } ?? []
+    }
+
+    /// Move the floating object at `index` (or its inline picture `id`) to place `place` of its stack layer (0 the back,
+    /// as `stackLayer` lists it), one undo step: the Selection Pane's drag. False when it does not float or is there.
+    @discardableResult
+    public func restackPicture(at index: Int, inline id: String? = nil, toPlace place: Int) -> Bool {
+        _restack(index, id) { _, count in min(max(place, 0), count - 1) }
+    }
+
+    private func _stackLayer(_ index: Int, _ id: String?) -> (order: [(index: Int, id: String?, height: Int64)], top: Int64)? {
+        guard let me = _floating(index, id) else { return nil }
         let behind = me.sourceXML?.containsSubstring("behindDoc=\"1\"") == true
         var layer: [(index: Int, id: String?, height: Int64)] = []
         var top: Int64 = 0   // (Word keeps the heights unique through the whole document: a new top goes over both sides.)
@@ -536,17 +598,17 @@ extension RichDocumentController {
             }
         }
         // (A stable sort: equal heights keep the document's order.)
-        let order = layer.enumerated().sorted { ($0.element.height, $0.offset) < ($1.element.height, $1.offset) }.map { $0.element }
-        guard let at = order.firstIndex(where: { $0.index == index && $0.id == id }) else { return false }
+        return (layer.enumerated().sorted { ($0.element.height, $0.offset) < ($1.element.height, $1.offset) }.map { $0.element }, top)
+    }
+
+    /// Bring Forward and the pane's drag: the object at `index` (or `id`) goes to the place `target(at, count)` of its layer,
+    /// given a height between its new neighbours', one undo step.
+    private func _restack(_ index: Int, _ id: String?, _ target: (Int, Int) -> Int) -> Bool {
+        guard let (order, top) = _stackLayer(index, id),
+              let at = order.firstIndex(where: { $0.index == index && $0.id == id }) else { return false }
         var moved = order
         let item = moved.remove(at: at)
-        let to: Int
-        switch step {
-        case .forward: to = at + 1
-        case .backward: to = at - 1
-        case .front: to = order.count - 1
-        case .back: to = 0
-        }
+        let to = target(at, order.count)
         guard to != at, to >= 0, to < order.count else { return false }
         moved.insert(item, at: to)
         var heights = moved.map { $0.height }

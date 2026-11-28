@@ -451,6 +451,10 @@ final class OfficeShellState: State<StatefulWidget> {
             guard let self else { return }
             self.setState { self.session.showStyles.toggle() }
         }
+        session.onToggleSelectionPane = { [weak self] in
+            guard let self else { return }
+            self.setState { self.session.showSelectionPane.toggle() }
+        }
         session.onToggleSpelling = { [weak self] in
             guard let self else { return }
             self.setState { self.session.checkSpelling.toggle() }
@@ -2209,6 +2213,11 @@ final class OfficeShellState: State<StatefulWidget> {
                                         onModify: { [weak self] id in self?.session.onModifyStyle?(id) },
                                         onClose: { [session] in session.onToggleStyles?() }))
         }
+        // The Selection Pane, docked at the right edge beside any other pane (W-ED-4).
+        let selectionPane: Widget? = session.showSelectionPane
+            ? KeyboardRegion(name: "pane", child: WordSelectionPane(controller: session.controller,
+                                                                     onClose: { [session] in session.onToggleSelectionPane?() }))
+            : nil
         // The chart's data, while a chart is selected.
         var chartPane: Widget? = nil
         if _chartData, let (image, _) = session.wordChart {
@@ -2228,6 +2237,7 @@ final class OfficeShellState: State<StatefulWidget> {
         // Each side pane is a stop of its own for F6, between the page and the status bar, as in Word.
         sidePanes = sidePanes.map { KeyboardRegion(name: "pane", child: $0) }
         chartPane = chartPane.map { KeyboardRegion(name: "pane", child: $0) }
+        if let selectionPane { sidePanes.append(selectionPane) }
         if _narrow, let pane = sidePanes.last {
             // A side pane beside the page would leave a narrow window (Split View) no page: the newest is a sheet along
             // the bottom instead, full width, with the page above it. (A pane fills the width it is given.)
@@ -2242,18 +2252,22 @@ final class OfficeShellState: State<StatefulWidget> {
             area.append(Expanded(child: Column(crossAxisAlignment: .stretch, children: pages)))
             if let chartPane {
                 area.append(chartPane)
+                if let selectionPane { area.append(selectionPane) }
                 column.append(Expanded(child: Row(crossAxisAlignment: .stretch, children: area)))
-            } else if session.showStyles, let styles = sidePanes.last {
+            } else if session.showStyles, let styles = sidePanes.dropLast(selectionPane == nil ? 0 : 1).last {
                 // On a touch device the Styles pane floats over the page's right edge (the Navigation pane stays docked on the left).
                 if PaneArrangement.isTouchDevice {
+                    if let selectionPane { area.append(selectionPane) }
                     column.append(Expanded(child: PaneArrangement.arrange(
                         style: .slideOver, fluent: fluent,
                         document: Expanded(child: Row(crossAxisAlignment: .stretch, children: area)), docked: [], newest: styles)))
                 } else {
                     area.append(styles)
+                    if let selectionPane { area.append(selectionPane) }
                     column.append(Expanded(child: Row(crossAxisAlignment: .stretch, children: area)))
                 }
             } else {
+                if let selectionPane { area.append(selectionPane) }
                 column.append(Expanded(child: Row(crossAxisAlignment: .stretch, children: area)))
             }
         }

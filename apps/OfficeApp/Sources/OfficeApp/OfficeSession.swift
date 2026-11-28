@@ -184,6 +184,8 @@ final class OfficeSession {
     var showRuler = true
     var showNavigation = false
     var showStyles = false
+    /// Word's Selection Pane (Home > Select > Selection Pane), docked on the right.
+    var showSelectionPane = false
     var showMarks = false
     /// Spelling: misspelled words get Word's red underline as they are shown.
     var checkSpelling = true
@@ -234,6 +236,7 @@ final class OfficeSession {
     var onToggleAspectLock: (() -> Void)?
     var onToggleNavigation: (() -> Void)?
     var onToggleStyles: (() -> Void)?
+    var onToggleSelectionPane: (() -> Void)?
     var onToggleMarks: (() -> Void)?
     /// Review > Track Changes (⌘⇧E / Ctrl+Shift+E) and Show Markup.
     var onToggleTrackChanges: (() -> Void)?
