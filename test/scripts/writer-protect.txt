@@ -1,0 +1,50 @@
+# Writer protected forms (W-RV-3): a document under Restrict Editing "Filling in forms" takes input only in its fields.
+# Run with OFFICE_FILE=lab/protect1/start.docx (amd-5's checkout; "Please fill in this form.", "Name:" a legacy text
+# field showing five spaces, "City:" a plain text control holding Paris, "Agree:" a legacy check box), window 1440x932.
+# Delete any start.docx~ first.
+# Harness points at 1440x932, from DocxTests.testProtectedFormInTheApp (PROTECT1_OUT writes them):
+# body text 451,351; Name's blank 469,381; check box 459,443.
+wait 1500
+shot ${OUT}/pf-00-start.png
+# A click in the body text puts the caret there, but typing, Backspace and Enter change nothing.
+click 451 351
+wait 300
+type xy
+key backspace
+key enter
+wait 300
+shot ${OUT}/pf-01-body-unchanged.png
+# A click in Name's blank puts the caret there; typing replaces the whole blank: "Name: Bo". Cmd+Z puts the blank back.
+click 469 381
+wait 300
+type Bo
+wait 300
+shot ${OUT}/pf-01b-name-click-typed.png
+chord cmd z
+wait 300
+click 451 351
+wait 300
+# Back to the body text; Tab selects the Name field's blank; typing fills it: "Name: Ada".
+key tab
+wait 300
+shot ${OUT}/pf-02-name-selected.png
+type Ada
+wait 300
+shot ${OUT}/pf-03-name-typed.png
+# Tab selects Paris; typing replaces it: "City: Cork", still in the control (typing on stays in it).
+key tab
+wait 300
+type Cork
+wait 300
+shot ${OUT}/pf-04-city-cork.png
+# A click on the check box ticks it.
+click 459 443
+wait 300
+shot ${OUT}/pf-05-box-ticked.png
+# Shift+Tab goes back to City, then Name, selecting each.
+chord shift tab
+wait 200
+chord shift tab
+wait 300
+shot ${OUT}/pf-06-back-to-name.png
+quit

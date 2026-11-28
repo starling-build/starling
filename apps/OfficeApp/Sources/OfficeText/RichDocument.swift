@@ -3281,6 +3281,17 @@ public struct RichDocument: Hashable, Codable, Sendable {
     /// reach — by package path. The body refers into them (`NoteReference`);
     /// the format writer copies them back verbatim.
     public var keptParts: [String: Data] = [:]
+    /// Restrict Editing set to "Filling in forms" and enforced (settings' `w:documentProtection w:edit="forms"`, its
+    /// `w:enforcement` on): only form fields and content controls take edits, as in Word (W-RV-3).
+    public var formsProtected: Bool {
+        guard let data = keptParts["word/settings.xml"] else { return false }
+        let xml = String(decoding: data, as: UTF8.self)
+        guard let r = xml.rangeOfSubstring("<w:documentProtection") else { return false }
+        let tail = xml[r.lowerBound...]
+        let element = String(tail[..<(tail.firstIndex(of: ">") ?? tail.endIndex)])
+        return element.containsSubstring("w:edit=\"forms\"")
+            && ["1", "true", "on"].contains { element.containsSubstring("w:enforcement=\"\($0)\"") }
+    }
     /// Track changes is on (Word's `w:trackRevisions` in the settings): the
     /// editor's own edits are recorded as tracked changes, as Word records them.
     public var trackRevisions = false
