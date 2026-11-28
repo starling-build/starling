@@ -1,0 +1,98 @@
+import XCTest
+import OfficeText
+@testable import OfficeApp
+import Flutter
+
+/// Typing in a long document re-lays out only from the change down, and skips the section walk when the sections are as
+/// they were; row placement finds the cells merged down from above through an index instead of walking back over every
+/// paragraph of the table. Whatever the shortcut, an edit must leave every paragraph where a fresh layout puts it.
+final class IncrementalTableLayoutTests: XCTestCase {
+    private func theme() -> RichTextTheme {
+        let t = RichTextTheme(fontFamily: OfficeFonts.defaultFamily)
+        t.fontFamilyResolver = OfficeFonts.substitute
+        t.faceResolver = OfficeFonts.face
+        t.averageCharWidth = OfficeFonts.averageCharWidth
+        t.wordRules = true
+        return t
+    }
+
+    /// Body text, a table whose first column is merged down three rows at a time, more body, a second such table, more body.
+    private func document(foot: Bool = true) -> RichDocument {
+        var doc = RichDocument()
+        var ps: [RichParagraph] = []
+        func body(_ n: Int) { for k in 0 ..< n { ps.append(RichParagraph(text: "Body paragraph \(k) with a few words to fill the line out a little.")) } }
+        func table(_ name: String, rows: Int) {
+            for r in 0 ..< rows {
+                if r % 3 == 0 {
+                    // (Shorter than the three rows it covers, so the lines its continuations state set those rows' height.)
+                    var m = RichParagraph(text: "Merged \(name) \(r)")
+                    m.cell = CellRef(table: name, row: r, column: 0)
+                    m.cell?.rowSpan = min(3, rows - r)
+                    // (Each row it covers states a thick double line on top, which takes room in that row as Word's do.
+                    // Placement finds it through the index of merged cells above the row.)
+                    if foot { m.cell?.continuationBordersXML = Array(repeating: "<w:top w:val=\"double\" w:sz=\"24\"/>", count: 2) }
+                    ps.append(m)
+                }
+                var c = RichParagraph(text: "Cell \(name) row \(r)")
+                c.cell = CellRef(table: name, row: r, column: 1)
+                ps.append(c)
+            }
+            doc.tableColumns[name] = [120, 300]
+        }
+        body(60); table("t1", rows: 90); body(40); table("t2", rows: 30); body(40)
+        doc.paragraphs = ps
+        return doc
+    }
+
+    private func layout(_ doc: RichDocument) -> RichLayout {
+        let l = RichLayout(theme: theme(), paragraphCount: doc.paragraphs.count)
+        l.width = 450 * l.theme.pixelsPerPoint
+        l.pageSetup = .letter
+        l.ensureLaidOut(doc)
+        return l
+    }
+
+    private func assertSamePlaces(_ a: RichLayout, _ b: RichLayout, _ doc: RichDocument, _ what: String) {
+        XCTAssertEqual(a.pageCount, b.pageCount, what)
+        // A merged cell's text ends above the row after the rows it covers (on the same page).
+        for (k, m) in doc.paragraphs.enumerated() {
+            guard let c = m.cell, c.rowSpan > 1,
+                  let next = doc.paragraphs.indices.first(where: { $0 > k && (doc.paragraphs[$0].cell.map { $0.table != c.table || $0.row >= c.row + c.rowSpan } ?? true) })
+            else { continue }
+            let end = a.caretRect(RichPosition(paragraph: k, offset: m.text.count), doc), below = a.caretRect(RichPosition(paragraph: next, offset: 0), doc)
+            if below.top > end.top { XCTAssertGreaterThanOrEqual(below.top, end.bottom, "\(what): merged cell \(k) runs into paragraph \(next)") }
+        }
+        for i in doc.paragraphs.indices {
+            let p = RichPosition(paragraph: i, offset: 0)
+            let ra = a.caretRect(p, doc), rb = b.caretRect(p, doc)
+            if ra != rb { return XCTFail("\(what): paragraph \(i) at \(ra) after the edit, \(rb) laid out afresh") }
+        }
+    }
+
+    func testEditingACellUnderMergedCellsPlacesEverythingAsAFreshLayout() {
+        let was = RichTextTheme.wordWindowsPages
+        RichTextTheme.wordWindowsPages = true
+        defer { RichTextTheme.wordWindowsPages = was }
+        var doc = document()
+        // The continuation lines are found: each of t1's 30 spans pushes what follows down.
+        let plain = document(foot: false), t2 = doc.paragraphs.firstIndex(where: { $0.cell?.table == "t2" })!
+        let withFeet = layout(doc).caretRect(RichPosition(paragraph: t2, offset: 0), doc)
+        let without = layout(plain).caretRect(RichPosition(paragraph: t2, offset: 0), plain)
+        XCTAssertTrue(withFeet.top > without.top + 20 || withFeet.top < without.top - 100, "the continuation lines take room: \(withFeet.top) against \(without.top)")
+        let l = layout(doc)
+        // A cell in a row covered by the merged cell above it (row 4 of t1: merged from row 3) grows to three lines.
+        guard let i = doc.paragraphs.firstIndex(where: { $0.cell?.table == "t1" && $0.cell?.row == 4 && $0.cell?.column == 1 }) else { return XCTFail() }
+        var grown = RichParagraph(text: String(repeating: "longer text in the cell ", count: 12))
+        grown.cell = doc.paragraphs[i].cell
+        doc.paragraphs[i] = grown
+        l.apply([.changed(i)], paragraphCount: doc.paragraphs.count)
+        l.ensureLaidOut(doc)
+        assertSamePlaces(l, layout(doc), doc, "a grown cell")
+        // Then a body paragraph between the tables, which changes neither table nor the sections.
+        let j = doc.paragraphs.firstIndex(where: { $0.cell?.table == "t2" })! - 5
+        doc.paragraphs[j] = RichParagraph(text: String(repeating: "more body words ", count: 20))
+        l.apply([.changed(j)], paragraphCount: doc.paragraphs.count)
+        l.ensureLaidOut(doc)
+        assertSamePlaces(l, layout(doc), doc, "a grown body paragraph")
+    }
+}

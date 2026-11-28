@@ -2327,6 +2327,16 @@ public final class RichLayout {
     var _sectionSetups: [PageSetup] = []
     /// Each paragraph's section.
     var _sectionOf: [Int] = []
+    /// What `_resolveSections` last read besides the paragraphs (whose changes
+    /// arrive as invalidations): unchanged, with nothing invalidated, the
+    /// sections are as they were and the walk over every paragraph is skipped.
+    struct _SectionsKey: Equatable {
+        var setup: PageSetup?
+        var margins: String?
+        var columns: String?
+        var count: Int
+    }
+    var _sectionsKey: _SectionsKey? = nil
     /// Paragraph `i` stands in a vertical (tbRl) section.
     @inline(never) func _verticalBody(_ i: Int) -> Bool {
         let s = i < _sectionOf.count ? _sectionOf[i] : _sectionSetups.count

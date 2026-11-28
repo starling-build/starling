@@ -371,7 +371,13 @@ extension RichLayout {
             _resize(document.paragraphs.count)
         }
         _imageParagraphs = nil
-        if _resolveSections(document) {
+        // (A pass with nothing invalidated, as every scroll frame asks for,
+        // reads the same sections: 80 ms a pass in a 14,000-paragraph file.)
+        let sectionsKey = _SectionsKey(setup: pageSetup, margins: document.marginSettingsXML,
+                                       columns: document.columnsXML, count: document.paragraphs.count)
+        let sectionsStale = _dirty != [] || _sectionsKey != sectionsKey
+        _sectionsKey = sectionsKey
+        if sectionsStale, _resolveSections(document) {
             // A section's page changed, or which paragraphs are in it:
             // everything wraps and paginates again.
             invalidateAll()
@@ -2918,6 +2924,30 @@ extension RichLayout {
     /// cells side by side with each column's paragraphs stacked inside it.
     func _placeBlocks(_ document: RichDocument, from start: Int = 0, settled: Int = Int.max) {
         let n = _heights.count
+        // The cells merged down from their row (rowSpan > 1), in order, and where
+        // each paragraph's run of one table's cells begins: a row asks which cells
+        // above it reach into it, and walking back over every paragraph of a
+        // 2,800-row table for each row took seconds a keystroke.
+        var merged: [(at: Int, row: Int, last: Int)] = []
+        var runStart = [Int](repeating: 0, count: n)
+        for m in 0 ..< n {
+            guard let e = _cells[m] else { runStart[m] = m; continue }
+            runStart[m] = m > 0 && _cells[m - 1]?.table == e.table ? runStart[m - 1] : m
+            if e.rowSpan > 1 { merged.append((m, e.row, e.row + e.rowSpan - 1)) }
+        }
+        /// `body(at, row, lastRow)` for each merged cell of `table`'s run of
+        /// cells ending just above `upTo`, nearest first, until it returns false.
+        func eachMerged(above upTo: Int, in table: String, _ body: (Int, Int, Int) -> Bool) {
+            guard upTo > 0, upTo <= n, _cells[upTo - 1]?.table == table else { return }
+            let floor = runStart[upTo - 1]
+            var lo = 0, hi = merged.count
+            while lo < hi { let mid = (lo + hi) / 2; if merged[mid].at < upTo { lo = mid + 1 } else { hi = mid } }
+            var j = lo - 1
+            while j >= 0, merged[j].at >= floor {
+                if !body(merged[j].at, merged[j].row, merged[j].last) { return }
+                j -= 1
+            }
+        }
         var i = min(start, n)
         // Continue below the block before the restart, which is as it was;
         // the restart index's own top may belong to a paragraph that moved.
@@ -2991,21 +3021,24 @@ extension RichLayout {
             // (A row of continuation cells alone, where a merged first-row cell's span ends, stands its stated height and the room of the foot line the file draws nowhere: lab sa1f9.)
             func spanFoot(_ row: Int, _ upTo: Int) -> Double {
                 guard theme.wordRules, RichTextTheme.wordWindowsPages else { return 0 }
-                var m = upTo - 1
-                while m >= 0, let e = _cells[m], e.table == table {
+                var foot = 0.0
+                eachMerged(above: upTo, in: table) { m, first, last in
+                    guard last == row, first < row else { return true }
                     if let ref = document.paragraphs[m].cell, ref.row + ref.rowSpan - 1 == row, ref.row < row, let style = ref.spanFootStyle, style != "nil", style != "none" {
-                        return _px(Self._ruleRoom(style, ref.spanFootWidth))
+                        foot = _px(Self._ruleRoom(style, ref.spanFootWidth))
+                        return false
                     }
                     // (A foot the file states in the span's last part: sa1 8b5747ec's rows 1-2
                     // merged, the last part's bottom sz4, stand 0.43 over their stated
                     // sum between the rules in Word's print.)
                     if let ref = document.paragraphs[m].cell, ref.row + ref.rowSpan - 1 == row, ref.row < row - 0, row - ref.row - 1 < ref.continuationBordersXML.count,
                        let side = Self._cellSide(ref.continuationBordersXML[row - ref.row - 1], "bottom") {
-                        return _px(Self._ruleRoom(side.style, side.width))
+                        foot = _px(Self._ruleRoom(side.style, side.width))
+                        return false
                     }
-                    m -= 1
+                    return true
                 }
-                return 0
+                return foot
             }
             var k0 = i
             while k0 < n, let d = _cells[k0], d.table == table {
@@ -3201,8 +3234,8 @@ extension RichLayout {
                 // its own cells' half-point line, and every row after it
                 // stood 1.75pt high.)
                 if theme.wordRules, d.row > 0 {
-                    var m = k0 - 1
-                    while m >= 0, let e = _cells[m], e.table == table {
+                    eachMerged(above: k0, in: table) { m, first, last in
+                        guard first < d.row, last >= d.row else { return true }
                         if let ref = document.paragraphs[m].cell, ref.row < d.row, ref.row + ref.rowSpan - 1 >= d.row {
                             // (Where the span ends, its undrawn foot takes room: lab sa1f9.)
                             if RichTextTheme.wordWindowsPages, ref.row + ref.rowSpan - 1 == d.row, let style = ref.spanFootStyle, style != "nil", style != "none" {
@@ -3227,7 +3260,7 @@ extension RichLayout {
                                 ruled = max(ruled, _px(Self._ruleRoom(ts?.edgeStyles["insideH"] ?? ts?.borderStyle, ts?.edgeWidths["insideH"] ?? ts?.borderWidth ?? 0.5)))
                             }
                         }
-                        m -= 1
+                        return true
                     }
                 }
                 // (A row stands as tall as its tallest cell's text and margins
