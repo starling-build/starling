@@ -153,4 +153,57 @@ final class HtmlTests: XCTestCase {
         c.paste(data: ClipboardData(text: nil, png: png))
         XCTAssertNotNil(c.document.paragraphs.first { $0.image != nil })
     }
+
+    /// W-ED-1: text copied in Google Docs keeps its look: the copy's <b style="font-weight:normal"> wrapper
+    /// is not bold, and the font, size, colour and alignment come across.
+    func testPasteFromGoogleDocsKeepsItsFormatting() throws {
+        let html = """
+        <meta charset="utf-8"><b style="font-weight:normal;" id="docs-internal-guid-1"><p dir="ltr" style="line-height:1.38;margin-top:0pt;text-align:center;"><span style="font-size:14pt;font-family:Georgia,serif;color:#1155cc;background-color:transparent;font-weight:400;font-style:normal;">Centred </span><span style="font-size:14pt;font-family:Georgia,serif;font-weight:700;">bold</span></p><p dir="ltr"><span style="font-family:Arial,sans-serif;font-weight:400;">plain</span></p></b>
+        """
+        let ps = try XCTUnwrap(HtmlFormat.parse(html))
+        XCTAssertEqual(ps.map(\.text), ["Centred bold", "plain"])
+        XCTAssertEqual(ps[0].style.alignment, .center)
+        let first = ps[0].style(at: 0)
+        XCTAssertFalse(first.bold, "font-weight:400 inside the normal-weight <b> wrapper")
+        XCTAssertEqual(first.fontFamily, "Georgia")
+        XCTAssertEqual(first.fontSize, 14)
+        XCTAssertEqual(first.color, Color(0xFF1155CC))
+        XCTAssertNil(first.highlight, "transparent is no highlight")
+        XCTAssertTrue(ps[0].style(at: 9).bold)
+        XCTAssertFalse(ps[1].style(at: 1).bold)
+        XCTAssertEqual(ps[1].style(at: 1).fontFamily, "Arial")
+    }
+
+    /// W-ED-1: Word's own clipboard HTML: list items are paragraphs with mso-list, their bullet or number drawn as
+    /// text marked mso-list:Ignore. They paste as list items, without that text.
+    func testPasteFromWordKeepsListsFontsAndAlignment() throws {
+        let html = """
+        <html xmlns:o="urn:schemas-microsoft-com:office:office"><head><style><!-- p.MsoNormal {margin:0in} --></style></head><body lang=EN-US>
+        <!--StartFragment--><p class=MsoListParagraphCxSpFirst style='text-indent:-.25in;mso-list:l0 level1 lfo1'><![if !supportLists]><span style='font-family:Symbol'><span style='mso-list:Ignore'>·<span style='font:7.0pt "Times New Roman"'>&nbsp;&nbsp;&nbsp; </span></span></span><![endif]>First</p>
+        <p class=MsoListParagraphCxSpLast style='margin-left:1.0in;text-indent:-.25in;mso-list:l0 level2 lfo1'><![if !supportLists]><span style='font-family:"Courier New"'><span style='mso-list:Ignore'>o<span style='font:7.0pt "Times New Roman"'>&nbsp; </span></span></span><![endif]>Second</p>
+        <p class=MsoListParagraph style='text-indent:-.25in;mso-list:l1 level1 lfo2'><![if !supportLists]><span style='mso-list:Ignore'>1.<span style='font:7.0pt "Times New Roman"'>&nbsp; </span></span><![endif]>Numbered</p>
+        <p class=MsoNormal align=right><span style='font-size:16.0pt;font-family:"Book Antiqua",serif;mso-bidi-font-family:Arial'>Right</span></p>
+        <!--EndFragment--></body></html>
+        """
+        let ps = try XCTUnwrap(HtmlFormat.parse(html))
+        XCTAssertEqual(ps.map(\.text), ["First", "Second", "Numbered", "Right"])
+        XCTAssertEqual(ps[0].style.list, .bullet)
+        XCTAssertEqual(ps[0].style.listLevel, 0)
+        XCTAssertEqual(ps[1].style.list, .bullet)
+        XCTAssertEqual(ps[1].style.listLevel, 1)
+        XCTAssertEqual(ps[2].style.list, .numbered)
+        XCTAssertNil(ps[3].style.list)
+        XCTAssertEqual(ps[3].style.alignment, .right)
+        XCTAssertEqual(ps[3].style(at: 0).fontFamily, "Book Antiqua")
+        XCTAssertEqual(ps[3].style(at: 0).fontSize, 16)
+    }
+
+    /// W-ED-1 with W-PA-5: a right-to-left paragraph pastes right to left, its shown side kept.
+    func testPastedRightToLeftParagraph() throws {
+        let ps = try XCTUnwrap(HtmlFormat.parse("<p dir=\"rtl\">שלום</p><p dir=\"rtl\" style=\"text-align:left\">עולם</p><p>abc</p>"))
+        XCTAssertTrue(ps[0].style.rightToLeft)
+        XCTAssertEqual(ps[0].style.alignment, .left, "its start: the right margin")
+        XCTAssertEqual(ps[1].style.alignment, .right, "shown at the left: its end")
+        XCTAssertFalse(ps[2].style.rightToLeft)
+    }
 }

@@ -2110,8 +2110,12 @@ final class OfficeShellState: State<StatefulWidget> {
             if key.logical == 0x5B { c.stepFontSize(-1, base: session.effectiveFontSize); return true }
             return false
         }
-        // ⌥⌘V (Ctrl+Alt+V in Word) is Paste Special (W-ED-1); ⇧⌘V is the Format Painter's paste (W-P0-5).
-        if letter == "v", PasteChord.of(shift: mods.contains(.shift), alt: mods.contains(.alt)) == .pasteSpecial { _openPasteSpecial(); return true }
+        // Ctrl+Alt+V (Word), and on the Mac ⌃⌘V (Word for Mac) or ⌥⌘V, is Paste Special (W-ED-1); ⇧⌘V is the
+        // Format Painter's paste (W-P0-5).
+        if letter == "v", PasteChord.of(shift: mods.contains(.shift), alt: mods.contains(.alt),
+                                        macControl: KeyModifiers.primary == .meta && mods.contains(.control)) == .pasteSpecial {
+            _openPasteSpecial(); return true
+        }
         // Alt+Ctrl+F inserts a footnote and Alt+Ctrl+D an endnote, as in Word.
         if mods.contains(.alt), !mods.contains(.shift), letter == "f" || letter == "d" {
             session.onInsertNote?(letter == "f" ? .footnote : .endnote)

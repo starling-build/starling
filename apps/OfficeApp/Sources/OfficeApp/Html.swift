@@ -32,6 +32,11 @@ enum HtmlFormat {
         var tableCount = 0
         var open = false          // a block has content pending
         var inHead = 0            // text inside <head> is not content
+        // Word's clipboard HTML draws a list item's number or bullet as text in a span marked mso-list:Ignore,
+        // and names the list in the paragraph's own style (mso-list:l0 level2 lfo1).
+        var ignoreStack: [Bool] = []
+        var marker = ""
+        var msoLevel: Int? = nil
 
         func emit(_ piece: String) {
             guard !piece.isEmpty else { return }
@@ -44,8 +49,33 @@ enum HtmlFormat {
             var p = RichParagraph(text: text, runs: runs.isEmpty ? nil : runs, style: style)
             p.normalize()
             if let t = table { p.cell = CellRef(table: t.id, row: t.row, column: t.col, span: cellSpan) }
+            if let level = msoLevel {
+                p.style.list = _markerIsNumber(marker) ? .numbered : .bullet
+                p.style.listLevel = level
+            }
             out.append(p)
             text = ""; runs = []; open = false
+            marker = ""; msoLevel = nil
+        }
+        /// A block's own attributes: alignment (style text-align or align=), direction (dir=rtl), Word's list.
+        func blockAttrs(_ attrs: [String: String]) {
+            let css = _declarations(attrs["style"] ?? "")
+            if (attrs["dir"]?.lowercased() ?? css["direction"]) == "rtl" { style.rightToLeft = true }
+            // Left and right are the sides shown; start and end are stored as Word's w:jc stores them.
+            let rtl = style.rightToLeft
+            switch css["text-align"] ?? attrs["align"]?.lowercased() {
+            case "center"?: style.alignment = .center
+            case "justify"?: style.alignment = .justify
+            case "left"?: style.alignment = RichDocumentController.alignment(shown: .left, rightToLeft: rtl)
+            case "right"?: style.alignment = RichDocumentController.alignment(shown: .right, rightToLeft: rtl)
+            case "start"?: style.alignment = .left
+            case "end"?: style.alignment = .right
+            default: break
+            }
+            if let list = css["mso-list"], list != "ignore", let r = list.rangeOfSubstring("level") {
+                let digits = list[r.upperBound...].prefix { $0.isNumber }
+                msoLevel = max(0, (Int(digits) ?? 1) - 1)
+            }
         }
         func startBlock(_ s: RichParagraphStyle) {
             // An item or cell just opened with nothing in it yet takes the
@@ -60,6 +90,7 @@ enum HtmlFormat {
             switch token {
             case .text(var t):
                 if inHead > 0 { continue }
+                if ignoreStack.contains(true) { marker += t; continue }
                 if pre == 0 {
                     t = t.replacingAll("\r\n", with: " ").replacingAll("\n", with: " ")
                     t = t.replacingAll("\t", with: " ")
@@ -80,12 +111,15 @@ enum HtmlFormat {
                 switch name {
                 case "p", "div", "section", "article", "header", "footer", "main":
                     startBlock(.body)
+                    blockAttrs(attrs)
                 case "h1", "h2", "h3", "h4", "h5", "h6":
                     startBlock(.body)
                     sheet.apply(RichNamedStyle.headingId(Int(String(name.last!))!), to: &style)
+                    blockAttrs(attrs)
                 case "blockquote":
                     startBlock(.body)
                     sheet.apply("Quote", to: &style)
+                    blockAttrs(attrs)
                 case "pre":
                     startBlock(.body)
                     sheet.apply("Code", to: &style)
@@ -94,23 +128,30 @@ enum HtmlFormat {
                 case "ol": flush(); listStack.append(.numbered)
                 case "li":
                     startBlock(.body)
+                    blockAttrs(attrs)
                     open = true
                 case "br": emit("\n")
-                case "b", "strong": charStack.append(char); char.bold = true
-                case "i", "em": charStack.append(char); char.italic = true
-                case "u": charStack.append(char); char.underline = true
-                case "s", "strike", "del": charStack.append(char); char.strikethrough = true
-                case "sup": charStack.append(char); char.script = .superscript
-                case "sub": charStack.append(char); char.script = .subscript
-                case "code", "tt", "kbd":
+                case "b", "strong", "i", "em", "u", "s", "strike", "del", "sup", "sub", "code", "tt", "kbd", "a", "span", "font":
                     charStack.append(char)
-                    if pre == 0 { char.fontFamily = OfficeFonts.mono }
-                case "a":
-                    charStack.append(char)
-                    if let href = attrs["href"], !href.isEmpty { char.link = href }
-                case "span", "font":
-                    charStack.append(char)
-                    if let st = attrs["style"] { _applyInlineStyle(st, to: &char) }
+                    switch name {
+                    case "b", "strong": char.bold = true
+                    case "i", "em": char.italic = true
+                    case "u": char.underline = true
+                    case "s", "strike", "del": char.strikethrough = true
+                    case "sup": char.script = .superscript
+                    case "sub": char.script = .subscript
+                    case "code", "tt", "kbd": if pre == 0 { char.fontFamily = OfficeFonts.mono }
+                    case "a": if let href = attrs["href"], !href.isEmpty { char.link = href }
+                    case "font":
+                        if let face = attrs["face"].flatMap(_family) { char.fontFamily = face }
+                        if let c = attrs["color"].flatMap({ _color($0.lowercased()) }) { char.color = c }
+                    default: break
+                    }
+                    // The tag's own style wins over what the tag means: Google Docs wraps a whole copy in
+                    // <b style="font-weight:normal">, which is not bold.
+                    let css = _declarations(attrs["style"] ?? "")
+                    _applyInlineStyle(css, to: &char)
+                    ignoreStack.append(css["mso-list"] == "ignore")
                 case "table":
                     flush()
                     tableCount += 1
@@ -160,6 +201,7 @@ enum HtmlFormat {
                 case "table": flush(); table = nil
                 case "b", "strong", "i", "em", "u", "s", "strike", "del", "sup", "sub", "code", "tt", "kbd", "a", "span", "font":
                     if let prev = charStack.popLast() { char = prev }
+                    _ = ignoreStack.popLast()
                 default: break
                 }
             }
@@ -168,24 +210,65 @@ enum HtmlFormat {
         return out.isEmpty ? nil : out
     }
 
-    private static func _applyInlineStyle(_ css: String, to char: inout CharStyle) {
+    /// A style attribute's declarations, names and values lower-cased (a font name keeps its case), the last
+    /// of a name winning. Word's quoted font names use &quot;, already unescaped here.
+    private static func _declarations(_ css: String) -> [String: String] {
+        var out: [String: String] = [:]
         for decl in css.split(separator: ";") {
-            let parts = decl.split(separator: ":", maxSplits: 1).map { $0.trimmingWhitespace(newlines: false).lowercased() }
-            guard parts.count == 2 else { continue }
-            switch parts[0] {
-            case "font-weight": if parts[1] == "bold" || (Int(parts[1]) ?? 0) >= 600 { char.bold = true }
-            case "font-style": if parts[1] == "italic" { char.italic = true }
+            let parts = decl.split(separator: ":", maxSplits: 1).map { $0.trimmingWhitespace() }
+            guard parts.count == 2, !parts[0].isEmpty else { continue }
+            let name = parts[0].lowercased()
+            let value = parts[1].replacingAll("!important", with: "").trimmingWhitespace()
+            out[name] = name == "font-family" ? value : value.lowercased()
+        }
+        return out
+    }
+
+    /// The first font a CSS font-family list names, unquoted; a generic family (sans-serif...) names none.
+    private static func _family(_ list: String) -> String? {
+        for item in list.split(separator: ",") {
+            var f = item.trimmingWhitespace()
+            if f.count >= 2, let q = f.first, q == "\"" || q == "'", f.last == q { f = String(f.dropFirst().dropLast()) }
+            if f.isEmpty { continue }
+            switch f.lowercased() {
+            case "serif", "sans-serif", "monospace", "cursive", "fantasy", "system-ui", "inherit", "initial", "unset",
+                 "-apple-system", "blinkmacsystemfont", "-webkit-standard": continue
+            default: return f
+            }
+        }
+        return nil
+    }
+
+    private static func _applyInlineStyle(_ css: [String: String], to char: inout CharStyle) {
+        for (name, value) in css {
+            switch name {
+            case "font-weight":
+                if value == "bold" || value == "bolder" || (Int(value) ?? 0) >= 600 { char.bold = true }
+                else if value == "normal" || value == "lighter" || (Int(value) ?? 1000) < 600 { char.bold = false }
+            case "font-style":
+                if value == "italic" || value == "oblique" { char.italic = true } else if value == "normal" { char.italic = false }
             case "text-decoration", "text-decoration-line":
-                if parts[1].containsSubstring("underline") { char.underline = true }
-                if parts[1].containsSubstring("line-through") { char.strikethrough = true }
-            case "color": if let c = _color(parts[1]) { char.color = c }
-            case "background-color", "background": if let c = _color(parts[1]) { char.highlight = c }
+                if value.containsSubstring("underline") { char.underline = true }
+                if value.containsSubstring("line-through") { char.strikethrough = true }
+                if value == "none" { char.underline = false; char.strikethrough = false }
+            case "color": if let c = _color(value) { char.color = c }
+            case "background-color", "background", "mso-highlight": if let c = _color(value) { char.highlight = c }
             case "font-size":
-                if parts[1].hasSuffix("pt"), let v = Double(parts[1].dropLast(2)) { char.fontSize = v }
-                else if parts[1].hasSuffix("px"), let v = Double(parts[1].dropLast(2)) { char.fontSize = v * 0.75 }
+                if value.hasSuffix("pt"), let v = Double(value.dropLast(2)), v > 0 { char.fontSize = v }
+                else if value.hasSuffix("px"), let v = Double(value.dropLast(2)), v > 0 { char.fontSize = v * 0.75 }
+            case "font-family": if let f = _family(value) { char.fontFamily = f }
+            case "vertical-align":
+                if value == "super" { char.script = .superscript } else if value == "sub" { char.script = .subscript }
             default: break
             }
         }
+    }
+
+    /// Whether a Word list marker ("1.", "a)", "iv.") numbers its item; a bullet ("·", "o", "§") does not.
+    private static func _markerIsNumber(_ marker: String) -> Bool {
+        let m = marker.filter { !$0.isWhitespace && $0 != "\u{00A0}" }
+        guard let last = m.last, last == "." || last == ")", m.count >= 2 else { return false }
+        return m.dropLast().allSatisfy { $0.isNumber || $0.isLetter || $0 == "." || $0 == "(" }
     }
 
     private static func _color(_ s: String) -> Color? {

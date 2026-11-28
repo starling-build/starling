@@ -8,8 +8,9 @@
 public enum PasteChord: Equatable {
     case paste, pasteFormat, pasteSpecial
 
-    public static func of(shift: Bool, alt: Bool) -> PasteChord {
-        if alt { return .pasteSpecial }
+    /// `macControl`: the Control key held with Cmd on the Mac (Word for Mac's Paste Special is Ctrl+Cmd+V).
+    public static func of(shift: Bool, alt: Bool, macControl: Bool = false) -> PasteChord {
+        if alt || (macControl && !shift) { return .pasteSpecial }
         return shift ? .pasteFormat : .paste
     }
 }

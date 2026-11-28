@@ -1045,6 +1045,7 @@ final class PasteChordTests: XCTestCase {
         XCTAssertEqual(PasteChord.of(shift: false, alt: false), .paste)
         XCTAssertEqual(PasteChord.of(shift: true, alt: false), .pasteFormat)   // Ctrl+Shift+V paints
         XCTAssertEqual(PasteChord.of(shift: false, alt: true), .pasteSpecial) // Ctrl+Alt+V
+        XCTAssertEqual(PasteChord.of(shift: false, alt: false, macControl: true), .pasteSpecial) // Ctrl+Cmd+V, Word for Mac
     }
 }
 
