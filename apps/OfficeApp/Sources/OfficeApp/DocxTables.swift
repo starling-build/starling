@@ -3140,7 +3140,10 @@ extension DocxFormat {
         }
         for entry in sheet.styles where entry.id != RichNamedStyle.normalId {
             let name = entry.paragraph.heading.map { "heading \($0)" } ?? entry.name
-            out += "<w:style w:type=\"paragraph\" w:styleId=\"\(_esc(entry.id))\"><w:name w:val=\"\(_esc(name))\"/><w:basedOn w:val=\"Normal\"/>"
+            out += "<w:style w:type=\"paragraph\" w:styleId=\"\(_esc(entry.id))\"><w:name w:val=\"\(_esc(name))\"/>"
+            // Its Based on (a base the sheet no longer has is Normal).
+            let base = entry.basedOn.flatMap { sheet[$0] == nil || $0 == entry.id ? nil : $0 } ?? RichNamedStyle.normalId
+            out += "<w:basedOn w:val=\"\(_esc(base))\"/>"
             if let next = entry.next { out += "<w:next w:val=\"\(_esc(next))\"/>" }
             out += "<w:qFormat/>" + look(entry) + "</w:style>"
         }

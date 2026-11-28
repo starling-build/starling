@@ -1139,24 +1139,29 @@ public struct RichNamedStyle: Hashable, Codable, Sendable {
     }
     /// The style Enter at the end of the paragraph moves to; nil keeps it.
     public var next: String?
+    /// Modify Style's "Based on" (`w:basedOn`): the style this one inherits what it does not state itself
+    /// from. nil is Normal (Normal itself is based on nothing). The look above is already resolved down
+    /// the chain; the base decides which values follow when the base changes.
+    public var basedOn: String? = nil
 
     public init(id: String, name: String, paragraph: RichParagraphStyle = .body,
-                char: CharStyle = CharStyle(), next: String? = nil) {
+                char: CharStyle = CharStyle(), next: String? = nil, basedOn: String? = nil) {
         self.id = id
         self.name = name
         self._paragraph = _StyleBox(paragraph)
         self._char = _StyleBox(char)
         self.next = next
+        self.basedOn = basedOn
     }
 
     public static func == (a: RichNamedStyle, b: RichNamedStyle) -> Bool {
-        a.id == b.id && a.name == b.name && a.next == b.next
+        a.id == b.id && a.name == b.name && a.next == b.next && a.basedOn == b.basedOn
             && (a._paragraph === b._paragraph || a._paragraph.value == b._paragraph.value)
             && (a._char === b._char || a._char.value == b._char.value)
     }
 
     public func hash(into h: inout Hasher) {
-        h.combine(id); h.combine(name); h.combine(_paragraph.value); h.combine(_char.value); h.combine(next)
+        h.combine(id); h.combine(name); h.combine(_paragraph.value); h.combine(_char.value); h.combine(next); h.combine(basedOn)
     }
 
     public static let normalId = "Normal"

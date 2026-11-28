@@ -66,6 +66,19 @@ final class StyleBar: StatelessWidget {
         for s in others.sorted(by: { $0.name < $1.name }) {
             nextItems.append(ComboBoxItem<String>(value: s.id, child: Text(s.name, style: itemStyle)))
         }
+        // Based on: any paragraph style but this one and those based on it; Normal has no base.
+        var basedOn: [Widget] = []
+        if entry.id != RichNamedStyle.normalId {
+            let bases = c.basedOnChoices(for: entry.id).map { s in ComboBoxItem<String>(value: s.id, child: Text(s.name, style: itemStyle)) }
+            basedOn = [
+                Chrome.gap(8),
+                Text("Based on", style: fluent.typography.caption),
+                Chrome.gap(4),
+                Tooltip(message: "Style based on", child: SizedBox(width: 150, height: nil, child: ComboBox<String>(
+                    value: entry.basedOn ?? RichNamedStyle.normalId, items: bases,
+                    onChanged: { [styleId] (b: String?) in guard let b else { return }; c.setStyleBase(styleId, to: b) }))),
+            ]
+        }
         let underline: Widget = MSKeyed("ms-underline", Chrome.toggle(FluentSystemIcons.textUnderline, "Underline", entry.char.underline, fluent) {
             change { (e: inout RichNamedStyle) in
                 e.char.underline.toggle()
@@ -89,6 +102,7 @@ final class StyleBar: StatelessWidget {
             Chrome.colorMenu(FluentSystemIcons.textColor, "Color", fluent, colors: OfficeColors.text, none: "Automatic") { color in
                 change { $0.char.color = color }
             },
+        ] + basedOn + [
             Expanded(child: SizedBox(width: 0, height: 0, child: nil)),
             Button(onPressed: { [session] in
                 // Word's defaults for this style, or the app's sheet if it has no entry.

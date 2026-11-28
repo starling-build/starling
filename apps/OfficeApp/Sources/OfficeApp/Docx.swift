@@ -789,6 +789,16 @@ enum DocxFormat {
                     sheet[id] = RichNamedStyle(id: id, name: rawName, paragraph: chain.paragraph, char: chain.char)
                 }
             }
+            // Each style's base (Modify Style's Based on), in our ids, when the base is a style of the sheet;
+            // a base we do not carry stays nil (Normal) here and the saved file keeps its own w:basedOn.
+            for style in styles.all("w:style") where style["w:type"] == "paragraph" {
+                guard let id = style["w:styleId"], let ours = styleByDocx[id], styleSourceIds[ours] == id,
+                      ours != RichNamedStyle.normalId, var entry = sheet[ours],
+                      let b = style.first("w:basedOn")?["w:val"], let base = styleByDocx[b], base != ours,
+                      sheet[base] != nil else { continue }
+                entry.basedOn = base == RichNamedStyle.normalId ? nil : base
+                sheet[ours] = entry
+            }
             // Kept markup (a nested table, a header part) still names the
             // file's ids: drawing.docx's heading 1 is "1", and inside its
             // kept table it fell back to plain text.
