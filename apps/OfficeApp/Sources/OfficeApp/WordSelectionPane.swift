@@ -3,7 +3,8 @@
 
 // Word's Selection Pane (W-ED-4): every floating object of the document, front first, as Word lists them (the objects in
 // front of the text, then those behind it). A row selects its object (Shift or Ctrl adds it to the
-// selection); a double-click on a name renames it (its `wp:docPr name`); the chevrons and a drag move it in its stack.
+// selection); a double-click on a name renames it (its `wp:docPr name`); the chevrons and a drag move it in its stack;
+// the eye hides it (`wp:docPr hidden`), and Show All and Hide All act on every one.
 // It looks like the Slides pane (Slides/SelectionPane.swift).
 
 import Flutter
@@ -116,7 +117,12 @@ final class WordSelectionPaneState: State<StatefulWidget> {
             let place = layer.firstIndex { $0.index == o.index && $0.id == o.id } ?? 0
             let label = o.name.isEmpty ? "Object \(r + 1)" : o.name
             let mark = _drag?.over == r
+            let shown = o.hidden ? fluent.resources.textFillColorDisabled : ink
             let row = ColoredBox(color: isSelected(o) ? accent.withOpacity(0.14) : Color(0x00000000), child: Row(children: [
+                // The eye: a hidden object is neither shown nor printed (`wp:docPr hidden`), and its name greys.
+                Padding(key: ValueKey("wselpane.eye.\(r)"), padding: EdgeInsets(left: 0, top: 0, right: 0, bottom: 0), child:
+                    FlatButton(child: Text(o.hidden ? "○" : "●", style: fluent.typography.body?.copyWith(color: shown)),
+                               tip: o.hidden ? "Show" : "Hide") { [c] in _ = c.setObjectHidden(at: o.index, inline: o.id, !o.hidden) }),
                 Expanded(child: _renaming == o
                     ? Padding(key: ValueKey("wselpane.rename.\(r)"), padding: EdgeInsets(left: 0, top: 2, right: 0, bottom: 2),
                               child: SizedBox(width: nil, height: 28, child: FluentTextBox(
@@ -145,7 +151,7 @@ final class WordSelectionPaneState: State<StatefulWidget> {
                         onPointerUp: { [weak self] _ in self?._release() },
                         behavior: .opaque,
                         child: Padding(padding: EdgeInsets(left: 4, top: 8, right: 4, bottom: 8),
-                                       child: Text(label, style: fluent.typography.body?.copyWith(color: ink),
+                                       child: Text(label, style: fluent.typography.body?.copyWith(color: shown),
                                                    overflow: .ellipsis, maxLines: 1))))),
                 Padding(key: ValueKey("wselpane.front.\(r)"), padding: EdgeInsets(left: 0, top: 0, right: 0, bottom: 0), child:
                     Chrome.icon(FluentSystemIcons.chevronUp, "Bring forward", fluent, enabled: place < layer.count - 1) { [c] in
@@ -169,12 +175,23 @@ final class WordSelectionPaneState: State<StatefulWidget> {
             Padding(key: ValueKey("wselpane.close"), padding: EdgeInsets(left: 0, top: 0, right: 0, bottom: 0),
                     child: IconButton(icon: Icon(FluentSystemIcons.close, size: 14, color: ink), onPressed: _w.onClose)),
         ])
+        // Show All and Hide All over the list, as Word's pane has them.
+        let bulk = Row(children: [
+            Padding(key: ValueKey("wselpane.showAll"), padding: EdgeInsets(left: 0, top: 0, right: 4, bottom: 0),
+                    child: Button(onPressed: list.allSatisfy({ !$0.hidden }) ? nil : { [c] in _ = c.setAllObjectsHidden(false) },
+                                  child: Text("Show All"))),
+            Padding(key: ValueKey("wselpane.hideAll"), padding: EdgeInsets(left: 0, top: 0, right: 0, bottom: 0),
+                    child: Button(onPressed: list.allSatisfy(\.hidden) ? nil : { [c] in _ = c.setAllObjectsHidden(true) },
+                                  child: Text("Hide All"))),
+        ])
         return SizedBox(width: 300, height: nil, child: DecoratedBox(
             decoration: BoxDecoration(color: OfficeAppearance.surface(fluent),
                                       border: Border(left: BorderSide(color: fluent.resources.controlStrokeColorDefault, width: 1))),
             child: Padding(padding: EdgeInsets(left: 12, top: 12, right: 12, bottom: 12), child: Column(
                 crossAxisAlignment: .stretch, children: [
                     header,
+                    SizedBox(width: nil, height: 8, child: nil),
+                    bulk,
                     SizedBox(width: nil, height: 8, child: nil),
                     Expanded(child: SingleChildScrollView(child: Column(crossAxisAlignment: .stretch, children: rows))),
                 ]))))
