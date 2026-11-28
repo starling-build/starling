@@ -158,8 +158,7 @@ final class FindReplaceDialogState: State<StatefulWidget> {
         } else {
             out += [("Paragraph Mark", "^p"), ("Tab Character", "^t"), ("Caret Character", "^^"), ("Find What Text", "^&")]
         }
-        out += [("Em Dash", "^+"), ("En Dash", "^="), ("Manual Line Break", "^l")]
-        if target == 1 { out.append(("Manual Page Break", "^m")) }
+        out += [("Em Dash", "^+"), ("En Dash", "^="), ("Manual Line Break", "^l"), ("Manual Page Break", "^m")]
         out += [("Nonbreaking Hyphen", "^~"), ("Nonbreaking Space", "^s"), ("Optional Hyphen", "^-")]
         if target == 0, mode == 0 { out.append(("White Space", "^w")) }
         return out

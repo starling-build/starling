@@ -4544,6 +4544,9 @@ public final class RichDocumentController: ChangeNotifier {
     /// mark searches the paragraphs joined by marks (the last paragraph's mark is not searched:
     /// Word never removes it); any other searches each paragraph's text. With `anyText` the
     /// matches are the stretches of each paragraph that have `format`.
+    /// A page break before the paragraph that is a break character (Ctrl+Enter, `w:br w:type="page"`), not a column break.
+    static func _manualBreak(_ st: RichParagraphStyle) -> Bool { st.pageBreakBefore && !st.columnBreak }
+
     func _hits(_ pattern: TextPattern, _ format: FindFormat) -> [FindHit] {
         let paras = document.paragraphs
         let family = document.defaultFontFamily, size = document.defaultFontSize
@@ -4583,11 +4586,17 @@ public final class RichDocumentController: ChangeNotifier {
             for (k, p) in paras.enumerated() {
                 starts.append(text.utf16.count)
                 text += p.text
-                if k < paras.count - 1 { text.append(TextPattern.paragraphMark) }
+                guard k < paras.count - 1 else { continue }
+                // A manual page break is a character before the mark in Word ("^m^p"): replacing the ^p after
+                // it keeps the break, and the text replacing the mark goes at the start of the next page.
+                if Self._manualBreak(paras[k + 1].style) { text.append("\u{000C}") }
+                text.append(TextPattern.paragraphMark)
             }
             func pos(_ off: Int) -> RichPosition {
                 var lo = 0, hi = starts.count - 1
                 while lo < hi { let m = (lo + hi + 1) / 2; if starts[m] <= off { lo = m } else { hi = m - 1 } }
+                // Past the page-break character: the start of the next paragraph, so the break stays.
+                if off - starts[lo] > paras[lo].length, lo + 1 < paras.count { return RichPosition(paragraph: lo + 1, offset: 0) }
                 return RichPosition(paragraph: lo, offset: off - starts[lo])
             }
             for m in pattern.matches(in: text) {
@@ -4644,7 +4653,17 @@ public final class RichDocumentController: ChangeNotifier {
         }
         let replacement = pattern.matchesAnyText ? template : pattern.replacement(template, for: hit.match, in: hit.text)
         let style = document.paragraphs[a.paragraph].style(at: a.offset + 1)
-        selection = hit.range
+        var range = hit.range
+        // A match ending on a manual page break (before its mark): the break goes, the mark stays (Word).
+        if hit.text[hit.match.range].last == "\u{000C}", range.end.paragraph > range.start.paragraph, range.end.offset == 0 {
+            let k = range.end.paragraph
+            let old = document.paragraphs[k].style
+            var new = old; new.pageBreakBefore = false; new.pageBreakInline = false; new.breakEndsPrevious = false
+            perform(.setParagraphStyle(k, old: old, new: new))
+            range = RichSelection(anchor: range.start, focus: RichPosition(paragraph: k - 1, offset: document.paragraphs[k - 1].length))
+            if range.start.paragraph == k - 1, range.start.offset > range.end.offset { range = RichSelection(anchor: range.end, focus: range.end) }
+        }
+        selection = range
         _deleteSelectionOps()   // tracked: the old text stays, deleted, and the caret goes after it
         let from = selection.focus
         var piece = ""

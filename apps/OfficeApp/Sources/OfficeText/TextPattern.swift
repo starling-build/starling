@@ -422,7 +422,7 @@ public final class TextPattern {
                 }
             }
             let map: [Character: Character] = ["p": paragraphMark, "t": "\t", "l": "\n", "^": "^", "s": "\u{00A0}",
-                                               "~": "\u{2011}", "-": "\u{00AD}", "+": "\u{2014}", "=": "\u{2013}"]
+                                               "~": "\u{2011}", "-": "\u{00AD}", "+": "\u{2014}", "=": "\u{2013}", "m": "\u{000C}"]
             guard let ch = map[c] else { return nil }
             j += 1
             return ch
@@ -453,7 +453,8 @@ public final class TextPattern {
             var j = i
             guard let ch = Parser.specialChar(s, &j) else { throw notHere() }
             i = j
-            if ch == TextPattern.paragraphMark { usesMark = true }
+            // A manual page break sits between paragraphs, so finding one searches across them.
+            if ch == TextPattern.paragraphMark || ch == "\u{000C}" { usesMark = true }
             return .char(ch)
         }
 

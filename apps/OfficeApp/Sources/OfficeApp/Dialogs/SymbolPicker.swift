@@ -33,18 +33,25 @@ enum SymbolData {
         subsets.firstIndex { $0.range.contains(v) }
     }
 
-    /// Word's Special Characters tab, in Word's order, with Word for Windows' shortcut keys.
-    static let specials: [(name: String, code: UInt32, shortcut: String)] = [
-        ("Em Dash", 0x2014, "Alt+Ctrl+Num -"), ("En Dash", 0x2013, "Ctrl+Num -"),
-        ("Nonbreaking Hyphen", 0x2011, "Ctrl+Shift+_"), ("Optional Hyphen", 0x00AD, "Ctrl+-"),
-        ("Em Space", 0x2003, ""), ("En Space", 0x2002, ""), ("1/4 Em Space", 0x2005, ""),
-        ("Nonbreaking Space", 0x00A0, "Ctrl+Shift+Space"),
-        ("Copyright", 0x00A9, "Alt+Ctrl+C"), ("Registered", 0x00AE, "Alt+Ctrl+R"), ("Trademark", 0x2122, "Alt+Ctrl+T"),
-        ("Section", 0x00A7, ""), ("Paragraph", 0x00B6, ""), ("Ellipsis", 0x2026, "Alt+Ctrl+."),
-        ("Single Opening Quote", 0x2018, "Ctrl+`,`"), ("Single Closing Quote", 0x2019, "Ctrl+','"),
-        ("Double Opening Quote", 0x201C, "Ctrl+`,\""), ("Double Closing Quote", 0x201D, "Ctrl+',\""),
-        ("No-Width Optional Break", 0x200C, ""), ("No-Width Non Break", 0x200D, ""),
+    /// Word's Special Characters tab, in Word's order, with Word for Windows' shortcut keys and Word
+    /// for Mac's (the Mac keys are the system's Option characters and Word's Command ones).
+    static let specials: [(name: String, code: UInt32, shortcut: String, mac: String)] = [
+        ("Em Dash", 0x2014, "Alt+Ctrl+Num -", "\u{2325}\u{21E7}-"), ("En Dash", 0x2013, "Ctrl+Num -", "\u{2325}-"),
+        ("Nonbreaking Hyphen", 0x2011, "Ctrl+Shift+_", "\u{2318}\u{21E7}-"), ("Optional Hyphen", 0x00AD, "Ctrl+-", "\u{2318}-"),
+        ("Em Space", 0x2003, "", ""), ("En Space", 0x2002, "", ""), ("1/4 Em Space", 0x2005, "", ""),
+        ("Nonbreaking Space", 0x00A0, "Ctrl+Shift+Space", "\u{2325}Space"),
+        ("Copyright", 0x00A9, "Alt+Ctrl+C", "\u{2325}G"), ("Registered", 0x00AE, "Alt+Ctrl+R", "\u{2325}R"),
+        ("Trademark", 0x2122, "Alt+Ctrl+T", "\u{2325}2"),
+        ("Section", 0x00A7, "", "\u{2325}6"), ("Paragraph", 0x00B6, "", "\u{2325}7"), ("Ellipsis", 0x2026, "Alt+Ctrl+.", "\u{2325};"),
+        ("Single Opening Quote", 0x2018, "Ctrl+`,`", "\u{2325}]"), ("Single Closing Quote", 0x2019, "Ctrl+','", "\u{2325}\u{21E7}]"),
+        ("Double Opening Quote", 0x201C, "Ctrl+`,\"", "\u{2325}["), ("Double Closing Quote", 0x201D, "Ctrl+',\"", "\u{2325}\u{21E7}["),
+        ("No-Width Optional Break", 0x200C, "", ""), ("No-Width Non Break", 0x200D, "", ""),
     ]
+
+    /// Row `i`'s shortcut as this platform's Word shows it.
+    static func shortcut(_ i: Int, mac: Bool = PrimaryG.platformIsMac) -> String {
+        mac ? specials[i].mac : specials[i].shortcut
+    }
 
     /// What Word's Insert > Symbol gallery holds before anything has been used.
     static let galleryDefaults: [UInt32] = [0x20AC, 0xA3, 0xA5, 0xA9, 0xAE, 0x2122, 0xB1, 0x2260, 0x2264, 0x2265,
@@ -80,6 +87,21 @@ enum SymbolData {
     static func code(_ v: UInt32) -> String {
         let h = String(v, radix: 16, uppercase: true)
         return "U+" + String(repeating: "0", count: max(0, 4 - h.count)) + h
+    }
+
+    /// Faces to draw a symbol from when the UI face has none (a box otherwise): each platform's
+    /// symbol faces first (those not installed are passed over), then the document's own fallback.
+    static var glyphFaces: [String] {
+        ["Apple Symbols", "Segoe UI Symbol", "Noto Sans Symbols2", "Noto Sans Symbols", "Noto Sans Math", "STIX Two Math"]
+            + RichTextTheme.glyphFallback
+    }
+
+    /// `v` as drawn in the picker: a character that also has a colour emoji form (☺) asks for its
+    /// text form (U+FE0E), as Word's grid shows it. What is inserted is `v` alone.
+    static func shown(_ v: UInt32) -> String {
+        guard let u = Unicode.Scalar(v) else { return " " }
+        let ch = String(Character(u))
+        return u.properties.isEmoji && !u.properties.isEmojiPresentation && v > 0x7F ? ch + "\u{FE0E}" : ch
     }
 
     static func name(_ v: UInt32) -> String {
@@ -121,7 +143,7 @@ final class SymbolPicker: StatefulWidget {
 final class SymbolPickerState: State<StatefulWidget> {
     static let recentKey = "recent-symbols"
     private var _w: SymbolPicker { widget as! SymbolPicker }
-    private let _code = TextEditingController()
+    let _code = TextEditingController()
     /// 0 Symbols, 1 Special Characters (Word's two tabs).
     private(set) var tab = 0
     private(set) var subset = 1
@@ -154,6 +176,17 @@ final class SymbolPickerState: State<StatefulWidget> {
             selected = v
             if let k = SymbolData.subset(containing: v) { subset = k }
             _code.text = _codeText(v)
+            status = SymbolData.code(v) + "  " + SymbolData.name(v)
+        }
+    }
+
+    /// A code typed in the box picks its character as a click does (Word): the subset follows and the
+    /// name shows; the box keeps what was typed.
+    func codeTyped(_ text: String) {
+        guard let v = SymbolData.parseCode(text, decimal: decimal), Unicode.Scalar(v) != nil else { return }
+        setState {
+            selected = v
+            if let k = SymbolData.subset(containing: v) { subset = k }
             status = SymbolData.code(v) + "  " + SymbolData.name(v)
         }
     }
@@ -200,8 +233,8 @@ final class SymbolPickerState: State<StatefulWidget> {
             let on = selected == v
             return PKeyed(key, SizedBox(width: 30, height: 30, child: Button(
                 onPressed: { [weak self] in self?.choose(v) },
-                child: Text(String(Character(Unicode.Scalar(v) ?? " ")),
-                            style: body?.copyWith(fontWeight: on ? .bold : nil, fontFamily: face)))))
+                child: Text(SymbolData.shown(v),
+                            style: body?.copyWith(fontWeight: on ? .bold : nil, fontFamily: face, fontFamilyFallback: SymbolData.glyphFaces)))))
         }
         func rows(_ list: [UInt32], prefix: String) -> [Widget] {
             stride(from: 0, to: list.count, by: 14).map { i in
@@ -240,7 +273,7 @@ final class SymbolPickerState: State<StatefulWidget> {
             Row(crossAxisAlignment: .center, children: [
                 SizedBox(width: 100, height: nil, child: Text("Character code", style: body)),
                 SizedBox(width: 110, height: Chrome.fieldHeight, child: PKeyed("sym-code", FluentTextBox(
-                    controller: _code, onSubmitted: { [weak self] _ in self?.insertSelected() }))),
+                    controller: _code, onChanged: { [weak self] t in self?.codeTyped(t) }, onSubmitted: { [weak self] _ in self?.insertSelected() }))),
                 SizedBox(width: 20, height: nil, child: nil),
                 SizedBox(width: 45, height: nil, child: Text("from", style: body)),
                 SizedBox(width: 160, height: nil, child: PKeyed("sym-from", ComboBox<Bool>(
@@ -265,9 +298,9 @@ final class SymbolPickerState: State<StatefulWidget> {
                     return PKeyed("spc-\(i)", KeyboardRow(label: sp.name, activate: pick, child: GestureDetector(onTap: pick, behavior: .opaque, child: ColoredBox(
                         color: on ? fluent.resources.subtleFillColorSecondary : Color(0x00000000),
                         child: Padding(padding: EdgeInsets(left: 6, top: 3, right: 6, bottom: 3), child: Row(children: [
-                            SizedBox(width: 34, height: nil, child: Text(String(Character(Unicode.Scalar(sp.code) ?? " ")), style: body)),
+                            SizedBox(width: 34, height: nil, child: Text(SymbolData.shown(sp.code), style: body?.copyWith(fontFamilyFallback: SymbolData.glyphFaces))),
                             Expanded(child: Text(sp.name, style: on ? fluent.typography.bodyStrong : body)),
-                            SizedBox(width: 170, height: nil, child: Text(sp.shortcut, style: body)),
+                            SizedBox(width: 170, height: nil, child: Text(SymbolData.shortcut(i), style: body)),
                         ]))))))
                 }))),
         ]
