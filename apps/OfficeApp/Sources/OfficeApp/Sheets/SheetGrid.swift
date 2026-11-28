@@ -3402,10 +3402,13 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
                 if d.color == nil, own.color == nil { d.color = tl.color }
                 cf = d
             }
+            // The fill the text sits on: a rule's, else the cell's own (read in _paintCell), else its table's stripe or header,
+            // so automatic text over a pale table fill is dark in the dark theme too.
+            let under = Self.fillUnderText(rule: looks[a]?.dxf.fill ?? looks[a]?.fill, own: book.style(cell.style).fill, table: tableLooks[a]?.fill)
             if let m = merges.first(where: { $0.topLeft == a }) {
-                _paintCell(canvas, a, cell, in: rect(m), spill: false, ws: ws, book: book, ink: colors.ink, cf: cf, under: mono ? nil : (looks[a]?.dxf.fill ?? looks[a]?.fill))
+                _paintCell(canvas, a, cell, in: rect(m), spill: false, ws: ws, book: book, ink: colors.ink, cf: cf, under: mono ? nil : under)
             } else {
-                _paintCell(canvas, a, cell, in: rect(a), spill: true, ws: ws, book: book, ink: colors.ink, cf: cf, under: mono ? nil : (looks[a]?.dxf.fill ?? looks[a]?.fill))
+                _paintCell(canvas, a, cell, in: rect(a), spill: true, ws: ws, book: book, ink: colors.ink, cf: cf, under: mono ? nil : under)
             }
         } }
         // Notes: a red triangle in the cell's top-right corner.
@@ -3571,6 +3574,10 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
     }
     /// The automatic text colour over a cell's fill: black over a light fill
     /// when the theme's ink is light too, else the theme's ink.
+    /// The fill automatic text is read against, beyond the cell's own (which `_paintCell` reads itself): a conditional rule's,
+    /// else the table's, unless the cell sets its own fill.
+    static func fillUnderText(rule: UInt32?, own: UInt32?, table: UInt32?) -> UInt32? { rule ?? (own == nil ? table : nil) }
+
     static func autoInk(over fill: UInt32?, ink: Color) -> Color {
         func light(_ v: UInt32) -> Bool {
             let r = Double((v >> 16) & 0xFF), g = Double((v >> 8) & 0xFF), b = Double(v & 0xFF)

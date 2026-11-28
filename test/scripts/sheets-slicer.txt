@@ -1,0 +1,116 @@
+# Sheets slicers (X-PV-1): a Region slicer on a table, filtering, Multi-Select, Slicer tab, undo.
+# Run on a blank one-sheet workbook (OFFICE_FILE = a minimal xlsx with an empty Sheet1), window 1440x932.
+# Points are 1440x932 click space, taken from marks (a-6-marks) and the pictures; Slicer tab buttons:
+#   Slicer Settings 50,149; Clear Filter 144,112; Multi-Select 157,133; Columns more 732,112; Fewer columns 723,132;
+#   Width wider 900,112; Height taller 905,152. Slicer buttons (canvas, no marks): East 321,309; North 325,338; West 324,367.
+# Every step is followed by a picture. Cmd+Z after the steps walks back one step per press (Multi-Select is a setting, not a step).
+wait 1500
+# Data: Region | Product | Sales and five rows, typed with Tab and Enter from A1.
+click 72 266
+type Region
+key tab
+type Product
+key tab
+type Sales
+key enter
+type East
+key tab
+type Apple
+key tab
+type 10
+key enter
+type West
+key tab
+type Pear
+key tab
+type 20
+key enter
+type North
+key tab
+type Fig
+key tab
+type 30
+key enter
+type West
+key tab
+type Apple
+key tab
+type 40
+key enter
+type East
+key tab
+type Pear
+key tab
+type 50
+key enter
+wait 300
+# Select A1:C6, Insert > Table (Create Table dialog, OK at 798,570).
+drag 72 266 199 366
+wait 300
+click 155 81
+wait 400
+click 92 149
+wait 600
+click 798 570
+wait 600
+shot ${OUT}/slicer-00-table.png
+# Insert > Slicer: the Insert Slicers dialog; tick Region (593,424), OK (767,543).
+click 777 149
+wait 600
+shot ${OUT}/slicer-01-dialog.png
+click 593 424
+wait 300
+click 767 543
+wait 800
+# The slicer sits beside the table (columns E-G), one button per item: East, North, West; the Slicer tab is up.
+shot ${OUT}/slicer-02-inserted.png
+# Click West: the table keeps the West rows (3 and 5), West is the dark button, the funnel shows a red cross.
+click 324 367
+wait 600
+shot ${OUT}/slicer-03-west.png
+# Cmd+click North adds it: rows 3, 4, 5.
+click 325 338 cmd
+wait 600
+shot ${OUT}/slicer-04-cmd-north.png
+# Clear Filter shows every row again.
+click 144 112
+wait 600
+shot ${OUT}/slicer-05-clear.png
+# Slicer tab: two columns, back to one, wider, taller.
+click 732 112
+wait 600
+shot ${OUT}/slicer-06-two-columns.png
+click 723 132
+wait 600
+click 900 112
+wait 600
+click 905 152
+wait 600
+shot ${OUT}/slicer-07-wider-taller.png
+# Slicer Settings: a new caption and two columns in one step (caption 720,391; columns 720,473; OK 767,596).
+click 50 149
+wait 700
+click 720 391
+chord cmd a
+type Pick region
+click 720 473
+chord cmd a
+type 2
+wait 300
+shot ${OUT}/slicer-08-settings.png
+click 767 596
+wait 700
+shot ${OUT}/slicer-09-settings-applied.png
+# One Cmd+Z puts the caption and one column back together.
+chord cmd z
+wait 500
+shot ${OUT}/slicer-10-undo-settings.png
+# Five more presses walk taller, wider, fewer columns, columns, Clear Filter back: West and North are picked again (rows 3, 4, 5).
+chord cmd z
+chord cmd z
+chord cmd z
+chord cmd z
+chord cmd z
+wait 600
+shot ${OUT}/slicer-11-undone.png
+quit

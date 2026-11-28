@@ -98,8 +98,10 @@ extension WorkbookController {
                 let name = _freshSlicerName(field)
                 ws.slicers.append(SheetSlicer(name: name, cache: cacheName, caption: field))
                 let step = Double(n) * 20
-                ws.drawings.append(SheetDrawing(name: name, anchor: ws.anchor(x: corner.x + step, y: corner.y + step, width: 144, height: 187.5),
-                                                kind: .slicer(name)))
+                var d = SheetDrawing(name: name, anchor: ws.anchor(x: corner.x + step, y: corner.y + step, width: 144, height: 187.5),
+                                     kind: .slicer(name))
+                d.editAs = "oneCell"   // as Excel inserts it: moves with its first cell, keeps its size when rows hide
+                ws.drawings.append(d)
             }
             ws.drawingsEdited = true
         }
