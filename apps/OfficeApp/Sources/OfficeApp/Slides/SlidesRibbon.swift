@@ -895,8 +895,9 @@ extension Ribbon {
                     session.onMasterView?(true)
                 }),
             ]),
+            // Three rows share the room above the caption (Chrome.rows), so Guides is not clipped (Mac job 112).
             Chrome.group("Show", fluent, [
-                Column(mainAxisSize: .min, crossAxisAlignment: .start, children: [
+                Chrome.rows([
                     Padding(key: ValueKey("view.ruler"), padding: EdgeInsets(left: 0, top: 0, right: 0, bottom: 0), child: Chrome.textToggle("Ruler", session.deck?.showRuler ?? false, fluent) { [session] in
                         if let d = session.deck { d.setShowRuler(!d.showRuler) }
                     }),

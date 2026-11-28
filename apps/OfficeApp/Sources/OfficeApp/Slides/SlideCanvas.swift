@@ -37,6 +37,9 @@ final class SlideCanvas: StatefulWidget {
     let onPasteOptions: ((Offset) -> Void)?
     /// Ctrl/Cmd+click on a link in the text being edited (S-TX-4).
     let onFollowLink: ((String) -> Void)?
+    /// The node that holds the keyboard while nothing is edited (the deck's): a click on a shape keeps it there, so
+    /// the modifiers it tracks survive (Shift held over several clicks adds each shape).
+    let keyboardHome: FocusNode?
 
     init(key: (any Key)? = nil, deck: DeckController, cache: SlideTextCache, active: SlideShape?,
          onEdit: @escaping (SlideShape?) -> Void,
@@ -45,8 +48,9 @@ final class SlideCanvas: StatefulWidget {
          spellChecker: RichSpellChecker?, animationBadges: Bool = false,
          onContextMenu: ((Offset, SlideShape?) -> Void)? = nil,
          onPasteOptions: ((Offset) -> Void)? = nil,
-         onFollowLink: ((String) -> Void)? = nil) {
+         onFollowLink: ((String) -> Void)? = nil, keyboardHome: FocusNode? = nil) {
         self.onFollowLink = onFollowLink
+        self.keyboardHome = keyboardHome
         self.modifiers = modifiers
         self.onPasteOptions = onPasteOptions
         self.onContextMenu = onContextMenu
@@ -820,20 +824,24 @@ final class SlideCanvasState: State<StatefulWidget> {
             return
         }
         let wasSelected = deck.isSelected(shape)
-        if _w.active !== shape {
+        // Read Shift/Ctrl before the unfocus below: the deck forgets its held modifiers when it loses the keyboard,
+        // so a Shift+click on a second shape selected it alone (Mac job 112).
+        let additive = _additive
+        let home = _w.active == nil && _w.keyboardHome != nil && FocusManager.instance.focusedNode === _w.keyboardHome
+        if _w.active !== shape, !home {
             // Leaves any text being edited (a box's or the notes') and
             // gives the keyboard back to the deck: Delete, arrows, ⌘D.
             FocusManager.instance.focusedNode?.unfocus()
             _w.onEdit(nil)
         }
         _pendingToggle = false
-        if _additive {
+        if additive {
             // Shift/Ctrl+click adds or removes. A shape already selected may be
             // the start of a Shift (straight) or Ctrl (copy) drag, so it is
             // removed on release if the pointer never moved.
             if wasSelected { _pendingToggle = true } else { deck.toggleSelected(shape) }
         } else if !wasSelected { deck.selectWholeGroup(of: shape) }
-        if deck.cropping === shape, !_additive {
+        if deck.cropping === shape, !additive {
             _drag = .pan(shape: shape, start: _slidePoint(e.position), crop: shape.crop, moved: false)
             return
         }

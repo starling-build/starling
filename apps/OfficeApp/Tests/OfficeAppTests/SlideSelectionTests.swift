@@ -47,6 +47,36 @@ final class SlideSelectionTests: XCTestCase {
         ui.tap(at: at(b))
         XCTAssertEqual(deck.selection.count, 2, "ctrl+click adds too")
     }
+
+    /// The whole app (Mac job 112): Shift held through the window's key events, as a Mac host sends it (Flutter's
+    /// logical shift id, then the X11 keysym the Linux host sends), and a click on a second shape adds it.
+    func testShiftClickInTheWholeAppAddsAShape() throws {
+        let ui = WidgetTester(FluentApp(theme: OfficeAppearance.theme(.light),
+                                        home: SlidesShell(initialPath: nil, startBlank: true, onSwitch: { _, _ in }), title: "Test"),
+                              size: Size(1440, 932))
+        let deck = try XCTUnwrap(ui.state(SlidesShellState.self)?.session.deck)
+        let a = deck.addShape(.rect, frame: Rect.fromLTWH(60, 60, 120, 80))
+        let b = deck.addShape(.rect, frame: Rect.fromLTWH(400, 200, 120, 80))
+        let c = deck.addShape(.rect, frame: Rect.fromLTWH(200, 300, 120, 80))
+        deck.selectShapes([])
+        for _ in 0 ..< 4 { for cb in FrameCallbackScheduler.shared.takePostFrameCallbacks() { cb(.zero) }; ui.pump() }
+        let canvas = try XCTUnwrap(ui.state(SlideCanvasState.self))
+        func shift(_ logical: Int64, _ type: KeyEventType) {
+            _ = FocusManager.instance.dispatchKeyData(KeyData(timeStamp: 0, type: type, physical: 0, logical: logical,
+                                                              character: nil, synthesized: false))
+        }
+        for logical: Int64 in [0x2_0000_0102, 0xFFE1] {
+            deck.selectShapes([]); ui.pump()
+            ui.tap(at: canvas.screenPoint(a.frame.center))
+            XCTAssertTrue(deck.selection.count == 1 && deck.selection[0] === a, "a plain click selects one")
+            shift(logical, .down)
+            ui.tap(at: canvas.screenPoint(b.frame.center))
+            XCTAssertEqual(deck.selection.count, 2, "shift+click adds (logical \(String(logical, radix: 16)))")
+            ui.tap(at: canvas.screenPoint(c.frame.center))
+            shift(logical, .up)
+            XCTAssertEqual(deck.selection.count, 3, "Shift still held: a third click adds too")
+        }
+    }
 }
 
 /// S-AR-1b: the Selection Pane lists the slide's shapes front first; its eye hides a shape and its arrows reorder.
