@@ -399,6 +399,23 @@ final class SmartArtEditTests: XCTestCase {
         }
     }
 
+    /// PowerPoint refuses a layout definition that gives two of its parts the same name (layout nodes, loops,
+    /// choices and their branches share one namespace) and draws its default Basic Block List instead.
+    func testEveryLayoutNamesEachPartOnce() throws {
+        for layout in SmartArtCatalog.layouts {
+            let root = try XCTUnwrap(XNode.parse(Data(SmartArtCatalog.layoutXML(layout).utf8)), layout.name)
+            var seen: [String: Int] = [:]
+            func walk(_ n: XNode) {
+                if ["dgm:layoutNode", "dgm:forEach", "dgm:choose", "dgm:if", "dgm:else"].contains(n.name), let name = n["name"] {
+                    seen[name, default: 0] += 1
+                }
+                n.children.forEach(walk)
+            }
+            walk(root)
+            XCTAssertEqual(seen.filter { $0.value > 1 }.keys.sorted(), [], layout.name)
+        }
+    }
+
     /// In the Outline scheme every level is drawn outlined, the details too.
     func testOutlineSchemeOutlinesTheDetails() throws {
         let outline = try XCTUnwrap(SmartArtCatalog.colors.first { $0.outlined })
