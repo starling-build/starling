@@ -248,9 +248,7 @@ final class OfficeShellState: State<StatefulWidget> {
             // (a .docx picked in Slides) arrive by name, not on disk.
             if let data = PickedFile.take(path) { _open(path, data: data, handle: PickedFile.takenHandle) } else { _open(path) }
         } else if (widget as! OfficeShell).startBlank {
-            var blank = RichDocument()
-            blank.styles = OfficeStyles.sheet
-            controller.load(blank)
+            controller.load(WordDesign.blank(defaultLine: OfficeSettings.string(WordDesign.defaultKey)))
         } else if let row = OfficeHost.browserRecovery?.take("docx"),
                   let opened = try? OfficeFormats.read(row.data, named: row.name) {
             // A tab closed with unsaved changes: its copy, under the name it would have saved as.
@@ -616,6 +614,12 @@ final class OfficeShellState: State<StatefulWidget> {
             self.setState { self._captionOpen = true }
         }
         session.onWatermark = { [weak self] choice in self?._applyWatermark(choice) }
+        session.onDesign = { [weak self] change in self?._applyDesign(change) }
+        session.onDesignSetDefault = { [weak self] in
+            guard let self else { return }
+            OfficeSettings.setString(WordDesign.defaultKey, WordDesign.encodeDefault(of: self.controller.document, page: self.session.pageSetup))
+            self._flash("New documents will use this theme and paragraph spacing")
+        }
         for (hook, kind) in [(\OfficeSession.onWatermarkDialog, PageDesignDialog.watermark), (\.onPageBordersDialog, .pageBorders), (\.onLineNumbersDialog, .lineNumbers)] {
             session[keyPath: hook] = { [weak self] in
                 guard let self else { return }
@@ -969,8 +973,7 @@ final class OfficeShellState: State<StatefulWidget> {
     // MARK: Documents
 
     private func _new() {
-        var blank = RichDocument()
-        blank.styles = OfficeStyles.sheet
+        let blank = WordDesign.blank(defaultLine: OfficeSettings.string(WordDesign.defaultKey))
         _autosaveGeneration += 1
         _recovered = false
         _browserHandle = nil
@@ -1370,6 +1373,19 @@ final class OfficeShellState: State<StatefulWidget> {
                     self._flash("\(name) is not a picture this app can read")
                 }
             }
+        }
+    }
+
+    /// W-ST-2: a Design tab theme, colours, fonts, effects or paragraph spacing, made as one undo step.
+    private func _applyDesign(_ change: WordDesign.Change) {
+        do {
+            let d = try WordDesign.applying(change, to: controller.document, page: session.pageSetup)
+            setState {
+                controller.replaceDocument(with: d)
+                session.summary = session.summarize()
+            }
+        } catch {
+            _flash("The design could not be changed")
         }
     }
 

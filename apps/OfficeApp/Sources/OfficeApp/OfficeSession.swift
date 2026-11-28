@@ -459,6 +459,9 @@ final class OfficeSession {
     var onCaptionDialog: (() -> Void)?
     /// W-PG-3: Design > Watermark (a preset, Remove, or the Custom dialog), Design > Page Borders, Layout > Line Numbers.
     var onWatermark: ((WatermarkChoice) -> Void)?
+    /// W-ST-2: Design > Themes, Colors, Fonts, Paragraph Spacing, Effects; Set as Default.
+    var onDesign: ((WordDesign.Change) -> Void)?
+    var onDesignSetDefault: (() -> Void)?
     var onWatermarkDialog: (() -> Void)?
     var onPageBordersDialog: (() -> Void)?
     var onLineNumbersDialog: (() -> Void)?
