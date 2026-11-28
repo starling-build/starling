@@ -327,6 +327,42 @@ final class ChartPartPatcherTests: XCTestCase {
         XCTAssertEqual(r2.xml.components(separatedBy: "<c:ser>").count - 1, 2)
     }
 
+    func testSelectDataMovesAndRemovesSeriesWithTheirOwnNodes() throws {
+        let c = Chart(type: .column, categories: ["a", "b"],
+                      series: [ChartSeries(name: "S1", values: [1, 2]), ChartSeries(name: "S2", values: [3, 4]),
+                               ChartSeries(name: "S3", values: [5, 6])])
+        // S2 gets a fill of its own, which must travel with it.
+        let xml = part(c).replacingOccurrences(of: "<c:idx val=\"1\"/><c:order val=\"1\"/>",
+                                               with: "<c:idx val=\"1\"/><c:order val=\"1\"/><c:spPr><a:solidFill><a:srgbClr val=\"123456\"/></a:solidFill></c:spPr>")
+        XCTAssertTrue(xml.contains("123456"))
+        let old = try XCTUnwrap(readBack(xml))
+        // Move S3 up: S1, S3, S2.
+        let up = ChartElements.moved(old, 2, by: -1)
+        XCTAssertEqual(ChartElements.picked(old, up), [0, 2, 1])
+        let r = try XCTUnwrap(ChartPartPatcher.patch(xml, old: old, new: up))
+        XCTAssertTrue(r.writes.isEmpty)
+        let back = try XCTUnwrap(readBack(r.xml))
+        XCTAssertEqual(back.series.map(\.name), ["S1", "S3", "S2"])
+        XCTAssertEqual(back.series.map(\.values), [[1, 2], [5, 6], [3, 4]])
+        XCTAssertEqual(ChartElements.pinned(back.series).map(\.autoIndex), [0, 2, 1], "each series keeps its number, so its colour")
+        let ids = r.xml.components(separatedBy: "<c:ser>").dropFirst().map { $0.prefix(40) }
+        XCTAssertEqual(ids.map { String($0.prefix(37)) }, ["<c:idx val=\"0\"/><c:order val=\"0\"/><c:", "<c:idx val=\"2\"/><c:order val=\"1\"/><c:",
+                                                           "<c:idx val=\"1\"/><c:order val=\"2\"/><c:"])
+        XCTAssertTrue(r.xml.components(separatedBy: "<c:ser>").last!.contains("123456"), "S2's own fill moved with it")
+        // Remove S1: S3, S2, each with its own cells.
+        let gone = ChartElements.removed(back, 0)
+        let r2 = try XCTUnwrap(ChartPartPatcher.patch(r.xml, old: back, new: gone))
+        XCTAssertTrue(r2.writes.isEmpty)
+        let back2 = try XCTUnwrap(readBack(r2.xml))
+        XCTAssertEqual(back2.series.map(\.name), ["S3", "S2"])
+        XCTAssertEqual(back2.series.map(\.values), [[5, 6], [3, 4]])
+        XCTAssertTrue(r2.xml.contains("Sheet1!$D$2:$D$3"), r2.xml)
+        XCTAssertFalse(r2.xml.contains("Sheet1!$B$2:$B$3"), r2.xml)
+        // Anything else in the data is not a pick.
+        var edited = up; edited.series[1].values[0] = 9
+        XCTAssertNil(ChartElements.picked(old, edited))
+    }
+
     func testTypeChangeKeepsIdsCellsAndTheSecondAxis() throws {
         var xml = twoGroupPart
         xml = xml.replacingOccurrences(of: "<c:lineChart>", with: "<c:barChart><c:barDir val=\"col\"/>", options: [], range: xml.range(of: "<c:lineChart>"))
