@@ -144,6 +144,46 @@ enum WordChartStyles {
         return "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\r\n" + PptxXML.serialize(space)
     }
 
+    static let styleRelType = "http://schemas.microsoft.com/office/2011/relationships/chartStyle"
+    static let styleType = "application/vnd.ms-office.chartstyle+xml"
+
+    /// Word's chart style part (cs:chartStyle) for style `id`, the part its gallery ticks the style from; nil for an
+    /// id without one.
+    static func stylePart(_ id: Int) -> String? {
+        guard let row = styleParts[id] else { return nil }
+        return "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\r\n"
+            + "<cs:chartStyle xmlns:cs=\"http://schemas.microsoft.com/office/drawing/2012/chartStyle\""
+            + " xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" id=\"\(id)\">"
+            + row.map { styleEntries[$0] }.joined() + "</cs:chartStyle>"
+    }
+
+    /// The chart part at `path` given the style part of style `id`: the parts to write (the style part, and the chart's
+    /// relationships where they gain the style's) and the new part's content type. The style part keeps the target of
+    /// the chart's chartStyle relationship where it has one; otherwise it is the first free word/charts/styleN.xml,
+    /// N the chart's own number where free, as Word names it.
+    static func styleParts(_ id: Int, chart path: String, parts: [String: Data]) -> (parts: [(String, Data?)], types: [String: String])? {
+        guard let xml = stylePart(id), let slash = path.lastIndex(of: "/") else { return nil }
+        let dir = String(path[..<slash]), file = String(path[path.index(after: slash)...])
+        let relsPath = dir + "/_rels/" + file + ".rels"
+        guard let relsData = parts[relsPath], let rels = XNode.parse(relsData) else { return nil }
+        let style = Data(xml.utf8)
+        if let rel = rels.relationships().first(where: { $0["Type"] == styleRelType }), let target = rel["Target"] {
+            let at = DocxFormat._resolvePath(dir, target)
+            return ([(at, style)], [at: styleType])
+        }
+        let digits = file.filter(\.isNumber)
+        var n = Int(digits) ?? 1
+        while parts[dir + "/style\(n).xml"] != nil { n += 1 }
+        let at = dir + "/style\(n).xml"
+        let ids = Set(rels.relationships().compactMap { $0["Id"] })
+        var k = 1
+        while ids.contains("rId\(k)") { k += 1 }
+        var text = String(decoding: relsData, as: UTF8.self)
+        guard let end = text.rangeOfSubstring("</Relationships>") else { return nil }
+        text.insert(contentsOf: "<Relationship Id=\"rId\(k)\" Type=\"\(styleRelType)\" Target=\"style\(n).xml\"/>", at: end.lowerBound)
+        return ([(at, style), (relsPath, Data(text.utf8))], [at: styleType])
+    }
+
     /// The style the part is in: the one whose every place holds what that style writes there; nil for none.
     static func current(_ xml: String, palette: ChartPalette = ChartPalette(id: 10)) -> Int? {
         guard let space = XNode.parse(Data(xml.utf8)), let f = family(space) else { return nil }
