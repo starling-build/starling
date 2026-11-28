@@ -586,7 +586,7 @@ enum ChartPartPatcher {
     }
 
     /// `all` (the series in order) cut or grown to `count`: extra ones dropped, new ones cloned from the last (without its
-    /// colour, its points or its data, so the style's next colour shows), with the next free index and order.
+    /// colour, its points or its data, its outline kept, so the style's next colour shows), with the next free index and order.
     private static func resize(_ plot: XNode, _ all: inout [(group: XNode, ser: XNode)], to count: Int) {
         guard let template = all.last else { return }
         if all.count > count {
@@ -595,8 +595,19 @@ enum ChartPartPatcher {
         }
         while all.count < count {
             let clone = ChartPartType.copy(template.ser)
-            clone.children.removeAll { ["c:spPr", "c:dPt", "c:dLbls", "c:trendline", "c:errBars", "c:marker", "c:extLst",
+            clone.children.removeAll { ["c:dPt", "c:dLbls", "c:trendline", "c:errBars", "c:marker", "c:extLst",
                                         "c:tx", "c:cat", "c:val", "c:xVal", "c:yVal"].contains($0.name) }
+            // Its shape properties stay (a series with none gets the default black outline where the others have
+            // "no line"); only its colour goes: the fill, and on a line the line's own colour.
+            if let spPr = clone.first("c:spPr") {
+                let fills: Set<String> = ["a:noFill", "a:solidFill", "a:gradFill", "a:pattFill", "a:blipFill", "a:grpFill"]
+                let g = template.group
+                let line = g.name == "c:lineChart" || g.name == "c:scatterChart"
+                    || (g.name == "c:radarChart" && g.first("c:radarStyle")?["val"] != "filled")
+                if !line { spPr.children.removeAll { fills.contains($0.name) } }
+                if line, let ln = spPr.first("a:ln"), ln.first("a:noFill") == nil { ln.children.removeAll { fills.contains($0.name) } }
+                if spPr.children.isEmpty { clone.children.removeAll { $0 === spPr } }
+            }
             var top = -1
             for g in ChartPartType.groups(plot) { for e in g.all("c:ser") {
                 top = max(top, Int(e.first("c:idx")?["val"] ?? "") ?? -1, Int(e.first("c:order")?["val"] ?? "") ?? -1)
