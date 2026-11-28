@@ -53,6 +53,82 @@ final class SelectionPaneState: State<StatefulWidget> {
         setState {}
     }
 
+    // MARK: Drag to reorder
+
+    static let rowHeight = 36.0
+    /// The list as last built: each entry's shapes, front first (one shape, or a group's members), and for each row its
+    /// entry and, for a group's member, its place in the group.
+    private var _items: [[SlideShape]] = []
+    private var _rowItems: [(item: Int, member: Int?)] = []
+    /// A row pressed (and, once it moves past a few points, dragged): where it began and the row it is over.
+    private var _drag: (from: Int, downY: Double, over: Int?, up: Bool)? = nil
+
+    /// The slide's shapes as the pane's entries, front first: an ungrouped shape alone, a group's members together (at the
+    /// place of its frontmost member).
+    static func entries(_ shapes: [SlideShape]) -> [[SlideShape]] {
+        var out: [[SlideShape]] = []
+        var seen = Set<Int>()
+        for shape in shapes.reversed() {
+            guard let key = shape.group?.key else { out.append([shape]); continue }
+            guard seen.insert(key).inserted else { continue }
+            out.append(shapes.reversed().filter { $0.group?.key == key })
+        }
+        return out
+    }
+
+    private func _press(row: Int, _ e: PointerEvent) { _drag = (row, e.position.dy, nil, false) }
+
+    private func _move(_ e: PointerEvent) {
+        guard var d = _drag, !_rowItems.isEmpty else { return }
+        let dy = e.position.dy - d.downY
+        guard d.over != nil || abs(dy) > 6 else { return }
+        let over = min(max(d.from + Int((dy / Self.rowHeight).rounded()), 0), _rowItems.count - 1)
+        d.over = over; d.up = over < d.from || (over == d.from && dy < 0)
+        _drag = d
+        setState {}
+    }
+
+    private func _release() {
+        guard let d = _drag else { return }
+        _drag = nil
+        if let over = d.over, over != d.from { drop(row: d.from, onto: over) }
+        setState {}
+    }
+
+    /// Drops the entry of row `from` at row `to`: an ungrouped shape or a whole group moves among the slide's entries, a
+    /// group's member among its group (dropped outside, it goes to the group's end on that side). Up the list puts it in
+    /// front of the entry dropped on, down the list behind it. One undo step.
+    func drop(row from: Int, onto to: Int) {
+        guard from < _rowItems.count, to < _rowItems.count else { return }
+        let src = _rowItems[from], dst = _rowItems[to]
+        let up = to < from
+        let shapes = deck.currentSlide.shapes
+        let block: [SlideShape]
+        let target: SlideShape
+        if let m = src.member {
+            let members = _items[src.item]
+            let tm = dst.item == src.item ? (dst.member ?? 0) : (to < from ? 0 : members.count - 1)
+            guard tm != m else { return }
+            block = [members[m]]; target = members[tm]
+        } else {
+            guard dst.item != src.item else { return }
+            block = _items[src.item]
+            target = up ? _items[dst.item].first! : _items[dst.item].last!
+        }
+        let rest = shapes.filter { s in !block.contains { $0 === s } }
+        guard let t = rest.firstIndex(where: { $0 === target }) else { return }
+        // In front of (above in the list) is later in the stack.
+        if src.member == nil, up {
+            let top = _items[dst.item].compactMap { s in rest.firstIndex { $0 === s } }.max() ?? t
+            deck.moveStackBlock(block, to: top + 1)
+        } else if src.member == nil {
+            let bottom = _items[dst.item].compactMap { s in rest.firstIndex { $0 === s } }.min() ?? t
+            deck.moveStackBlock(block, to: bottom)
+        } else {
+            deck.moveStackBlock(block, to: up ? t + 1 : t)
+        }
+    }
+
     override func build(_ context: any BuildContext) -> Widget {
         // The pane follows the deck itself: a hide or a reorder renumbers its rows.
         AnimatedBuilder(animation: deck, builder: { [self] ctx, _ in _panel(ctx) })
@@ -63,15 +139,17 @@ final class SelectionPaneState: State<StatefulWidget> {
         let ink = fluent.resources.textFillColorPrimary
         let accent = fluent.accentColor.defaultBrushFor(fluent.brightness)
         let shapes = deck.currentSlide.shapes
+        // Front of the stack first, as PowerPoint lists it: a group is one entry, its name over its members (indented).
+        let items = Self.entries(shapes)
         var rows: [Widget] = []
-        // Front of the stack first, as PowerPoint lists it.
-        for (i, shape) in shapes.enumerated().reversed() {
+        var rowItems: [(item: Int, member: Int?)] = []
+        func shapeRow(_ shape: SlideShape, _ i: Int, row: Int, indent: Double) -> Widget {
             let selected = deck.isSelected(shape)
             let hidden = shape.invisible
             let byGroup = shape.group?.hidden == true
             let label = shape.name.isEmpty ? "Shape \(i + 1)" : shape.name
             let color = hidden ? fluent.resources.textFillColorDisabled : ink
-            rows.append(ColoredBox(
+            return Padding(padding: EdgeInsets(left: indent, top: 0, right: 0, bottom: 0), child: ColoredBox(
                 color: selected ? accent.withOpacity(0.14) : Color(0x00000000),
                 child: Row(children: [
                     Padding(key: ValueKey("selpane.eye.\(i)"), padding: EdgeInsets(left: 0, top: 0, right: 0, bottom: 0), child:
@@ -87,7 +165,8 @@ final class SelectionPaneState: State<StatefulWidget> {
                                           if !f, let self { self._finishRename(shape, self._renameText.text) } })))
                         : KeyboardRow(label: label, activate: { [deck] in deck.selectShapes([shape]) }, child: Listener(
                         key: ValueKey("selpane.row.\(i)"),
-                        onPointerDown: { [weak self, deck, modifiers] _ in
+                        onPointerDown: { [weak self, deck, modifiers] e in
+                            self?._press(row: row, e)
                             let now = Date()
                             if let self, let last = self._lastDown, last.shape === shape, now.timeIntervalSince(last.at) < 0.4 {
                                 self._lastDown = nil
@@ -100,6 +179,8 @@ final class SelectionPaneState: State<StatefulWidget> {
                             if deck.selectMultiple || m.contains(.shift) || m.contains(.control) || m.contains(.meta) { deck.toggleSelected(shape) }
                             else { deck.selectShapes([shape]) }
                         },
+                        onPointerMove: { [weak self] e in self?._move(e) },
+                        onPointerUp: { [weak self] _ in self?._release() },
                         behavior: .opaque,
                         child: Padding(padding: EdgeInsets(left: 4, top: 8, right: 4, bottom: 8),
                                        child: Text(label, style: fluent.typography.body?.copyWith(color: color),
@@ -111,6 +192,47 @@ final class SelectionPaneState: State<StatefulWidget> {
                         Chrome.icon(FluentSystemIcons.chevronDown, "Send backward", fluent, enabled: i > 0) { [deck] in
                             deck.moveInStack(shape, by: -1) }),
                 ])))
+        }
+        for (k, members) in items.enumerated() {
+            if members.count == 1, members[0].group == nil {
+                rowItems.append((k, nil))
+                rows.append(shapeRow(members[0], shapes.firstIndex { $0 === members[0] } ?? 0, row: rows.count, indent: 0))
+                continue
+            }
+            let group = members[0].group!
+            let hidden = members.allSatisfy { $0.invisible } || group.hidden
+            let selected = members.allSatisfy { deck.isSelected($0) }
+            let color = hidden ? fluent.resources.textFillColorDisabled : ink
+            rowItems.append((k, nil))
+            let headerRow = rows.count
+            rows.append(ColoredBox(color: selected ? accent.withOpacity(0.14) : Color(0x00000000), child: Row(children: [
+                Padding(key: ValueKey("selpane.groupEye.\(group.key)"), padding: EdgeInsets(left: 0, top: 0, right: 0, bottom: 0), child:
+                    FlatButton(child: Text(hidden ? "○" : "●", style: fluent.typography.body?.copyWith(color: color)),
+                               tip: hidden ? "Show" : "Hide") { [deck] in deck.setGroupHidden(members, !hidden) }),
+                Expanded(child: Listener(
+                    key: ValueKey("selpane.group.\(group.key)"),
+                    onPointerDown: { [weak self, deck] e in deck.selectShapes(members); self?._press(row: headerRow, e) },
+                    onPointerMove: { [weak self] e in self?._move(e) },
+                    onPointerUp: { [weak self] _ in self?._release() },
+                    behavior: .opaque,
+                    child: Padding(padding: EdgeInsets(left: 4, top: 8, right: 4, bottom: 8),
+                                   child: Text("▾ " + (group.name.isEmpty ? "Group \(group.key)" : group.name),
+                                               style: fluent.typography.body?.copyWith(color: color), overflow: .ellipsis, maxLines: 1)))),
+            ])))
+            for (m, shape) in members.enumerated() {
+                rowItems.append((k, m))
+                rows.append(shapeRow(shape, shapes.firstIndex { $0 === shape } ?? 0, row: rows.count, indent: 16))
+            }
+        }
+        _rowItems = rowItems
+        _items = items
+        // Each row a fixed height, so a drag counts rows by distance; the drop row is marked.
+        rows = rows.enumerated().map { r, w in
+            let mark = _drag?.over == r
+            return SizedBox(width: nil, height: Self.rowHeight, child: DecoratedBox(
+                decoration: BoxDecoration(border: mark ? Border(top: _drag!.up ? BorderSide(color: accent, width: 2) : BorderSide.none,
+                                                                bottom: _drag!.up ? BorderSide.none : BorderSide(color: accent, width: 2)) : nil),
+                child: w))
         }
         if rows.isEmpty {
             rows.append(Padding(padding: EdgeInsets(left: 8, top: 8, right: 8, bottom: 8), child: Text(

@@ -2937,6 +2937,33 @@ final class DeckController: ChangeNotifier {
         return true
     }
 
+    /// The Selection Pane's drag: `block` (one shape, or a whole group's members) taken out of the stack, order kept, and
+    /// put back so that its backmost shape stands at `index` of what remains (0 the very back). One undo step.
+    func moveStackBlock(_ block: [SlideShape], to index: Int) {
+        var rest = currentSlide.shapes
+        let moved = rest.filter { s in block.contains { $0 === s } }
+        guard !moved.isEmpty else { return }
+        rest.removeAll { s in block.contains { $0 === s } }
+        let at = min(max(index, 0), rest.count)
+        rest.insert(contentsOf: moved, at: at)
+        guard !zip(rest, currentSlide.shapes).allSatisfy({ $0 === $1 }) else { return }
+        _checkpoint()
+        currentSlide.shapes = rest
+        _changed()
+    }
+
+    /// The Selection Pane's eye on a group: every member shown or hidden (a group the file hid is shown too). One undo step.
+    func setGroupHidden(_ members: [SlideShape], _ hidden: Bool) {
+        guard !members.isEmpty else { return }
+        _checkpoint()
+        for m in members {
+            m.invisible = hidden
+            if !hidden { m.group?.hidden = false }
+        }
+        if hidden { selection.removeAll { s in members.contains { $0 === s } } }
+        _changed()
+    }
+
     /// The Selection Pane's reorder: one shape a step toward the front (`by` > 0) or the back, one undo step.
     func moveInStack(_ shape: SlideShape, by delta: Int) {
         var shapes = currentSlide.shapes
