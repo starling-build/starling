@@ -117,7 +117,7 @@ enum PptxWriter {
             let layout = slide.layoutPart.flatMap { lp in layoutParts.values.contains(lp) ? lp : nil }
                 ?? layoutParts[slide.layout] ?? "ppt/slideLayouts/slideLayout2.xml"
             _slide(slide, number: i + 1, part: part, layoutPart: layout, notesMaster: "ppt/notesMasters/notesMaster1.xml",
-                   source: source, media: &media, into: &b)
+                   source: source, media: &media, into: &b, slideId: 256 + i)
             presRels.append(Rel(id: "rIdS\(i + 1)", type: RT.slide, target: "slides/slide\(i + 1).xml"))
             ids += "<p:sldId id=\"\(256 + i)\" r:id=\"rIdS\(i + 1)\"/>"
         }
@@ -242,7 +242,7 @@ enum PptxWriter {
             let part = "ppt/slides/slide\(i + 1).xml"
             let layout = slide.layoutPart.flatMap { p.parts[$0] != nil ? $0 : nil } ?? layoutFor(slide.layout)
             _slide(slide, number: i + 1, part: part, layoutPart: layout, notesMaster: notesMaster,
-                   source: p, media: &media, into: &b)
+                   source: p, media: &media, into: &b, slideId: slideIds[i])
             presRels.append(Rel(id: "rIdS\(i + 1)", type: RT.slide, target: Pptx.relative(part, from: pres)))
             ids += "<p:sldId id=\"\(slideIds[i])\" r:id=\"rIdS\(i + 1)\"/>"
         }
@@ -298,7 +298,7 @@ enum PptxWriter {
 
     private static func _slide(_ slide: SlideState, number: Int, part: String, layoutPart: String?,
                                notesMaster: String?, source: PptxPackage?, media: inout MediaParts,
-                               into b: inout PackageBuilder) {
+                               into b: inout PackageBuilder, slideId: Int? = nil) {
         var rels: [Rel] = []
         if let layoutPart {
             rels.append(Rel(id: "rIdLayout", type: RT.layout, target: Pptx.relative(layoutPart, from: part)))
@@ -378,13 +378,18 @@ enum PptxWriter {
                 rels.append(Rel(id: d.id, type: d.type, target: Pptx.relative(name, from: part)))
             }
         }
-        // Comments (legacy or modern) hang off the slide by a relationship nothing in its XML names: carry each part, with its own rels, under the same id.
+        // Comments (legacy or modern) hang off the slide by a relationship: carry each part, with its own rels, under a fresh id.
         // A copy of a commented slide (commentsFrom) carries the comments too; a part another slide already took goes out under a fresh name, since each slide owns its own.
+        // Modern comments are also named from the slide's extLst (p188:commentRel r:id): that pointer follows the new id, and goes when no comments came along.
+        var commentIds = [String: String]()
         if let src = slide.carryPart, let p = source {
             for (n, c) in p.rels(src).filter({ $0.kind == "comments" && !$0.external && p.parts[$0.target] != nil }).enumerated() {
                 var done = [String: String]()
-                let target = PptxWriterCopy.copy(c.target, from: p, into: &b, done: &done)
+                // A modern thread another slide already took goes out as PowerPoint names it: modernComment_<slide id in hex>_0.xml.
+                let fresh = c.type.containsSubstring("/2018/10/") ? slideId.map { "ppt/comments/modernComment_\(String($0, radix: 16, uppercase: true))_0.xml" } : nil
+                let target = PptxWriterCopy.copy(c.target, from: p, into: &b, done: &done, freshName: fresh)
                 rels.append(Rel(id: "rIdCmt\(n + 1)", type: c.type, target: Pptx.relative(target, from: part)))
+                commentIds[c.id] = "rIdCmt\(n + 1)"
             }
             // So does a theme override (60810's slide 18): carried as the file had it.
             if let o = p.rels(src).first(where: { $0.kind == "themeOverride" && !$0.external && p.parts[$0.target] != nil }) {
@@ -454,7 +459,7 @@ enum PptxWriter {
             .flatMap { $0.isEmpty ? nil : $0 } ?? "<p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>"
         let xml = """
         <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-        <p:sld \(ns)\(hidden)><p:cSld>\(bg)<p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>\(body)</p:spTree>\(custData)\(controls)\(slide.cSldExtLstXML ?? "")</p:cSld>\(clrMapOvr)\(transition)\(timing)\(slide.extLstXML ?? "")</p:sld>
+        <p:sld \(ns)\(hidden)><p:cSld>\(bg)<p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>\(body)</p:spTree>\(custData)\(controls)\(slide.cSldExtLstXML ?? "")</p:cSld>\(clrMapOvr)\(transition)\(timing)\(Pptx.relinkComments(slide.extLstXML, commentIds) ?? "")</p:sld>
         """
 
         // Notes, when there are any and a notes master to hang them on.
@@ -840,6 +845,34 @@ extension Pptx {
     }
 
     /// The deck as a .pptx file.
+    /// The slide extLst with each p188:commentRel pointing at the id its comments part went out under;
+    /// a commentRel whose part did not come along is dropped with its p:ext, so no pointer dangles.
+    static func relinkComments(_ ext: String?, _ ids: [String: String]) -> String? {
+        guard var out = ext, out.containsSubstring("commentRel") else { return ext }
+        var from = out.startIndex
+        while let tag = out[from...].rangeOfSubstring("commentRel "), let end = out[tag.upperBound...].rangeOfSubstring(">") {
+            let attrs = String(out[tag.upperBound..<end.lowerBound])
+            var old: String?
+            if let a = attrs.rangeOfSubstring("r:id=\""), let q = attrs[a.upperBound...].rangeOfSubstring("\"") { old = String(attrs[a.upperBound..<q.lowerBound]) }
+            if let old, let new = ids[old] {
+                let fixed = attrs.replacingAll("r:id=\"\(old)\"", with: "r:id=\"\(new)\"")
+                out.replaceSubrange(tag.upperBound..<end.lowerBound, with: fixed)
+                from = out.index(tag.upperBound, offsetBy: fixed.count)
+                continue
+            }
+            // Drop the p:ext holding it.
+            let head = out[..<tag.lowerBound]
+            var start: String.Index?
+            var probe = head.startIndex
+            while let r = head[probe...].rangeOfSubstring("<p:ext ") { start = r.lowerBound; probe = r.upperBound }
+            guard let s = start, let close = out[tag.upperBound...].rangeOfSubstring("</p:ext>") else { break }
+            out.removeSubrange(s..<close.upperBound)
+            from = s
+        }
+        if out.containsSubstring("<p:extLst></p:extLst>") { out = out.replacingAll("<p:extLst></p:extLst>", with: "") }
+        return out.isEmpty ? nil : out
+    }
+
     static func write(_ deck: DeckController) throws -> Data {
         if deck.inMasterView { return try deck.masterViewBytes() }
         return try PptxWriter.write(deck.snapshot(), theme: deck.theme, package: deck.package, ownTemplates: deck.ownTemplates, recolourTheme: deck.recolourTheme)
@@ -1963,11 +1996,13 @@ enum PptxWriterCopy {
     /// name it was written under (a fresh one when another slide already
     /// owns a part of that name). `done` maps each source part to its name.
     @discardableResult
-    static func copy(_ part: String, from p: PptxPackage, into b: inout PackageBuilder, done: inout [String: String]) -> String {
+    static func copy(_ part: String, from p: PptxPackage, into b: inout PackageBuilder, done: inout [String: String], freshName: String? = nil) -> String {
         if let name = done[part] { return name }
         guard let data = p.parts[part] else { return part }
         var name = part
-        if isOwned(part), b.parts[part] != nil {
+        if isOwned(part), b.parts[part] != nil, let fresh = freshName, b.parts[fresh] == nil {
+            name = fresh
+        } else if isOwned(part), b.parts[part] != nil {
             let dot = part.lastIndex(of: ".") ?? part.endIndex
             var k = 2
             while b.parts["\(part[..<dot])-c\(k)\(part[dot...])"] != nil { k += 1 }
