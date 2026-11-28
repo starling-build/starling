@@ -44,6 +44,16 @@ enum TextBoxInsert {
             "<w14:textOutline w14:w=\"\(emu)\" w14:cap=\"flat\" w14:cmpd=\"sng\" w14:algn=\"ctr\"><w14:solidFill><w14:srgbClr w14:val=\"\(rgb)\"/></w14:solidFill><w14:prstDash w14:val=\"solid\"/><w14:round/></w14:textOutline>"
         }
         func fill(_ rgb: String) -> String { "<w14:textFill><w14:solidFill><w14:srgbClr w14:val=\"\(rgb)\"/></w14:solidFill></w14:textFill>" }
+        // (Glow: `rad` EMU round the letters, its alpha a transparency. Reflection: a copy mirrored below the letters, fading
+        // from `stA` to `endA` over `endPos` of their height. A gradient: stops down the letters, `ang` 90 degrees.)
+        func glow(_ rgb: String, _ emu: Int) -> String {
+            "<w14:glow w14:rad=\"\(emu)\"><w14:srgbClr w14:val=\"\(rgb)\"><w14:alpha w14:val=\"60000\"/></w14:srgbClr></w14:glow>"
+        }
+        let reflection = "<w14:reflection w14:blurRad=\"6350\" w14:stA=\"55000\" w14:stPos=\"0\" w14:endA=\"300\" w14:endPos=\"45500\" w14:dist=\"0\" w14:dir=\"5400000\" w14:fadeDir=\"5400000\" w14:sx=\"100000\" w14:sy=\"-100000\" w14:kx=\"0\" w14:ky=\"0\" w14:algn=\"bl\"/>"
+        func gradient(_ stops: [(Int, String)]) -> String {
+            "<w14:textFill><w14:gradFill><w14:gsLst>" + stops.map { "<w14:gs w14:pos=\"\($0.0)\"><w14:srgbClr w14:val=\"\($0.1)\"/></w14:gs>" }.joined()
+                + "</w14:gsLst><w14:lin w14:ang=\"5400000\" w14:scaled=\"0\"/></w14:gradFill></w14:textFill>"
+        }
         let size = "<w:sz w:val=\"72\"/><w:szCs w:val=\"72\"/>"
         return [
             ("Fill: Black; Shadow", "<w:color w:val=\"000000\"/>" + size + shadow),
@@ -51,8 +61,67 @@ enum TextBoxInsert {
             ("Fill: Orange; Shadow", "<w:color w:val=\"ED7D31\"/>" + size + shadow),
             ("Fill: White; Outline: Blue", "<w:color w:val=\"FFFFFF\"/>" + size + line("4472C4", 9525) + fill("FFFFFF")),
             ("Outline: Black; No fill", "<w:color w:val=\"000000\"/>" + size + line("000000", 9525) + "<w14:textFill><w14:noFill/></w14:textFill>"),
+            // (Our own designs from here, in the w14 order Word's schema keeps: glow, shadow, reflection, outline, fill. A
+            // solid fill the colour already gives is left out where there is no outline: Word drops it on reopen, lab wobart.)
+            ("Gradient Fill: Blue; Outline: White", "<w:color w:val=\"4472C4\"/>" + size + line("FFFFFF", 6350)
+                + gradient([(0, "8FAADC"), (50000, "4472C4"), (100000, "203864")])),
+            ("Gradient Fill: Gold; Shadow", "<w:color w:val=\"FFC000\"/>" + size + shadow
+                + gradient([(0, "FFE699"), (50000, "FFC000"), (100000, "BF9000")])),
+            ("Fill: Orange; Glow: Orange", "<w:color w:val=\"ED7D31\"/>" + size + glow("ED7D31", 101600)),
+            ("Fill: White; Outline: Black; Glow: Gold", "<w:color w:val=\"FFFFFF\"/>" + size + glow("FFC000", 127000)
+                + line("000000", 9525) + fill("FFFFFF")),
+            ("Fill: Blue; Reflection", "<w:color w:val=\"4472C4\"/>" + size + reflection),
+            ("Fill: Gray; Shadow; Reflection", "<w:color w:val=\"7F7F7F\"/>" + size + shadow + reflection),
         ]
     }()
+
+    /// Text Effects > Transform: the shapes WordArt's text can take (`a:prstTxWarp`), "No Transform" first.
+    static let wordArtTransforms: [(name: String, preset: String)] = [
+        ("No Transform", "textNoShape"), ("Arch", "textArchUp"), ("Arch: Down", "textArchDown"), ("Circle", "textCircle"),
+        ("Square", "textPlain"), ("Triangle: Up", "textTriangle"), ("Triangle: Down", "textTriangleInverted"),
+        ("Chevron: Up", "textChevron"), ("Chevron: Down", "textChevronInverted"), ("Inflate", "textInflate"),
+        ("Deflate", "textDeflate"), ("Wave: Up", "textWave1"), ("Wave: Down", "textWave2"), ("Slant Up", "textSlantUp"),
+        ("Slant Down", "textSlantDown"), ("Can Up", "textCanUp"), ("Can Down", "textCanDown"),
+    ]
+
+    /// The preset a WordArt drawing's text is shaped by (`a:prstTxWarp`), nil where it is not WordArt.
+    static func wordArtTransform(_ xml: String) -> String? {
+        guard let w = xml.rangeOfSubstring("<a:prstTxWarp prst=\""), let e = xml[w.upperBound...].firstIndex(of: "\"") else { return nil }
+        return String(xml[w.upperBound ..< e])
+    }
+
+    /// `xml` (a WordArt drawing) with its text shaped by `preset`: the warp named, any adjustments dropped (the preset's own),
+    /// and the body marked as WordArt's (`fromWordArt`) for a shape other than none. nil where `xml` holds no warp.
+    static func transformed(_ xml: String, preset: String) -> String? {
+        guard let w = xml.rangeOfSubstring("<a:prstTxWarp "),
+              let end = xml.rangeOfSubstring("</a:prstTxWarp>", in: w.upperBound ..< xml.endIndex) ?? xml.rangeOfSubstring("/>", in: w.upperBound ..< xml.endIndex)
+        else { return nil }
+        var out = xml
+        out.replaceSubrange(w.lowerBound ..< end.upperBound, with: "<a:prstTxWarp prst=\"\(preset)\"><a:avLst/></a:prstTxWarp>")
+        let flag = preset == "textNoShape" ? "0" : "1"
+        guard let body = out.rangeOfSubstring("<wps:bodyPr "), let close = out.rangeOfSubstring(">", in: body.upperBound ..< out.endIndex) else { return nil }
+        if let f = out.rangeOfSubstring("fromWordArt=\"", in: body.upperBound ..< close.lowerBound),
+           let q = out[f.upperBound...].firstIndex(of: "\"") {
+            out.replaceSubrange(f.upperBound ..< q, with: flag)
+        } else {
+            out.insert(contentsOf: "fromWordArt=\"\(flag)\" ", at: body.upperBound)
+        }
+        return out
+    }
+
+    /// Text Effects > Transform on the WordArt at paragraph `index`: the drawing read again with its text shaped by
+    /// `preset`, as one undo step. False where it is not WordArt, is In Line with Text, or already has that shape.
+    @discardableResult
+    static func transform(_ c: RichDocumentController, at index: Int, preset: String) -> Bool {
+        guard index < c.document.paragraphs.count, let old = c.document.paragraphs[index].image, let xml = old.sourceXML,
+              wordArtTransform(xml) != preset, let patched = transformed(xml, preset: preset),
+              // (Shaped, the box is read as the shape painter's warped text, as Word's own WordArt is: no text box.)
+              var new = read(patched, rels: old.sourceRels, parts: c.document.keptParts, { $0.sourceXML?.containsSubstring("<a:prstTxWarp") == true })
+        else { return false }
+        // (Read on its own, it stands where it stood: the anchor's position is in its markup.)
+        new.sourceXML = patched
+        return c.replaceDrawing(at: index, with: new)
+    }
 
     /// A new WordArt box in style `style` of `wordArtStyles`: a text box with no line or fill that takes its text's size.
     static func makeWordArt(style: Int, text: String = "Your text here", number: Int = 1) -> ImageAttachment? {

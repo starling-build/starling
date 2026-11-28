@@ -444,6 +444,15 @@ extension RichDocumentController {
         return true
     }
 
+    /// Put `new` in place of the floating drawing at paragraph `index` (one undo step): a drawing its markup was changed
+    /// for and read again. False where the paragraph holds no such drawing.
+    @discardableResult
+    public func replaceDrawing(at index: Int, with new: ImageAttachment) -> Bool {
+        guard let old = _drawn(index, nil) else { return false }
+        _store(index, nil, old: old, new: new)
+        return true
+    }
+
     func _store(_ index: Int, _ id: String?, old: ImageAttachment, new: ImageAttachment) {
         if let id { edit { perform(.setInlineImage(index, id: id, old: old, new: new)) } }
         else { edit { perform(.setImage(index, old: old, new: new)) } }

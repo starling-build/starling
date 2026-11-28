@@ -1203,6 +1203,16 @@ final class Ribbon: StatelessWidget {
                         _shapeColorMenu(FluentSystemIcons.textColor, "Shape Outline", c, i, fluent, outline: true, inline: id),
                     ]))
                 }
+                // WordArt (a box whose text has a shape, `a:prstTxWarp`): Text Effects > Transform, the current shape ticked.
+                if id == nil, let xml = image.sourceXML, let now = TextBoxInsert.wordArtTransform(xml) {
+                    more.append(Chrome.group("WordArt Styles", fluent, [
+                        Chrome.menu(Text("Transform"), Icon(FluentSystemIcons.textT, size: Chrome.iconSize,
+                                                            color: fluent.resources.textFillColorPrimary), fluent,
+                                    TextBoxInsert.wordArtTransforms.map { t in ((t.preset == now ? "✓ " : "") + t.name, {
+                                        TextBoxInsert.transform(c, at: i, preset: t.preset)
+                                    }) }),
+                    ]))
+                }
                 if c.isInLine(at: i, inline: id) || c.pictureWrap(at: i, inline: id) != nil {
                     more.append(_wrapGroup(c, i, id, c.pictureWrap(at: i, inline: id), fluent))
                 }
