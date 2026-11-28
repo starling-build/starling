@@ -342,9 +342,16 @@ enum PptxWriter {
         // slide XML does. PowerPoint lays the diagram out afresh without it,
         // but everything else (this app included) draws from it — carried
         // under its own id, which the data part still names.
-        if body.containsSubstring("dgm:relIds"), let src = slide.carryPart, let p = source {
+        // An edited diagram's drawing goes with its text brought up to date, or not at all once the hierarchy
+        // changed (the data then no longer names it).
+        if body.containsSubstring("dgm:relIds"), let src = slide.carryPart, var p = source {
+            var dropped = Set<String>()
+            for sh in slide.shapes {
+                guard case .opaque(let o) = sh.kind, let d = o.diagram, d.edited, let dp = d.drawingPart else { continue }
+                if let x = d.drawing { p.parts[dp] = Data(x.utf8) } else { dropped.insert(dp) }
+            }
             for d in p.rels(src) where d.kind == "diagramDrawing" && !d.external && p.parts[d.target] != nil
-                && !rels.contains(where: { $0.id == d.id }) {
+                && !dropped.contains(d.target) && !rels.contains(where: { $0.id == d.id }) {
                 var done = [String: String]()
                 let name = PptxWriterCopy.copy(d.target, from: p, into: &b, done: &done)
                 rels.append(Rel(id: d.id, type: d.type, target: Pptx.relative(name, from: part)))
@@ -1248,7 +1255,9 @@ private struct SlideXML {
         let hid = s.invisible && s.group?.hidden != true ? " hidden=\"1\"" : ""
         switch s.kind {
         case .opaque(let o):
-            guard let p = source else { return "" }
+            guard var p = source else { return "" }
+            // An edited SmartArt: its data part as edited, copied in place of the file's.
+            if let d = o.diagram, d.edited { p.parts[d.dataPart] = Data(d.data.utf8) }
             return kept(o.xml, sourcePart: o.sourcePart, package: p, builder: &builder, patch: s.frame, fileId: s.fileId, alt: _altChange(s))
         case .picture(let image) where s.media != nil:
             // A sound or movie put here: the poster frame as the picture, the

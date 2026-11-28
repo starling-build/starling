@@ -240,6 +240,9 @@ final class DgmPresNode {
 
 /// The interpreter: builds the presentation tree, lays it out, emits shapes.
 struct DiagramLayout {
+    /// The attribute an emitted shape carries naming the data points (nodes or assistants) whose text it shows,
+    /// separated by spaces, in order.
+    static let pointAttr = "starling:pt"
     let model: DgmModel
     let layout: XNode
     let colors: XNode?
@@ -1938,7 +1941,9 @@ struct DiagramLayout {
     /// The shape for `n` — and, when it is turned a quarter round, its text
     /// as a second, upright shape over where its text area turned to.
     private func shape(_ n: DgmPresNode, look: Look, id: Int, root: DgmPresNode) -> [XNode] {
-        let sp = XNode(name: "p:sp", attrs: [:])
+        // (Which data point the shape shows, for the editor's clicks: `DiagramLayout.pointAttr`.)
+        let shown = n.presOf.filter { $0.type == "node" || $0.type == "asst" }.map(\.id).joined(separator: " ")
+        let sp = XNode(name: "p:sp", attrs: shown.isEmpty ? [:] : [Self.pointAttr: shown])
         let nvSpPr = XNode(name: "p:nvSpPr", attrs: [:])
         nvSpPr.children = [XNode(name: "p:cNvPr", attrs: ["id": String(id), "name": n.name]),
                            XNode(name: "p:cNvSpPr", attrs: [:]), XNode(name: "p:nvPr", attrs: [:])]
@@ -2126,7 +2131,7 @@ struct DiagramLayout {
         let across = abs(apart - 90) < 0.01 || abs(apart - 270) < 0.01
         let box = across ? Rect.fromCenter(center: centre, width: rb.dy - lt.dy, height: rb.dx - lt.dx)
             : Rect.fromCenter(center: centre, width: rb.dx - lt.dx, height: rb.dy - lt.dy)
-        let tx = XNode(name: "p:sp", attrs: [:])
+        let tx = XNode(name: "p:sp", attrs: sp.attrs)
         let tnv = XNode(name: "p:nvSpPr", attrs: [:])
         tnv.children = [XNode(name: "p:cNvPr", attrs: ["id": String(id + 100000), "name": n.name + " text"]),
                         XNode(name: "p:cNvSpPr", attrs: [:]), XNode(name: "p:nvPr", attrs: [:])]

@@ -1,0 +1,176 @@
+// Copyright the Starling authors
+// SPDX-License-Identifier: Apache-2.0
+
+import XCTest
+import Flutter
+import Foundation
+@testable import OfficeApp
+
+/// SmartArt edited as content: a node's text typed over, nodes added and moved in the outline. Each edit goes
+/// into the diagram's data part, which is what PowerPoint lays the diagram out from.
+final class SmartArtEditTests: XCTestCase {
+    private func open(_ name: String) throws -> (DeckController, SlideShape) {
+        let path = "/data/corpus-cache/test/corpus/pptx/decks/" + name
+        guard let data = try? Data(contentsOf: URL(fileURLWithPath: path)) else { throw XCTSkip("no corpus cache") }
+        let (state, theme, pkg) = try Pptx.read(data)
+        let deck = DeckController()
+        deck.load(state, theme: theme, package: pkg)
+        let shape = try XCTUnwrap(deck.slides[0].shapes.first { $0.opaque?.diagram != nil })
+        return (deck, shape)
+    }
+
+    private func parts(_ data: Data) throws -> [String: Data] {
+        Dictionary(try Zip.read(data).map { ($0.name, $0.data) }, uniquingKeysWith: { a, _ in a })
+    }
+
+    private func texts(_ xml: Data?) -> [String] {
+        guard let xml, let root = XNode.parse(xml) else { return [] }
+        return root.descendants("a:t").map(\.text)
+    }
+
+    func testTheOutlineIsTheDiagramsNodes() throws {
+        let (_, shape) = try open("lo-tdf132302_SmartArt_rightArrow.pptx")
+        let lines = try XCTUnwrap(shape.opaque?.diagram).outline
+        XCTAssertEqual(lines.map(\.text), [["Topic A"], ["Detail One"], ["Detail Two"], ["Topic B"], ["Detail Three"], ["Detail Four"]])
+        XCTAssertEqual(lines.map(\.depth), [0, 1, 1, 0, 1, 1])
+    }
+
+    func testEachNodeCanBeFoundWhereItIsDrawn() throws {
+        let (_, shape) = try open("lo-tdf132302_SmartArt_rightArrow.pptx")
+        let doc = try XCTUnwrap(shape.opaque?.diagram)
+        let topicA = doc.outline[0].id
+        let hit = try XCTUnwrap(doc.hits.first { $0.point == topicA })
+        XCTAssertEqual(doc.point(at: hit.rect.center), topicA)
+        let hit_ = Set(doc.hits.map(\.point)), nodes = Set(doc.outline.map(\.id))
+        XCTAssertEqual(hit_.subtracting(nodes), [], "drawn but no node")
+        XCTAssertEqual(nodes.subtracting(hit_).map { id in doc.outline.first { $0.id == id }!.text.joined() }, [], "node not drawn")
+    }
+
+    func testTypingIntoANodeIsSavedInTheDiagramsData() throws {
+        let (deck, shape) = try open("lo-tdf132302_SmartArt_rightArrow.pptx")
+        let id = try XCTUnwrap(shape.opaque?.diagram?.outline.first?.id)
+        XCTAssertTrue(deck.editSmartArt(shape) { $0.setText(id, ["Subject A"]) })
+        // Drawn with the new text at once.
+        XCTAssertTrue(shape.rendered.contains { $0.text?.document.plainText() == "Subject A" })
+        XCTAssertFalse(shape.rendered.contains { $0.text?.document.plainText() == "Topic A" })
+        let saved = try Pptx.write(deck)
+        let p = try parts(saved)
+        XCTAssertEqual(texts(p["ppt/diagrams/data1.xml"]).first, "Subject A")
+        XCTAssertFalse(texts(p["ppt/diagrams/data1.xml"]).contains("Topic A"))
+        // The drawing PowerPoint keeps beside the data says the same.
+        XCTAssertTrue(texts(p["ppt/diagrams/drawing1.xml"]).contains("Subject A"))
+        XCTAssertFalse(texts(p["ppt/diagrams/drawing1.xml"]).contains("Topic A"))
+        // Read back, the node says it.
+        let (state, theme, pkg) = try Pptx.read(saved)
+        let again = DeckController()
+        again.load(state, theme: theme, package: pkg)
+        let back = try XCTUnwrap(again.slides[0].shapes.first { $0.opaque?.diagram != nil })
+        XCTAssertEqual(back.opaque?.diagram?.outline.first?.text, ["Subject A"])
+        // One undo step brings the old text back.
+        deck.undo()
+        XCTAssertEqual(shape.opaque?.diagram?.outline.first?.text, ["Topic A"])
+        XCTAssertTrue(shape.rendered.contains { $0.text?.document.plainText() == "Topic A" })
+    }
+
+    func testABoxShowingTwoNodesKeepsTheOneNotEdited() throws {
+        let (deck, shape) = try open("lo-tdf132302_SmartArt_rightArrow.pptx")
+        let id = try XCTUnwrap(shape.opaque?.diagram?.outline[1].id)
+        XCTAssertTrue(deck.editSmartArt(shape) { $0.setText(id, ["First detail"]) })
+        let drawing = try XCTUnwrap(shape.opaque?.diagram?.drawing)
+        let said = texts(Data(drawing.utf8))
+        XCTAssertTrue(said.contains("First detail"))
+        XCTAssertTrue(said.contains("Detail Two"))
+        XCTAssertTrue(shape.rendered.contains { ($0.text?.document.plainText() ?? "").containsSubstring("Detail Two") })
+    }
+
+    func testANodeAddedAndDemotedIsSavedAsTheNewHierarchy() throws {
+        let (deck, shape) = try open("lo-tdf132302_SmartArt_rightArrow.pptx")
+        // Enter at the end of "Detail Two", then Tab: a third detail under Topic A... and a Topic C after Topic B.
+        XCTAssertTrue(deck.editSmartArt(shape) { m in
+            var lines = m.outline
+            let n = m.addNode(["Detail Two and a half"])
+            lines = SmartArtOutline.after(lines, 2, id: n)
+            let c = m.addNode(["Topic C"])
+            lines = SmartArtOutline.after(lines, 4, id: c)
+            m.apply(lines)
+        })
+        let doc = try XCTUnwrap(shape.opaque?.diagram)
+        XCTAssertEqual(doc.outline.map { $0.text.joined() },
+                       ["Topic A", "Detail One", "Detail Two", "Detail Two and a half", "Topic B", "Detail Three", "Detail Four", "Topic C"])
+        XCTAssertEqual(doc.outline.map(\.depth), [0, 1, 1, 1, 0, 1, 1, 0])
+        XCTAssertNil(doc.drawing)
+        XCTAssertTrue(shape.rendered.contains { $0.text?.document.plainText() == "Topic C" })
+        let saved = try Pptx.write(deck)
+        let p = try parts(saved)
+        // The data no longer names a drawing, and the stale drawing is not written.
+        let data = try XCTUnwrap(p["ppt/diagrams/data1.xml"])
+        XCTAssertNotNil(XNode.parse(data))
+        XCTAssertFalse(String(decoding: data, as: UTF8.self).containsSubstring("dataModelExt"))
+        XCTAssertFalse(p.keys.contains { $0.hasPrefix("ppt/diagrams/drawing") })
+        let rels = String(decoding: try XCTUnwrap(p["ppt/slides/_rels/slide1.xml.rels"]), as: UTF8.self)
+        XCTAssertFalse(rels.containsSubstring("diagramDrawing"))
+        let (state, theme, pkg) = try Pptx.read(saved)
+        let again = DeckController()
+        again.load(state, theme: theme, package: pkg)
+        let back = try XCTUnwrap(again.slides[0].shapes.first { $0.opaque?.diagram != nil })
+        XCTAssertEqual(back.opaque?.diagram?.outline.map(\.depth), [0, 1, 1, 1, 0, 1, 1, 0])
+        XCTAssertEqual(back.opaque?.diagram?.outline.last?.text, ["Topic C"])
+    }
+
+    func testRemovingANodeTakesItsConnectionsWithIt() throws {
+        let (deck, shape) = try open("lo-tdf132302_SmartArt_rightArrow.pptx")
+        let gone = try XCTUnwrap(shape.opaque?.diagram?.outline[1].id)
+        XCTAssertTrue(deck.editSmartArt(shape) { m in m.apply(SmartArtOutline.remove(m.outline, 1)) })
+        let data = try XCTUnwrap(shape.opaque?.diagram?.data)
+        XCTAssertFalse(data.containsSubstring(gone))
+        XCTAssertEqual(shape.opaque?.diagram?.outline.map { $0.text.joined() },
+                       ["Topic A", "Detail Two", "Topic B", "Detail Three", "Detail Four"])
+    }
+
+    /// The Text pane's keys: Enter after "Topic A" starts a new line at its level (the details now under it), Tab
+    /// indents it, Backspace on it empty deletes it, and the outline is as it was.
+    func testTextPaneKeys() throws {
+        let (deck, shape) = try open("lo-tdf132302_SmartArt_rightArrow.pptx")
+        func press(_ k: FluentTextBoxKey, shift: Bool = false, _ i: Int, _ text: String) -> Int? {
+            let lines = shape.opaque!.diagram!.outline
+            guard let a = SmartArtTextKeys.action(k, shift: shift, line: i, text: text, lines: lines) else { return nil }
+            if let e = a.edit { let ok = deck.editSmartArt(shape, e); XCTAssertTrue(ok) }
+            return a.focus
+        }
+        func depths() -> [Int] { shape.opaque!.diagram!.outline.map(\.depth) }
+        XCTAssertEqual(press(.enter, 0, "Topic A"), 1)
+        XCTAssertEqual(depths(), [0, 0, 1, 1, 0, 1, 1])
+        XCTAssertEqual(shape.opaque!.diagram!.outline[1].text.joined(), "")
+        let new = shape.opaque!.diagram!.outline[1].id
+        XCTAssertTrue(deck.editSmartArt(shape) { $0.setText(new, ["Overview"]) })
+        XCTAssertEqual(press(.tab, 1, "Overview"), 1)
+        XCTAssertEqual(depths(), [0, 1, 2, 2, 0, 1, 1])
+        XCTAssertEqual(press(.tab, shift: true, 1, "Overview"), 1)
+        XCTAssertEqual(depths(), [0, 0, 1, 1, 0, 1, 1])
+        // Backspace inside text is the box's own; on an empty line it deletes the node.
+        XCTAssertNil(press(.backspace, 1, "Overview"))
+        XCTAssertTrue(deck.editSmartArt(shape) { $0.setText(new, [""]) })
+        XCTAssertEqual(press(.backspace, 1, ""), 0)
+        XCTAssertEqual(shape.opaque!.diagram!.outline.map { $0.text.joined() },
+                       ["Topic A", "Detail One", "Detail Two", "Topic B", "Detail Three", "Detail Four"])
+        XCTAssertEqual(depths(), [0, 1, 1, 0, 1, 1])
+        XCTAssertTrue(shape.rendered.contains { $0.text?.document.plainText() == "Topic B" })
+        XCTAssertNil(press(.up, 0, "Topic A"))
+        XCTAssertEqual(press(.down, 0, "Topic A"), 1)
+    }
+
+    func testOutlineMoves() {
+        func l(_ d: [Int]) -> [SmartArtLine] { d.enumerated().map { SmartArtLine(id: "\($0.offset)", depth: $0.element, text: [""]) } }
+        let base = l([0, 1, 1, 0, 1])
+        XCTAssertEqual(SmartArtOutline.demote(base, 2)?.map(\.depth), [0, 1, 2, 0, 1])
+        XCTAssertNil(SmartArtOutline.demote(base, 0))
+        XCTAssertEqual(SmartArtOutline.demote(base, 3)?.map(\.depth), [0, 1, 1, 1, 2])
+        XCTAssertEqual(SmartArtOutline.promote(base, 1)?.map(\.depth), [0, 0, 1, 0, 1])
+        XCTAssertEqual(SmartArtOutline.above(base, 3, id: "n").map(\.id), ["0", "1", "2", "n", "3", "4"])
+        XCTAssertEqual(SmartArtOutline.above(base, 3, id: "n").map(\.depth), [0, 1, 1, 0, 1, 2])
+        XCTAssertEqual(SmartArtOutline.below(base, 0, id: "n").map(\.id), ["0", "n", "1", "2", "3", "4"])
+        XCTAssertEqual(SmartArtOutline.after(base, 0, id: "n").map(\.id), ["0", "1", "2", "n", "3", "4"])
+        XCTAssertEqual(SmartArtOutline.move(base, 3, up: true)?.map(\.id), ["3", "4", "0", "1", "2"])
+        XCTAssertEqual(SmartArtOutline.move(base, 1, up: false)?.map(\.id), ["0", "2", "1", "3", "4"])
+    }
+}

@@ -1793,7 +1793,11 @@ struct SlideContext {
                     // drawing part (PowerPoint's rendering of it) when the
                     // file has one.
                     if case .opaque(var obj) = o.kind {
-                        obj.rendering = _diagram(el, frame: o.frame, id: id)
+                        var doc: SmartArtDoc? = nil
+                        obj.rendering = _diagram(el, frame: o.frame, id: id) { tree, data, drawing in
+                            doc = SmartArtDoc.read(package, slidePart: part, dataPart: data, drawingPart: drawing, tree: tree)
+                        }
+                        obj.diagram = doc
                         o.kind = .opaque(obj)
                     }
                     add(o, el)

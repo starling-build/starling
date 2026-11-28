@@ -120,6 +120,9 @@ final class SlidesShellState: State<StatefulWidget> {
     /// The Animation Pane is open beside the slide.
     private var _animationPane = false
     private var _selectionPane = false
+    /// The SmartArt Text pane, and the node to type into when it opens.
+    private var _smartArtPane = false
+    private var _smartArtFocus: String? = nil
     private var _formatShape = false
     /// The Format Shape section to show first ("rotation3d"), nil for the pane's usual order.
     private var _formatShapeSection: String? = nil
@@ -466,6 +469,9 @@ final class SlidesShellState: State<StatefulWidget> {
         }
         session.onFormatShape3D = { [weak self] in
             self?.setState { self?._formatShape = true; self?._formatShapeSection = "rotation3d" }
+        }
+        session.onSmartArtTextPane = { [weak self] in
+            self?.setState { self?._smartArtPane.toggle(); self?._smartArtFocus = nil }
         }
         session.onSelectionPane = { [weak self] in
             self?.setState { self?._selectionPane.toggle() }
@@ -1908,7 +1914,11 @@ final class SlidesShellState: State<StatefulWidget> {
             animationBadges: _tab == .animations || _animationPane,
             onContextMenu: { [weak self] at, shape in self?._showSlideMenu(at: at, on: shape) },
             onPasteOptions: { [weak self] at in self?._showPasteOptions(at: at) },
-            onFollowLink: { [weak self] link in self?._followLink(link) }, keyboardHome: _deckFocus)))]
+            onFollowLink: { [weak self] link in self?._followLink(link) }, keyboardHome: _deckFocus,
+            onSmartArt: { [weak self] _, node in
+                // A focus of its own each time, so a second click on another node moves the typing there.
+                self?.setState { self?._smartArtPane = true; self?._smartArtFocus = node.map { $0 + "#" + UUID().uuidString } }
+            })))]
         if _showNotes { work.append(_notesPane(fluent)) }
         if deck.notesPageView && !_sorter {
             work = [Expanded(child: _notesPageView(fluent))]
@@ -1921,6 +1931,10 @@ final class SlidesShellState: State<StatefulWidget> {
             var panes: [Widget] = []
             if _animationPane {
                 panes.append(AnimationPane(deck: deck, onClose: { [weak self] in self?.setState { self?._animationPane = false } }))
+            }
+            if _smartArtPane {
+                panes.append(SmartArtTextPane(deck: deck, focus: _smartArtFocus,
+                                              onClose: { [weak self] in self?.setState { self?._smartArtPane = false } }))
             }
             if _selectionPane {
                 panes.append(SelectionPane(deck: deck, modifiers: { [weak self] in self?._deckChords.modifiers ?? [] },
