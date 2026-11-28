@@ -392,6 +392,7 @@ final class KeyboardTraversalTests: XCTestCase {
             ("Subtotal", .subtotal), ("Sort", .sortDialog), ("Table", .tableDialog),
             ("Name Manager", .nameManager), ("Protect Sheet", .protectSheetDialog),
             ("Protect Workbook", .protectWorkbookDialog), ("Page Setup", .pageSetup),
+            ("Insert Function", .insertFunction),
         ]
         var opened = 0
         for (name, cmd) in opens {
