@@ -1134,8 +1134,9 @@ final class SlidePainter: CustomPainter {
         }
         if shape.chart != nil {
             // The chart's own drawing, over it.
+            // (With its text: the canvas types into a slide's own boxes, never into these.)
             for sub in shape.rendered {
-                paintShape(sub, canvas, pxPerPt: px, cache: cache, theme: theme, text: text, slide: slide, backdrop: backdrop,
+                paintShape(sub, canvas, pxPerPt: px, cache: cache, theme: theme, text: true, slide: slide, backdrop: backdrop,
                            placeholders: placeholders)
             }
         }
@@ -1245,8 +1246,9 @@ final class SlidePainter: CustomPainter {
             // The object's own drawing (a SmartArt's), shape by shape.
             let clips = shape.opaque?.clipsRendering ?? false
             if clips { canvas.save(); canvas.clipRect(r) }
+            // (With its text: the canvas types into a slide's own boxes, never into these.)
             for sub in shape.rendered {
-                paintShape(sub, canvas, pxPerPt: px, cache: cache, theme: theme, text: text, slide: slide, backdrop: backdrop,
+                paintShape(sub, canvas, pxPerPt: px, cache: cache, theme: theme, text: true, slide: slide, backdrop: backdrop,
                            placeholders: placeholders)
             }
             if clips { canvas.restore() }

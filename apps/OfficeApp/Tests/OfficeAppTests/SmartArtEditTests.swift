@@ -3,6 +3,7 @@
 
 import XCTest
 import Flutter
+import FlutterSwiftBridge
 import Foundation
 @testable import OfficeApp
 
@@ -173,4 +174,72 @@ final class SmartArtEditTests: XCTestCase {
         XCTAssertEqual(SmartArtOutline.move(base, 3, up: true)?.map(\.id), ["3", "4", "0", "1", "2"])
         XCTAssertEqual(SmartArtOutline.move(base, 1, up: false)?.map(\.id), ["0", "2", "1", "3", "4"])
     }
+
+    /// The canvas paints a SmartArt with its node text (the slide's own boxes are typed into on top; a diagram's are not).
+    func testTheCanvasDrawsTheNodeText() throws {
+        let (_, shape) = try open("lo-tdf132302_SmartArt_rightArrow.pptx")
+        let spy = TextSpyCanvas()
+        ShapePainter(shape: shape, px: 1, revision: 0, cache: SlideTextCache(), theme: DeckTheme()).paint(spy, Size(960, 540))
+        XCTAssertGreaterThanOrEqual(spy.paragraphs, 6)
+    }
+
+    /// In the Text pane Tab indents the line and Shift+Tab brings it back, instead of moving to the next line.
+    func testTabInThePaneIndentsTheLine() throws {
+        let (deck, shape) = try open("lo-tdf132302_SmartArt_rightArrow.pptx")
+        deck.selectShapes([shape])
+        let id = try XCTUnwrap(shape.opaque?.diagram?.outline[2].id)
+        let ui = WidgetTester(FluentApp(theme: OfficeAppearance.theme(.light),
+                                        home: SmartArtTextPane(deck: deck, focus: id + "#1", onClose: {}), title: "T"),
+                              size: Size(1280, 800))
+        defer { ui.dispose() }
+        ui.pump()
+        ui.press(.tab)
+        XCTAssertEqual(shape.opaque!.diagram!.outline.map(\.depth), [0, 1, 2, 0, 1, 1])
+        ui.press(.tab, shift: true)
+        XCTAssertEqual(shape.opaque!.diagram!.outline.map(\.depth), [0, 1, 1, 0, 1, 1])
+    }
+
+}
+
+private final class TextSpyCanvas: Canvas {
+    var paragraphs = 0
+    func save() {}
+    func saveLayer(_ bounds: Rect?, _ paint: Paint) {}
+    func restore() {}
+    func restoreToCount(_ count: Int) {}
+    func getSaveCount() -> Int { 1 }
+    func translate(_ dx: Double, _ dy: Double) {}
+    func scale(_ sx: Double, _ sy: Double?) {}
+    func rotate(_ radians: Double) {}
+    func skew(_ sx: Double, _ sy: Double) {}
+    func transform(_ matrix4: [Double]) {}
+    func getTransform() -> [Double] { [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] }
+    func clipRect(_ rect: Rect, clipOp: ClipOp, doAntiAlias: Bool) {}
+    func clipRRect(_ rrect: RRect, doAntiAlias: Bool) {}
+    func clipRSuperellipse(_ rsuperellipse: RSuperellipse, doAntiAlias: Bool) {}
+    func clipPath(_ path: Path, doAntiAlias: Bool) {}
+    func getLocalClipBounds() -> Rect { Rect.fromLTWH(-1e6, -1e6, 2e6, 2e6) }
+    func getDestinationClipBounds() -> Rect { Rect.fromLTWH(-1e6, -1e6, 2e6, 2e6) }
+    func drawColor(_ color: Color, _ blendMode: BlendMode) {}
+    func drawLine(_ p1: Offset, _ p2: Offset, _ paint: Paint) {}
+    func drawPaint(_ paint: Paint) {}
+    func drawRect(_ rect: Rect, _ paint: Paint) {}
+    func drawRRect(_ rrect: RRect, _ paint: Paint) {}
+    func drawDRRect(_ outer: RRect, _ inner: RRect, _ paint: Paint) {}
+    func drawRSuperellipse(_ rsuperellipse: RSuperellipse, _ paint: Paint) {}
+    func drawOval(_ rect: Rect, _ paint: Paint) {}
+    func drawCircle(_ c: Offset, _ radius: Double, _ paint: Paint) {}
+    func drawArc(_ rect: Rect, _ startAngle: Double, _ sweepAngle: Double, _ useCenter: Bool, _ paint: Paint) {}
+    func drawPath(_ path: Path, _ paint: Paint) {}
+    func drawImage(_ image: Image, _ offset: Offset, _ paint: Paint) {}
+    func drawImageRect(_ image: Image, _ src: Rect, _ dst: Rect, _ paint: Paint) {}
+    func drawImageNine(_ image: Image, _ center: Rect, _ dst: Rect, _ paint: Paint) {}
+    func drawPicture(_ picture: any FlutterSwiftBridge.Picture) {}
+    func drawParagraph(_ paragraph: any Paragraph, _ offset: Offset) { paragraphs += 1 }
+    func drawPoints(_ pointMode: PointMode, _ points: [Offset], _ paint: Paint) {}
+    func drawRawPoints(_ pointMode: PointMode, _ points: [Float], _ paint: Paint) {}
+    func drawVertices(_ vertices: Vertices, _ blendMode: BlendMode, _ paint: Paint) {}
+    func drawAtlas(_ atlas: Image, _ transforms: [RSTransform], _ rects: [Rect], _ colors: [Color]?, _ blendMode: BlendMode?, _ cullRect: Rect?, _ paint: Paint) {}
+    func drawRawAtlas(_ atlas: Image, _ rstTransforms: [Float], _ rects: [Float], _ colors: [Int32]?, _ blendMode: BlendMode?, _ cullRect: Rect?, _ paint: Paint) {}
+    func drawShadow(_ path: Path, _ color: Color, _ elevation: Double, _ transparentOccluder: Bool) {}
 }
