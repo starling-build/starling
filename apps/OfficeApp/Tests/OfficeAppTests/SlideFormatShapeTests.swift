@@ -579,6 +579,39 @@ final class SlideFormatShapeTests: XCTestCase {
         XCTAssertTrue(ui.has(id: "fmt.rot3d.flat"))
     }
 
+    /// Mac job 112: the pane's Preset is a menu (it used to step to the next preset per click), and a turn typed into
+    /// X/Y/Z reads Custom, not "No rotation".
+    func testRotationPresetIsAMenuAndSaysCustom() throws {
+        let ui = WidgetTester(FluentApp(theme: OfficeAppearance.theme(.light),
+                                        home: SlidesShell(initialPath: nil, onSwitch: { _, _ in }), title: "Test"),
+                              size: Size(2000, 800))
+        let deck = try XCTUnwrap(ui.state(SlidesShellState.self)?.session.deck)
+        let s = deck.addShape(.rect); deck.selectShapes([s]); ui.pump()
+        XCTAssertTrue(ui.tap(text: "Shape Effects")); ui.pump()
+        XCTAssertTrue(ui.tap(text: "3-D Rotation")); ui.pump()
+        XCTAssertTrue(ui.tap(text: "3-D Rotation Options…")); settle(ui)
+        XCTAssertTrue(ui.has(text: "No rotation"))
+        XCTAssertTrue(ui.tap(id: "fmt.rotation3d")); ui.pump()
+        XCTAssertNil(s.scene3d, "opening the menu changes nothing")
+        XCTAssertTrue(ui.tap(text: "Parallel")); ui.pump()
+        XCTAssertTrue(ui.tap(text: "Isometric left down")); settle(ui)
+        XCTAssertEqual(s.scene3d?.cameraName, "isometricLeftDown")
+        XCTAssertTrue(ui.has(text: "Isometric left down"))
+        deck.setRotation3D(x: 33); settle(ui)
+        XCTAssertTrue(ui.has(text: "Custom"))
+        XCTAssertFalse(ui.has(text: "Isometric left down"))
+    }
+
+    /// Mac job 112: at 1440x932 the View tab's Show group (Ruler, Gridlines, Guides) fits its band.
+    func testViewTabShowGroupFits() throws {
+        let ui = WidgetTester(FluentApp(theme: OfficeAppearance.theme(.light),
+                                        home: SlidesShell(initialPath: nil, startBlank: true, onSwitch: { _, _ in }), title: "Test"),
+                              size: Size(1440, 932))
+        XCTAssertTrue(ui.tap(text: "View")); settle(ui)
+        XCTAssertTrue(ui.has(id: "view.guides"))
+        XCTAssertEqual(ui.overflowingFlexes(), 0)
+    }
+
     private func slideXML(_ deck: DeckController) throws -> String {
         let out = PptxPackage(try Zip.read(try Pptx.write(deck)))
         return String(data: out.parts["ppt/slides/slide1.xml"]!, encoding: .utf8)!

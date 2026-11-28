@@ -820,6 +820,9 @@ final class SlideCanvasState: State<StatefulWidget> {
             return
         }
         let wasSelected = deck.isSelected(shape)
+        // Read Shift/Ctrl before the unfocus below: the deck forgets its held modifiers when it loses the keyboard,
+        // so a Shift+click on a second shape selected it alone (Mac job 112).
+        let additive = _additive
         if _w.active !== shape {
             // Leaves any text being edited (a box's or the notes') and
             // gives the keyboard back to the deck: Delete, arrows, ⌘D.
@@ -827,13 +830,13 @@ final class SlideCanvasState: State<StatefulWidget> {
             _w.onEdit(nil)
         }
         _pendingToggle = false
-        if _additive {
+        if additive {
             // Shift/Ctrl+click adds or removes. A shape already selected may be
             // the start of a Shift (straight) or Ctrl (copy) drag, so it is
             // removed on release if the pointer never moved.
             if wasSelected { _pendingToggle = true } else { deck.toggleSelected(shape) }
         } else if !wasSelected { deck.selectWholeGroup(of: shape) }
-        if deck.cropping === shape, !_additive {
+        if deck.cropping === shape, !additive {
             _drag = .pan(shape: shape, start: _slidePoint(e.position), crop: shape.crop, moved: false)
             return
         }

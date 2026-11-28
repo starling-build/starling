@@ -71,6 +71,20 @@ final class FormatShapePaneState: State<StatefulWidget> {
     }
 
     /// A number as the field shows it: at most two decimals, no trailing zeros.
+    /// The 3-D Rotation presets as a menu: No Rotation, then Parallel, Perspective and Oblique, as the ribbon's gallery.
+    static func rotationMenu(_ deck: DeckController) -> [MenuFlyoutItemBase] {
+        func item(_ prst: String, _ label: String) -> MenuFlyoutItemBase {
+            MenuFlyoutItem(key: ValueKey("fmt.rot3d.preset.\(prst)"), text: Text(label), onPressed: { deck.setCamera(prst) })
+        }
+        let groups: [(String, (String) -> Bool)] = [
+            ("Parallel", { $0.hasPrefix("isometric") }), ("Perspective", { $0.hasPrefix("perspective") }),
+            ("Oblique", { $0.hasPrefix("oblique") }),
+        ]
+        return [item("orthographicFront", "No Rotation")] + groups.map { name, test in
+            MenuFlyoutSubItem(text: Text(name), items: Extrusion.rotationPresets.filter { test($0.0) }.map { item($0.0, $0.1) })
+        }
+    }
+
     static func text(_ v: Double) -> String {
         let r = (v * 100).rounded() / 100
         if r == r.rounded() { return "\(Int(r))" }
@@ -235,11 +249,11 @@ final class FormatShapePaneState: State<StatefulWidget> {
         let camera = first.map { $0.camera ?? ($0.scene3d?.cameraName.isEmpty == false ? $0.scene3d!.cameraName : "orthographicFront") } ?? "orthographicFront"
         r3.append(Row(children: [
             SizedBox(width: 110, height: nil, child: Text("Preset", style: caption)),
-            SizedBox(key: ValueKey("fmt.rotation3d"), width: 120, height: 30, child: Button(onPressed: some ? {
-                let presets = Extrusion.rotationPresets
-                let at = presets.firstIndex { $0.0 == camera } ?? 0
-                deck.setCamera(presets[(at + 1) % presets.count].0)
-            } : nil, child: Text(Extrusion.rotationPresets.first { $0.0 == camera }?.1 ?? camera))),
+            // A menu of the presets grouped as the ribbon's gallery (Mac job 112: it used to step to the next one per
+            // click). Angles typed into X/Y/Z make the turn no preset's, and the button says Custom, as PowerPoint's does.
+            SizedBox(key: ValueKey("fmt.rotation3d"), width: 160, height: 30, child: Chrome.menuButton(nil,
+                first?.cameraTurned == true ? "Custom" : (Extrusion.rotationPresets.first { $0.0 == camera }?.1 ?? camera),
+                "3-D rotation presets", fluent, items: Self.rotationMenu(deck), enabled: some)),
         ]))
         let scene = first?.scene3d
         r3.append(gap(6))
