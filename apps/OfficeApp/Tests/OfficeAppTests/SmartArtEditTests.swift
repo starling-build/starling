@@ -250,6 +250,23 @@ final class SmartArtEditTests: XCTestCase {
         XCTAssertEqual(texts(), ["Topic A", "Detail One", "Detail Two", "Topic B", "Detail Three", "Detail Four"])
     }
 
+    /// A structural edit lays the diagram out again from its layout, and the arrows' detail lines keep the bullets
+    /// PowerPoint drew them with: hProcess6 draws them in the arrow (bullets on) though the text box over it, a hidden
+    /// shape, does not switch bullets on itself.
+    func testARelayoutKeepsTheBulletsOfTheShapeTheTextIsDrawnIn() throws {
+        let (deck, shape) = try open("lo-tdf132302_SmartArt_rightArrow.pptx")
+        func bulleted() -> [String] {
+            shape.opaque!.rendering.flatMap { $0.text?.paragraphs ?? [] }.filter { $0.style.list == .bullet }.map(\.text)
+        }
+        XCTAssertEqual(bulleted(), ["Detail One", "Detail Two", "Detail Three", "Detail Four"])
+        deck.selectShapes([shape])
+        deck.smartArtNode = shape.opaque!.diagram!.outline[2].id      // Detail Two
+        XCTAssertTrue(deck.smartArtMove(.demote))
+        XCTAssertTrue(deck.smartArtMove(.promote))
+        XCTAssertNil(shape.opaque!.diagram!.drawing)                   // laid out again, not the file's drawing
+        XCTAssertEqual(bulleted(), ["Detail One", "Detail Two", "Detail Three", "Detail Four"])
+    }
+
     /// The SmartArt Design tab shows while a SmartArt graphic is selected, and its Add Shape menu adds one.
     func testTheDesignTabShowsForASelectedSmartArt() throws {
         let (deck, shape) = try open("lo-tdf132302_SmartArt_rightArrow.pptx")
