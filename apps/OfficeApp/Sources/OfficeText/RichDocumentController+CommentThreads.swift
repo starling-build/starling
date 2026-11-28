@@ -54,6 +54,7 @@ extension RichDocumentController {
     @discardableResult
     public func replyToComment(_ id: String, text: String) -> String? {
         guard !readOnly else { return nil }
+        let wasCommenting = _commenting; _commenting = true; defer { _commenting = wasCommenting }
         let all = comments()
         guard var parent = all.first(where: { $0.id == id }) else { return nil }
         // (Word threads a reply to a reply under the top comment.)
@@ -129,6 +130,7 @@ extension RichDocumentController {
     @discardableResult
     public func setCommentText(_ id: String, _ text: String) -> Bool {
         guard !readOnly, let old = document.keptParts[Self.commentsPart] else { return false }
+        let wasCommenting = _commenting; _commenting = true; defer { _commenting = wasCommenting }
         let xml = String(decoding: old, as: UTF8.self)
         guard let c = Self._parseComments(xml).first(where: { $0.id == id }), c.text != text,
               let r = Self._elementRange("w:comment", attribute: "w:id", value: id, in: xml) else { return false }

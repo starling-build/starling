@@ -408,7 +408,13 @@ final class Ribbon: StatelessWidget {
             ]),
             Chrome.bigToggle(FluentSystemIcons.comment, "Show Comments", session.theme.showComments, fluent) { [session] in session.onShowComments?() },
         ])
-        return [proofing, comments, tracking, changes]
+        // Protect: the Restrict Editing pane (W-RV-3).
+        let protect = Chrome.group("Protect", fluent, [
+            Chrome.bigToggle(FluentSystemIcons.lock, "Restrict Editing", session.showRestrictEditing, fluent) { [session] in
+                session.onToggleRestrictEditing?()
+            },
+        ])
+        return [proofing, comments, tracking, changes, protect]
     }
 
     // MARK: Home

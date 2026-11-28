@@ -42,9 +42,23 @@ click 459 443
 wait 300
 shot ${OUT}/pf-05-box-ticked.png
 # Shift+Tab goes back to City, then Name, selecting each.
-chord shift tab
+key tab shift
 wait 200
-chord shift tab
+key tab shift
 wait 300
 shot ${OUT}/pf-06-back-to-name.png
+# The check box is a Tab stop too: Shift+Tab from Name wraps back to it (selected); Space unticks it.
+key tab shift
+wait 300
+shot ${OUT}/pf-07-box-selected.png
+key space
+wait 300
+shot ${OUT}/pf-08-box-unticked.png
+# Tab from the box goes on round to Name.
+key tab
+wait 300
+shot ${OUT}/pf-09-tab-to-name.png
+# Review > Restrict Editing opens the pane ("You may only fill in the forms"); Stop Protection (no password) lifts it,
+# Start Enforcing asks for a password twice. Open it from the ribbon by hand; the pane's buttons are checked by
+# DocxTests.testRestrictEditingPaneInTheApp.
 quit

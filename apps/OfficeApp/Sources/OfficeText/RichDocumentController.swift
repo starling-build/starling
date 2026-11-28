@@ -391,8 +391,16 @@ public final class RichDocumentController: ChangeNotifier {
     /// Track Changes (Ctrl+Shift+E): the editor's own edits are recorded from now on, and the save writes
     /// `w:trackRevisions` in the settings. Word keeps the switch off the undo stack; so does this.
     public func setTrackRevisions(_ on: Bool) {
-        guard document.trackRevisions != on else { return }
+        guard document.trackRevisions != on, on || document.protectionKind != "trackedChanges" else { return }
         document.trackRevisions = on
+        notifyListeners()
+    }
+
+    /// Restrict Editing's Start Enforcing (`element` Word's `w:documentProtection`) or Stop Protection (nil). Outside undo,
+    /// as in Word. Tracked-changes protection turns Track Changes on and keeps it on.
+    public func setDocumentProtection(_ element: String?) {
+        document.documentProtection = element
+        if document.protectionKind == "trackedChanges" { document.trackRevisions = true }
         notifyListeners()
     }
 
@@ -620,8 +628,16 @@ public final class RichDocumentController: ChangeNotifier {
     public func edit(kind: UndoKindHint = .other, _ body: () -> Void) {
         guard !readOnly else { return }
         let outer = _inEdit
-        // A form protected for filling in takes edits only inside its fields and controls (W-RV-3).
-        if !outer, !_fillingForm, document.formsProtected, !_selectionInForm() { return }
+        // Restrict Editing (W-RV-3): a form protected for filling in takes edits only inside its fields and controls;
+        // "comments" only comments; "readOnly" nothing. ("trackedChanges" edits, tracked, and cannot accept or reject.)
+        if !outer, let kind = document.protectionKind {
+            switch kind {
+            case "forms": if !_fillingForm, !_selectionInForm() { return }
+            case "comments": if !_commenting { return }
+            case "trackedChanges": break
+            default: return
+            }
+        }
         let undoKind: UndoKind
         switch kind {
         case .typing: undoKind = .typing
@@ -720,6 +736,8 @@ public final class RichDocumentController: ChangeNotifier {
     /// Set while a form element is filled by its own control (a check box ticked, a list entry or a date picked):
     /// allowed under forms protection wherever the selection is.
     var _fillingForm = false
+    /// Set while a comment is added, replied to, edited or deleted: the one edit "comments" protection allows.
+    var _commenting = false
 
     /// Whether the selection lies in what a form protected for filling in lets the user edit: a content control's
     /// contents (inline, or the paragraphs of a block control) or a legacy text form field's result (FORMTEXT).
@@ -776,6 +794,9 @@ public final class RichDocumentController: ChangeNotifier {
                 o += r.length
             }
             if let f = open { here.append(f.start ..< o) }
+            // Every form field is a stop: legacy check boxes (their glyph) and legacy drop-downs (the entry shown).
+            here += p.formCheckBoxes.map { $0.offset ..< $0.offset + 1 }
+            here += p.dropDowns.filter { $0.control == nil }.map(\.range)
             out += here.sorted { $0.lowerBound < $1.lowerBound }.map { (i, $0) }
         }
         return out
@@ -1111,6 +1132,7 @@ public final class RichDocumentController: ChangeNotifier {
     public func insertText(_ string: String) {
         guard !_selectionLocked() else { return }
         guard !string.isEmpty else { return }
+        if string == " ", toggleSelectedFormBox() { return }
         let hint: UndoKindHint = string.contains(Character("\n")) ? .other : .typing
         edit(kind: hint) {
             if _typeOverPlaceholder(string) { return }
@@ -1415,46 +1437,46 @@ public final class RichDocumentController: ChangeNotifier {
 
     public func deleteBackward() {
         guard !_selectionLocked() else { return }
-        edit(kind: hasSelection ? .other : .deleting) {
+        edit(kind: hasSelection ? .other : .deleting) { _keepingFormBlank {
             if hasSelection {
                 _deleteSelectionOps()
                 return
             }
             _backspaceOps(word: false)
-        }
+        } }
     }
 
     public func deleteForward() {
         guard !_selectionLocked() else { return }
-        edit {
+        edit { _keepingFormBlank {
             if hasSelection {
                 _deleteSelectionOps()
                 return
             }
             _deleteForwardOps(word: false)
-        }
+        } }
     }
 
     public func deleteWordBackward() {
         guard !_selectionLocked() else { return }
-        edit {
+        edit { _keepingFormBlank {
             if hasSelection {
                 _deleteSelectionOps()
                 return
             }
             _backspaceOps(word: true)
-        }
+        } }
     }
 
     public func deleteWordForward() {
         guard !_selectionLocked() else { return }
-        edit {
+        edit { _keepingFormBlank {
             if hasSelection {
                 _deleteSelectionOps()
                 return
             }
             _deleteForwardOps(word: true)
-        }
+        } }
     }
 
     /// The picture the selection is on: a collapsed caret on an image
@@ -1750,7 +1772,26 @@ public final class RichDocumentController: ChangeNotifier {
     public func deleteSelection() {
         guard !_selectionLocked() else { return }
         guard hasSelection else { return }
-        edit { _deleteSelectionOps() }
+        edit { _keepingFormBlank { _deleteSelectionOps() } }
+    }
+
+    /// Run a deletion; under forms protection, a legacy text field it empties gets Word's blank back (five en spaces in
+    /// the field's style), the caret before it, so the field stays and typing fills it again.
+    func _keepingFormBlank(_ body: () -> Void) {
+        let at = document.clamped(selection.start), p = document.paragraphs[at.paragraph]
+        func form(_ o: Int) -> CharStyle? {
+            guard o >= 1, o <= p.length else { return nil }
+            let s = p.style(at: o)
+            return s.formField?.containsSubstring("<w:textInput") == true ? s : nil
+        }
+        guard document.formsProtected, let f = form(at.offset + 1) ?? form(at.offset) else { body(); return }
+        body()
+        let here = document.clamped(selection.start)
+        let q = document.paragraphs[here.paragraph]
+        guard !q.runs.contains(where: { $0.length > 0 && $0.style.formField == f.formField && $0.style.fieldResult == f.fieldResult })
+        else { return }
+        perform(.insertText(here, String(repeating: "\u{2002}", count: 5), [Run(length: 5, style: f)]))
+        _setCaret(here)
     }
 
     /// Delete `range` of a paragraph. With track changes on, the text stays, marked deleted by the reviewer,
@@ -2126,6 +2167,7 @@ public final class RichDocumentController: ChangeNotifier {
     /// update becomes after the diff against the paragraph.
     public func replaceText(in index: Int, _ range: Range<Int>, with text: String) {
         guard index < document.paragraphs.count else { return }
+        if text == " ", range.isEmpty || range == selection.start.offset ..< selection.end.offset, toggleSelectedFormBox() { return }
         let para = document.paragraphs[index]
         let lo = max(0, min(range.lowerBound, para.length)), hi = max(lo, min(range.upperBound, para.length))
         edit(kind: .typing) {
@@ -2165,6 +2207,23 @@ public final class RichDocumentController: ChangeNotifier {
         _fillingForm = true
         defer { _fillingForm = wasFilling }
         edit { perform(.restoreParagraphs(index, count: 1, [after])) }
+        return true
+    }
+
+    /// Space on a check box Tab reached (under forms protection): the selection is the box, legacy or control; flip it.
+    /// The box stays selected. Returns whether there was one.
+    @discardableResult
+    public func toggleSelectedFormBox() -> Bool {
+        guard document.formsProtected, selection.start.paragraph == selection.end.paragraph,
+              selection.start.paragraph < document.paragraphs.count else { return false }
+        let i = selection.start.paragraph, r = selection.start.offset ..< selection.end.offset
+        let p = document.paragraphs[i]
+        if let box = p.formCheckBoxes.first(where: { r == $0.offset ..< $0.offset + 1 }) {
+            toggleFormCheckBox(in: i, at: box.offset)
+        } else if let box = p.checkBoxes.first(where: { $0.range == r }) {
+            toggleCheckBox(in: i, control: box.id)
+        } else { return false }
+        selection = RichSelection(anchor: RichPosition(paragraph: i, offset: r.lowerBound), focus: RichPosition(paragraph: i, offset: r.upperBound))
         return true
     }
 

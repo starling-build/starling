@@ -460,7 +460,11 @@ final class OfficeShellState: State<StatefulWidget> {
         }
         session.onToggleSelectionPane = { [weak self] in
             guard let self else { return }
-            self.setState { self.session.showSelectionPane.toggle() }
+            self.setState { self.session.showSelectionPane.toggle(); self.session.showRestrictEditing = false }
+        }
+        session.onToggleRestrictEditing = { [weak self] in
+            guard let self else { return }
+            self.setState { self.session.showRestrictEditing.toggle(); self.session.showSelectionPane = false }
         }
         session.onToggleSpelling = { [weak self] in
             guard let self else { return }
@@ -2261,6 +2265,10 @@ final class OfficeShellState: State<StatefulWidget> {
         let selectionPane: Widget? = session.showSelectionPane
             ? KeyboardRegion(name: "pane", child: WordSelectionPane(controller: session.controller,
                                                                      onClose: { [session] in session.onToggleSelectionPane?() }))
+            // Restrict Editing shares the slot (W-RV-3).
+            : session.showRestrictEditing
+            ? KeyboardRegion(name: "pane", child: RestrictEditingPane(controller: session.controller,
+                                                                      onClose: { [session] in session.onToggleRestrictEditing?() }))
             : nil
         // The chart's data, while a chart is selected.
         var chartPane: Widget? = nil
