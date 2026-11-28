@@ -92,6 +92,7 @@ final class SlidesShellState: State<StatefulWidget> {
     private var _hadChart: SlideShape? = nil
     /// The chart data grid is open (for whichever chart is selected).
     private var _chartData = false
+    private var _chartFormat = false
     /// The Header & Footer dialog is up.
     private var _headerFooter = false
     private var _setUpShow = false
@@ -483,6 +484,7 @@ final class SlidesShellState: State<StatefulWidget> {
         session.onAnimationPane = { [weak self] in
             self?.setState { self?._animationPane.toggle() }
         }
+        session.onChartFormat = { [weak self] in self?.setState { self?._chartFormat = true } }
         session.onChartData = { [weak self] show in
             self?.setState { self?._chartData = show }
         }
@@ -902,6 +904,7 @@ final class SlidesShellState: State<StatefulWidget> {
         if chart == nil {
             if _tab == .chartDesign { _tab = .home }
             _chartData = false
+            _chartFormat = false
         }
         _hadChart = chart
         // And a SmartArt graphic and SmartArt Design.
@@ -1965,6 +1968,13 @@ final class SlidesShellState: State<StatefulWidget> {
                                            onFieldFocus: { [weak self] on in
                                                self?.session.fieldUndo = on ? { [weak self] redo in redo ? self?._redo() : self?._undo() } : nil
                                            }))
+            }
+            if _chartFormat, let chart = deck.selectedChart {
+                panes.append(FormatChartPane(key: ValueKey("chart format \(chart.id)"), deck: deck, shape: chart,
+                                             onClose: { [weak self] in self?.setState { self?._chartFormat = false } },
+                                             onFieldFocus: { [weak self] on in
+                                                 self?.session.fieldUndo = on ? { [weak self] redo in redo ? self?._redo() : self?._undo() } : nil
+                                             }))
             }
             // Each side pane is a stop of its own for F6, as in PowerPoint.
             panes = panes.map { KeyboardRegion(name: "pane", child: $0) }

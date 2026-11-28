@@ -800,7 +800,9 @@ extension Ribbon {
                                                          onPressed: set { $0.stacked = stacked; $0.percent = percent })
                                       } : []),
                 ]),
-            ]),
+            ] + (session.onChartFormat == nil ? [] : [
+                Chrome.small(FluentSystemIcons.paintBrush, "Format Chart", fluent) { [session] in session.onChartFormat?() },
+            ])),
             Chrome.group("Accessibility", fluent, [
                 Chrome.big(FluentSystemIcons.info, "Alt Text", fluent, action: altText),
             ]),

@@ -1727,7 +1727,10 @@ private struct SlideXML {
     private mutating func _chart(_ chart: Chart, _ s: ShapeState, name: String, media: inout MediaParts,
                                  builder: inout PackageBuilder) -> String {
         let hid = s.invisible && s.group?.hidden != true ? " hidden=\"1\"" : ""
-        media.charts += 1
+        // A number no part of this save holds yet: a chart kept from the file keeps its part's name, which may be one
+        // of ours from an earlier save.
+        repeat { media.charts += 1 } while builder.parts["ppt/charts/slides_chart\(media.charts).xml"] != nil
+            || builder.parts["ppt/embeddings/Microsoft_Excel_Worksheet_slides\(media.charts).xlsx"] != nil
         let n = media.charts
         let chartPart = "ppt/charts/slides_chart\(n).xml"
         let book = "ppt/embeddings/Microsoft_Excel_Worksheet_slides\(n).xlsx"

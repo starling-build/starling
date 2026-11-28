@@ -394,6 +394,8 @@ final class OfficeSession {
     var onFormatBackground: (() -> Void)?
     /// Show (true) or hide the selected chart's data grid.
     var onChartData: ((Bool) -> Void)?
+    /// Open the selected chart's Format pane (Slides).
+    var onChartFormat: (() -> Void)?
     /// Normal view (false) or Slide Sorter (true).
     var onSlidesView: ((Bool) -> Void)?
     var onSlidesNotesPage: (() -> Void)?
