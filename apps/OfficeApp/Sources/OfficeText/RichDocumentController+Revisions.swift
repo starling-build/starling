@@ -91,6 +91,7 @@ extension RichDocumentController {
     /// Accept / Reject This Change). One undo step. Returns how many changes it resolved.
     @discardableResult
     public func resolveChanges(accept: Bool) -> Int {
+        guard document.protectionKind != "trackedChanges" else { return 0 }
         var lo = selection.start, hi = selection.end
         if lo == hi {
             guard let c = trackedChanges().first(where: { $0.start <= lo && lo <= $0.end }) else { return 0 }
@@ -102,6 +103,7 @@ extension RichDocumentController {
     /// Accept All / Reject All Changes. One undo step.
     @discardableResult
     public func resolveAllChanges(accept: Bool) -> Int {
+        guard document.protectionKind != "trackedChanges" else { return 0 }
         let last = document.paragraphs.count - 1
         return _resolve(from: RichPosition(paragraph: 0, offset: 0),
                         to: RichPosition(paragraph: last, offset: document.paragraphs[last].length), accept: accept, wholeDocument: true)

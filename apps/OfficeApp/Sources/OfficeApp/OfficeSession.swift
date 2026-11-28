@@ -193,6 +193,8 @@ final class OfficeSession {
     var showStyles = false
     /// Word's Selection Pane (Home > Select > Selection Pane), docked on the right.
     var showSelectionPane = false
+    /// Word's Restrict Editing pane (Review > Restrict Editing), in the same right-hand slot.
+    var showRestrictEditing = false
     var showMarks = false
     /// Spelling: misspelled words get Word's red underline as they are shown.
     var checkSpelling = true
@@ -244,6 +246,7 @@ final class OfficeSession {
     var onToggleNavigation: (() -> Void)?
     var onToggleStyles: (() -> Void)?
     var onToggleSelectionPane: (() -> Void)?
+    var onToggleRestrictEditing: (() -> Void)?
     var onToggleMarks: (() -> Void)?
     /// Review > Track Changes (⌘⇧E / Ctrl+Shift+E) and Show Markup.
     var onToggleTrackChanges: (() -> Void)?

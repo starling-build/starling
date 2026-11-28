@@ -1237,6 +1237,13 @@ public final class RichEditableState: State<StatefulWidget> {
     private func _toggle(_ box: (paragraph: Int, id: Int?, offset: Int)) {
         if let id = box.id { _controller.toggleCheckBox(in: box.paragraph, control: id) }
         else { _controller.toggleFormCheckBox(in: box.paragraph, at: box.offset) }
+        // (Under forms protection the box clicked is then the field Tab goes on from, as in Word.)
+        if _controller.document.formsProtected {
+            let i = box.paragraph, p = _controller.document.paragraphs[i]
+            let r = box.id.flatMap { id in p.checkBoxes.first(where: { $0.id == id })?.range } ?? box.offset ..< box.offset + 1
+            _controller.selection = RichSelection(anchor: RichPosition(paragraph: i, offset: r.lowerBound),
+                                                  focus: RichPosition(paragraph: i, offset: r.upperBound))
+        }
     }
 
     /// The note on the page under a point (its box in the editable's coordinates), if the page has painted one there.

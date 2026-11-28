@@ -8774,11 +8774,169 @@ final class DocxTests: XCTestCase {
         XCTAssertEqual(back.selection.end, RichPosition(paragraph: 1, offset: 9), "the reopened field still holds Ada")
         // Without the protection, the same body text takes typing.
         var open = c.document
-        open.keptParts["word/settings.xml"] = Data(settings.replacingOccurrences(of: "w:enforcement=\"1\"", with: "w:enforcement=\"0\"").utf8)
+        open.documentProtection = open.documentProtection?.replacingOccurrences(of: "w:enforcement=\"1\"", with: "w:enforcement=\"0\"")
         let u = RichDocumentController(document: open)
         u.selection = RichSelection(anchor: RichPosition(paragraph: 0, offset: 0), focus: RichPosition(paragraph: 0, offset: 0))
         u.insertText("x")
         XCTAssertEqual(u.document.paragraphs[0].text, "xPlease fill in this form.")
+    }
+
+    /// W-RV-3 Restrict Editing: Word's password key (ECMA-376's "Example" vector), the kinds and what each allows, the
+    /// password checked on Stop Protection, every form field a Tab stop, Space on a box, an emptied text field's blank.
+    func testRestrictEditingKindsAndPassword() throws {
+        // The key: ECMA-376 Part 4's worked example, and the matrix rows follow the CRC-CCITT step.
+        XCTAssertEqual(WordProtection.legacyKey("Example"), 0x64CEED7E)
+        XCTAssertEqual(WordProtection.keyText("Example"), "7EEDCE64")
+        XCTAssertEqual(WordProtection.legacyKey(""), 0)
+        for row in WordProtection.encryptionMatrix {
+            for k in 1 ..< 7 {
+                let x = row[k - 1]
+                XCTAssertEqual(row[k], (x << 1) ^ (x & 0x8000 != 0 ? 0x1021 : 0))
+            }
+        }
+        let salt: [UInt8] = Array(0 ..< 16)
+        let e = WordProtection.element(kind: "readOnly", password: "Example", salt: salt)
+        XCTAssertTrue(e.hasPrefix("<w:documentProtection w:edit=\"readOnly\" w:enforcement=\"1\" w:cryptProviderType=\"rsaAES\""), e)
+        XCTAssertTrue(e.containsSubstring("w:salt=\"AAECAwQFBgcICQoLDA0ODw==\""), e)
+        XCTAssertTrue(WordProtection.accepts(e, "Example"))
+        XCTAssertFalse(WordProtection.accepts(e, "example"))
+
+        // Every form field is a Tab stop: Name, City, Agree's box, then round to Name; Space flips the box.
+        let c = RichDocumentController(document: try DocxFormat.read(try Self._protectedFormDocx()).document)
+        let blank = "Name: \u{2002}\u{2002}\u{2002}\u{2002}\u{2002}"
+        c.selection = RichSelection(anchor: RichPosition(paragraph: 0, offset: 3), focus: RichPosition(paragraph: 0, offset: 3))
+        var stops: [String] = []
+        for _ in 0 ..< 4 { c.selectAdjacentFormField(forward: true); stops.append("\(c.selection.start.paragraph):\(c.selection.start.offset)-\(c.selection.end.offset)") }
+        XCTAssertEqual(stops, ["1:6-11", "2:6-11", "3:7-8", "1:6-11"])
+        c.selectAdjacentFormField(forward: false)
+        XCTAssertEqual(c.selection.start, RichPosition(paragraph: 3, offset: 7), "Shift+Tab from Name wraps back to the box")
+        c.selectAdjacentFormField(forward: false)
+        XCTAssertEqual(c.selection.start, RichPosition(paragraph: 2, offset: 6), "then City")
+        c.selectAdjacentFormField(forward: true)
+        c.insertText(" ")
+        XCTAssertEqual(c.document.paragraphs[3].text, "Agree: \u{2612}", "Space ticks the box Tab reached")
+        XCTAssertEqual(c.selection.end, RichPosition(paragraph: 3, offset: 8), "and leaves it selected")
+        c.replaceText(in: 3, 7 ..< 8, with: " ")
+        XCTAssertEqual(c.document.paragraphs[3].text, "Agree: \u{2610}", "the Mac keyboard's Space too")
+        // An emptied text field gets its blank back, still the field; typing fills it again.
+        c.selectAdjacentFormField(forward: true)
+        c.insertText("Ada")
+        XCTAssertEqual(c.document.paragraphs[1].text, "Name: Ada")
+        c.selection = RichSelection(anchor: RichPosition(paragraph: 1, offset: 6), focus: RichPosition(paragraph: 1, offset: 9))
+        c.deleteBackward()
+        XCTAssertEqual(c.document.paragraphs[1].text, blank)
+        XCTAssertEqual(c.document.paragraphs[1].style(at: 7).formField?.containsSubstring("<w:textInput"), true)
+        XCTAssertEqual(c.selection.start, RichPosition(paragraph: 1, offset: 6))
+        c.insertText("Bo")
+        XCTAssertEqual(c.document.paragraphs[1].text, "Name: Bo")
+        for _ in 0 ..< 2 { c.deleteBackward() }
+        XCTAssertEqual(c.document.paragraphs[1].text, blank, "Backspace by Backspace too")
+
+        // Stop Protection (no password), then the other kinds.
+        XCTAssertNil(WordProtection.stop(c, password: ""))
+        XCTAssertNil(c.document.protectionKind)
+        c.selection = RichSelection(anchor: RichPosition(paragraph: 0, offset: 0), focus: RichPosition(paragraph: 0, offset: 0))
+        c.insertText("x"); c.undo()
+        XCTAssertEqual(c.document.paragraphs[0].text, "Please fill in this form.", "unprotected body text took the edit (undone)")
+        // Read only, with a password: nothing changes; the wrong password keeps it; a save keeps the hash.
+        XCTAssertEqual(WordProtection.start(c, kind: "readOnly", password: "Example", again: "Exampl"), "The passwords do not match.")
+        XCTAssertNil(c.document.protectionKind)
+        XCTAssertNil(WordProtection.start(c, kind: "readOnly", password: "Example", again: "Example"))
+        XCTAssertEqual(c.document.protectionKind, "readOnly")
+        c.insertText("x"); c.deleteForward(); c.addComment("no")
+        c.selectAdjacentFormField(forward: true); c.insertText("y")
+        XCTAssertEqual(c.document.paragraphs.map(\.text), ["Please fill in this form.", blank, "City: Paris", "Agree: \u{2610}"])
+        XCTAssertTrue(c.comments().isEmpty)
+        let saved = try Zip.read(try DocxFormat.write(c.document, pageSetup: .letter))
+        let settings = String(decoding: try XCTUnwrap(saved.first { $0.name == "word/settings.xml" }).data, as: UTF8.self)
+        XCTAssertEqual(settings.components(separatedBy: "<w:documentProtection").count, 2, settings)
+        let at = try XCTUnwrap(settings.rangeOfSubstring("<w:documentProtection")).lowerBound
+        let tab = try XCTUnwrap(settings.rangeOfSubstring("<w:defaultTabStop")).lowerBound
+        XCTAssertLessThan(at, tab, "in its CT_Settings place")
+        let back = RichDocumentController(document: try DocxFormat.read(try Zip.write(saved)).document)
+        XCTAssertEqual(back.document.protectionKind, "readOnly")
+        XCTAssertEqual(WordProtection.stop(back, password: "wrong"), "The password is incorrect.")
+        XCTAssertEqual(back.document.protectionKind, "readOnly")
+        XCTAssertNil(WordProtection.stop(back, password: "Example"))
+        XCTAssertNil(back.document.protectionKind)
+        let open = try Zip.read(try DocxFormat.write(back.document, pageSetup: .letter))
+        XCTAssertFalse(String(decoding: try XCTUnwrap(open.first { $0.name == "word/settings.xml" }).data, as: UTF8.self)
+            .containsSubstring("documentProtection"), "Stop Protection takes it out of the file")
+        // Comments: only comments.
+        XCTAssertNil(WordProtection.start(c, kind: "readOnly", password: "", again: ""), "a protected document takes a new protection")
+        XCTAssertNil(WordProtection.stop(c, password: "Example"))
+        XCTAssertNil(WordProtection.start(c, kind: "comments", password: "", again: ""))
+        c.selection = RichSelection(anchor: RichPosition(paragraph: 0, offset: 0), focus: RichPosition(paragraph: 0, offset: 6))
+        c.insertText("x")
+        XCTAssertEqual(c.document.paragraphs[0].text, "Please fill in this form.")
+        let id = try XCTUnwrap(c.addComment("Looks fine"))
+        XCTAssertNotNil(c.replyToComment(id, text: "Thanks"))
+        XCTAssertEqual(c.comments().count, 2)
+        XCTAssertTrue(c.deleteComment(id))
+        XCTAssertTrue(c.comments().isEmpty)
+        // Tracked changes: edits go in, tracked; Track Changes stays on; changes cannot be accepted or rejected.
+        XCTAssertNil(WordProtection.stop(c, password: ""))
+        XCTAssertFalse(c.document.trackRevisions)
+        XCTAssertNil(WordProtection.start(c, kind: "trackedChanges", password: "", again: ""))
+        XCTAssertTrue(c.document.trackRevisions)
+        c.setTrackRevisions(false)
+        XCTAssertTrue(c.document.trackRevisions, "Track Changes is locked on")
+        c.selection = RichSelection(anchor: RichPosition(paragraph: 0, offset: 0), focus: RichPosition(paragraph: 0, offset: 0))
+        c.insertText("Now ")
+        XCTAssertEqual(c.document.paragraphs[0].text, "Now Please fill in this form.")
+        XCTAssertEqual(c.document.paragraphs[0].style(at: 1).revision?.kind, .inserted)
+        XCTAssertEqual(c.resolveAllChanges(accept: true), 0)
+        XCTAssertEqual(c.document.paragraphs[0].style(at: 1).revision?.kind, .inserted)
+    }
+
+    /// W-RV-3: the Restrict Editing pane in the app. Review > Restrict Editing opens it on the file's own protection;
+    /// Stop Protection lifts it; Start Enforcing asks for a password twice, and Stop Protection then needs it.
+    /// PROTECT2_OUT=<dir> writes the Word lab: the form and a read-only file, each protected with the password "Example".
+    func testRestrictEditingPaneInTheApp() throws {
+        let path = NSTemporaryDirectory() + "protect2-\(getpid()).docx"
+        try Self._protectedFormDocx().write(to: URL(fileURLWithPath: path))
+        defer { try? FileManager.default.removeItem(atPath: path) }
+        let ui = WidgetTester(FluentApp(theme: OfficeAppearance.theme(.light), home: OfficeShell(initialPath: path), title: "t"), size: Size(1440, 932))
+        for _ in 0 ..< 20 { ui.pump() }
+        let shell = try XCTUnwrap(ui.state(OfficeShellState.self))
+        let doc = shell.session.controller
+        XCTAssertFalse(ui.has(id: "restrict.stop"))
+        shell.session.onToggleRestrictEditing?(); for _ in 0 ..< 3 { ui.pump() }
+        XCTAssertTrue(shell.session.showRestrictEditing)
+        XCTAssertTrue(ui.texts().contains("You may only fill in the forms in this document."), "the pane shows the file's protection")
+        XCTAssertTrue(ui.tap(id: "restrict.stop")); ui.pump()
+        XCTAssertNil(doc.document.protectionKind, "no password: Stop Protection lifts it at once")
+        XCTAssertTrue(ui.has(id: "restrict.kind"))
+        // Start Enforcing (the kind stays the file's, filling in forms) with a password typed twice.
+        XCTAssertTrue(ui.tap(id: "restrict.start")); ui.pump()
+        XCTAssertTrue(ui.tap(id: "restrict.password")); ui.pump(); ui.type("Example")
+        XCTAssertTrue(ui.tap(id: "restrict.again")); ui.pump(); ui.type("Example")
+        XCTAssertTrue(ui.tap(id: "restrict.startOK")); ui.pump()
+        XCTAssertEqual(doc.document.protectionKind, "forms")
+        let element = try XCTUnwrap(doc.document.documentProtection)
+        XCTAssertTrue(WordProtection.hasPassword(element))
+        if let out = ProcessInfo.processInfo.environment["PROTECT2_OUT"] {
+            try FileManager.default.createDirectory(atPath: out, withIntermediateDirectories: true)
+            try DocxFormat.write(doc.document, pageSetup: .letter).write(to: URL(fileURLWithPath: out + "/forms-password.docx"))
+            var ro = doc.document
+            ro.documentProtection = WordProtection.element(kind: "readOnly", password: "Example")
+            try DocxFormat.write(ro, pageSetup: .letter).write(to: URL(fileURLWithPath: out + "/readonly-password.docx"))
+            ro.documentProtection = WordProtection.element(kind: "trackedChanges", password: "")
+            ro.trackRevisions = true
+            try DocxFormat.write(ro, pageSetup: .letter).write(to: URL(fileURLWithPath: out + "/tracked-nopassword.docx"))
+        }
+        // Stop Protection asks for it; a wrong one says so and keeps the protection; the right one lifts it.
+        XCTAssertTrue(ui.tap(id: "restrict.stop")); ui.pump()
+        XCTAssertEqual(doc.document.protectionKind, "forms")
+        XCTAssertTrue(ui.tap(id: "restrict.stopPassword")); ui.pump(); ui.type("wrong")
+        XCTAssertTrue(ui.tap(id: "restrict.stopOK")); ui.pump()
+        XCTAssertEqual(doc.document.protectionKind, "forms")
+        XCTAssertTrue(ui.texts().contains("The password is incorrect."))
+        XCTAssertTrue(ui.tap(id: "restrict.stopPassword")); ui.pump(); ui.type("Example")
+        XCTAssertTrue(ui.tap(id: "restrict.stopOK")); ui.pump()
+        XCTAssertNil(doc.document.protectionKind)
+        XCTAssertTrue(ui.tap(id: "restrict.close")); ui.pump()
+        XCTAssertFalse(shell.session.showRestrictEditing)
     }
 
     /// W-RV-3: the protected form in the app. A click and typing in body text change nothing; Tab selects the text

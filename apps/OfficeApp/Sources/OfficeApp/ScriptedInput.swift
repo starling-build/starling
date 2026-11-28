@@ -117,7 +117,7 @@ enum ScriptedInput {
         case "key":
             let mods = _mods(parts.dropFirst(2))
             _modifiers(mods, down: true)
-            if let logical = _named[parts[1].lowercased()] { _key(logical, character: nil) }
+            if let logical = _named[parts[1].lowercased()] { _key(logical, character: logical == 0x20 ? " " : nil) }
             _modifiers(mods, down: false)
         case "type":
             let text = line.dropFirst("type ".count)
@@ -262,7 +262,7 @@ enum ScriptedInput {
     // MARK: Keys
 
     private static let _named: [String: Int64] = [
-        "enter": 0x1_0000_000D, "tab": 0x1_0000_0009, "escape": 0x1_0000_001B, "backspace": 0x1_0000_0008,
+        "enter": 0x1_0000_000D, "tab": 0x1_0000_0009, "escape": 0x1_0000_001B, "backspace": 0x1_0000_0008, "space": 0x20,
         "delete": 0x1_0000_007F, "left": 0x1_0000_0302, "right": 0x1_0000_0303, "up": 0x1_0000_0304,
         "down": 0x1_0000_0301, "home": 0x1_0000_0306, "end": 0x1_0000_0305, "pageup": 0x1_0000_0308,
         "pagedown": 0x1_0000_0307, "f1": 0x1_0000_0801, "f2": 0x1_0000_0802, "f3": 0x1_0000_0803, "f4": 0x1_0000_0804,
