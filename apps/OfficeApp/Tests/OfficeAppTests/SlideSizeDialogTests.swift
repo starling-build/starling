@@ -173,8 +173,12 @@ final class SlideSizeKindTests: XCTestCase {
             for shape in slide.shapes where ["dt", "ftr", "sldNum"].contains(shape.phType ?? "") {
                 XCTAssertLessThanOrEqual(shape.frame.right, 576 + 1e-6, "\(shape.phType ?? "") \(shape.frame)")
                 XCTAssertLessThanOrEqual(shape.frame.bottom, 72 + 1e-6, "\(shape.phType ?? "") \(shape.frame)")
+                // Their text shrinks as the saved master's footers do (12 pt there becomes 1.6 pt).
+                XCTAssertEqual(shape.textTheme?.fontSize ?? 0, 12 * k, accuracy: 1e-6, shape.phType ?? "")
             }
         }
+        let x = String(decoding: PptxPackage(try Zip.read(try Pptx.write(deck))).parts["ppt/slides/slide1.xml"]!, as: UTF8.self)
+        XCTAssertNil(x.range(of: "sz=\"1200\""), "no footer keeps 12 pt on a banner")
     }
 
     /// A typed size no preset has is Custom: no kind.

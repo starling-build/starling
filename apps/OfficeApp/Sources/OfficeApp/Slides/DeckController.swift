@@ -1764,7 +1764,20 @@ final class DeckController: ChangeNotifier {
         shape.phType = type
         shape.phIdx = type == "dt" ? "10" : type == "ftr" ? "11" : "12"
         shape.field = field
+        // After a resize the saved master's footers are scaled (PptxWriter._scaleMasters), so a footer added now
+        // takes the same scale: its text and margins, as the slide's other text was scaled.
+        _scaleText(of: shape, by: _masterTextScale)
         return shape
+    }
+
+    /// The factor the saved file's masters and layouts are scaled by: the opened file's slide size to this one.
+    /// 1 for a new deck, whose masters are written at its size with their own text sizes.
+    private var _masterTextScale: Double {
+        guard let slideScaling, let package,
+              let part = package.parts.keys.sorted().first(where: { $0.hasPrefix("ppt/") && $0.hasSuffix("presentation.xml") }),
+              let xml = package.parts[part].map({ String(decoding: $0, as: UTF8.self) }),
+              let old = PptxWriter._slideSize(xml), old != slideSize else { return 1 }
+        return Self.slideScale(from: old, to: slideSize, slideScaling)
     }
 
     // MARK: Charts
