@@ -214,13 +214,14 @@ enum SmartArtCatalog {
                 + constr("w", ["for": "ch", "forName": "arrow", "refType": "w", "fact": "0.04"])
                 + constr("h", ["for": "ch", "forName": "arrow", "refType": "w", "refFor": "ch", "refForName": "arrow", "fact": "1.2"])
                 + constr("w", ["for": "ch", "forName": "gap", "refType": "w", "fact": "0.01"])
+                + constr("w", ["for": "ch", "forName": "gapAfter", "refType": "w", "fact": "0.01"])
                 + constr("primFontSz", ["for": "ch", "forName": "box", "op": "equ", "val": "65"])
                 + "</dgm:constrLst><dgm:ruleLst><dgm:rule type=\"w\" for=\"ch\" forName=\"box\" val=\"0\" fact=\"NaN\" max=\"NaN\"/></dgm:ruleLst>"
                 + each + box("box", "roundRect") + between + space("gap")
                 + "<dgm:layoutNode name=\"arrow\" styleLbl=\"sibTrans2D1\"><dgm:alg type=\"sp\"/><dgm:shape type=\"rightArrow\" r:blip=\"\">"
                 + "<dgm:adjLst><dgm:adj idx=\"1\" val=\"0.6\"/><dgm:adj idx=\"2\" val=\"0.5\"/></dgm:adjLst></dgm:shape>"
                 + "<dgm:presOf axis=\"self\"/><dgm:constrLst/><dgm:ruleLst/></dgm:layoutNode>"
-                + space("gap") + "</dgm:forEach></dgm:forEach>"
+                + space("gapAfter") + "</dgm:forEach></dgm:forEach>"
         case "circleCycle":
             // Circles round a ring, an arrow from each to the next.
             out += "<dgm:alg type=\"cycle\"><dgm:param type=\"stAng\" val=\"0\"/><dgm:param type=\"spanAng\" val=\"360\"/></dgm:alg>"
@@ -251,7 +252,7 @@ enum SmartArtCatalog {
                 + "<dgm:layoutNode name=\"branch\"><dgm:alg type=\"lin\"><dgm:param type=\"linDir\" val=\"fromT\"/>"
                 + "<dgm:param type=\"nodeHorzAlign\" val=\"ctr\"/></dgm:alg>" + blank + "<dgm:constrLst/><dgm:ruleLst/>"
                 + box("box", "roundRect", presOf: "self", bullets: false, margin: "0.15")
-                + "<dgm:choose name=\"has\"><dgm:if name=\"kids\" axis=\"ch\" ptType=\"node\" func=\"cnt\" op=\"gte\" val=\"1\">" + space("down")
+                + "<dgm:choose name=\"has\"><dgm:if name=\"hasKids\" axis=\"ch\" ptType=\"node\" func=\"cnt\" op=\"gte\" val=\"1\">" + space("down")
                 + "<dgm:layoutNode name=\"kids\"><dgm:alg type=\"lin\"><dgm:param type=\"linDir\" val=\"fromL\"/>"
                 + "<dgm:param type=\"nodeVertAlign\" val=\"t\"/></dgm:alg>" + blank + "<dgm:constrLst/><dgm:ruleLst/>"
                 + "<dgm:forEach name=\"again\" ref=\"each\"/></dgm:layoutNode></dgm:if><dgm:else name=\"none\"/></dgm:choose></dgm:layoutNode>"
