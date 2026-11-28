@@ -1908,7 +1908,7 @@ final class SlidesShellState: State<StatefulWidget> {
             animationBadges: _tab == .animations || _animationPane,
             onContextMenu: { [weak self] at, shape in self?._showSlideMenu(at: at, on: shape) },
             onPasteOptions: { [weak self] at in self?._showPasteOptions(at: at) },
-            onFollowLink: { [weak self] link in self?._followLink(link) })))]
+            onFollowLink: { [weak self] link in self?._followLink(link) }, keyboardHome: _deckFocus)))]
         if _showNotes { work.append(_notesPane(fluent)) }
         if deck.notesPageView && !_sorter {
             work = [Expanded(child: _notesPageView(fluent))]

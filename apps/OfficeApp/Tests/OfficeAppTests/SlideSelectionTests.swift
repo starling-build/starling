@@ -57,6 +57,7 @@ final class SlideSelectionTests: XCTestCase {
         let deck = try XCTUnwrap(ui.state(SlidesShellState.self)?.session.deck)
         let a = deck.addShape(.rect, frame: Rect.fromLTWH(60, 60, 120, 80))
         let b = deck.addShape(.rect, frame: Rect.fromLTWH(400, 200, 120, 80))
+        let c = deck.addShape(.rect, frame: Rect.fromLTWH(200, 300, 120, 80))
         deck.selectShapes([])
         for _ in 0 ..< 4 { for cb in FrameCallbackScheduler.shared.takePostFrameCallbacks() { cb(.zero) }; ui.pump() }
         let canvas = try XCTUnwrap(ui.state(SlideCanvasState.self))
@@ -70,8 +71,10 @@ final class SlideSelectionTests: XCTestCase {
             XCTAssertTrue(deck.selection.count == 1 && deck.selection[0] === a, "a plain click selects one")
             shift(logical, .down)
             ui.tap(at: canvas.screenPoint(b.frame.center))
-            shift(logical, .up)
             XCTAssertEqual(deck.selection.count, 2, "shift+click adds (logical \(String(logical, radix: 16)))")
+            ui.tap(at: canvas.screenPoint(c.frame.center))
+            shift(logical, .up)
+            XCTAssertEqual(deck.selection.count, 3, "Shift still held: a third click adds too")
         }
     }
 }
