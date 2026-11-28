@@ -757,6 +757,13 @@ extension Ribbon {
                     move(FluentSystemIcons.chevronDown, "Move Down", .down),
                 ]),
             ]),
+            Chrome.group("Layouts", fluent, [
+                Chrome.menuButton(FluentSystemIcons.shapes, "Change Layout", "Arrange the shapes another way", fluent,
+                                  items: SmartArtCatalog.layouts.map { layout in
+                                      MenuFlyoutItem(text: Text(layout.name), leading: tick(deck.smartArtLayout == layout),
+                                                     onPressed: { deck.setSmartArtLayout(layout) })
+                                  }),
+            ]),
             Chrome.group("SmartArt Styles", fluent, [
                 Chrome.rows([
                     Chrome.menuButton(FluentSystemIcons.paintBrush, "Change Colors", "Colour the graphic's shapes", fluent,

@@ -293,6 +293,14 @@ struct SmartArtData {
         }
     }
 
+    /// The shapes the old layout made for the nodes (presentation points and the connections tying them to the
+    /// nodes) dropped, for a new layout: it makes its own, and its shapes name their nodes directly.
+    func dropPresentation() {
+        ptLst?.children.removeAll { $0.name == "dgm:pt" && $0["type"] == "pres" }
+        cxnLst?.children.removeAll { $0.name == "dgm:cxn" && ($0["type"] == "presOf" || $0["type"] == "presParOf") }
+        dropDrawing()
+    }
+
     /// A new node point (no connection yet: `apply` gives it its place). Its text is `text`; its properties are
     /// a plain node's.
     func addNode(_ text: [String] = [""]) -> String {

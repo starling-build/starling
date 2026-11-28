@@ -123,7 +123,10 @@ enum SmartArtCatalog {
             case .line:
                 (fill, line, text) = (each(), each(), [ink])
             case .followNode:
-                (fill, line, text) = (each([("tint", 40000), ("alpha", 90000)]), each([("tint", 40000), ("alpha", 90000)]), [ink])
+                // (Outlined like the nodes in an outline scheme: every level drawn the same way.)
+                if c.outlined { (fill, line, text) = ([back], each(), [ink]) } else {
+                    (fill, line, text) = (each([("tint", 40000), ("alpha", 90000)]), each([("tint", 40000), ("alpha", 90000)]), [ink])
+                }
             case .accent:
                 (fill, line, text) = ([color("lt1", [("alpha", 90000)])], each(), [ink])
             case .backAccent:
@@ -149,6 +152,124 @@ enum SmartArtCatalog {
                 + "<dgm:effectClrLst/><dgm:txLinClrLst/>" + list("txFillClrLst", text) + "<dgm:txEffectClrLst/></dgm:styleLbl>"
         }
         return out + "</dgm:colorsDef>"
+    }
+
+    /// A layout: how the nodes are arranged (Change Layout). Each is a layout definition written here, one per
+    /// family: a list, a process, a cycle and a hierarchy.
+    struct Layout: Equatable {
+        let id: String
+        let name: String
+        /// The family PowerPoint files the layout under (`list`, `process`, `cycle`, `hierarchy`).
+        let category: String
+
+        var uniqueId: String { "urn:starling/smartart/layout/\(id)" }
+    }
+
+    static let layouts: [Layout] = [
+        Layout(id: "blockList", name: "Block List", category: "list"),
+        Layout(id: "stepProcess", name: "Step Process", category: "process"),
+        Layout(id: "circleCycle", name: "Circle Cycle", category: "cycle"),
+        Layout(id: "hierarchyBlocks", name: "Hierarchy Blocks", category: "hierarchy"),
+    ]
+
+    private static func constr(_ type: String, _ attrs: KeyValuePairs<String, String>) -> String {
+        "<dgm:constr type=\"\(type)\"" + attrs.map { " \($0.key)=\"\($0.value)\"" }.joined() + "/>"
+    }
+
+    /// A text box: the node's text (and, with `bullets`, the text of the nodes under it as bullets), its margins
+    /// `margin` × its font size, its text shrinking to fit down to 5 pt.
+    private static func box(_ name: String, _ shape: String, presOf: String = "desOrSelf", bullets: Bool = true,
+                            margin: String = "0.25") -> String {
+        "<dgm:layoutNode name=\"\(name)\" styleLbl=\"node1\"><dgm:varLst>" + (bullets ? "<dgm:bulletEnabled val=\"1\"/>" : "")
+            + "</dgm:varLst><dgm:alg type=\"tx\"/><dgm:shape type=\"\(shape)\" r:blip=\"\"><dgm:adjLst/></dgm:shape>"
+            + "<dgm:presOf axis=\"\(presOf)\" ptType=\"node\"/><dgm:constrLst>"
+            + ["lMarg", "rMarg", "tMarg", "bMarg"].map { constr($0, ["refType": "primFontSz", "fact": margin]) }.joined()
+            + "</dgm:constrLst><dgm:ruleLst><dgm:rule type=\"primFontSz\" val=\"5\" fact=\"NaN\" max=\"NaN\"/></dgm:ruleLst></dgm:layoutNode>"
+    }
+
+    private static func space(_ name: String) -> String {
+        "<dgm:layoutNode name=\"\(name)\"><dgm:alg type=\"sp\"/><dgm:shape r:blip=\"\"><dgm:adjLst/></dgm:shape><dgm:presOf/>"
+            + "<dgm:constrLst/><dgm:ruleLst/></dgm:layoutNode>"
+    }
+
+    private static let blank = "<dgm:shape r:blip=\"\"><dgm:adjLst/></dgm:shape><dgm:presOf/>"
+
+    /// The layout definition part for `l`.
+    static func layoutXML(_ l: Layout) -> String {
+        var out = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
+            + "<dgm:layoutDef xmlns:dgm=\"http://schemas.openxmlformats.org/drawingml/2006/diagram\" "
+            + "xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" "
+            + "xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" uniqueId=\"\(l.uniqueId)\">"
+            + "<dgm:title val=\"\(l.name)\"/><dgm:desc val=\"\"/><dgm:catLst><dgm:cat type=\"\(l.category)\" pri=\"10000\"/></dgm:catLst>"
+            + "<dgm:layoutNode name=\"diagram\"><dgm:varLst><dgm:dir/></dgm:varLst>"
+        let each = "<dgm:forEach name=\"each\" axis=\"ch\" ptType=\"node\">"
+        let between = "<dgm:forEach name=\"between\" axis=\"followSib\" ptType=\"sibTrans\" cnt=\"1\">"
+        switch l.id {
+        case "stepProcess":
+            // Boxes in a row, an arrow between each and the next. The arrows keep their size; a long row narrows the boxes.
+            out += "<dgm:alg type=\"lin\"><dgm:param type=\"linDir\" val=\"fromL\"/><dgm:param type=\"nodeVertAlign\" val=\"mid\"/></dgm:alg>"
+                + blank + "<dgm:constrLst>"
+                + constr("w", ["for": "ch", "forName": "box", "refType": "w"])
+                + constr("h", ["for": "ch", "forName": "box", "refType": "w", "refFor": "ch", "refForName": "box", "fact": "0.9"])
+                + constr("w", ["for": "ch", "forName": "arrow", "refType": "w", "fact": "0.04"])
+                + constr("h", ["for": "ch", "forName": "arrow", "refType": "w", "refFor": "ch", "refForName": "arrow", "fact": "1.2"])
+                + constr("w", ["for": "ch", "forName": "gap", "refType": "w", "fact": "0.01"])
+                + constr("primFontSz", ["for": "ch", "forName": "box", "op": "equ", "val": "65"])
+                + "</dgm:constrLst><dgm:ruleLst><dgm:rule type=\"w\" for=\"ch\" forName=\"box\" val=\"0\" fact=\"NaN\" max=\"NaN\"/></dgm:ruleLst>"
+                + each + box("box", "roundRect") + between + space("gap")
+                + "<dgm:layoutNode name=\"arrow\" styleLbl=\"sibTrans2D1\"><dgm:alg type=\"sp\"/><dgm:shape type=\"rightArrow\" r:blip=\"\">"
+                + "<dgm:adjLst><dgm:adj idx=\"1\" val=\"0.6\"/><dgm:adj idx=\"2\" val=\"0.5\"/></dgm:adjLst></dgm:shape>"
+                + "<dgm:presOf axis=\"self\"/><dgm:constrLst/><dgm:ruleLst/></dgm:layoutNode>"
+                + space("gap") + "</dgm:forEach></dgm:forEach>"
+        case "circleCycle":
+            // Circles round a ring, an arrow from each to the next.
+            out += "<dgm:alg type=\"cycle\"><dgm:param type=\"stAng\" val=\"0\"/><dgm:param type=\"spanAng\" val=\"360\"/></dgm:alg>"
+                + blank + "<dgm:constrLst>"
+                + constr("w", ["for": "ch", "forName": "circle", "refType": "w"])
+                + constr("h", ["for": "ch", "forName": "circle", "refType": "w", "refFor": "ch", "refForName": "circle"])
+                + constr("sibSp", ["refType": "w", "refFor": "ch", "refForName": "circle", "fact": "0.45"])
+                + constr("w", ["for": "ch", "forName": "link", "refType": "w", "refFor": "ch", "refForName": "circle", "fact": "0.2"])
+                + constr("h", ["for": "ch", "forName": "link", "refType": "w", "refFor": "ch", "refForName": "circle", "fact": "0.2"])
+                + constr("primFontSz", ["for": "ch", "forName": "circle", "op": "equ", "val": "65"])
+                + "</dgm:constrLst><dgm:ruleLst/>"
+                + each + box("circle", "ellipse", margin: "0.12") + between
+                + "<dgm:layoutNode name=\"link\" styleLbl=\"sibTrans2D1\"><dgm:alg type=\"conn\"><dgm:param type=\"begPts\" val=\"auto\"/>"
+                + "<dgm:param type=\"endPts\" val=\"auto\"/><dgm:param type=\"srcNode\" val=\"circle\"/><dgm:param type=\"dstNode\" val=\"circle\"/></dgm:alg>"
+                + "<dgm:shape type=\"conn\" r:blip=\"\"><dgm:adjLst/></dgm:shape><dgm:presOf axis=\"self\"/><dgm:constrLst>"
+                + constr("begPad", ["refType": "w", "fact": "0.15"]) + constr("endPad", ["refType": "w", "fact": "0.15"])
+                + "</dgm:constrLst><dgm:ruleLst/></dgm:layoutNode></dgm:forEach></dgm:forEach>"
+        case "hierarchyBlocks":
+            // Each node a box with the nodes under it in a row beneath, as deep as the outline goes.
+            out += "<dgm:alg type=\"lin\"><dgm:param type=\"linDir\" val=\"fromL\"/><dgm:param type=\"nodeVertAlign\" val=\"t\"/></dgm:alg>"
+                + blank + "<dgm:constrLst>"
+                + constr("w", ["for": "des", "forName": "box", "refType": "w", "fact": "0.3"])
+                + constr("h", ["for": "des", "forName": "box", "refType": "w", "refFor": "des", "refForName": "box", "fact": "0.5"])
+                + constr("h", ["for": "des", "forName": "down", "refType": "w", "refFor": "des", "refForName": "box", "fact": "0.08"])
+                + constr("w", ["for": "des", "forName": "gap", "refType": "w", "refFor": "des", "refForName": "box", "fact": "0.08"])
+                + constr("primFontSz", ["for": "des", "forName": "box", "op": "equ", "val": "65"])
+                + "</dgm:constrLst><dgm:ruleLst/>" + each
+                + "<dgm:layoutNode name=\"branch\"><dgm:alg type=\"lin\"><dgm:param type=\"linDir\" val=\"fromT\"/>"
+                + "<dgm:param type=\"nodeHorzAlign\" val=\"ctr\"/></dgm:alg>" + blank + "<dgm:constrLst/><dgm:ruleLst/>"
+                + box("box", "roundRect", presOf: "self", bullets: false, margin: "0.15")
+                + "<dgm:choose name=\"has\"><dgm:if name=\"kids\" axis=\"ch\" ptType=\"node\" func=\"cnt\" op=\"gte\" val=\"1\">" + space("down")
+                + "<dgm:layoutNode name=\"kids\"><dgm:alg type=\"lin\"><dgm:param type=\"linDir\" val=\"fromL\"/>"
+                + "<dgm:param type=\"nodeVertAlign\" val=\"t\"/></dgm:alg>" + blank + "<dgm:constrLst/><dgm:ruleLst/>"
+                + "<dgm:forEach name=\"again\" ref=\"each\"/></dgm:layoutNode></dgm:if><dgm:else name=\"none\"/></dgm:choose></dgm:layoutNode>"
+                + between + space("gap") + "</dgm:forEach></dgm:forEach>"
+        default:
+            // A grid of rounded boxes, rows filled left to right, the last row centred.
+            out += "<dgm:alg type=\"snake\"><dgm:param type=\"grDir\" val=\"tL\"/><dgm:param type=\"flowDir\" val=\"row\"/>"
+                + "<dgm:param type=\"contDir\" val=\"sameDir\"/><dgm:param type=\"off\" val=\"ctr\"/></dgm:alg>"
+                + blank + "<dgm:constrLst>"
+                + constr("w", ["for": "ch", "forName": "box", "refType": "w"])
+                + constr("h", ["for": "ch", "forName": "box", "refType": "w", "refFor": "ch", "refForName": "box", "fact": "0.62"])
+                + constr("w", ["for": "ch", "forName": "space", "refType": "w", "refFor": "ch", "refForName": "box", "fact": "0.1"])
+                + constr("sp", ["refType": "w", "refFor": "ch", "refForName": "space"])
+                + constr("primFontSz", ["for": "ch", "forName": "box", "op": "equ", "val": "65"])
+                + "</dgm:constrLst><dgm:ruleLst/>" + each + box("box", "roundRect") + between + space("space")
+                + "</dgm:forEach></dgm:forEach>"
+        }
+        return out + "</dgm:layoutNode></dgm:layoutDef>"
     }
 
     /// The style definition part for `s`.

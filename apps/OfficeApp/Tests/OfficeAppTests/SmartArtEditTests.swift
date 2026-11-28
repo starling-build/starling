@@ -338,6 +338,76 @@ final class SmartArtEditTests: XCTestCase {
         }
     }
 
+    /// Change Layout: the same nodes arranged another way. Hierarchy Blocks gives every node its own box (the
+    /// details were bullets inside their topic's box), each one found where it is drawn; saved, the layout part is
+    /// the new one and the old layout's shapes are gone from the data; undo brings the old arrangement back.
+    func testChangeLayoutArrangesTheNodesAnotherWayAndIsSaved() throws {
+        let (deck, shape) = try open("lo-tdf132302_SmartArt_rightArrow.pptx")
+        func boxes() -> [String] {
+            shape.opaque!.rendering.compactMap { $0.text?.plainText() }.filter { !$0.isEmpty }.sorted()
+        }
+        let before = boxes()
+        XCTAssertTrue(before.contains("Detail One\nDetail Two"), "\(before)")
+        deck.selectShapes([shape])
+        XCTAssertNil(deck.smartArtLayout)
+        let tree = try XCTUnwrap(SmartArtCatalog.layouts.first { $0.id == "hierarchyBlocks" })
+        XCTAssertTrue(deck.setSmartArtLayout(tree))
+        XCTAssertEqual(deck.smartArtLayout, tree)
+        XCTAssertEqual(boxes(), ["Detail Four", "Detail One", "Detail Three", "Detail Two", "Topic A", "Topic B"])
+        let doc = try XCTUnwrap(shape.opaque?.diagram)
+        for line in doc.outline {
+            let hit = try XCTUnwrap(doc.hits.first { $0.point == line.id }, "\(line.text)")
+            XCTAssertEqual(doc.point(at: hit.rect.center), line.id)
+        }
+        // A detail sits below its topic.
+        let rects = Dictionary(doc.hits.map { ($0.point, $0.rect) }, uniquingKeysWith: { a, _ in a })
+        XCTAssertGreaterThan(rects[doc.outline[1].id]!.top, rects[doc.outline[0].id]!.bottom - 0.01)
+        // The text pane still edits it.
+        XCTAssertTrue(deck.editSmartArt(shape) { $0.setText(doc.outline[0].id, ["Subject A"]) })
+        XCTAssertTrue(boxes().contains("Subject A"))
+        let saved = try Pptx.write(deck)
+        let p = try parts(saved)
+        XCTAssertTrue(String(decoding: try XCTUnwrap(p["ppt/diagrams/layout1.xml"]), as: UTF8.self).containsSubstring(tree.uniqueId))
+        let data = String(decoding: try XCTUnwrap(p["ppt/diagrams/data1.xml"]), as: UTF8.self)
+        XCTAssertFalse(data.containsSubstring("type=\"pres\""))
+        XCTAssertFalse(data.containsSubstring("presOf"))
+        let (state, theme, pkg) = try Pptx.read(saved)
+        let again = DeckController()
+        again.load(state, theme: theme, package: pkg)
+        let back = try XCTUnwrap(again.slides[0].shapes.first { $0.opaque?.diagram != nil })
+        XCTAssertEqual(back.opaque!.rendering.compactMap { $0.text?.plainText() }.filter { !$0.isEmpty }.count, 6)
+        deck.undo()
+        deck.undo()
+        XCTAssertNil(deck.smartArtLayout)
+        XCTAssertEqual(boxes(), before)
+    }
+
+    /// Every layout the Design tab offers draws each of a diagram's nodes, and Step Process puts an arrow between steps.
+    func testEveryLayoutDrawsEveryNode() throws {
+        for layout in SmartArtCatalog.layouts {
+            let (deck, shape) = try open("lo-tdf132302_SmartArt_rightArrow.pptx")
+            deck.selectShapes([shape])
+            XCTAssertTrue(deck.setSmartArtLayout(layout), layout.name)
+            let doc = try XCTUnwrap(shape.opaque?.diagram)
+            let text = shape.opaque!.rendering.compactMap { $0.text?.plainText() }.joined(separator: "\n")
+            for line in doc.outline { XCTAssertTrue(text.containsSubstring(line.text.joined()), "\(layout.name): \(line.text)") }
+            XCTAssertFalse(doc.hits.isEmpty, layout.name)
+            for h in doc.hits {
+                XCTAssertGreaterThan(h.rect.width, 10, layout.name)
+                XCTAssertTrue(shape.frame.inflate(1).contains(h.rect.center), "\(layout.name) \(h.rect) outside \(shape.frame)")
+            }
+        }
+    }
+
+    /// In the Outline scheme every level is drawn outlined, the details too.
+    func testOutlineSchemeOutlinesTheDetails() throws {
+        let outline = try XCTUnwrap(SmartArtCatalog.colors.first { $0.outlined })
+        let root = try XCTUnwrap(XNode.parse(Data(SmartArtCatalog.colorsXML(outline).utf8)))
+        let follow = try XCTUnwrap(root.all("dgm:styleLbl").first { $0["name"] == "fgAccFollowNode1" })
+        XCTAssertEqual(follow.first("dgm:fillClrLst")?.descendant("a:schemeClr")?["val"], "lt1")
+        XCTAssertEqual(follow.first("dgm:linClrLst")?.descendant("a:schemeClr")?["val"], "accent1")
+    }
+
     /// The SmartArt Design tab shows while a SmartArt graphic is selected, and its Add Shape menu adds one.
     func testTheDesignTabShowsForASelectedSmartArt() throws {
         let (deck, shape) = try open("lo-tdf132302_SmartArt_rightArrow.pptx")
