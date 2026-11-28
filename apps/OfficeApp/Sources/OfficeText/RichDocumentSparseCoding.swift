@@ -548,7 +548,7 @@ extension RichDocument {
 
 extension ImageAttachment {
     enum CodingKeys: String, CodingKey {
-        case id, data, width, height, name, naturalWidth, naturalHeight, sourceXML, sourceRels, outline, sourceWidth, sourceHeight, sourceRunPropertiesXML, frame, effectLeft, effectRight, effectTop, baseline, effectBottom, float, rotation, textBox, isDropCap, lastPageOnly, stackedEquation, mathSize, crop, inset
+        case id, data, width, height, name, naturalWidth, naturalHeight, sourceXML, sourceRels, outline, sourceWidth, sourceHeight, sourceRunPropertiesXML, frame, effectLeft, effectRight, effectTop, baseline, effectBottom, float, rotation, textBox, isDropCap, dropCapXML, lastPageOnly, stackedEquation, mathSize, crop, inset
     }
 
     public init(from decoder: Decoder) throws {
@@ -577,6 +577,7 @@ extension ImageAttachment {
         rotation = try c.decodeIfPresent(Double.self, forKey: .rotation) ?? 0
         textBox = try c.decodeIfPresent(RichTextBox.self, forKey: .textBox)
         isDropCap = try c.decodeIfPresent(Bool.self, forKey: .isDropCap) ?? false
+        dropCapXML = try c.decodeIfPresent(String.self, forKey: .dropCapXML)
         lastPageOnly = try c.decodeIfPresent(Bool.self, forKey: .lastPageOnly) ?? false
         stackedEquation = try c.decodeIfPresent(Bool.self, forKey: .stackedEquation) ?? false
         mathSize = try c.decodeIfPresent(Double.self, forKey: .mathSize) ?? 0
@@ -609,6 +610,7 @@ extension ImageAttachment {
         try c.encode(rotation, forKey: .rotation)
         try c.encodeIfPresent(textBox, forKey: .textBox)
         try c.encode(isDropCap, forKey: .isDropCap)
+        try c.encodeIfPresent(dropCapXML, forKey: .dropCapXML)
         try c.encode(lastPageOnly, forKey: .lastPageOnly)
         try c.encode(stackedEquation, forKey: .stackedEquation)
         try c.encode(mathSize, forKey: .mathSize)

@@ -748,6 +748,12 @@ final class Ribbon: StatelessWidget {
                                                       color: fluent.resources.textFillColorPrimary), fluent,
                             [("Field...", { [session] in session.onFieldDialog?() }),
                              ("Update Fields (F9)", { [session] in session.onUpdateFields?() })]),
+                Chrome.menu(Text("Drop Cap"), Icon(FluentSystemIcons.textFont, size: Chrome.iconSize,
+                                                   color: fluent.resources.textFillColorPrimary), fluent,
+                            [("None", { [session] in session.onDropCap?(.init(position: .none)) }),
+                             ("Dropped", { [session] in session.onDropCap?(.init(position: .drop)) }),
+                             ("In Margin", { [session] in session.onDropCap?(.init(position: .margin)) }),
+                             ("Drop Cap Options...", { [session] in session.onDropCapDialog?() })]),
             ])]),
             Chrome.group("Symbols", fluent, [
                 Chrome.menu(Text("Equation"), Icon(FluentSystemIcons.mathFormula, size: Chrome.iconSize,
