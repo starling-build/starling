@@ -48,6 +48,12 @@ enum ChartPartPatcher {
         let space = ChartXML.canonical(parsed)
         guard space.name == "c:chartSpace", let chart = space.first("c:chart"), let plot = chart.first("c:plotArea") else { return nil }
         var writes: [CellWrite] = []
+        var old = old
+        // Select Data: series removed or moved keep their own nodes (look, cells), so the rest compares like with like.
+        if let picked = ChartElements.picked(old, new) {
+            guard regroup(plot, old: old, picked: picked) else { return nil }
+            old.series = picked.map { ChartElements.pinned(old.series)[$0] }
+        }
         let dataChanged = old.categories != new.categories || old.series.map(\.name) != new.series.map(\.name)
             || old.series.map(\.values) != new.series.map(\.values)
         if old.type != new.type {
@@ -494,6 +500,25 @@ enum ChartPartPatcher {
             template.group.children.insert(clone, at: at)
             all.append((template.group, clone))
         }
+    }
+
+    /// Select Data's removals and moves on the part: the series nodes kept are `picked` (old positions, in their new
+    /// order), each with its own index, look and cells; the orders they had are handed out again in the new sequence.
+    /// Series the app did not read (a second chart group's) stay as they are. false where the ones it read are not all
+    /// one group's (the caller then writes a chart of its own).
+    private static func regroup(_ plot: XNode, old: Chart, picked: [Int]) -> Bool {
+        var all: [(group: XNode, ser: XNode)] = []
+        for g in ChartPartType.groups(plot) { for s in g.all("c:ser") { all.append((g, s)) } }
+        guard old.series.count <= all.count, let g = all.first?.group else { return false }
+        let sers = all.prefix(old.series.count).map(\.ser)
+        guard all.prefix(old.series.count).allSatisfy({ $0.group === g }), Set(picked).count == picked.count,
+              picked.allSatisfy({ sers.indices.contains($0) }) else { return false }
+        let orders = sers.map { Int($0.first("c:order")?["val"] ?? "") ?? 0 }.sorted()
+        guard let first = g.children.firstIndex(where: { $0 === sers[0] }) else { return false }
+        g.children.removeAll { n in sers.contains { $0 === n } }
+        for (k, i) in picked.enumerated() { sers[i].first("c:order")?.attrs["val"] = "\(orders[k])" }
+        g.children.insert(contentsOf: picked.map { sers[$0] }, at: first)
+        return true
     }
 
     /// Switch Row/Column on the part: series j now reads category j's row of cells across the old series, named by that

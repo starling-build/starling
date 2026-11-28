@@ -110,6 +110,45 @@ enum ChartElements {
         return out
     }
 
+    /// Select Data's removals and moves: the old position of each of `new`'s series where they are some of `old`'s,
+    /// unchanged, in a new order or fewer (nil where anything else differs, or nothing does).
+    static func picked(_ old: Chart, _ new: Chart) -> [Int]? {
+        guard !old.type.isPie, old.type == new.type, old.categories == new.categories, old.lineSeries == new.lineSeries,
+              !new.series.isEmpty, new.series.count <= old.series.count, new.series != old.series else { return nil }
+        let was = pinned(old.series), now = pinned(new.series)
+        var used = Set<Int>(), out: [Int] = []
+        for s in now {
+            guard let k = was.indices.first(where: { !used.contains($0) && was[$0] == s }) else { return nil }
+            used.insert(k)
+            out.append(k)
+        }
+        return out
+    }
+
+    /// Each series with its own number (`autoIndex`) written out, so it keeps its colour wherever it moves.
+    static func pinned(_ series: [ChartSeries]) -> [ChartSeries] {
+        series.enumerated().map { k, s in var s = s; s.autoIndex = s.autoIndex ?? k; return s }
+    }
+
+    /// `c` with series `i` moved `by` places (Select Data's Move Up and Move Down).
+    static func moved(_ c: Chart, _ i: Int, by: Int) -> Chart {
+        let j = i + by
+        guard c.series.indices.contains(i), c.series.indices.contains(j) else { return c }
+        var out = c
+        out.series = pinned(c.series)
+        out.series.swapAt(i, j)
+        return out
+    }
+
+    /// `c` without series `i` (Select Data's Remove); the others keep their colours.
+    static func removed(_ c: Chart, _ i: Int) -> Chart {
+        guard c.series.count > 1, c.series.indices.contains(i) else { return c }
+        var out = c
+        out.series = pinned(c.series)
+        out.series.remove(at: i)
+        return out
+    }
+
     /// Whether `new` is `old` with its rows and columns switched (and its data otherwise the same).
     static func isSwitch(_ old: Chart, _ new: Chart) -> Bool {
         guard canSwitch(old), new.categories == old.series.map(\.name), new.series.map(\.name) == old.categories,

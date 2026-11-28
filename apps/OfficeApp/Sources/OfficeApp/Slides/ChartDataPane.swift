@@ -172,7 +172,25 @@ final class ChartDataPaneState: State<StatefulWidget> {
             Button(onPressed: chart.series.count > 1 && !chart.type.isPie ? { [weak self] in
                 self?._reshape { c in c.series.removeLast() }
             } : nil, child: Text("Remove Series")),
+            Button(onPressed: ChartElements.canSwitch(chart) ? { [weak self] in
+                self?._reshape { c in c = ChartElements.switched(c) }
+            } : nil, child: Text("Switch Row/Column")),
         ])
+
+        // Select Data: the legend's entries, each moved or taken away with its own look.
+        func tool(_ icon: IconData, _ tip: String, _ edit: ((inout Chart) -> Void)?) -> Widget {
+            Tooltip(message: tip, child: IconButton(
+                icon: Icon(icon, size: 12, color: edit == nil ? fluent.resources.textFillColorDisabled : fluent.resources.textFillColorPrimary),
+                onPressed: edit.map { e in { [weak self] in self?._reshape(e) } }))
+        }
+        let legendEntries: [Widget] = chart.type.isPie ? [] : chart.series.indices.map { i in
+            Row(children: [
+                Expanded(child: Text(chart.series[i].name.isEmpty ? "Series \(i + 1)" : chart.series[i].name, style: caption)),
+                tool(FluentSystemIcons.chevronUp, "Move Up", i > 0 ? { c in c = ChartElements.moved(c, i, by: -1) } : nil),
+                tool(FluentSystemIcons.chevronDown, "Move Down", i + 1 < chart.series.count ? { c in c = ChartElements.moved(c, i, by: 1) } : nil),
+                tool(FluentSystemIcons.delete, "Remove", chart.series.count > 1 ? { c in c = ChartElements.removed(c, i) } : nil),
+            ])
+        }
 
         let header = Row(children: [
             Expanded(child: Text("Chart Data", style: fluent.typography.bodyStrong)),
@@ -192,7 +210,11 @@ final class ChartDataPaneState: State<StatefulWidget> {
             Column(mainAxisSize: .min, crossAxisAlignment: .start, children: rows),
             SizedBox(width: nil, height: 10, child: nil),
             buttons,
-        ])
+        ] + (legendEntries.isEmpty ? [] : [
+            SizedBox(width: nil, height: 14, child: nil),
+            Text("Legend Entries (Series)", style: caption),
+            SizedBox(width: nil, height: 4, child: nil),
+        ] + legendEntries))
         // As wide as its columns (no sideways scrolling), never narrower
         // than the buttons need.
         let width = max(380, 24 + firstW + 2 + Double(seriesCount) * (cellW + 2) + 2)

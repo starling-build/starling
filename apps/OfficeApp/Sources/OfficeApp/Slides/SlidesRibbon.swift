@@ -758,6 +758,7 @@ extension Ribbon {
                     Chrome.small(FluentSystemIcons.sort, "Switch Row/Column", fluent, enabled: ChartElements.canSwitch(chart)) {
                         apply(ChartElements.switched(chart))
                     },
+                    Chrome.small(FluentSystemIcons.table, "Select Data", fluent) { [session] in session.onChartData?(true) },
                 ]),
                 Chrome.big(FluentSystemIcons.tableEdit, "Edit Data", fluent) { [session] in session.onChartData?(true) },
             ]),
