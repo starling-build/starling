@@ -2696,12 +2696,11 @@ final class OfficeShellState: State<StatefulWidget> {
             return Stack(children: [
                 window,
                 Positioned(left: 0, top: 0, right: 0, bottom: 0, child: NewStyleDialog(
-                    taken: { [weak self] n in
-                        self?.controller.document.styles.styles.contains { $0.name.lowercased() == n.lowercased() } ?? true
-                    },
-                    onOK: { [weak self] n in
+                    taken: { [weak self] n in self?.controller.styleNameTaken(n) ?? true },
+                    onOK: { [weak self] n, character in
                         guard let self else { return }
-                        self.controller.createStyleFromSelection(name: n)
+                        if character { self.controller.createCharacterStyleFromSelection(name: n) }
+                        else { self.controller.createStyleFromSelection(name: n) }
                         self.setState { self._newStyleOpen = false }
                         self._editorFocus.requestFocus()
                     },

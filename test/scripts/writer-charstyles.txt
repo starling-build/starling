@@ -1,0 +1,60 @@
+# Writer character styles (W-ST-2): make one from the selection in the Styles pane, apply it, modify it, delete it, undo.
+# Run on a blank document (no OFFICE_FILE), window 1440x932 (STARLING_WINDOW_H=932).
+# Points from CharacterStyleTests.testScriptPoints (CS_MARKS=file writes them), at 1440x932:
+#   Styles pane: New Style... 1224,864; once made, the Loud row 1276,608, its Modify 1390,608, its Delete 1418,608.
+#   New Style dialog: Name box 754,458, Style type box 754,495; its list's "Character" 750,557.
+#   Modify strip (top): Bold 522,220, Italic 550,220, Underline 578,220, Done 1373,219.
+# Every step is followed by a picture, so a miss shows at once.
+wait 1500
+click 700 400
+type Loud
+key enter
+type quiet words
+key up
+key home
+chord shift end
+chord cmd b
+wait 300
+# Cmd+Option+Shift+S opens the Styles pane (paragraph styles with a pilcrow, then character styles with an "a").
+chord cmd,alt,shift s
+wait 400
+shot ${OUT}/cs-00-pane.png
+# New Style..., Style type Character, name Loud, Enter: "Loud" now in the pane's character list, line 1 still bold.
+click 1224 864
+wait 400
+click 754 495
+wait 300
+shot ${OUT}/cs-01-type-list.png
+click 750 557
+wait 300
+click 754 458
+type Loud
+wait 200
+shot ${OUT}/cs-02-dialog.png
+key enter
+wait 400
+shot ${OUT}/cs-03-made.png
+# Select line 2 and click Loud: "quiet words" turns bold, the Loud row is highlighted.
+key down
+key home
+chord shift end
+click 1276 608
+wait 400
+shot ${OUT}/cs-04-applied.png
+# Modify Loud: the strip appears; Italic makes BOTH lines italic at once.
+click 1390 608
+wait 400
+shot ${OUT}/cs-05-strip.png
+click 550 220
+wait 300
+shot ${OUT}/cs-06-italic.png
+click 1373 219
+wait 300
+# Delete Loud: both lines go back to plain, and Loud leaves the list.
+click 1418 608
+wait 400
+shot ${OUT}/cs-07-deleted.png
+# Cmd+Z brings it back: both lines bold italic again, Loud listed.
+chord cmd z
+wait 400
+shot ${OUT}/cs-08-undo.png

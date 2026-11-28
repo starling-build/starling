@@ -370,6 +370,7 @@ enum DocxFormat {
         var paragraphStyles: [String: XNode] = [:]
         var styleAliases: [String: String] = [:]
         var keptCharacterStyles: [String: String] = [:]
+        var characterStyles: [RichCharacterStyle] = []
         var keptTableStyles: [String: String] = [:]
         var keptCharacterStyleIds: [String: String] = [:]
         // (A file with no styles part has no default table style either: lab nosetb, Word for Windows, no settings part or one
@@ -655,6 +656,16 @@ enum DocxFormat {
                     cur = node.first("w:basedOn")?["w:val"]
                 }
                 notes.charStyleChains[id] = chain
+            }
+            // W-ST-2: the ones Word's Styles pane lists (not hidden, not the run half of a linked paragraph
+            // style), in the file's order, with the look their chain gives.
+            for style in styles.all("w:style") where style["w:type"] == "character" {
+                guard let id = style["w:styleId"], let name = style.first("w:name")?["w:val"],
+                      style.first("w:semiHidden") == nil, style.first("w:hidden") == nil, style.first("w:link") == nil,
+                      !characterStyles.contains(where: { $0.id == id }) else { continue }
+                var look = CharStyle()
+                for rPr in notes.charStyleChains[id] ?? [] { look = _charStyle(rPr, base: look) }
+                characterStyles.append(RichCharacterStyle(id: id, name: name, look: RichCharacterStyle.held(look), fromFile: true))
             }
             // The level a numbering definition ties a style to (w:lvl's
             // w:pStyle): a style that names a list and no level is that one.
@@ -3147,6 +3158,7 @@ enum DocxFormat {
         document.styleAliases = styleAliases
         document.keptCharacterStyles = keptCharacterStyles
         document.keptCharacterStyleIds = keptCharacterStyleIds
+        document.characterStyles = characterStyles
         document.readFromFile = true
         // Word draws a Gurmukhi run whose complex face it lacks (Times New Roman) in Raavi, not Nirmala UI, through the whole document when the first Gurmukhi paragraph has a run naming Raavi as its Latin face
         // (labs punjabi-raavi prints: Raavi in the first Gurmukhi paragraph flips every run, first run Arial or not; theme and default language do not; none named stays Nirmala UI; dx2 60aa1e5d names Raavi once, late, and stays Nirmala UI)

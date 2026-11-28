@@ -1032,7 +1032,93 @@ extension _StyleBox: Decodable where T: Decodable {
     }
 }
 
-/// One entry of a document's style sheet: Word's Title, Heading 1, Quote…
+/// W-ST-2: a character style (`w:style w:type="character"`): a name and
+/// the run properties it gives the runs that name it (`w:rStyle`). `look`
+/// holds only what the style sets: a property at its `CharStyle()` default
+/// is one the style leaves to the paragraph. Runs carry the look flattened
+/// (as the reader gives them a file style's chain), so the layout needs
+/// nothing; the save writes `w:rStyle` and only what a run adds.
+public struct RichCharacterStyle: Hashable, Codable, Sendable {
+    public var id: String
+    public var name: String
+    public var look: CharStyle
+    /// Read from the file and not changed since: the save writes the
+    /// file's own definition (`RichDocument.keptCharacterStyles`).
+    public var fromFile: Bool
+
+    public init(id: String, name: String, look: CharStyle, fromFile: Bool = false) {
+        self.id = id; self.name = name; self.look = look; self.fromFile = fromFile
+    }
+
+    /// The properties a style may hold: what the Styles pane's Modify strip edits.
+    public static func held(_ s: CharStyle) -> CharStyle {
+        var out = CharStyle()
+        out.bold = s.bold; out.italic = s.italic
+        out.underline = s.underline; out.underlineKind = s.underline ? s.underlineKind : nil
+        out.strikethrough = s.strikethrough
+        out.fontFamily = s.fontFamily; out.fontSize = s.fontSize; out.color = s.color
+        return out
+    }
+
+    /// `run` with this style's look laid on (what it sets replaces the run's).
+    public func put(on run: inout CharStyle) {
+        if look.bold { run.bold = true; run.off.remove(.bold) }
+        if look.italic { run.italic = true; run.off.remove(.italic) }
+        if look.underline { run.underline = true; run.underlineKind = look.underlineKind; run.off.remove(.underline) }
+        if look.strikethrough { run.strikethrough = true; run.off.remove(.strikethrough) }
+        if let f = look.fontFamily { run.fontFamily = f; run.fontTheme = nil }
+        if let z = look.fontSize { run.fontSize = z }
+        if let c = look.color { run.color = c; run.colorTheme = nil }
+        run.styleId = id
+    }
+
+    /// `run` with what this style gave it taken back to the defaults (a
+    /// property the run holds at the style's value is the style's).
+    public func take(from run: inout CharStyle) {
+        let none = CharStyle()
+        if look.bold, run.bold { run.bold = none.bold }
+        if look.italic, run.italic { run.italic = none.italic }
+        if look.underline, run.underline, run.underlineKind == look.underlineKind { run.underline = false; run.underlineKind = nil }
+        if look.strikethrough, run.strikethrough { run.strikethrough = false }
+        if let f = look.fontFamily, run.fontFamily == f { run.fontFamily = nil }
+        if let z = look.fontSize, run.fontSize == z { run.fontSize = nil }
+        if let c = look.color, run.color == c { run.color = nil }
+        if run.styleId == id { run.styleId = nil }
+    }
+
+    /// `run`, which names `old`, moved to this style (Modify): a property
+    /// the run holds at `old`'s value takes this style's; one the run set
+    /// by hand stays.
+    public func restyle(_ run: inout CharStyle, from old: RichCharacterStyle) {
+        let a = old.look, b = look
+        if run.bold == a.bold { run.bold = b.bold; if b.bold { run.off.remove(.bold) } }
+        if run.italic == a.italic { run.italic = b.italic; if b.italic { run.off.remove(.italic) } }
+        if run.underline == a.underline, !run.underline || run.underlineKind == a.underlineKind {
+            run.underline = b.underline; run.underlineKind = b.underline ? b.underlineKind : nil
+            if b.underline { run.off.remove(.underline) }
+        }
+        if run.strikethrough == a.strikethrough { run.strikethrough = b.strikethrough; if b.strikethrough { run.off.remove(.strikethrough) } }
+        if run.fontFamily == a.fontFamily { run.fontFamily = b.fontFamily; if b.fontFamily != nil { run.fontTheme = nil } }
+        if run.fontSize == a.fontSize { run.fontSize = b.fontSize }
+        if run.color == a.color { run.color = b.color; if b.color != nil { run.colorTheme = nil } }
+        run.styleId = id
+    }
+
+    /// The run's own properties for the save: those the style supplies are
+    /// left out, and one the style turns on that the run has off is said off.
+    public func direct(_ run: CharStyle) -> CharStyle {
+        var out = run
+        let id = run.styleId
+        take(from: &out)
+        out.styleId = id
+        if look.bold, !run.bold { out.off.insert(.bold) }
+        if look.italic, !run.italic { out.off.insert(.italic) }
+        if look.underline, !run.underline { out.off.insert(.underline) }
+        if look.strikethrough, !run.strikethrough { out.off.insert(.strikethrough) }
+        return out
+    }
+}
+
 /// `paragraph` is copied onto a paragraph when the style is applied;
 /// `char` supplies the defaults a run's own formatting does not set.
 public struct RichNamedStyle: Hashable, Codable, Sendable {
@@ -3325,6 +3411,8 @@ public struct RichDocument: Hashable, Codable, Sendable {
     /// reference"): where the file has its own, the writer names that one
     /// instead of adding a second style of the same name.
     public var keptCharacterStyleIds: [String: String] = [:]
+    /// W-ST-2: the character styles the Styles pane lists (the file's, and those made or changed here), in order.
+    public var characterStyles: [RichCharacterStyle] = []
     /// Header and footer parts kept verbatim (in `keptParts`): those with
     /// pictures, tables or text boxes the editor cannot show, and the
     /// first-page and even-page ones. `text` is what the part read as, so

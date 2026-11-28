@@ -33,6 +33,9 @@ final class StyleBar: StatelessWidget {
     override func build(_ context: any BuildContext) -> Widget {
         let fluent = FluentTheme.of(context)
         let c = session.controller
+        if c.document.styles[styleId] == nil, let entry = c.document.characterStyles.first(where: { $0.id == styleId }) {
+            return _characterStrip(entry, fluent)
+        }
         guard let entry = c.document.styles[styleId] else { return SizedBox(width: 0, height: 0, child: nil) }
         func change(_ transform: (inout RichNamedStyle) -> Void) {
             var e = entry
@@ -127,15 +130,57 @@ final class StyleBar: StatelessWidget {
                 value: entry.next ?? "", items: nextItems,
                 onChanged: { (n: String?) in change { $0.next = (n ?? "").isEmpty ? nil : n } }))),
         ]
-        return DecoratedBox(
+        return _frame(fluent, [
+            Row(crossAxisAlignment: .center, children: first),
+            SizedBox(width: nil, height: 4, child: nil),
+            Row(crossAxisAlignment: .center, children: second),
+        ])
+    }
+
+    private func _frame(_ fluent: FluentThemeData, _ rows: [Widget]) -> Widget {
+        DecoratedBox(
             decoration: BoxDecoration(
                 color: fluent.resources.layerFillColorDefault,
                 border: Border(bottom: BorderSide(color: fluent.resources.dividerStrokeColorDefault, width: 1))),
             child: Padding(padding: EdgeInsets(left: 12, top: 6, right: 8, bottom: 6),
-                           child: Column(mainAxisSize: .min, crossAxisAlignment: .start, children: [
-                               Row(crossAxisAlignment: .center, children: first),
-                               SizedBox(width: nil, height: 4, child: nil),
-                               Row(crossAxisAlignment: .center, children: second),
-                           ])))
+                           child: Column(mainAxisSize: .min, crossAxisAlignment: .start, children: rows)))
+    }
+
+    /// W-ST-2: Modify for a character style — only run properties; the
+    /// text that names the style follows each change.
+    private func _characterStrip(_ entry: RichCharacterStyle, _ fluent: FluentThemeData) -> Widget {
+        let c = session.controller
+        func change(_ transform: (inout CharStyle) -> Void) {
+            var e = entry
+            transform(&e.look)
+            c.setCharacterStyle(e, coalescing: true)
+        }
+        let look = entry.look
+        let inherit = "(Default)"
+        var fonts = [ComboBoxItem<String>(value: "", child: Text(inherit, style: fluent.typography.body?.copyWith(color: nil)))]
+        fonts += OfficeFonts.families.map { f in ComboBoxItem<String>(value: f, child: Text(f, style: fluent.typography.body?.copyWith(color: nil))) }
+        let row: [Widget] = [
+            SizedBox(width: 120, height: nil, child: Text("Modify \(entry.name)", style: fluent.typography.bodyStrong)),
+            MSKeyed("ms-font", SizedBox(width: 172, height: nil, child: ComboBox<String>(
+                value: look.fontFamily ?? "", items: fonts,
+                onChanged: { f in change { $0.fontFamily = (f ?? "").isEmpty ? nil : f } }))),
+            Chrome.gap(8),
+            Chrome.spinner("Size", look.fontSize ?? session.theme.fontSize, fluent, step: 1, minimum: 6) { v in change { $0.fontSize = v } },
+            Chrome.gap(8),
+            MSKeyed("ms-bold", Chrome.toggle(FluentSystemIcons.textBold, "Bold", look.bold, fluent) { change { $0.bold.toggle() } }),
+            MSKeyed("ms-italic", Chrome.toggle(FluentSystemIcons.textItalic, "Italic", look.italic, fluent) { change { $0.italic.toggle() } }),
+            MSKeyed("ms-underline", Chrome.toggle(FluentSystemIcons.textUnderline, "Underline", look.underline, fluent) {
+                change { $0.underline.toggle(); if !$0.underline { $0.underlineKind = nil } }
+            }),
+            Chrome.toggle(FluentSystemIcons.textStrikethrough, "Strikethrough", look.strikethrough, fluent) { change { $0.strikethrough.toggle() } },
+            Chrome.colorMenu(FluentSystemIcons.textColor, "Color", fluent, colors: OfficeColors.text, none: "Automatic") { color in
+                change { $0.color = color }
+            },
+            Expanded(child: SizedBox(width: 0, height: 0, child: nil)),
+            FilledButton(onPressed: onClose, child: Text("Done")),
+            Chrome.gap(4),
+            Chrome.icon(FluentSystemIcons.chromeClose, "Close (Esc)", fluent, action: onClose),
+        ]
+        return _frame(fluent, [Row(crossAxisAlignment: .center, children: row)])
     }
 }

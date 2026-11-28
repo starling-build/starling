@@ -150,6 +150,8 @@ public indirect enum EditOp: Equatable, Sendable {
     case setStyleEntry(old: RichNamedStyle, new: RichNamedStyle)
     case addStyle(RichNamedStyle)
     case removeStyle(RichNamedStyle)
+    /// W-ST-2: the document's character styles, all of them at once.
+    case setCharacterStyles(old: [RichCharacterStyle], new: [RichCharacterStyle])
     /// A table's look (nil: the default).
     case setTableStyle(String, old: TableStyle?, new: TableStyle?)
     /// A table's named Word style (Table Design > Table Styles): the style it names, that style's fills, and the
@@ -314,6 +316,10 @@ public indirect enum EditOp: Equatable, Sendable {
             doc.styles[e.id] = nil
             changes.append(.all)
             return .addStyle(e)
+        case .setCharacterStyles(let old, let new):
+            doc.characterStyles = new
+            changes.append(.all)
+            return .setCharacterStyles(old: new, new: old)
         case .setTableStyle(let table, let old, let new):
             doc.tableStyles[table] = new
             for i in doc.paragraphs.indices where doc.paragraphs[i].cell?.table == table { changes.append(.changed(i)) }
@@ -2355,8 +2361,7 @@ public final class RichDocumentController: ChangeNotifier {
         var name = name
         while name.first == " " { name.removeFirst() }
         while name.last == " " { name.removeLast() }
-        guard !name.isEmpty,
-              !document.styles.styles.contains(where: { $0.name.lowercased() == name.lowercased() }) else { return nil }
+        guard !name.isEmpty, !styleNameTaken(name) else { return nil }
         var id = String(name.filter { $0.isLetter || $0.isNumber })
         if id.isEmpty { id = "Style" }
         var unique = id, n = 2
