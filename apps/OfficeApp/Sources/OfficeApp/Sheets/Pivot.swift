@@ -134,7 +134,7 @@ enum PivotGroup: Equatable, Sendable {
 }
 
 enum PivotProblem: Equatable, Sendable {
-    case noSource, sourceNeedsHeaders, needsRowField, needsValues, fieldUsedTwice, destinationInsideSource, noSuchFilterItem, structureLocked, cannotGroup
+    case noSource, sourceNeedsHeaders, needsRowField, needsValues, fieldUsedTwice, destinationInsideSource, noSuchFilterItem, structureLocked, cannotGroup, slicerFieldGone
 
     var message: String {
         switch self {
@@ -147,6 +147,7 @@ enum PivotProblem: Equatable, Sendable {
         case .noSuchFilterItem: return "A filter's item is not among that field's values."
         case .cannotGroup: return "That field cannot be grouped like that: it needs numbers or dates, and a start, an end and a step that fit."
         case .structureLocked: return "The workbook's structure is protected: a new sheet cannot be added."
+        case .slicerFieldGone: return "A slicer on this PivotTable filters a field the new range does not have. Delete the slicer first."
         }
     }
 }

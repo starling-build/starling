@@ -111,6 +111,8 @@ final class SheetsShellState: State<StatefulWidget> {
     private var _subOpen: CellRange?
     private var _pvValueOpen: Int?
     private var _pvGroupOpen: Int?
+    /// PivotTable Analyze → Change Data Source: the pivot (by index on the active sheet) whose source the dialog changes.
+    private var _pvSourceOpen: Int?
     private var _validationOpen = false
     private var _cfOpen = false
     private var _cfRulesOpen = false
@@ -604,6 +606,15 @@ final class SheetsShellState: State<StatefulWidget> {
         case .insertSlicer:
             if wb.slicerHost() == nil { _flash("Select a cell in a table or PivotTable, then insert a slicer.") }
             else { setState { _slicerOpen = .some(nil) } }
+        case .pivotFieldSettings:
+            guard let k = wb.pivotIndex(at: wb.active) else { break }
+            switch wb.pivotActiveField(k) {
+            case .value(let i)?: setState { _pvValueOpen = i }
+            case .axis(let f)?: setState { _pvGroupOpen = f }
+            case nil: _flash("Select a value or a row label of the PivotTable first.")
+            }
+        case .pivotChangeSource:
+            if let k = wb.pivotIndex(at: wb.active) { setState { _pvSourceOpen = k } }
         case .slicerSettings:
             if let n = wb.selectedSlicer { setState { _slicerOpen = .some(n) } }
         case .columnFilter(let col, let kind):
@@ -1359,7 +1370,7 @@ final class SheetsShellState: State<StatefulWidget> {
                 self._findQuery.text = q
                 self._openFind(replace: false)
             }),
-            Ribbon(session: session, tab: _tab == .slicer && wb.selectedSlicer == nil ? .home : _tab, collapsed: _ribbonCollapsed,
+            Ribbon(session: session, tab: (_tab == .slicer && wb.selectedSlicer == nil) || (_tab == .pivotAnalyze && wb.pivotIndex(at: wb.active) == nil) ? .home : _tab, collapsed: _ribbonCollapsed,
                    onTab: { [weak self] t in self?.setState { self?._tab = t } },
                    onCollapse: { [weak self] in self?.setState { self?._ribbonCollapsed.toggle() } }),
         ]
@@ -1556,6 +1567,13 @@ final class SheetsShellState: State<StatefulWidget> {
             return Stack(children: [window, Positioned(left: 0, top: 0, right: 0, bottom: 0, child: PivotGroupDialog(
                 controller: wb, field: open, onClose: { [weak self] in
                     self?.setState { self?._pvGroupOpen = nil }
+                    self?._grid?.focus.requestFocus()
+                }))])
+        }
+        if let open = _pvSourceOpen {
+            return Stack(children: [window, Positioned(left: 0, top: 0, right: 0, bottom: 0, child: PivotSourceDialog(
+                controller: wb, pivot: open, onClose: { [weak self] in
+                    self?.setState { self?._pvSourceOpen = nil }
                     self?._grid?.focus.requestFocus()
                 }))])
         }

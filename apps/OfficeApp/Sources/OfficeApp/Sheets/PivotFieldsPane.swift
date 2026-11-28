@@ -86,6 +86,7 @@ final class PivotFieldsPane: StatelessWidget {
 
     override func build(_ context: any BuildContext) -> Widget {
         let fluent = FluentTheme.of(context)
+        if controller.pivotFieldListHidden { return SizedBox(width: 0, height: 0, child: nil) }
         guard let st = controller.pivotPaneState() else {
             if let why = controller.pivotEditBlocker(on: controller.sheet, at: controller.active) {
                 return Padding(padding: EdgeInsets(all: 12), child: Text(why, style: FluentTheme.of(context).typography.caption))

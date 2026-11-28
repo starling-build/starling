@@ -48,6 +48,8 @@ enum SheetCommand {
     case sortDialog                // Data → Sort…
     case insertPivotTable          // Insert → PivotTable
     case insertSlicer              // Insert → Slicer: pick the fields of the table or pivot at the active cell
+    case pivotFieldSettings        // PivotTable Analyze → Field Settings: the value field, or the grouping of the row field, under the active cell
+    case pivotChangeSource         // PivotTable Analyze → Change Data Source
     case slicerSettings            // Slicer → Slicer Settings: the selected slicer's caption, header, sorting… (one dialog)
     case tableDialog               // Insert → Table: create one, or the options of the table at the cell
     case columnFilter(col: Int, kind: String)   // a filter dropdown's Number/Text/Date/Colour Filters…
@@ -79,6 +81,7 @@ extension Ribbon {
         case .view: return [_sheetsZoomGroup(wb, fluent)]
         case .review: return [_commentsGroup(wb, fluent), _notesGroup(wb, fluent), _protectGroup(wb, fluent)]
         case .slicer: return _slicerGroups(wb, fluent)
+        case .pivotAnalyze: return _pivotAnalyzeGroups(wb, fluent)
         default: return nil
         }
     }
@@ -479,6 +482,57 @@ extension Ribbon {
         Chrome.group("Filters", fluent, [
             Chrome.big(FluentSystemIcons.table, "Slicer", fluent) { wb.onCommand?(.insertSlicer) },
         ])
+    }
+
+    /// The PivotTable Analyze tab: the table's name, the field under the active cell, Refresh, Change Data Source, Select, Insert Slicer
+    /// and the Field List switch. A file PivotTable this app cannot change shows why in place of its editing buttons.
+    private func _pivotAnalyzeGroups(_ wb: WorkbookController, _ fluent: FluentThemeData) -> [Widget] {
+        guard let k = wb.pivotIndex(at: wb.active) else { return [] }
+        let editable = wb.editableSpec(wb.sheet, k) != nil
+        let field = editable ? wb.pivotActiveField(k) : nil
+        var fieldName = ""
+        if let st = wb.pivotPaneState() {
+            switch field {
+            case .value(let i)?: fieldName = st.spec.data[i].name ?? st.spec.data[i].function.caption + st.fields[st.spec.data[i].field]
+            case .axis(let f)?: fieldName = st.fields[f]
+            case nil: break
+            }
+        }
+        var groupable = false
+        if case .axis(let f)? = field, let st = wb.pivotPaneState() { groupable = st.spec.rows.contains(f) }
+        var isValue = false
+        if case .value? = field { isValue = true }
+        return [
+            Chrome.group("PivotTable", fluent, [Chrome.rows([
+                Chrome.small(FluentSystemIcons.grid, wb.pivotName(k), fluent, enabled: false) {},
+            ])]),
+            Chrome.group("Active Field", fluent, [Chrome.rows([
+                Chrome.small(FluentSystemIcons.textT, fieldName.isEmpty ? "(no field)" : fieldName, fluent, enabled: false) {},
+                Chrome.small(FluentSystemIcons.settings, "Field Settings", fluent, enabled: groupable || isValue) {
+                    wb.onCommand?(.pivotFieldSettings)
+                },
+            ])]),
+            Chrome.group("Data", fluent, [
+                Chrome.big(FluentSystemIcons.refresh, "Refresh", fluent) {
+                    wb.onCommand?(.status(wb.refreshPivot(k) ? "PivotTable refreshed." : "Excel refreshes this PivotTable when it opens the file; it cannot be refreshed here."))
+                },
+                Chrome.rows([
+                    Chrome.small(FluentSystemIcons.refresh, "Refresh All", fluent) {
+                        let n = wb.refreshPivots()
+                        wb.onCommand?(.status(n == 0 ? "No PivotTables here this app can refresh (Excel refreshes the others)" : "\(n) PivotTable\(n == 1 ? "" : "s") refreshed."))
+                    },
+                    Chrome.small(FluentSystemIcons.tableEdit, "Change Data Source", fluent, enabled: editable) { wb.onCommand?(.pivotChangeSource) },
+                ]),
+            ]),
+            Chrome.group("Actions", fluent, [Chrome.rows([
+                Chrome.small(FluentSystemIcons.grid, "Select PivotTable", fluent) { wb.selectPivot(k) },
+            ])]),
+            Chrome.group("Filter", fluent, [Chrome.big(FluentSystemIcons.table, "Insert Slicer", fluent, enabled: editable) { wb.onCommand?(.insertSlicer) }]),
+            Chrome.group("Show", fluent, [Chrome.bigToggle(FluentSystemIcons.bulletList, "Field List", !wb.pivotFieldListHidden, fluent) {
+                wb.pivotFieldListHidden.toggle()
+                wb.onCommand?(.status(wb.pivotFieldListHidden ? "Field List hidden." : "Field List shown."))
+            }]),
+        ]
     }
 
     /// The Slicer tab: its settings, its buttons' columns and height, its size and style, Clear Filter and Multi-Select.

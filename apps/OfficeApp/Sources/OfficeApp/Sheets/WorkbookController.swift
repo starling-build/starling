@@ -360,6 +360,8 @@ final class WorkbookController: ChangeNotifier {
     var selectMultiple = false
     /// Slicers (by name) whose Multi-Select button is on: a plain press toggles an item rather than picking it alone.
     var slicerMultiSelect: Set<String> = []
+    /// PivotTable Analyze → Field List off: the PivotTable Fields pane stays closed.
+    var pivotFieldListHidden = false
     /// Whether a press on a cell or header extends the selection from its anchor: Shift held, or (a finger has no Shift) the
     /// Select Multiple toggle on. Chords and pointer code ask here rather than reading Shift alone.
     func extendsSelection(shift: Bool) -> Bool { shift || selectMultiple }
