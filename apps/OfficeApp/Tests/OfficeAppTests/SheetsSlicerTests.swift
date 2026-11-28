@@ -330,6 +330,7 @@ final class SheetsSlicerTests: XCTestCase {
             XCTAssertTrue(c.insertSlicers([field]))
             let name = c.sheet.slicers[0].name
             let di = try XCTUnwrap(c.sheet.drawings.firstIndex { $0.kind == .slicer(name) })
+            XCTAssertEqual(c.sheet.drawings[di].editAs, "oneCell", "inserted as Excel inserts it: filtering must not shrink it")
             c.sheet.drawings[di].editAs = mode
             let before = c.sheet.frame(c.sheet.drawings[di].anchor)
             let keys = try XCTUnwrap(c.book.slicerView(name, on: c.sheet)).buttons.map(\.key)

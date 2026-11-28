@@ -265,4 +265,22 @@ final class SheetsAutoInkTests: XCTestCase {
         XCTAssertEqual(SheetGridState.autoInk(over: nil, ink: pale), pale)                      // no fill
         XCTAssertEqual(SheetGridState.autoInk(over: 0xC6EFCE, ink: dark), dark)                 // the light theme's own
     }
+
+    /// A new table in the default Medium 2 over the default theme: its pale stripe takes dark text in the dark theme, the
+    /// header keeps its own white, and a cell's own fill beats the table's.
+    func testTableStripeTextIsDark() throws {
+        let wc = WorkbookController()
+        wc.setInputs([(CellAddress("A1")!, "Region"), (CellAddress("A2")!, "East"), (CellAddress("A3")!, "West")])
+        XCTAssertNil(wc.createTable(CellRange("A1:A3")!, hasHeaders: true))
+        let t = wc.sheet.tables[0]
+        let stripe = try XCTUnwrap(TableStyles.look(t, CellAddress("A2")!, theme: wc.book.themeColors, book: wc.book))
+        let pale = Color(0xFFF0F0F0)
+        let under = SheetGridState.fillUnderText(rule: nil, own: nil, table: stripe.fill)
+        XCTAssertNotNil(under)
+        XCTAssertEqual(SheetGridState.autoInk(over: under, ink: pale).value, 0xFF000000)
+        XCTAssertEqual(SheetGridState.fillUnderText(rule: 0xFFC7CE, own: nil, table: stripe.fill), 0xFFC7CE)
+        XCTAssertNil(SheetGridState.fillUnderText(rule: nil, own: 0x1F3864, table: stripe.fill))
+        let header = try XCTUnwrap(TableStyles.look(t, CellAddress("A1")!, theme: wc.book.themeColors, book: wc.book))
+        XCTAssertEqual(header.color, 0xFFFFFF)
+    }
 }
