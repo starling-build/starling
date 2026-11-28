@@ -232,7 +232,37 @@ final class Ribbon: StatelessWidget {
             c.setPageColor(color.map { UInt32(truncatingIfNeeded: $0.value) & 0xFFFFFF })
             session.syncPageSetup()
         }
-        return [Chrome.group("Page Background", fluent, [
+        func pick(_ change: WordDesign.Change) -> () -> Void { { [session] in session.onDesign?(change) } }
+        func items<T>(_ list: [T], _ name: (T) -> String, _ change: @escaping (T) -> WordDesign.Change) -> [MenuFlyoutItemBase] {
+            list.map { v in MenuFlyoutItem(text: Text(name(v)), onPressed: pick(change(v))) }
+        }
+        let doc = c.document
+        let current = (theme: WordDesign.themeName(of: doc), colors: WordDesign.colors(of: doc).name,
+                       fonts: WordDesign.fonts(of: doc).name, effects: WordDesign.effectsName(of: doc))
+        func mark(_ name: String, _ now: String) -> String { name == now ? "\u{2713} " + name : name }
+        let formatting = Chrome.group("Document Formatting", fluent, [
+            Chrome.menuButton(FluentSystemIcons.document, "Themes", "Themes: change the document's colours, fonts and effects at once", fluent,
+                              items: items(WordThemePreset.presets, { mark($0.name, current.theme) }, { .theme($0) })),
+            Chrome.gap(),
+            Chrome.rows([
+                Chrome.menuButton(FluentSystemIcons.paintBrush, "Colors", "Theme colours", fluent,
+                                  items: items(WordColorSet.presets, { mark($0.name, current.colors) }, { .init(colors: $0) })),
+                Chrome.vgap(2),
+                Chrome.menuButton(FluentSystemIcons.textT, "Fonts", "Theme fonts", fluent,
+                                  items: items(WordFontSet.presets, { mark($0.name, current.fonts) + " (" + $0.major + " / " + $0.minor + ")" }, { .init(fonts: $0) })),
+            ]),
+            Chrome.gap(),
+            Chrome.rows([
+                Chrome.menuButton(FluentSystemIcons.lineSpacing, "Paragraph Spacing", "Spacing for the whole document", fluent,
+                                  items: items([WordParagraphSpacing.normal] + WordParagraphSpacing.presets, { $0.name }, { .init(spacing: $0) })),
+                Chrome.vgap(2),
+                Chrome.menuButton(FluentSystemIcons.highlight, "Effects", "Theme effects for shapes", fluent,
+                                  items: items(WordEffectSet.presets, { mark($0.name, current.effects) }, { .init(effects: $0) })),
+                Chrome.vgap(2),
+                Chrome.small(FluentSystemIcons.check, "Set as Default", fluent) { [session] in session.onDesignSetDefault?() },
+            ]),
+        ])
+        return [formatting, Chrome.group("Page Background", fluent, [
             Chrome.rows([watermark, Chrome.vgap(2), pageColor]),
             Chrome.gap(),
             Chrome.big(FluentSystemIcons.onePage, "Page Borders", fluent) { [session] in session.onPageBordersDialog?() },
