@@ -2185,6 +2185,15 @@ struct DiagramLayout {
         return geom
     }
 
+    /// The visible shape that shows the same points as `n`, a text box drawn as nothing.
+    private func shownIn(_ n: DgmPresNode) -> DgmPresNode? {
+        var root = n
+        while let p = root.parent { root = p }
+        let ids = Set(n.presOf.map(\.id))
+        guard !ids.isEmpty else { return nil }
+        return root.descendants.first { $0 !== n && $0.shapeType != nil && !$0.hideGeom && !$0.isConnector && Set($0.presOf.map(\.id)) == ids }
+    }
+
     /// The node's text: the points it presents, the node's own paragraphs
     /// first and its descendants' as bulleted levels below, at the font
     /// size the constraints allow (shrunk to fit by the reader).
@@ -2197,7 +2206,10 @@ struct DiagramLayout {
         // centred, no bullet in PowerPoint, where they were bulleted at the
         // second size, top left.
         let top = points.map(\.depth).min() ?? n.point.depth
-        let bullets = n.variable("bulletEnabled") == "1"
+        // (A text box drawn as nothing has its text drawn in the shape under it that shows the same points, with that
+        // shape's bullets: every PowerPoint drawing of such a layout puts the text in the visible shape — hProcess6's
+        // arrow, venn's circles, the matrix's tiles — and hProcess6 switches bullets on only there.)
+        let bullets = n.variable("bulletEnabled") == "1" || (n.hideGeom && shownIn(n)?.variable("bulletEnabled") == "1")
         // Bullets from the second level unless the algorithm says otherwise
         // (`stBulletLvl="1"`: the bracket list's "•A", alone in its shape).
         let startLevel = Int(n.params["stBulletLvl"] ?? "2") ?? 2
