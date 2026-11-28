@@ -39,7 +39,7 @@ final class FormatChartPaneTests: XCTestCase {
     func testElementsFollowTheChartKind() {
         XCTAssertEqual(ChartFormat.elements(.sample(.bar)).suffix(2).map(\.1), ["Horizontal (Value) Axis", "Vertical (Category) Axis"])
         XCTAssertEqual(ChartFormat.elements(.sample(.column)).suffix(2).map(\.1), ["Vertical (Value) Axis", "Horizontal (Category) Axis"])
-        XCTAssertTrue(ChartFormat.elements(.sample(.pie)).isEmpty)
+        XCTAssertFalse(ChartFormat.elements(.sample(.pie)).contains { $0.0 >= 0 || $0.0 == ChartFormat.valueAxis }, "a pie has no series or axes to format")
     }
 
     /// The S-CH-1 lab deck for PowerPoint (CHART_LAB_OUT=<path>.pptx): slides 1-4 hold charts saved once, read back and
@@ -77,6 +77,8 @@ final class FormatChartPaneTests: XCTestCase {
             E.setAxisTitle(&c, .horizontal, true); E.setAxisTitle(&c, .vertical, true)
             E.setLabels(&c, shown: true, at: "inEnd")
             E.setGrid(&c, lines: .horizontal, true)
+            for (e, pt) in [(ChartFormat.chartArea, 14.0), (ChartFormat.chartTitle, 28), (ChartFormat.legend, 9),
+                            (ChartFormat.valueAxis, 16), (ChartFormat.categoryAxis, 8)] { ChartFormat.setSize(&c, e, pt) }
         }
         try edit(2) { c in c = E.switched(c) }
         try edit(3) { c in c = E.moved(E.removed(c, 1), 1, by: -1) }
@@ -87,13 +89,14 @@ final class FormatChartPaneTests: XCTestCase {
         ChartFormat.setFill(&c, 1, Color(0xFF00_B050))
         ChartFormat.setBorder(&c, 0, Color(0xFF00_20C0), width: 3)
         c.valueMax = 8; c.valueStep = 2
+        ChartFormat.setSize(&c, ChartFormat.legend, 18); ChartFormat.setSize(&c, ChartFormat.categoryAxis, 16)
         d.setChart(fresh, c)
         let labels = [
             "1 kept bar: Series 1 fill red C00000; Series 2 black 2 pt border; value axis 0 to 6, major unit 1.5, values in reverse order",
-            "2 kept bar: categories in reverse order; legend at bottom; both axis titles; data labels Inside End; horizontal gridlines (category, Primary Major Horizontal)",
+            "2 kept bar: categories in reverse order; legend at bottom; both axis titles; data labels Inside End; horizontal gridlines (category, Primary Major Horizontal); text sizes: chart 14, title 28, legend 9, value axis labels 16, category axis labels 8",
             "3 kept column: Switch Row/Column (categories are now Series 1-3, four series Category 1-4)",
             "4 kept column: Select Data: Series 2 removed, then Series 3 moved up (order: Series 3, Series 1; colours kept)",
-            "5 new column: Series 2 fill green 00B050; Series 1 blue 0020C0 3 pt border; value axis max 8, major unit 2",
+            "5 new column: Series 2 fill green 00B050; Series 1 blue 0020C0 3 pt border; value axis max 8, major unit 2; legend 18 pt, category axis labels 16 pt",
         ]
         for (k, t) in labels.enumerated() {
             d.select(k)
@@ -113,5 +116,9 @@ final class FormatChartPaneTests: XCTestCase {
         }
         XCTAssertEqual(back.slides.map { $0.shapes.compactMap(\.chart).map(\.type) }, [[.bar], [.bar], [.column], [.column], [.column]])
         XCTAssertEqual(back.slides[4].shapes.compactMap(\.chart).first?.series[1].color, Color(0xFF00_B050))
+        let sized = try XCTUnwrap(back.slides[1].shapes.compactMap(\.chart).first)
+        XCTAssertEqual([sized.textSize, sized.titleSize, sized.legendSize, sized.valueLabelSize, sized.categoryLabelSize], [14, 28, 9, 16, 8])
+        let fresh5 = try XCTUnwrap(back.slides[4].shapes.compactMap(\.chart).first)
+        XCTAssertEqual([fresh5.legendSize, fresh5.categoryLabelSize], [18, 16])
     }
 }
