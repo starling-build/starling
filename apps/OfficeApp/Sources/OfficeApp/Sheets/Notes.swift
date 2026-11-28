@@ -33,6 +33,8 @@ struct SheetNote: Equatable, Sendable {
     var shownChanged = false
     /// Where the file's box sits (its VML `<x:Anchor>`, pixels made points).
     var anchor: SheetAnchor? = nil
+    /// The threaded comment this note is the legacy copy of (see Threads.swift).
+    var thread: SheetThread? = nil
 
     /// Where the box prints: the file's own place while the note is on the
     /// cell it was read on, else where Excel puts a new note's (and the save
@@ -97,6 +99,10 @@ enum NotesXML {
             notes.append(SheetNote(origin: a, at: a, author: author, text: text,
                                    threaded: author.hasPrefix("tc=") || text.hasPrefix("[Threaded comment]")))
         }
+        // Each thread rides on its legacy note (the one on its cell).
+        for (at, t) in ThreadsXML.read(p.threaded, parts: parts) {
+            if let i = notes.firstIndex(where: { $0.at == at }) { notes[i].thread = t; notes[i].threaded = true }
+        }
         // A note shown all the time has `<x:Visible/>` in its VML shape (found by its x:Row / x:Column);
         // its `<x:Anchor>` is where its box sits.
         if let vml = p.vml.flatMap({ parts[$0] }).map({ String(decoding: $0, as: UTF8.self) }) {
@@ -144,7 +150,7 @@ enum NotesXML {
         } else {
             guard !added.isEmpty else { return out }
             commentsPath = _fresh("xl/", "comments", ".xml", original, &taken)
-            comments = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<comments xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><authors></authors><commentList></commentList></comments>"
+            comments = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<comments xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\" mc:Ignorable=\"xr\" xmlns:xr=\"http://schemas.microsoft.com/office/spreadsheetml/2014/revision\"><authors></authors><commentList></commentList></comments>"
             out.overrides.append(("/" + commentsPath!, commentsType))
             sheetRels.append((Xlsx._freshId(sheetRels), "\(relBase)/comments", "../" + String(commentsPath!.dropFirst("xl/".count))))
             relsChanged = true
@@ -167,8 +173,10 @@ enum NotesXML {
                 id = authors.count - 1
                 comments = _insert(comments, before: "</authors>", "<author>\(Xlsx._esc(n.author))</author>", orEmpty: "<authors/>")
             }
+            // A thread's legacy copy carries the thread's id as its revision uid, as Excel's do (when the part declares xr).
+            let uid = n.thread.flatMap { t in comments.containsSubstring("xmlns:xr=") ? " shapeId=\"0\" xr:uid=\"\(Xlsx._esc(t.top?.id ?? ""))\"" : nil } ?? ""
             comments = _insert(comments, before: "</commentList>",
-                               "<comment ref=\"\(n.at!.a1)\" authorId=\"\(id!)\">\(_textXML(n))</comment>", orEmpty: "<commentList/>")
+                               "<comment ref=\"\(n.at!.a1)\" authorId=\"\(id!)\"\(uid)>\(_textXML(n))</comment>", orEmpty: "<commentList/>")
         }
         out.parts[commentsPath!] = Data(comments.utf8)
 
@@ -210,6 +218,19 @@ enum NotesXML {
         }
         out.parts[vmlPath!] = Data(vml.utf8)
 
+        // Threads changed or made here: the sheet's threaded part is written afresh (unchanged comments as the file had them).
+        if notes.contains(where: { $0.thread?.changed ?? false }) {
+            var path = p.threaded.first
+            if path == nil {
+                path = _fresh("xl/threadedComments/", "threadedComment", ".xml", original, &taken)
+                out.overrides.append(("/" + path!, ThreadsXML.threadType))
+                sheetRels.append((Xlsx._freshId(sheetRels), ThreadsXML.threadRelType, "../" + String(path!.dropFirst("xl/".count))))
+                relsChanged = true
+            }
+            out.parts[path!] = Data(ThreadsXML.partXML(notes).utf8)
+            for other in p.threaded.dropFirst() { out.parts[other] = Data(ThreadsXML.partXML([]).utf8) }
+            return out
+        }
         for path in p.threaded {
             guard let data = original[path] else { continue }
             out.parts[path] = Data(_patchElements(String(decoding: data, as: UTF8.self), "threadedComment") { element, ref in
@@ -222,6 +243,8 @@ enum NotesXML {
 
     /// Excel's note text: the author's line bold, the rest plain, Tahoma 9.
     private static func _textXML(_ n: SheetNote) -> String {
+        // A thread's legacy copy: one plain run, Excel's banner and the comments.
+        if n.thread != nil { return "<text><t xml:space=\"preserve\">\(Xlsx._esc(n.text))</t></text>" }
         let pr = "<sz val=\"9\"/><color indexed=\"81\"/><rFont val=\"Tahoma\"/><family val=\"2\"/>"
         let head = n.author.isEmpty ? "" : "<r><rPr><b/>\(pr)</rPr><t>\(Xlsx._esc(n.author)):</t></r>"
         let body = (n.author.isEmpty ? "" : "\n") + n.body
@@ -253,7 +276,7 @@ enum NotesXML {
         return s
     }
 
-    private static func _setRef(_ element: String, _ a: CellAddress) -> String {
+    static func _setRef(_ element: String, _ a: CellAddress) -> String {
         var e = element
         if let r = e.findRange(of: " ref=\""), let q = e.findRange(of: "\"", in: r.upperBound ..< e.endIndex) {
             e.replaceSubrange(r.upperBound ..< q.lowerBound, with: a.a1)
@@ -263,6 +286,11 @@ enum NotesXML {
 
     /// Each `<tag … ref="X" …>…</tag>` (or self-closed) through `f`, given
     /// its ref; nil removes it.
+    /// Each `<tag … ref="X" …>` element with its ref, read only.
+    static func _eachElement(_ xml: String, _ tag: String, _ f: (String, CellAddress) -> Void) {
+        _ = _patchElements(xml, tag) { e, ref in f(e, ref); return e }
+    }
+
     private static func _patchElements(_ xml: String, _ tag: String, _ f: (String, CellAddress) -> String?) -> String {
         var s = ""
         var at = xml.startIndex
@@ -448,11 +476,14 @@ extension WorkbookController {
 /// The note editor: the note's words in a box beside the cell.
 final class NoteEditor: StatefulWidget {
     let initial: String
+    let title: String, placeholder: String, saveLabel: String
     let onSave: (String) -> Void
     let onCancel: () -> Void
 
-    init(initial: String, onSave: @escaping (String) -> Void, onCancel: @escaping () -> Void) {
+    init(initial: String, title: String = "Note", placeholder: String = "Type a note", saveLabel: String = "Save",
+         onSave: @escaping (String) -> Void, onCancel: @escaping () -> Void) {
         self.initial = initial
+        self.title = title; self.placeholder = placeholder; self.saveLabel = saveLabel
         self.onSave = onSave
         self.onCancel = onCancel
         super.init()
@@ -480,12 +511,12 @@ final class NoteEditorState: State<StatefulWidget> {
         let save = _w.onSave, cancel = _w.onCancel, text = _text
         // Modal like Writer's note box: Tab stays in it and a screen reader reads only it until Save or Cancel.
         return KeyboardRegion(name: "Note", modal: true, child: FlyoutContent(child: SizedBox(width: 260, height: nil, child: Column(mainAxisSize: .min, crossAxisAlignment: .stretch, children: [
-            Text("Note", style: fluent.typography.bodyStrong),
+            Text(_w.title, style: fluent.typography.bodyStrong),
             Chrome.gap(6),
-            SizedBox(width: nil, height: 110, child: FluentTextBox(controller: _text, placeholderText: "Type a note", maxLines: 6, autofocus: true)),
+            SizedBox(width: nil, height: 110, child: FluentTextBox(controller: _text, placeholderText: _w.placeholder, maxLines: 6, autofocus: true)),
             Chrome.gap(8),
             Row(mainAxisAlignment: .end, children: [
-                FilledButton(onPressed: { save(text.text) }, child: Text("Save")),
+                FilledButton(onPressed: { save(text.text) }, child: Text(_w.saveLabel)),
                 Chrome.gap(6),
                 Button(onPressed: cancel, child: Text("Cancel")),
             ]),

@@ -51,6 +51,10 @@ enum Xlsx {
         let book = Workbook(sheets: [])
         book.package = entries
         if let p = wbNode.child("workbookProtection") { book.workbookProtection = p.attrs }
+        if let r = _relList(_part(parts, "xl/_rels/workbook.xml.rels")).first(where: { $0.type == ThreadsXML.personRelType }) {
+            book.personsPath = _resolve(r.target, base: "xl/")
+            book.persons = ThreadsXML.readPersons(book.personsPath.flatMap { _part(parts, $0) })
+        }
         if let pr = wbNode.child("workbookPr") { book.date1904 = pr["date1904"] == "1" || pr["date1904"] == "true" }
         if let cp = wbNode.child("calcPr") {
             book.iterate = cp["iterate"] == "1" || cp["iterate"] == "true"
@@ -1153,6 +1157,16 @@ enum Xlsx {
             madePivots[k].workbookRel = id
         }
         var generated: [String: Data] = [:]
+        // The person list, when threaded comments made here added someone: the file's part rewritten, or a new one.
+        var newPersonsPart: String? = nil
+        if book.personsChanged {
+            let path = book.personsPath ?? "xl/persons/person.xml"
+            if !rels.contains(where: { $0.type == ThreadsXML.personRelType }) {
+                rels.append((_freshId(rels), ThreadsXML.personRelType, String(path.dropFirst("xl/".count))))
+            }
+            if originalParts[path] == nil { newPersonsPart = path }
+            generated[path] = Data(ThreadsXML.personsXML(book.persons).utf8)
+        }
         for k in madePivots.indices { for (path, data) in madePivots[k].parts() { generated[path] = Data(data.utf8) } }
         for (k, v) in PivotsXML.patched(sheets: book.sheets, parts: originalParts) { generated[k] = v }
         generated["xl/workbook.xml"] = Data(_workbookXML(book, ids: sheetIds, original: originalParts["xl/workbook.xml"], newCaches: madePivots.filter(\.ownsCache).map { ($0.cacheId, $0.workbookRel) }, droppedCacheIds: droppedCacheIds).utf8)
@@ -1182,6 +1196,7 @@ enum Xlsx {
             }
         }
         var extraTypes: [(String, String)] = newTableTypes
+        if let p = newPersonsPart { extraTypes.append(("/" + p, ThreadsXML.personType)) }
         for m in madePivots {
             extraTypes.append(("/" + m.table, "application/vnd.openxmlformats-officedocument.spreadsheetml.pivotTable+xml"))
             guard m.ownsCache else { continue }

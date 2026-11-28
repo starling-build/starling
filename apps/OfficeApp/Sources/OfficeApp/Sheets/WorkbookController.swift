@@ -17,6 +17,8 @@ final class WorkbookController: ChangeNotifier {
     private(set) var engine: CalcEngine
     /// Bumped on every change; painters compare it to decide to repaint.
     private(set) var revision = 0
+    /// Review > Show Comments: the Comments pane is open.
+    var commentsPaneShown = false
     /// Bumped by changes to cells, not by the selection moving: what
     /// caches of values (conditional-format statistics) key on.
     private(set) var dataRevision = 0
