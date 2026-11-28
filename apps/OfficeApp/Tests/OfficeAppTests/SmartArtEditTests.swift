@@ -267,6 +267,77 @@ final class SmartArtEditTests: XCTestCase {
         XCTAssertEqual(bulleted(), ["Detail One", "Detail Two", "Detail Three", "Detail Four"])
     }
 
+    /// Change Colors: the graphic is drawn afresh in the scheme picked, which is saved as the diagram's colours part
+    /// and kept through later edits; one undo step puts the file's colours back.
+    func testChangeColorsRecoloursTheGraphicAndIsSaved() throws {
+        let (deck, shape) = try open("lo-tdf132302_SmartArt_rightArrow.pptx")
+        func fills() -> Set<Color> { Set(shape.opaque!.rendering.compactMap { $0.fill }) }
+        let accent2 = deck.theme.accents[1]
+        let before = fills()
+        XCTAssertFalse(before.contains(accent2))
+        deck.selectShapes([shape])
+        XCTAssertNil(deck.smartArtColors)
+        let scheme = try XCTUnwrap(SmartArtCatalog.colors.first { $0.id == "accent2" })
+        XCTAssertTrue(deck.setSmartArtColors(scheme))
+        XCTAssertEqual(deck.smartArtColors, scheme)
+        XCTAssertNil(shape.opaque!.diagram!.drawing)
+        XCTAssertTrue(fills().contains(accent2), "\(fills())")
+        // A node typed into afterwards keeps the new colours.
+        let id = shape.opaque!.diagram!.outline[0].id
+        XCTAssertTrue(deck.editSmartArt(shape) { $0.setText(id, ["Subject A"]) })
+        XCTAssertTrue(fills().contains(accent2))
+        // Saved: the colours part is the scheme's, the data names it, PowerPoint's old drawing is gone.
+        let saved = try Pptx.write(deck)
+        let p = try parts(saved)
+        let colors = String(decoding: try XCTUnwrap(p["ppt/diagrams/colors1.xml"]), as: UTF8.self)
+        XCTAssertTrue(colors.containsSubstring(scheme.uniqueId))
+        XCTAssertTrue(String(decoding: try XCTUnwrap(p["ppt/diagrams/data1.xml"]), as: UTF8.self).containsSubstring(scheme.uniqueId))
+        XCTAssertNil(p["ppt/diagrams/drawing1.xml"])
+        let (state, theme, pkg) = try Pptx.read(saved)
+        let again = DeckController()
+        again.load(state, theme: theme, package: pkg)
+        let back = try XCTUnwrap(again.slides[0].shapes.first { $0.opaque?.diagram != nil })
+        XCTAssertTrue(back.opaque!.rendering.contains { $0.fill == accent2 })
+        // Undo the text, then the colours.
+        deck.undo()
+        deck.undo()
+        XCTAssertNil(deck.smartArtColors)
+        XCTAssertEqual(fills(), before)
+    }
+
+    /// SmartArt Styles: Flat takes the outlines off the graphic's shapes; Bold Outline thickens them.
+    func testSmartArtStyleSetsTheShapesOutlines() throws {
+        let (deck, shape) = try open("lo-tdf132302_SmartArt_rightArrow.pptx")
+        func widths() -> [Double] {
+            shape.opaque!.rendering.filter { $0.fill != nil && $0.outline != nil }.map(\.outlineWidth)
+        }
+        deck.selectShapes([shape])
+        let flat = try XCTUnwrap(SmartArtCatalog.styles.first { $0.id == "flat" })
+        let bold = try XCTUnwrap(SmartArtCatalog.styles.first { $0.id == "bold" })
+        XCTAssertTrue(deck.setSmartArtStyle(bold))
+        XCTAssertEqual(deck.smartArtStyle, bold)
+        XCTAssertFalse(widths().isEmpty)
+        XCTAssertTrue(widths().allSatisfy { $0 >= 2.9 }, "\(widths())")
+        XCTAssertTrue(deck.setSmartArtStyle(flat))
+        XCTAssertTrue(widths().isEmpty, "\(widths())")
+        let saved = try Pptx.write(deck)
+        let qs = String(decoding: try XCTUnwrap(try parts(saved)["ppt/diagrams/quickStyle1.xml"]), as: UTF8.self)
+        XCTAssertTrue(qs.containsSubstring(flat.uniqueId))
+    }
+
+    /// Every colours and style definition the Design tab writes names each style label a layout may use, so no
+    /// shape is left without colours.
+    func testTheCatalogsDefinitionsNameEveryLabel() throws {
+        for c in SmartArtCatalog.colors {
+            let root = try XCTUnwrap(XNode.parse(Data(SmartArtCatalog.colorsXML(c).utf8)))
+            XCTAssertEqual(root.all("dgm:styleLbl").compactMap { $0["name"] }, SmartArtCatalog.labels)
+        }
+        for s in SmartArtCatalog.styles {
+            let root = try XCTUnwrap(XNode.parse(Data(SmartArtCatalog.styleXML(s).utf8)))
+            XCTAssertEqual(root.all("dgm:styleLbl").compactMap { $0["name"] }, SmartArtCatalog.labels)
+        }
+    }
+
     /// The SmartArt Design tab shows while a SmartArt graphic is selected, and its Add Shape menu adds one.
     func testTheDesignTabShowsForASelectedSmartArt() throws {
         let (deck, shape) = try open("lo-tdf132302_SmartArt_rightArrow.pptx")

@@ -41,9 +41,11 @@ final class SmartArtDoc: Equatable {
     let edited: Bool
     /// The drawn nodes, for clicks.
     let hits: [SmartArtHit]
+    /// Parts the user replaced, by name: the colours, style or layout definition picked on the Design tab.
+    let parts: [String: String]
 
     init(slidePart: String, dataPart: String, drawingPart: String?, data: String, drawing: String?, edited: Bool,
-         hits: [SmartArtHit]) {
+         hits: [SmartArtHit], parts: [String: String] = [:]) {
         self.slidePart = slidePart
         self.dataPart = dataPart
         self.drawingPart = drawingPart
@@ -51,16 +53,31 @@ final class SmartArtDoc: Equatable {
         self.drawing = drawing
         self.edited = edited
         self.hits = hits
+        self.parts = parts
     }
 
     static func == (a: SmartArtDoc, b: SmartArtDoc) -> Bool {
         a === b || (a.data == b.data && a.drawing == b.drawing && a.edited == b.edited && a.hits == b.hits
-                    && a.dataPart == b.dataPart && a.slidePart == b.slidePart)
+                    && a.dataPart == b.dataPart && a.slidePart == b.slidePart && a.parts == b.parts)
     }
 
     func with(data: String, drawing: String?, hits: [SmartArtHit]? = nil) -> SmartArtDoc {
         SmartArtDoc(slidePart: slidePart, dataPart: dataPart, drawingPart: drawingPart, data: data, drawing: drawing,
-                    edited: true, hits: hits ?? self.hits)
+                    edited: true, hits: hits ?? self.hits, parts: parts)
+    }
+
+    /// The same diagram with part `name` replaced by `xml`.
+    func with(data: String, drawing: String?, hits: [SmartArtHit]?, part name: String, _ xml: String) -> SmartArtDoc {
+        var all = parts
+        all[name] = xml
+        return SmartArtDoc(slidePart: slidePart, dataPart: dataPart, drawingPart: drawingPart, data: data, drawing: drawing,
+                           edited: true, hits: hits ?? self.hits, parts: all)
+    }
+
+    /// `package` with this diagram's data and replaced parts in it (the drawing left as the package has it).
+    func applied(to package: inout PptxPackage) {
+        package.parts[dataPart] = Data(data.utf8)
+        for (name, xml) in parts { package.parts[name] = Data(xml.utf8) }
     }
 
     /// The node drawn at `p` (points from the diagram's frame), the smallest box that holds it.
@@ -127,6 +144,17 @@ struct SmartArtData {
 
     /// The node's text replaced, a paragraph a line. Each paragraph keeps the run and paragraph properties of the
     /// one it replaces (or of the last one, for a paragraph added), so the size and font the author set stay.
+    /// Sets an attribute of the document point's property set (`csTypeId`, `qsTypeId`, `loTypeId` and their
+    /// categories: which colours, style and layout the diagram names).
+    func setDocProperty(_ name: String, _ value: String) {
+        guard let pt = points.first(where: { $0["type"] == "doc" }) else { return }
+        if pt.first("dgm:prSet") == nil { pt.children.insert(XNode(name: "dgm:prSet", attrs: [:]), at: 0) }
+        pt.first("dgm:prSet")?.attrs[name] = value
+    }
+
+    /// The document point's property `name`.
+    func docProperty(_ name: String) -> String? { points.first { $0["type"] == "doc" }?.first("dgm:prSet")?[name] }
+
     func setText(_ id: String, _ lines: [String]) {
         guard let pt = points.first(where: { $0["modelId"] == id }) else { return }
         let t: XNode
@@ -254,7 +282,11 @@ struct SmartArtData {
             }
             stack.append(l.id)
         }
-        // The cached drawing no longer matches the data: PowerPoint lays the diagram out afresh without it.
+        dropDrawing()
+    }
+
+    /// The cached drawing no longer matches the data: PowerPoint lays the diagram out afresh without it.
+    func dropDrawing() {
         if let ext = root.first("dgm:extLst") {
             ext.children.removeAll { $0.descendant("dsp:dataModelExt") != nil }
             if ext.children.isEmpty { root.children.removeAll { $0 === ext } }

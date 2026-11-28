@@ -1,0 +1,181 @@
+// Copyright the Starling authors
+// SPDX-License-Identifier: Apache-2.0
+
+// The colours and styles the SmartArt Design tab offers (S-SM-1). Each is a definition part written here: a colours
+// definition (`dgm:colorsDef`) gives every style label of a diagram its fill, line and text colours, and a style
+// definition (`dgm:styleDef`) its line, fill, effect and font references into the theme. A diagram names the
+// label of each of its shapes, so one definition recolours any layout.
+
+import Foundation
+
+enum SmartArtCatalog {
+    /// A colour scheme: the theme colours its shapes are filled with, one per shape in turn.
+    struct Colors: Equatable {
+        let id: String
+        let name: String
+        /// Theme colours the main shapes take, in turn.
+        let colors: [String]
+        /// Shapes drawn as outlines in those colours on the background colour, instead of filled with them.
+        let outlined: Bool
+        /// The category PowerPoint files the scheme under (`accent1`, `colorful`, ...).
+        let category: String
+
+        var uniqueId: String { "urn:starling/smartart/colors/\(id)" }
+    }
+
+    /// A style: how heavy the shapes' outlines are and whether they cast a shadow, as theme references.
+    struct Style: Equatable {
+        let id: String
+        let name: String
+        /// The outline reference for a shape that has one (0: none, 1 thin to 3 thick).
+        let line: Int
+        /// The effect reference of a filled shape (0: none; the theme's third effect is its strongest).
+        let effect: Int
+
+        var uniqueId: String { "urn:starling/smartart/quickstyle/\(id)" }
+    }
+
+    static let colors: [Colors] = [
+        Colors(id: "accent1", name: "Accent 1", colors: ["accent1"], outlined: false, category: "accent1"),
+        Colors(id: "colorful", name: "Colorful", colors: ["accent2", "accent3", "accent4", "accent5", "accent6"],
+               outlined: false, category: "colorful"),
+        Colors(id: "accent2", name: "Accent 2", colors: ["accent2"], outlined: false, category: "accent2"),
+        Colors(id: "accent3", name: "Accent 3", colors: ["accent3"], outlined: false, category: "accent3"),
+        Colors(id: "accent4", name: "Accent 4", colors: ["accent4"], outlined: false, category: "accent4"),
+        Colors(id: "accent5", name: "Accent 5", colors: ["accent5"], outlined: false, category: "accent5"),
+        Colors(id: "accent6", name: "Accent 6", colors: ["accent6"], outlined: false, category: "accent6"),
+        Colors(id: "dark2", name: "Dark", colors: ["dk2"], outlined: false, category: "mainScheme"),
+        Colors(id: "outline1", name: "Outline", colors: ["accent1"], outlined: true, category: "accent1"),
+    ]
+
+    static let styles: [Style] = [
+        Style(id: "simple", name: "Simple", line: 2, effect: 0),
+        Style(id: "flat", name: "Flat", line: 0, effect: 0),
+        Style(id: "bold", name: "Bold Outline", line: 3, effect: 0),
+        Style(id: "shadow", name: "Shadow", line: 2, effect: 3),
+    ]
+
+    /// Every style label a layout may name. A label missing from a definition draws with no colour in PowerPoint,
+    /// so each definition lists them all.
+    static let labels: [String] = [
+        "node0", "node1", "node2", "node3", "node4", "lnNode1", "alignNode1", "vennNode1",
+        "asst0", "asst1", "asst2", "asst3", "asst4",
+        "fgImgPlace1", "alignImgPlace1", "bgImgPlace1",
+        "sibTrans2D1", "fgSibTrans2D1", "bgSibTrans2D1", "sibTrans1D1", "callout",
+        "parChTrans2D1", "parChTrans2D2", "parChTrans2D3", "parChTrans2D4",
+        "parChTrans1D1", "parChTrans1D2", "parChTrans1D3", "parChTrans1D4",
+        "fgAcc0", "fgAcc1", "fgAcc2", "fgAcc3", "fgAcc4", "conFgAcc1", "alignAcc1", "trAlignAcc1", "bgAcc1",
+        "solidFgAcc1", "solidAlignAcc1", "solidBgAcc1", "fgAccFollowNode1", "alignAccFollowNode1", "bgAccFollowNode1",
+        "bgShp", "dkBgShp", "trBgShp", "fgShp", "revTx",
+    ]
+
+    /// What a label's shape is for, which decides its colours and references.
+    enum Role { case node, overlap, arrow, line, followNode, accent, backAccent, solidAccent, picture, callout, background, darkBackground,
+                clearBackground, foreground, text }
+
+    static func role(_ label: String) -> Role {
+        if label.hasPrefix("node") || label.hasPrefix("asst") || label == "lnNode1" || label == "alignNode1" { return .node }
+        if label == "vennNode1" { return .overlap }
+        if label.hasSuffix("Trans2D1") || label.hasPrefix("parChTrans2D") { return .arrow }
+        if label == "sibTrans1D1" || label.hasPrefix("parChTrans1D") { return .line }
+        // (A shape beside a node, holding its details, in a light shade of the node's colour.)
+        if label.hasSuffix("FollowNode1") { return .followNode }
+        if label.hasPrefix("solid") { return .solidAccent }
+        if label == "trAlignAcc1" || label.hasPrefix("bgAcc") { return .backAccent }
+        if label.hasPrefix("fgAcc") || label == "conFgAcc1" || label.hasPrefix("alignAcc") { return .accent }
+        if label.hasSuffix("ImgPlace1") { return .picture }
+        switch label {
+        case "callout": return .callout
+        case "bgShp": return .background
+        case "dkBgShp": return .darkBackground
+        case "trBgShp": return .clearBackground
+        case "fgShp": return .foreground
+        default: return .text
+        }
+    }
+
+    private static func color(_ val: String, _ mods: [(String, Int)] = []) -> String {
+        mods.isEmpty ? "<a:schemeClr val=\"\(val)\"/>"
+            : "<a:schemeClr val=\"\(val)\">" + mods.map { "<a:\($0.0) val=\"\($0.1)\"/>" }.joined() + "</a:schemeClr>"
+    }
+
+    private static func list(_ tag: String, _ colors: [String]) -> String {
+        colors.isEmpty ? "<dgm:\(tag)/>" : "<dgm:\(tag) meth=\"repeat\">" + colors.joined() + "</dgm:\(tag)>"
+    }
+
+    /// The colours definition part for `c`.
+    static func colorsXML(_ c: Colors) -> String {
+        func each(_ mods: [(String, Int)] = []) -> [String] { c.colors.map { color($0, mods) } }
+        let back = color("lt1"), ink = color("dk1")
+        var out = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
+            + "<dgm:colorsDef xmlns:dgm=\"http://schemas.openxmlformats.org/drawingml/2006/diagram\" "
+            + "xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" uniqueId=\"\(c.uniqueId)\">"
+            + "<dgm:title val=\"\(c.name)\"/><dgm:desc val=\"\"/><dgm:catLst><dgm:cat type=\"\(c.category)\" pri=\"10000\"/></dgm:catLst>"
+        for label in labels {
+            let fill: [String], line: [String], text: [String]
+            switch role(label) {
+            case .node:
+                if c.outlined { (fill, line, text) = ([back], each(), [ink]) } else { (fill, line, text) = (each(), [back], [back]) }
+            case .overlap:
+                (fill, line, text) = (each([("alpha", 50000)]), [back], [ink])
+            case .arrow:
+                (fill, line, text) = (each([("tint", 60000)]), each([("tint", 60000)]), [back])
+            case .line:
+                (fill, line, text) = (each(), each(), [ink])
+            case .followNode:
+                (fill, line, text) = (each([("tint", 40000), ("alpha", 90000)]), each([("tint", 40000), ("alpha", 90000)]), [ink])
+            case .accent:
+                (fill, line, text) = ([color("lt1", [("alpha", 90000)])], each(), [ink])
+            case .backAccent:
+                (fill, line, text) = ([color("lt1", [("alpha", 40000)])], each([("tint", 50000)]), [ink])
+            case .solidAccent:
+                (fill, line, text) = ([back], each(), [ink])
+            case .picture:
+                (fill, line, text) = (each([("tint", 50000)]), [back], [back])
+            case .callout:
+                (fill, line, text) = (each(), each([("tint", 50000)]), [ink])
+            case .background:
+                (fill, line, text) = (each([("tint", 40000)]), each(), [ink])
+            case .darkBackground:
+                (fill, line, text) = (each([("shade", 80000)]), [back], [back])
+            case .clearBackground:
+                (fill, line, text) = (each([("tint", 50000), ("alpha", 40000)]), each(), [back])
+            case .foreground:
+                (fill, line, text) = (each([("tint", 60000)]), [back], [ink])
+            case .text:
+                (fill, line, text) = ([color("lt1", [("alpha", 0)])], [color("dk1", [("alpha", 0)])], [color("tx1")])
+            }
+            out += "<dgm:styleLbl name=\"\(label)\">" + list("fillClrLst", fill) + list("linClrLst", line)
+                + "<dgm:effectClrLst/><dgm:txLinClrLst/>" + list("txFillClrLst", text) + "<dgm:txEffectClrLst/></dgm:styleLbl>"
+        }
+        return out + "</dgm:colorsDef>"
+    }
+
+    /// The style definition part for `s`.
+    static func styleXML(_ s: Style) -> String {
+        let scene = "<dgm:scene3d><a:camera prst=\"orthographicFront\"/><a:lightRig rig=\"threePt\" dir=\"t\"/></dgm:scene3d>"
+        let black = "<a:scrgbClr r=\"0\" g=\"0\" b=\"0\"/>"
+        var out = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
+            + "<dgm:styleDef xmlns:dgm=\"http://schemas.openxmlformats.org/drawingml/2006/diagram\" "
+            + "xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" uniqueId=\"\(s.uniqueId)\">"
+            + "<dgm:title val=\"\(s.name)\"/><dgm:desc val=\"\"/><dgm:catLst><dgm:cat type=\"simple\" pri=\"10000\"/></dgm:catLst>" + scene
+        for label in labels {
+            let r = role(label)
+            // A connecting line is drawn by its outline alone and keeps it in every style; a text label has neither.
+            let filled = r != .line && r != .text
+            let outlined: Bool
+            switch r {
+            case .arrow, .background, .darkBackground, .clearBackground, .text: outlined = false
+            default: outlined = true
+            }
+            let line = r == .line ? max(1, s.line) : (outlined ? s.line : 0)
+            let effect = filled && r != .backAccent && r != .clearBackground ? s.effect : 0
+            let font = [.node, .arrow, .picture, .darkBackground, .clearBackground].contains(r) ? color("lt1") : color("tx1")
+            out += "<dgm:styleLbl name=\"\(label)\">" + scene + "<dgm:sp3d/><dgm:txPr/><dgm:style>"
+                + "<a:lnRef idx=\"\(line)\">\(black)</a:lnRef><a:fillRef idx=\"\(filled ? 1 : 0)\">\(black)</a:fillRef>"
+                + "<a:effectRef idx=\"\(effect)\">\(black)</a:effectRef><a:fontRef idx=\"minor\">\(font)</a:fontRef>"
+                + "</dgm:style></dgm:styleLbl>"
+        }
+        return out + "</dgm:styleDef>"
+    }
+}

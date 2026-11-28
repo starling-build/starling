@@ -1278,7 +1278,7 @@ private struct SlideXML {
             // XML made here (ink kept from the show: no source part) names no other part, so it needs no source file.
             guard var p = source ?? (o.sourcePart.isEmpty ? PptxPackage([]) : nil) else { return "" }
             // An edited SmartArt: its data part as edited, copied in place of the file's.
-            if let d = o.diagram, d.edited { p.parts[d.dataPart] = Data(d.data.utf8) }
+            if let d = o.diagram, d.edited { d.applied(to: &p) }
             return kept(o.xml, sourcePart: o.sourcePart, package: p, builder: &builder, patch: s.frame, fileId: s.fileId, alt: _altChange(s))
         case .picture(let image) where s.media != nil:
             // A sound or movie put here: the poster frame as the picture, the

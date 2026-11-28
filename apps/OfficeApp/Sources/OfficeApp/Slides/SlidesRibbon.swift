@@ -706,6 +706,9 @@ extension Ribbon {
         func move(_ icon: IconData, _ name: String, _ m: DeckController.SmartArtMove) -> Widget {
             Chrome.small(icon, name, fluent, enabled: deck.smartArtCanMove(m)) { deck.smartArtMove(m) }
         }
+        func tick(_ on: Bool) -> Widget {
+            on ? Icon(FluentSystemIcons.check, size: Chrome.iconSize, color: ink) : SizedBox(width: Chrome.iconSize, height: Chrome.iconSize)
+        }
         return [
             Chrome.group("Create Graphic", fluent, [
                 Chrome.rows([
@@ -724,7 +727,43 @@ extension Ribbon {
                     move(FluentSystemIcons.chevronDown, "Move Down", .down),
                 ]),
             ]),
+            Chrome.group("SmartArt Styles", fluent, [
+                Chrome.rows([
+                    Chrome.menuButton(FluentSystemIcons.paintBrush, "Change Colors", "Colour the graphic's shapes", fluent,
+                                      items: _smartArtColorItems(deck, fluent)),
+                    Chrome.menuButton(FluentSystemIcons.grid, "Styles", "How the shapes are outlined and shaded", fluent,
+                                      items: SmartArtCatalog.styles.map { style in
+                                          MenuFlyoutItem(text: Text(style.name), leading: tick(deck.smartArtStyle == style),
+                                                         onPressed: { deck.setSmartArtStyle(style) })
+                                      }),
+                ]),
+            ]),
         ]
+    }
+
+    /// Change Colors: each scheme with the colours its first shapes take, the current one ticked.
+    private func _smartArtColorItems(_ deck: DeckController, _ fluent: FluentThemeData) -> [MenuFlyoutItemBase] {
+        let theme = deck.theme
+        func resolve(_ name: String) -> Color {
+            if name.hasPrefix("accent"), let n = Int(name.dropFirst(6)), (1 ... 6).contains(n), theme.accents.count >= n {
+                return theme.accents[n - 1]
+            }
+            return name == "lt1" ? theme.background : theme.text
+        }
+        let current = deck.smartArtColors
+        return SmartArtCatalog.colors.map { c in
+            let swatches = c.colors.prefix(4).map { name -> Widget in
+                let fill = c.outlined ? theme.background : resolve(name)
+                return Padding(padding: EdgeInsets(left: 0, top: 0, right: 2, bottom: 0), child: SizedBox(width: 10, height: 10,
+                    child: DecoratedBox(decoration: BoxDecoration(color: fill, border: c.outlined
+                        ? Border.all(color: resolve(name), width: 1.5) : nil), child: nil)))
+            }
+            let tick: Widget = current == c
+                ? Icon(FluentSystemIcons.check, size: Chrome.iconSize, color: fluent.resources.textFillColorPrimary)
+                : SizedBox(width: Chrome.iconSize, height: Chrome.iconSize)
+            return MenuFlyoutItem(text: Text(c.name), leading: Row(mainAxisSize: .min, children: [tick, SizedBox(width: 4)] + swatches),
+                                  onPressed: { deck.setSmartArtColors(c) })
+        }
     }
 
     private func _chartDesign(_ deck: DeckController, _ fluent: FluentThemeData) -> [Widget] {
