@@ -93,6 +93,27 @@ final class SlideInsertShapeTests: XCTestCase {
         XCTAssertNil(deck.pendingInsert)
     }
 
+    /// With a shape picked, a drag that starts over a placeholder draws too, as on the empty slide (Mac job 121).
+    func testDrawingStartsOverAPlaceholder() throws {
+        let deck = DeckController()
+        let ph = try XCTUnwrap(deck.currentSlide.shapes.first { $0.text != nil })
+        let n = deck.currentSlide.shapes.count
+        deck.beginInsert(.ellipse)
+        var edited: SlideShape? = nil
+        let canvas = SlideCanvas(deck: deck, cache: SlideTextCache(), active: nil, onEdit: { edited = $0 },
+                                 onShortcut: { _, _ in false }, modifiers: { [] }, spellChecker: nil)
+        let ui = WidgetTester(FluentApp(theme: OfficeAppearance.theme(.light), home: canvas, title: "Test"))
+        for _ in 0 ..< 3 { ui.pump(); for cb in FrameCallbackScheduler.shared.takePostFrameCallbacks() { cb(.zero) } }
+        ui.pump()
+        let state = try XCTUnwrap(ui.state(SlideCanvasState.self))
+        let c = ph.frame.center
+        ui.drag(from: state.screenPoint(c), to: state.screenPoint(Offset(c.dx + 120, c.dy + 60)), steps: 6, kind: .mouse)
+        XCTAssertEqual(deck.currentSlide.shapes.count, n + 1)
+        XCTAssertNil(edited, "the placeholder is not typed into")
+        XCTAssertFalse(deck.isSelected(ph))
+        XCTAssertNil(deck.pendingInsert)
+    }
+
     func testCtrlDrawsOutFromTheCentre() {
         let deck = DeckController()
         let s = deck.placeInsert(.rect, from: Offset(200, 200), to: Offset(260, 230), keepProportions: false, fromCentre: true)
