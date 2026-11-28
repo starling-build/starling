@@ -351,6 +351,8 @@ final class SlideCanvasState: State<StatefulWidget> {
                 guard let self else { return }
                 if self._eyedrop(e) { return }
                 if e.kind == .touch { self._touchSeen = true }
+                // A shape picked to draw is drawn wherever the drag starts, over a placeholder's text too (Mac job 121).
+                if self._w.active !== shape, self._beginDraw(e) { return }
                 if e.buttons & kSecondaryMouseButton != 0, let menu = self._w.onContextMenu {
                     if self._w.active !== shape, !self.deck.isSelected(shape) { self.deck.selectWholeGroup(of: shape) }
                     self._rightClickAt = Date().timeIntervalSince1970
@@ -371,6 +373,9 @@ final class SlideCanvasState: State<StatefulWidget> {
                 self.deck.selectShapes([shape])
                 self._w.onEdit(shape)
             },
+            // (Only a drawing drag: anything else here is the text's own.)
+            onPointerMove: { [weak self] e in if self?._drawing == true { self?._pointerMove(e) } },
+            onPointerUp: { [weak self] e in if self?._drawing == true { self?._pointerUp(e) } },
             behavior: .translucent,
             child: RichEditable(
                 key: ValueKey(shape.id),
@@ -733,6 +738,9 @@ final class SlideCanvasState: State<StatefulWidget> {
     }
 
     /// A shape chosen from the gallery waits for the drag (or click) that places it.
+    /// A shape being drawn by dragging.
+    private var _drawing: Bool { if case .draw = _drag { return true } else { return false } }
+
     private func _beginDraw(_ e: PointerDownEvent) -> Bool {
         guard let preset = deck.pendingInsert, e.buttons & kSecondaryMouseButton == 0 else { return false }
         // Keep the deck's keyboard when nothing is edited: losing it forgets a Shift or Ctrl already held.
