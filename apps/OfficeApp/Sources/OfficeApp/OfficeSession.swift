@@ -444,6 +444,8 @@ final class OfficeSession {
     var onNoteOptions: (() -> Void)?
     var onNextNote: ((NoteReference.Kind) -> Void)?
     var onSymbolDialog: (() -> Void)?
+    /// Word: Insert > Equation > Insert New Equation (the linear-format typing box).
+    var onEquationDialog: (() -> Void)?
     var onMoreColors: (() -> Void)?
     /// Slides: More Colors… of Shape Fill (false) or Shape Outline (true).
     var onMoreShapeColor: ((Bool) -> Void)?

@@ -729,6 +729,9 @@ final class Ribbon: StatelessWidget {
                              ("Update Fields (F9)", { [session] in session.onUpdateFields?() })]),
             ])]),
             Chrome.group("Symbols", fluent, [
+                Chrome.menu(Text("Equation"), Icon(FluentSystemIcons.mathFormula, size: Chrome.iconSize,
+                                                   color: fluent.resources.textFillColorPrimary), fluent,
+                            [("Insert New Equation", { [session] in session.onEquationDialog?() })]),
                 Chrome.menu(Text("Symbol"), Icon(FluentSystemIcons.symbols, size: Chrome.iconSize,
                                                  color: fluent.resources.textFillColorPrimary), fluent, [], tail: symbolItems),
             ]),

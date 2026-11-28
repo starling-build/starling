@@ -101,6 +101,7 @@ final class OfficeShellState: State<StatefulWidget> {
     /// The tab the Find and Replace dialog opens on (Word: 0 Find, 1 Replace, 2 Go To).
     private var _findDialogTab = 1
     private var _symbolOpen = false
+    private var _equationOpen = false
     private var _fontOpen = false
     private var _pageSetupOpen = false
     private var _columnsOpen = false
@@ -660,6 +661,11 @@ final class OfficeShellState: State<StatefulWidget> {
             guard let self else { return }
             self.controller.breakUndoCoalescing()
             self.setState { self._symbolOpen = true }
+        }
+        session.onEquationDialog = { [weak self] in
+            guard let self else { return }
+            self.controller.breakUndoCoalescing()
+            self.setState { self._equationOpen = true }
         }
         session.onParagraphDialog = { [weak self] in
             guard let self else { return }
@@ -2027,7 +2033,7 @@ final class OfficeShellState: State<StatefulWidget> {
             if _shortcutsOpen { return false }   // the dialog's own Esc closes it
             if LinkCard.link(caret: _cardLink, hover: _hoverCard, dismissed: _cardDismissed) != nil { setState { _cardDismissed = true }; return true }
             if _listSymbolPick != nil { setState { _listSymbolPick = nil }; return true }
-            if _paragraphOpen || _tablePropsOpen || _fontOpen || _insertTableOpen || _splitCellOpen || _contentsOpen || _noteOptionsOpen || _convertTextTable != nil || _formulaOpen || _sortTable != nil || _bordersOpen || _pictureDialog != nil || _linkDialogOpen || _numberingValueOpen || _multilevelOpen || _listStyleOpen || _adjustIndentsOpen || _commentOpen || _dateTimeOpen || _fieldOpen || _bookmarkOpen || _crossReferenceOpen || _captionOpen || _pageDesign != nil || _propertiesOpen || _listFormatOpen != nil || _newStyleOpen || _pasteSpecialData != nil { return false }   // the dialog's own Esc closes it
+            if _paragraphOpen || _tablePropsOpen || _fontOpen || _insertTableOpen || _splitCellOpen || _contentsOpen || _noteOptionsOpen || _convertTextTable != nil || _formulaOpen || _equationOpen || _sortTable != nil || _bordersOpen || _pictureDialog != nil || _linkDialogOpen || _numberingValueOpen || _multilevelOpen || _listStyleOpen || _adjustIndentsOpen || _commentOpen || _dateTimeOpen || _fieldOpen || _bookmarkOpen || _crossReferenceOpen || _captionOpen || _pageDesign != nil || _propertiesOpen || _listFormatOpen != nil || _newStyleOpen || _pasteSpecialData != nil { return false }   // the dialog's own Esc closes it
             if _headerFooterOpen { setState { _headerFooterOpen = false }; return true }
             if _findOpen { setState { _findOpen = false }; _editorFocus.requestFocus(); return true }
             if _backstage != nil { setState { _backstage = nil }; return true }
@@ -2338,6 +2344,22 @@ final class OfficeShellState: State<StatefulWidget> {
                         insert: { [weak self] text, font in self?.controller.insertSymbol(text, font: font) }),
                     onClose: { [weak self] in
                         self?.setState { self?._symbolOpen = false }
+                        self?._editorFocus.requestFocus()
+                    })),
+            ])
+        }
+        if _equationOpen {
+            return Stack(children: [
+                window,
+                Positioned(left: 0, top: 0, right: 0, bottom: 0, child: EquationDialog(
+                    onOK: { [weak self] text in
+                        guard let self else { return }
+                        WordEquationInsert.insertTyped(text, into: self.controller)
+                        self.setState { self._equationOpen = false }
+                        self._editorFocus.requestFocus()
+                    },
+                    onCancel: { [weak self] in
+                        self?.setState { self?._equationOpen = false }
                         self?._editorFocus.requestFocus()
                     })),
             ])
