@@ -107,6 +107,20 @@ final class SlideShowState: State<StatefulWidget>, TickerProvider {
     private(set) var actionSoundsPlayed: [String] = []
     private(set) var _highlight: Rect? = nil
     private var _highlightGeneration = 0
+    // Pen, highlighter, eraser and laser pointer.
+    private(set) var _tool: ShowTool = .arrow
+    /// The ink drawn in this show, by index in `deck.slides`: it stays on its slide when the show moves on and back.
+    private(set) var _ink: [Int: [ShowInkStroke]] = [:]
+    private var _drawing = false
+    private(set) var _penColor = ShowInkStroke.penColors[0].color
+    private var _inkRevision = 0
+    /// The laser's spot in slide points (nil: not over the slide).
+    private(set) var _laser: Offset? = nil
+    /// The show ended with ink on it: keep it on the slides or discard it.
+    private(set) var _askingInk = false
+    private let _showKey = GlobalKey<State<StatefulWidget>>()
+    /// The finger drawing (one at a time).
+    private var _inkPointer: Int? = nil
 
     private var _w: SlideShowView { widget as! SlideShowView }
 
@@ -279,26 +293,62 @@ final class SlideShowState: State<StatefulWidget>, TickerProvider {
         func pill(_ text: String, _ action: @escaping () -> Void) -> Widget {
             SizedBox(width: nil, height: 44, child: Button(onPressed: action, child: Text(text)))
         }
-        return Positioned(left: 0, top: nil, right: 0, bottom: 28, child: Center(child: DecoratedBox(
+        var row: [Widget] = [
+            pill("Back") { [weak self] in self?._previous(); self?._showControls(fromHold: false) },
+            gap(),
+            pill("End Show") { [weak self] in self?._end() },
+            gap(),
+            pill("Next") { [weak self] in self?._next(); self?._showControls(fromHold: false) },
+        ]
+        if _toolsAllowed {
+            row.append(SizedBox(width: 20, height: nil, child: nil))
+            row += _toolButtons(height: 44) { [weak self] in self?._showControls(fromHold: false) }
+        }
+        // The pointer resting on the bar keeps it up.
+        return Positioned(left: 0, top: nil, right: 0, bottom: 28, child: Center(child: Listener(
+            onPointerHover: { [weak self] _ in self?._showControls(fromHold: false) },
+            child: DecoratedBox(
             decoration: BoxDecoration(color: OfficeAppearance.surface(fluent),
                                       border: Border.all(color: fluent.resources.controlStrokeColorDefault, width: 1),
                                       borderRadius: BorderRadius.circular(10)),
-            child: Padding(padding: EdgeInsets(left: 10, top: 8, right: 10, bottom: 8), child: Row(mainAxisSize: .min, children: [
-                pill("Back") { [weak self] in self?._previous(); self?._showControls(fromHold: false) },
-                gap(),
-                pill("End Show") { [weak self] in self?._w.onEnd() },
-                gap(),
-                pill("Next") { [weak self] in self?._next(); self?._showControls(fromHold: false) },
-            ])))))
+            child: Padding(padding: EdgeInsets(left: 10, top: 8, right: 10, bottom: 8), child: Row(mainAxisSize: .min, children: row))))))
+    }
+
+    /// Laser, Pen, Highlighter, Eraser (the one in hand drawn filled; pressing it again puts it down) and the pen's colours.
+    private func _toolButtons(height: Double, after: @escaping () -> Void = {}) -> [Widget] {
+        func tool(_ name: String, _ t: ShowTool) -> Widget {
+            let press: () -> Void = { [weak self] in
+                guard let self else { return }
+                self.setTool(self._tool == t ? .arrow : t)
+                after()
+            }
+            return Padding(padding: EdgeInsets(left: 0, top: 0, right: 6, bottom: 0), child: SizedBox(width: nil, height: height,
+                child: _tool == t ? FilledButton(onPressed: press, child: Text(name)) : Button(onPressed: press, child: Text(name))))
+        }
+        var out = [tool("Laser", .laser), tool("Pen", .pen), tool("Highlighter", .highlighter), tool("Eraser", .eraser)]
+        for (name, color) in ShowInkStroke.penColors {
+            let chosen = _tool == .pen && _penColor == color
+            out.append(Semantics(label: "\(name) pen", button: true, child: GestureDetector(
+                onTap: { [weak self] in self?.setPenColor(color); after() },
+                child: Padding(padding: EdgeInsets(left: 2, top: 0, right: 2, bottom: 0), child: SizedBox(width: 24, height: 24, child: DecoratedBox(
+                    decoration: BoxDecoration(color: color, border: Border.all(color: chosen ? Color(0xFFFFFFFF) : Color(0xFF808080), width: chosen ? 3 : 1),
+                                              borderRadius: BorderRadius.circular(12)), child: SizedBox(expand: ())))))))
+        }
+        if _ink.values.contains(where: { !$0.isEmpty }) {
+            out.append(Padding(padding: EdgeInsets(left: 6, top: 0, right: 0, bottom: 0), child: SizedBox(width: nil, height: height,
+                child: Button(onPressed: { [weak self] in self?.eraseSlideInk(); after() }, child: Text("Erase All on Slide")))))
+        }
+        return out
     }
 
     /// A press that is not a swipe: a link or a clip under it takes it, otherwise it goes on a step (a right button goes back).
-    private func _press(at position: Offset, secondary: Bool, context: any BuildContext) {
-        if !secondary, let box = context.findRenderObject() as? RenderBox,
-           let a = _action(at: box.globalToLocal(position), size: box.size), let l = a.click,
+    /// `position` is in the show's own box (in the presenter view, the current-slide pane, not the whole window).
+    private func _press(at position: Offset, size: Size?, secondary: Bool) {
+        if _askingInk { return }
+        if !secondary, let size, _tool.draws { _inkDown(position, size: size); return }
+        if !secondary, let size, let a = _action(at: position, size: size), let l = a.click,
            _act(l, extra: a.extras?.click, rect: a.rect) { return }
-        if !secondary, let box = context.findRenderObject() as? RenderBox,
-           let clip = _clip(at: box.globalToLocal(position), size: box.size) { _toggleMedia(clip); return }
+        if !secondary, let size, let clip = _clip(at: position, size: size) { _toggleMedia(clip); return }
         if _w.landing { _pointerStart = position }
         else if secondary { _previous() } else { _next(click: true) }
     }
@@ -307,7 +357,7 @@ final class SlideShowState: State<StatefulWidget>, TickerProvider {
     func _pressNext(click: Bool = false) { setState {}; _next(click: click) }
 
     private func _next(click: Bool = false) {
-        if _at >= _order.count { _w.rehearse ? _finishRehearsal() : _w.onEnd(); return }
+        if _at >= _order.count { _end(); return }
         if click, _w.deck.show.kind == .kiosk { return }
         if click, !_w.deck.slides[_order[_at]].transition.advanceOnClick { return }
         // A transition still running finishes at once on the next press;
@@ -335,6 +385,148 @@ final class SlideShowState: State<StatefulWidget>, TickerProvider {
             return
         }
         _go(to: _at - 1, animate: false, back: true)
+    }
+
+    // MARK: Ink and laser
+
+    /// A kiosk and the landing page's show take no pen: they answer to nothing but moving on.
+    private var _toolsAllowed: Bool { !_w.landing && _w.deck.show.kind != .kiosk }
+
+    /// The size of the show's own box (in the presenter view, the current-slide pane).
+    /// The show's own box in window coordinates (in the presenter view, the current-slide pane).
+    var _showRect: Rect? {
+        guard let box = _showKey.currentContext?.findRenderObject() as? RenderBox else { return nil }
+        let o = box.localToGlobal(.zero)
+        return Rect.fromLTWH(o.dx, o.dy, box.size.width, box.size.height)
+    }
+
+    /// A window point in the show's own box, with that box's size.
+    func _local(_ global: Offset) -> (Offset, Size)? {
+        guard let box = _showKey.currentContext?.findRenderObject() as? RenderBox else { return nil }
+        return (box.globalToLocal(global), box.size)
+    }
+
+    /// A second finger landed while one was drawing: the stroke it began goes (it was the start of a gesture, not ink).
+    private func _cancelStroke() {
+        guard _drawing, _tool != .eraser, _at < _order.count else { _drawing = false; return }
+        _drawing = false
+        setState { _ = _ink[_order[_at]]?.popLast(); _inkRevision += 1 }
+    }
+
+    /// A point in the show's box as slide points; nil off the slide unless `clamp`, which pins it to the edge.
+    func _slidePoint(_ p: Offset, size: Size, clamp: Bool = false) -> Offset? {
+        let deck = _w.deck
+        let k = min(size.width / deck.slideSize.width, size.height / deck.slideSize.height)
+        guard k > 0 else { return nil }
+        let w = (deck.slideSize.width * k).rounded(), h = (deck.slideSize.height * k).rounded()
+        let left = ((size.width - w) / 2).rounded(), top = ((size.height - h) / 2).rounded()
+        var pt = Offset((p.dx - left) / k, (p.dy - top) / k)
+        let inside = pt.dx >= 0 && pt.dy >= 0 && pt.dx <= deck.slideSize.width && pt.dy <= deck.slideSize.height
+        if !inside {
+            guard clamp else { return nil }
+            pt = Offset(max(0, min(deck.slideSize.width, pt.dx)), max(0, min(deck.slideSize.height, pt.dy)))
+        }
+        return pt
+    }
+
+    func setTool(_ tool: ShowTool) {
+        guard tool == .arrow || _toolsAllowed else { return }
+        _drawing = false
+        setState { _tool = tool; _laser = nil }
+        _hideCursorSoon()
+    }
+
+    func setPenColor(_ color: Color) {
+        setState { _penColor = color; if _tool != .pen { _tool = .pen } }
+        _hideCursorSoon()
+    }
+
+    /// E: the ink on this slide goes.
+    func eraseSlideInk() {
+        guard _at < _order.count, _ink[_order[_at]]?.isEmpty == false else { return }
+        setState { _ink[_order[_at]] = nil; _inkRevision += 1 }
+    }
+
+    var hasInk: Bool { _ink.values.contains { !$0.isEmpty } }
+
+    /// A press with the pen, highlighter or eraser, at a point in the show's box.
+    func _inkDown(_ p: Offset, size: Size) {
+        guard _at < _order.count, let pt = _slidePoint(p, size: size) else { return }
+        _drawing = true
+        if _tool == .eraser { _erase(at: pt); return }
+        let hi = _tool == .highlighter
+        setState {
+            _ink[_order[_at], default: []].append(ShowInkStroke(
+                points: [pt], color: hi ? ShowInkStroke.highlighterColor : _penColor,
+                width: hi ? ShowInkStroke.highlighterWidth : ShowInkStroke.penWidth, highlighter: hi))
+            _inkRevision += 1
+        }
+    }
+
+    func _inkMove(_ p: Offset, size: Size) {
+        guard _drawing, _at < _order.count, let pt = _slidePoint(p, size: size, clamp: true) else { return }
+        if _tool == .eraser { _erase(at: pt); return }
+        let i = _order[_at]
+        guard var strokes = _ink[i], var last = strokes.popLast(), let end = last.points.last,
+              (end - pt).distance >= 0.5 else { return }
+        last.points.append(pt)
+        strokes.append(last)
+        setState { _ink[i] = strokes; _inkRevision += 1 }
+    }
+
+    func _inkUp() { _drawing = false }
+
+    private func _erase(at pt: Offset) {
+        let i = _order[_at]
+        guard let strokes = _ink[i] else { return }
+        let kept = strokes.filter { !$0.touches(pt, radius: 6) }
+        if kept.count != strokes.count { setState { _ink[i] = kept; _inkRevision += 1 } }
+    }
+
+    /// The pointer over the show with the laser up: the spot follows it, and goes when it leaves the slide.
+    func _pointLaser(_ p: Offset?, size: Size) {
+        guard _tool == .laser else { return }
+        let pt = p.flatMap { _slidePoint($0, size: size) }
+        if pt != _laser { setState { _laser = pt } }
+    }
+
+    /// Every way out of the show comes here: ink drawn asks first whether to keep it, then a rehearsal asks about its times.
+    func _end() {
+        if hasInk, !_askingInk, _toolsAllowed {
+            _drawing = false
+            setState { _askingInk = true; _tool = .arrow; _laser = nil }
+            hostSetMouseCursor?("basic")
+            return
+        }
+        _w.rehearse ? _finishRehearsal() : _w.onEnd()
+    }
+
+    /// Keep: every stroke becomes a freeform on its slide (one undo takes them all off). Discard: the slides stay as they were.
+    func keepShowInk(_ keep: Bool) {
+        if keep { _w.deck.keepInk(_ink) }
+        _ink = [:]
+        _askingInk = false
+        _inkRevision += 1
+        _w.rehearse ? _finishRehearsal() : _w.onEnd()
+    }
+
+    private func _inkQuestion(_ context: any BuildContext) -> Widget {
+        let fluent = FluentTheme.of(context)
+        return Center(child: DecoratedBox(
+            decoration: BoxDecoration(color: OfficeAppearance.surface(fluent),
+                                      border: Border.all(color: fluent.resources.controlStrokeColorDefault, width: 1),
+                                      borderRadius: BorderRadius.circular(8)),
+            child: Padding(padding: EdgeInsets(all: 24), child: Column(mainAxisSize: .min, crossAxisAlignment: .start, children: [
+                Text("Keep your ink annotations?", style: fluent.typography.bodyStrong),
+                SizedBox(width: nil, height: 6, child: nil),
+                Text("Kept ink stays on the slides as drawings you can move or delete."),
+                SizedBox(width: nil, height: 16, child: nil),
+                Row(mainAxisSize: .min, children: [
+                    FilledButton(onPressed: { [weak self] in self?.keepShowInk(true) }, child: Text("Keep")),
+                    SizedBox(width: 8, height: nil, child: nil),
+                    Button(onPressed: { [weak self] in self?.keepShowInk(false) }, child: Text("Discard")),
+                ]),
+            ]))))
     }
 
     // MARK: Media
@@ -529,7 +721,7 @@ final class SlideShowState: State<StatefulWidget>, TickerProvider {
             else if a.hasSuffix("jump=previousslide") { _go(to: _at - 1, animate: false, back: true) }
             else if a.hasSuffix("jump=firstslide") { _go(to: 0, animate: false) }
             else if a.hasSuffix("jump=lastslide") { _go(to: max(0, _order.count - 1), animate: false) }
-            else if a.hasSuffix("jump=endshow") { _w.onEnd() }
+            else if a.hasSuffix("jump=endshow") { _end() }
             else if a.hasSuffix("jump=lastslideviewed") {
                 guard let back = _viewed.last, back < _order.count else { return true }
                 _go(to: back, animate: false, back: true)
@@ -554,12 +746,28 @@ final class SlideShowState: State<StatefulWidget>, TickerProvider {
         let named = KeyChordTracker.named(key.logical)
         // Esc at "keep the new timings?" is No: the show ends and the old timings stay.
         if _asking, named == .escape { keepRehearsedTimes(false); return true }
+        // "Keep your ink?": Enter keeps it, Esc discards it, nothing else moves the show.
+        if _askingInk {
+            if named == .enter { keepShowInk(true) } else if named == .escape { keepShowInk(false) }
+            return true
+        }
+        if _chords.primary, _toolsAllowed, let letter = KeyChordTracker.letter(key.logical) {
+            switch letter {
+            case "l": setTool(_tool == .laser ? .arrow : .laser); return true
+            case "p": setTool(_tool == .pen ? .arrow : .pen); return true
+            case "i": setTool(_tool == .highlighter ? .arrow : .highlighter); return true
+            case "e": setTool(_tool == .eraser ? .arrow : .eraser); return true
+            case "a": setTool(.arrow); return true
+            default: break
+            }
+        }
         if let letter = KeyChordTracker.letter(key.logical), !_chords.primary {
             switch letter {
             case "b": setState { _blank = _blank == nil ? Color(0xFF000000) : nil }; return true
             case "w": setState { _blank = _blank == nil ? Color(0xFFFFFFFF) : nil }; return true
             case "n": _next(); return true
             case "p": _previous(); return true
+            case "e" where _toolsAllowed: eraseSlideInk(); return true
             default: break
             }
         }
@@ -568,7 +776,8 @@ final class SlideShowState: State<StatefulWidget>, TickerProvider {
             return true
         }
         switch named {
-        case .escape: _w.rehearse ? _finishRehearsal() : _w.onEnd()
+        // Esc first puts a pen or the laser down; with the arrow it ends the show.
+        case .escape: if _tool != .arrow { setTool(.arrow) } else { _end() }
         case _ where !_w.landing && _w.deck.show.kind == .kiosk: break   // a kiosk answers to Esc alone
         case .enter:
             if let n = Int(_digits), n >= 1 {
@@ -591,6 +800,8 @@ final class SlideShowState: State<StatefulWidget>, TickerProvider {
     /// The pointer hides after two seconds still, as in PowerPoint's show.
     private func _hideCursorSoon() {
         if _w.landing { return }
+        // A pen keeps a cross to draw with; the laser's spot is the pointer.
+        if _tool != .arrow { _cursorGeneration += 1; hostSetMouseCursor?(_tool == .laser ? "none" : "precise"); return }
         _cursorGeneration += 1
         let gen = _cursorGeneration
         hostSetMouseCursor?("basic")
@@ -747,10 +958,12 @@ final class SlideShowState: State<StatefulWidget>, TickerProvider {
             },
             SizedBox(width: 6, height: nil, child: nil),
             button(_seeAll ? "Hide slides" : "See all slides") { [weak self] in self?.setState { self?._seeAll.toggle() } },
+            SizedBox(width: 12, height: nil, child: nil),
+        ] + (_toolsAllowed ? _toolButtons(height: 32) : []) + [
             Expanded(child: Center(child: label(counter, 18, white))),
             label(clock, 22, white),
             SizedBox(width: 16, height: nil, child: nil),
-            button("End Show") { [weak self] in self?._w.onEnd() },
+            button("End Show") { [weak self] in self?._end() },
         ]))
         // "See all slides": every slide of the show's order as a thumbnail; a click jumps there.
         let grid = SingleChildScrollView(child: Wrap(spacing: 10, runSpacing: 10, children: _order.enumerated().map { pos, i in
@@ -799,6 +1012,95 @@ final class SlideShowState: State<StatefulWidget>, TickerProvider {
         ]))
     }
 
+    // MARK: Pointer
+
+    private func _onDown(_ e: PointerDownEvent) {
+        self._focus.requestFocus()
+        if self._askingInk { return }
+        let local = self._local(e.position)
+        if self._tool.draws, e.buttons & kSecondaryMouseButton == 0, let (p, size) = local {
+            if e.kind == .touch {
+                // One finger draws; a second one puts the stroke back and raises the controls.
+                if self._inkPointer != nil {
+                    self._cancelStroke()
+                    self._inkPointer = nil
+                    self._showControls(fromHold: true)
+                    return
+                }
+                self._inkPointer = e.pointer
+            }
+            self._inkDown(p, size: size)
+            return
+        }
+        if e.kind == .touch, !self._w.landing {
+            // A finger decides on lifting: a tap, a swipe, or a hold that raises the controls. A second finger
+            // landing (a two-finger tap) raises them too and is no tap for either finger.
+            let second = self._touch.down(e) { [weak self] _ in self?._showControls(fromHold: true) }
+            self._touchStart = second ? nil : e.position
+            if self._touchStart != nil { self._controlsOpenedByThisTouch = false }
+            return
+        }
+        self._press(at: local?.0 ?? e.position, size: local?.1, secondary: e.buttons & kSecondaryMouseButton != 0)
+    }
+
+    private func _onMove(_ e: PointerMoveEvent) {
+        if self._drawing, e.kind != .touch || e.pointer == self._inkPointer, let (p, size) = self._local(e.position) {
+            self._inkMove(p, size: size)
+            return
+        }
+        if self._tool == .laser, let (p, size) = self._local(e.position) { self._pointLaser(p, size: size) }
+        self._touch.moved(e.pointer, e.position)
+    }
+
+    private func _onUp(_ e: PointerUpEvent) {
+        if self._drawing || (e.kind == .touch && e.pointer == self._inkPointer) {
+            self._inkUp()
+            if e.pointer == self._inkPointer { self._inkPointer = nil }
+            return
+        }
+        if e.kind == .touch, !self._w.landing {
+            self._touch.up(e.pointer)
+            guard let start = self._touchStart else { return }
+            self._touchStart = nil
+            if self._controlsOpenedByThisTouch { self._controlsOpenedByThisTouch = false; return }
+            if self._controlsShown { self._hideControls(); return }   // a touch elsewhere puts the controls away
+            switch Self.touchStep(from: start, to: e.position) {
+            case .tap:
+                let local = self._local(e.position)
+                self._press(at: local?.0 ?? e.position, size: local?.1, secondary: false)
+            case .next: self._next()
+            case .previous: self._previous()
+            case .none: break
+            }
+            return
+        }
+        guard self._w.landing, let start = self._pointerStart else { return }
+        self._pointerStart = nil
+        let at = self._local(e.position)?.0 ?? e.position
+        let dx = at.dx - start.dx, dy = at.dy - start.dy
+        if abs(dx) > 40 && abs(dx) > abs(dy) {
+            if dx > 0 { self._previous() } else { self._next() }
+        } else if abs(dx) < 12 && abs(dy) < 12 { self._next() }
+    }
+
+    private func _onHover(_ e: PointerHoverEvent) {
+        let local = self._local(e.position)
+        if self._tool == .laser, let (p, size) = local { self._pointLaser(p, size: size); return }
+        guard !self._w.presenter, !self._tool.draws else { return }
+        if let (p, size) = local {
+            // A mouse near the bottom raises the bar (with the pens), as a finger's hold does.
+            if e.kind == .mouse, self._toolsAllowed, p.dy > size.height - 72 { self._showControls(fromHold: false) }
+            self._hover(at: p, size: size)
+        } else { self._hideCursorSoon() }
+    }
+
+    private func _onCancel(_ e: PointerCancelEvent) {
+        if e.pointer == self._inkPointer { self._inkPointer = nil; self._inkUp() }
+        self._pointerStart = nil
+        self._touchStart = nil
+        self._touch.up(e.pointer)
+    }
+
     // MARK: Build
 
     override func build(_ context: any BuildContext) -> Widget {
@@ -808,63 +1110,24 @@ final class SlideShowState: State<StatefulWidget>, TickerProvider {
         let progress = _controller.value
         let elapsed = _playing ? _build.value * _plan.length(_played) : nil
         let reveals = _plan.reveals(played: _played, elapsed: elapsed)
+        let laserKey: Int = _laser.map { Int($0.dx * 8) &* 31 &+ Int($0.dy * 8) } ?? -1
+        let inkRevision: Int = _inkRevision &* 65537 &+ laserKey &* 257
         let show = Listener(
-            onPointerDown: { [weak self] e in
-                guard let self else { return }
-                self._focus.requestFocus()
-                if e.kind == .touch, !self._w.landing {
-                    // A finger decides on lifting: a tap, a swipe, or a hold that raises the controls. A second finger
-                    // landing (a two-finger tap) raises them too and is no tap for either finger.
-                    let second = self._touch.down(e) { [weak self] _ in self?._showControls(fromHold: true) }
-                    self._touchStart = second ? nil : e.position
-                    if self._touchStart != nil { self._controlsOpenedByThisTouch = false }
-                    return
-                }
-                self._press(at: e.position, secondary: e.buttons & kSecondaryMouseButton != 0, context: context)
-            },
-            onPointerMove: { [weak self] e in self?._touch.moved(e.pointer, e.position) },
-            onPointerUp: { [weak self] e in
-                guard let self else { return }
-                if e.kind == .touch, !self._w.landing {
-                    self._touch.up(e.pointer)
-                    guard let start = self._touchStart else { return }
-                    self._touchStart = nil
-                    if self._controlsOpenedByThisTouch { self._controlsOpenedByThisTouch = false; return }
-                    if self._controlsShown { self._hideControls(); return }   // a touch elsewhere puts the controls away
-                    switch Self.touchStep(from: start, to: e.position) {
-                    case .tap: self._press(at: e.position, secondary: false, context: context)
-                    case .next: self._next()
-                    case .previous: self._previous()
-                    case .none: break
-                    }
-                    return
-                }
-                guard self._w.landing, let start = self._pointerStart else { return }
-                self._pointerStart = nil
-                let dx = e.position.dx - start.dx, dy = e.position.dy - start.dy
-                if abs(dx) > 40 && abs(dx) > abs(dy) {
-                    if dx > 0 { self._previous() } else { self._next() }
-                } else if abs(dx) < 12 && abs(dy) < 12 { self._next() }
-            },
-            onPointerHover: { [weak self] e in
-                guard let self, !self._w.presenter else { return }
-                if let box = context.findRenderObject() as? RenderBox {
-                    self._hover(at: box.globalToLocal(e.position), size: box.size)
-                } else { self._hideCursorSoon() }
-            },
-            onPointerCancel: { [weak self] e in
-                self?._pointerStart = nil
-                self?._touchStart = nil
-                self?._touch.up(e.pointer)
-            },
+            onPointerDown: { [weak self] e in self?._onDown(e) },
+            onPointerMove: { [weak self] e in self?._onMove(e) },
+            onPointerUp: { [weak self] e in self?._onUp(e) },
+            onPointerHover: { [weak self] e in self?._onHover(e) },
+            onPointerCancel: { [weak self] e in self?._onCancel(e) },
             behavior: .opaque,
             child: CustomPaint(
+                key: _showKey,
                 painter: _ShowPainter(current: current, previous: progress < 1 ? previous : nil,
                                       progress: progress, theme: deck.theme, slideSize: deck.slideSize,
                                       cache: _cache, blank: _blank, reveals: reveals, videoFrames: _videoFrames,
                                       letterbox: _w.landing ? (current?.background?.color ?? deck.theme.background) : nil,
                                       assetRevision: _assetRevision,
-                                      revision: deck.revision &+ Int(progress * 1000) &+ (_blank == nil ? 0 : 7) &+ _at * 10007
+                                      ink: _at < _order.count ? _ink[_order[_at]] ?? [] : [], laser: _laser,
+                                      revision: inkRevision &+ deck.revision &+ Int(progress * 1000) &+ (_blank == nil ? 0 : 7) &+ _at * 10007
                                           &+ _played * 131 &+ _frameSerial &* 977 &+ _videoFrames.keys.reduce(0, &+) &+ Int((elapsed ?? -1) * 1000) * 7919),
                 child: SizedBox(expand: ())))
         let body: Widget = _w.presenter ? _presenterView(context, show: show) : show
@@ -875,6 +1138,7 @@ final class SlideShowState: State<StatefulWidget>, TickerProvider {
         }
         if _controlsShown, !_w.presenter { layers.append(_touchControls(context)) }
         if _w.rehearse { layers.append(_rehearseBar(context)) }
+        if _askingInk { layers.append(Positioned(left: 0, top: 0, right: 0, bottom: 0, child: ColoredBox(color: Color(0x80000000), child: _inkQuestion(context)))) }
         // The show covers the editor: the keyboard and a screen reader stay in the show until it ends.
         return KeyboardRegion(name: "Slide Show", modal: true, child: layers.count > 1 ? Stack(alignment: Alignment.topLeft, children: layers) : body)
     }
@@ -903,10 +1167,16 @@ private final class _ShowPainter: CustomPainter {
     let videoFrames: [Int: Image]
     let letterbox: Color?
     let assetRevision: Int
+    /// The show's ink on the current slide, and the laser's spot, both in slide points.
+    let ink: [ShowInkStroke]
+    let laser: Offset?
     let revision: Int
 
     init(current: Slide?, previous: Slide?, progress: Double, theme: DeckTheme, slideSize: Size,
-         cache: SlideTextCache, blank: Color?, reveals: ShapeReveals, videoFrames: [Int: Image] = [:], letterbox: Color? = nil, assetRevision: Int = 0, revision: Int) {
+         cache: SlideTextCache, blank: Color?, reveals: ShapeReveals, videoFrames: [Int: Image] = [:], letterbox: Color? = nil, assetRevision: Int = 0,
+         ink: [ShowInkStroke] = [], laser: Offset? = nil, revision: Int) {
+        self.ink = ink
+        self.laser = laser
         self.current = current
         self.previous = previous
         self.progress = progress
@@ -957,6 +1227,19 @@ private final class _ShowPainter: CustomPainter {
                     let dw = iw * fit, dh = ih * fit
                     let dst = Rect.fromLTWH((f.left + (f.width - dw) / 2) * k, (f.top + (f.height - dh) / 2) * k, dw * k, dh * k)
                     canvas.drawImageRect(img, Rect.fromLTWH(0, 0, iw, ih), dst, Paint())
+                }
+                // The presenter's ink, then the laser's spot: a red dot in a soft glow.
+                for stroke in ink { stroke.paint(canvas, scale: k) }
+                if let laser {
+                    let c = Offset(laser.dx * k, laser.dy * k), r = max(4, 6 * k)
+                    let glow = Paint()
+                    glow.style = .fill
+                    glow.color = Color(0x55FF0000)
+                    canvas.drawCircle(c, r * 2, glow)
+                    let dot = Paint()
+                    dot.style = .fill
+                    dot.color = Color(0xFFFF1A1A)
+                    canvas.drawCircle(c, r, dot)
                 }
             }
             canvas.restore()

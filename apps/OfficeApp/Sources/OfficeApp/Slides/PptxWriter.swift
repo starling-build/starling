@@ -1255,7 +1255,8 @@ private struct SlideXML {
         let hid = s.invisible && s.group?.hidden != true ? " hidden=\"1\"" : ""
         switch s.kind {
         case .opaque(let o):
-            guard var p = source else { return "" }
+            // XML made here (ink kept from the show: no source part) names no other part, so it needs no source file.
+            guard var p = source ?? (o.sourcePart.isEmpty ? PptxPackage([]) : nil) else { return "" }
             // An edited SmartArt: its data part as edited, copied in place of the file's.
             if let d = o.diagram, d.edited { p.parts[d.dataPart] = Data(d.data.utf8) }
             return kept(o.xml, sourcePart: o.sourcePart, package: p, builder: &builder, patch: s.frame, fileId: s.fileId, alt: _altChange(s))
