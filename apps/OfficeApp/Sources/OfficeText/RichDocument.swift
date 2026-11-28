@@ -1349,6 +1349,10 @@ public struct ImageAttachment: Hashable, Codable, Sendable {
     public var sourceXML: String? = nil
     /// A drop cap Docx folded into a text box (Word prints its text after the page's body).
     public var isDropCap = false
+    /// W-PA-7: a drop cap's own paragraph as Word writes it (`w:framePr w:dropCap`, its letters): the save writes this
+    /// before the paragraph the cap drops into, so the file keeps Word's drop cap rather than a text box. nil for a
+    /// drop cap saved as a text box.
+    public var dropCapXML: String? = nil
     /// An embedded ActiveX control (a `w:control` in the object), not an OLE picture such as an equation.
     public var isActiveXControl = false
     public var sourceRels: [KeptRel] = []

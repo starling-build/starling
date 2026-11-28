@@ -488,6 +488,9 @@ final class OfficeSession {
     /// W-ST-2: Design > Themes, Colors, Fonts, Paragraph Spacing, Effects; Set as Default.
     var onDesign: ((WordDesign.Change) -> Void)?
     var onDesignSetDefault: (() -> Void)?
+    /// W-PA-7: Insert > Drop Cap (None, Dropped, In Margin) and Drop Cap Options.
+    var onDropCap: ((WordDropCap.Options) -> Void)?
+    var onDropCapDialog: (() -> Void)?
     var onWatermarkDialog: (() -> Void)?
     var onPageBordersDialog: (() -> Void)?
     var onLineNumbersDialog: (() -> Void)?

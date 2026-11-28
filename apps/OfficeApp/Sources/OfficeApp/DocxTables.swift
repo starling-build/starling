@@ -1886,6 +1886,7 @@ extension DocxFormat {
             var linkOpen = "", linkClosedAt = -1
             // The last tracked insertion or deletion written (its kind, author and date) and where it closed.
             var revisionKey = "", revisionClosedAt = -1
+            var dropCapPrefix = ""
             for (runIndex, run) in p.runs.enumerated() where run.length > 0 {
                 body += markersXML(at: pos)
                 let a = utf16.index(utf16.startIndex, offsetBy: pos)
@@ -1894,6 +1895,8 @@ extension DocxFormat {
                 pos += run.length
                 let s = run.style
                 if let id = s.inlineImage, let image = p.inlineImages[id] {
+                    // (W-PA-7: a drop cap is its own paragraph before this one, as Word writes it.)
+                    if image.isDropCap, let cap = image.dropCapXML { dropCapPrefix += cap; continue }
                     body += drawingXML(image)
                     continue
                 }
@@ -2108,7 +2111,7 @@ extension DocxFormat {
             if commentsKept, index == doc.paragraphs.count - 1 { body += closeComments(except: []) }
             if p.style.contentsEnd { body += "<w:r><w:fldChar w:fldCharType=\"end\"/></w:r>" }
             body += "</w:p>"
-            return body
+            return dropCapPrefix + body
         }
 
         /// One table: the run of cell paragraphs starting at `start`, as
