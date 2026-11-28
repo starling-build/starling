@@ -78,6 +78,8 @@ final class SlidesShellState: State<StatefulWidget> {
     private var _sorter = false
     /// The slide show, when running: the slide it started from.
     private var _show: Int? = nil
+    /// The slide the show last put up: PowerPoint leaves the editor on it when the show ends.
+    private var _lastShown: Int? = nil
     private var _presenter = false
     /// Where the next picture from the picture panel goes.
     private var _pictureForBackground = false
@@ -1126,6 +1128,7 @@ final class SlidesShellState: State<StatefulWidget> {
     private func _startShow(at index: Int, presenter: Bool = false, rehearse: Bool = false) {
         _endEditing()
         hostSetFullscreen?(deck.show.kind != .window)
+        _lastShown = index
         setState {
             _show = index
             _presenter = presenter
@@ -1136,6 +1139,8 @@ final class SlidesShellState: State<StatefulWidget> {
     private func _endShow() {
         deck.playCustomShow(nil)
         hostSetFullscreen?(false)
+        if let i = _lastShown, i < deck.slides.count, i != deck.current { deck.select(i) }
+        _lastShown = nil
         setState { _show = nil }
         _deckFocus.requestFocus()
     }
@@ -1991,7 +1996,8 @@ final class SlidesShellState: State<StatefulWidget> {
                 window,
                 Positioned(left: 0, top: 0, right: 0, bottom: 0, child: SlideShowView(
                     deck: deck, images: _cache, start: start, presenter: _presenter, rehearse: _rehearsing,
-                    onEnd: { [weak self] in self?._endShow() })),
+                    onEnd: { [weak self] in self?._endShow() },
+                    onShown: { [weak self] i in self?._lastShown = i })),
             ])
         }
         if _textOptions, deck.selectedTextOptions == nil { _textOptions = false }
