@@ -360,6 +360,8 @@ final class WorkbookController: ChangeNotifier {
     var selectMultiple = false
     /// Slicers (by name) whose Multi-Select button is on: a plain press toggles an item rather than picking it alone.
     var slicerMultiSelect: Set<String> = []
+    /// PivotTable Analyze → Field List off: the PivotTable Fields pane stays closed.
+    var pivotFieldListHidden = false
     /// Whether a press on a cell or header extends the selection from its anchor: Shift held, or (a finger has no Shift) the
     /// Select Multiple toggle on. Chords and pointer code ask here rather than reading Shift alone.
     func extendsSelection(shift: Bool) -> Bool { shift || selectMultiple }
@@ -1160,6 +1162,7 @@ final class WorkbookController: ChangeNotifier {
         let activeSheet: Int
         var workbookProtection: [String: String]? = nil
         var slicerCaches: [SlicerCache] = []
+        var externals: [ExternalBook] = []
     }
 
     private var _undo: [Step] = []
@@ -1198,7 +1201,7 @@ final class WorkbookController: ChangeNotifier {
     }
 
     private func _bookState() -> _BookState {
-        _BookState(sheets: book.sheets.map { $0.copy() }, names: book.names, fileNames: book.fileNames, activeSheet: activeSheet, workbookProtection: book.workbookProtection, slicerCaches: book.slicerCaches)
+        _BookState(sheets: book.sheets.map { $0.copy() }, names: book.names, fileNames: book.fileNames, activeSheet: activeSheet, workbookProtection: book.workbookProtection, slicerCaches: book.slicerCaches, externals: book.externals)
     }
 
     private func _restore(_ s: _BookState) {
@@ -1207,6 +1210,7 @@ final class WorkbookController: ChangeNotifier {
         book.fileNames = s.fileNames
         book.workbookProtection = s.workbookProtection
         book.slicerCaches = s.slicerCaches
+        book.externals = s.externals
         _selections.removeAll()
         let target = min(s.activeSheet, book.sheets.count - 1)
         if activeSheet != target { activeSheet = target }

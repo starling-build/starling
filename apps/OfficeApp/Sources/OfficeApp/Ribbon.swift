@@ -33,6 +33,9 @@ enum RibbonTab: Int, CaseIterable {
     case smartArtDesign
     /// Sheets only; contextual while a slicer is selected.
     case slicer
+    /// Sheets only; contextual while the active cell is in a PivotTable.
+    case pivotAnalyze
+    case sparkline
 
     /// The tabs a kind shows, in strip order (contextual ones aside).
     static func strip(for kind: DocumentKind) -> [RibbonTab] {
@@ -66,10 +69,12 @@ enum RibbonTab: Int, CaseIterable {
         case .data: return "Data"
         case .smartArtDesign: return "SmartArt Design"
         case .slicer: return "Slicer"
+        case .pivotAnalyze: return "PivotTable Analyze"
+        case .sparkline: return "Sparkline"
         }
     }
 
-    var isContextual: Bool { self == .pictureFormat || self == .shapeFormat || self == .tableLayout || self == .tableDesign || self == .chartDesign || self == .smartArtDesign || self == .slideMaster || self == .headerFooter || self == .slicer }
+    var isContextual: Bool { self == .pictureFormat || self == .shapeFormat || self == .tableLayout || self == .tableDesign || self == .chartDesign || self == .smartArtDesign || self == .slideMaster || self == .headerFooter || self == .slicer || self == .pivotAnalyze || self == .sparkline }
 }
 
 final class Ribbon: StatelessWidget {
@@ -126,6 +131,8 @@ final class Ribbon: StatelessWidget {
         if session.deck?.selectedChart != nil || session.wordChart != nil { items.append(_tab(.chartDesign, fluent)) }
         if session.deck?.selectedSmartArt != nil { items.append(_tab(.smartArtDesign, fluent)) }
         if session.workbook?.selectedSlicer != nil { items.append(_tab(.slicer, fluent)) }
+        if let wb = session.workbook, wb.pivotIndex(at: wb.active) != nil { items.append(_tab(.pivotAnalyze, fluent)) }
+        if let wb = session.workbook, wb.sparklineAt(wb.active) != nil { items.append(_tab(.sparkline, fluent)) }
         if session.headerFooterOpen, session.kind == .document { items.append(_tab(.headerFooter, fluent)) }
         if session.deck?.inMasterView ?? false { items.insert(_tab(.slideMaster, fluent), at: 1) }
         return ColoredBox(color: OfficeAppearance.surface(fluent),
@@ -216,7 +223,7 @@ final class Ribbon: StatelessWidget {
                                      delete: { c.deleteForward() },
                                      styles: WordChartEdit.styles(of: image, chart: chart, in: c))
         case .headerFooter: return session.headerFooterOpen ? _headerFooter(fluent) : []
-        case .transitions, .slideShow, .chartDesign, .slideMaster, .animations, .formulas, .data, .smartArtDesign, .slicer: return []
+        case .transitions, .slideShow, .chartDesign, .slideMaster, .animations, .formulas, .data, .smartArtDesign, .slicer, .pivotAnalyze, .sparkline: return []
         }
     }
 

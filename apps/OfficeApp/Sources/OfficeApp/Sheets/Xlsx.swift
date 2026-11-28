@@ -198,7 +198,9 @@ enum Xlsx {
                 if let rels = _part(parts, relPath).flatMap({ XNode.parse($0) }),
                    let t = rels.kids("Relationship").first?["Target"] {
                     ext.file = String(t.split(separator: "/").last ?? "")
+                    ext.target = t
                 }
+                ext.part = path
                 if let root = xml(path), let eb = root.child("externalBook") {
                     ext.sheetNames = (eb.child("sheetNames")?.kids("sheetName") ?? []).map { $0["val"] ?? "" }
                     for n in eb.child("definedNames")?.kids("definedName") ?? [] {
@@ -1139,6 +1141,10 @@ enum Xlsx {
             r.type.hasSuffix("/calcChain") ||
             (r.type.hasSuffix("/worksheet") && removed.contains(_resolve(r.target, base: "xl/")))
         }
+        // Edit Links > Break Link: a link no longer in the book leaves the package with its rels and its workbook entry.
+        let keptLinks = Set(book.externals.compactMap(\.part))
+        let brokenLinks = rels.filter { $0.type.hasSuffix("/externalLink") && !keptLinks.contains(_resolve($0.target, base: "xl/")) }
+        rels.removeAll { r in brokenLinks.contains { $0.id == r.id } }
         var sheetIds: [String] = []
         for p in paths {
             if let r = rels.first(where: { _resolve($0.target, base: "xl/") == p && ($0.type.hasSuffix("/worksheet") || $0.type.hasSuffix("/chartsheet")) }) {
@@ -1204,7 +1210,17 @@ enum Xlsx {
             generated[path] = SlicersXML.rewritePivotCache(original, c, cacheId: m.slicerCacheId ?? id, labels: labels)
         }
         generated["xl/workbook.xml"] = Data(SlicersXML.patchWorkbook(_workbookXML(book, ids: sheetIds, original: originalParts["xl/workbook.xml"], newCaches: madePivots.filter(\.ownsCache).map { ($0.cacheId, $0.workbookRel) }, droppedCacheIds: droppedCacheIds), slicerBook).utf8)
+        if !brokenLinks.isEmpty, let wb = generated["xl/workbook.xml"] {
+            generated["xl/workbook.xml"] = Data(_dropExternalReferences(String(decoding: wb, as: UTF8.self), ids: Set(brokenLinks.map(\.id))).utf8)
+        }
         generated["xl/_rels/workbook.xml.rels"] = Data(_relsXML(rels).utf8)
+        // Edit Links > Change Source: the link's own rels point at the new file.
+        for e in book.externals {
+            guard let part = e.part, !e.target.isEmpty, let data = originalParts[_relsPath(part)],
+                  let old = _relList(data).first?.target, old != e.target else { continue }
+            generated[_relsPath(part)] = Data(String(decoding: data, as: UTF8.self)
+                .replacingAll("Target=\"" + _esc(old) + "\"", with: "Target=\"" + _esc(e.target) + "\"").utf8)
+        }
         // A chart sheet is not edited here: its own part stays as it was (a worksheet body
         // inside a chartsheet root is not a file Excel opens as a chart sheet).
         for (i, p) in paths.enumerated() where !(book.sheets[i].isChartSheet && originalParts[p] != nil) { generated[p] = Data(sheetXML[i].utf8) }
@@ -1270,6 +1286,7 @@ enum Xlsx {
         dropped.formUnion(droppedPivotParts)
         dropped.formUnion(slicerBook.dropped)
         for sp in slicerParts { dropped.formUnion(sp.dropped) }
+        for r in brokenLinks { let p = _resolve(r.target, base: "xl/"); dropped.insert(p); dropped.insert(_relsPath(p)) }
         // A package built from an .xls has no content-type list of its own: type the
         // chart and drawing parts it holds, and the picture extensions, or Excel refuses the file.
         for name in Set(originalParts.keys).union(generated.keys) where !dropped.contains(name) {
@@ -1297,6 +1314,23 @@ enum Xlsx {
             written.insert(name)
         }
         return try Zip.write(out)
+    }
+
+    /// `xml` (workbook.xml) without the externalReference entries whose relationship id is in `ids`; with none left, without
+    /// the externalReferences element.
+    static func _dropExternalReferences(_ xml: String, ids: Set<String>) -> String {
+        var t = xml
+        var from = t.startIndex
+        while let a = t.findRange(of: "<externalReference ", in: from ..< t.endIndex), let e = t.findRange(of: "/>", in: a.upperBound ..< t.endIndex) {
+            let tag = String(t[a.lowerBound ..< e.upperBound])
+            if ids.contains(where: { tag.containsSubstring("id=\"" + $0 + "\"") }) { t.removeSubrange(a.lowerBound ..< e.upperBound); from = a.lowerBound }
+            else { from = e.upperBound }
+        }
+        if let a = t.findRange(of: "<externalReferences>"), let e = t.findRange(of: "</externalReferences>", in: a.upperBound ..< t.endIndex),
+           t[a.upperBound ..< e.lowerBound].allSatisfy(\.isWhitespace) {
+            t.removeSubrange(a.lowerBound ..< e.upperBound)
+        }
+        return t
     }
 
     private static func _sheetPaths(_ parts: [String: Data]) -> [String] {

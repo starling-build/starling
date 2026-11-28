@@ -48,6 +48,9 @@ enum SheetCommand {
     case sortDialog                // Data → Sort…
     case insertPivotTable          // Insert → PivotTable
     case insertSlicer              // Insert → Slicer: pick the fields of the table or pivot at the active cell
+    case pivotFieldSettings        // PivotTable Analyze → Field Settings: the value field, or the grouping of the row field, under the active cell
+    case pivotChangeSource         // PivotTable Analyze → Change Data Source
+    case editLinks                 // Data → Edit Links: the workbooks this one links to
     case slicerSettings            // Slicer → Slicer Settings: the selected slicer's caption, header, sorting… (one dialog)
     case tableDialog               // Insert → Table: create one, or the options of the table at the cell
     case columnFilter(col: Int, kind: String)   // a filter dropdown's Number/Text/Date/Colour Filters…
@@ -79,6 +82,8 @@ extension Ribbon {
         case .view: return [_sheetsZoomGroup(wb, fluent)]
         case .review: return [_commentsGroup(wb, fluent), _notesGroup(wb, fluent), _protectGroup(wb, fluent)]
         case .slicer: return _slicerGroups(wb, fluent)
+        case .pivotAnalyze: return _pivotAnalyzeGroups(wb, fluent)
+        case .sparkline: return _sparklineGroups(wb, fluent)
         default: return nil
         }
     }
@@ -481,7 +486,94 @@ extension Ribbon {
         ])
     }
 
+    /// The PivotTable Analyze tab: the table's name, the field under the active cell, Refresh, Change Data Source, Select, Insert Slicer
+    /// and the Field List switch. A file PivotTable this app cannot change shows why in place of its editing buttons.
+    private func _pivotAnalyzeGroups(_ wb: WorkbookController, _ fluent: FluentThemeData) -> [Widget] {
+        guard let k = wb.pivotIndex(at: wb.active) else { return [] }
+        let editable = wb.editableSpec(wb.sheet, k) != nil
+        let field = editable ? wb.pivotActiveField(k) : nil
+        var fieldName = ""
+        if let st = wb.pivotPaneState() {
+            switch field {
+            case .value(let i)?: fieldName = st.spec.data[i].name ?? st.spec.data[i].function.caption + st.fields[st.spec.data[i].field]
+            case .axis(let f)?: fieldName = st.fields[f]
+            case nil: break
+            }
+        }
+        var groupable = false
+        if case .axis(let f)? = field, let st = wb.pivotPaneState() { groupable = st.spec.rows.contains(f) }
+        var isValue = false
+        if case .value? = field { isValue = true }
+        return [
+            Chrome.group("PivotTable", fluent, [Chrome.rows([
+                Chrome.small(FluentSystemIcons.grid, wb.pivotName(k), fluent, enabled: false) {},
+            ])]),
+            Chrome.group("Active Field", fluent, [Chrome.rows([
+                Chrome.small(FluentSystemIcons.textT, fieldName.isEmpty ? "(no field)" : fieldName, fluent, enabled: false) {},
+                Chrome.small(FluentSystemIcons.settings, "Field Settings", fluent, enabled: groupable || isValue) {
+                    wb.onCommand?(.pivotFieldSettings)
+                },
+            ])]),
+            Chrome.group("Data", fluent, [
+                Chrome.big(FluentSystemIcons.refresh, "Refresh", fluent) {
+                    wb.onCommand?(.status(wb.refreshPivot(k) ? "PivotTable refreshed." : "Excel refreshes this PivotTable when it opens the file; it cannot be refreshed here."))
+                },
+                Chrome.rows([
+                    Chrome.small(FluentSystemIcons.refresh, "Refresh All", fluent) {
+                        let n = wb.refreshPivots()
+                        wb.onCommand?(.status(n == 0 ? "No PivotTables here this app can refresh (Excel refreshes the others)" : "\(n) PivotTable\(n == 1 ? "" : "s") refreshed."))
+                    },
+                    Chrome.small(FluentSystemIcons.tableEdit, "Change Data Source", fluent, enabled: editable) { wb.onCommand?(.pivotChangeSource) },
+                ]),
+            ]),
+            Chrome.group("Actions", fluent, [Chrome.rows([
+                Chrome.small(FluentSystemIcons.grid, "Select PivotTable", fluent) { wb.selectPivot(k) },
+            ])]),
+            Chrome.group("Filter", fluent, [Chrome.big(FluentSystemIcons.table, "Insert Slicer", fluent, enabled: editable) { wb.onCommand?(.insertSlicer) }]),
+            Chrome.group("Show", fluent, [Chrome.bigToggle(FluentSystemIcons.bulletList, "Field List", !wb.pivotFieldListHidden, fluent) {
+                wb.pivotFieldListHidden.toggle()
+                wb.onCommand?(.status(wb.pivotFieldListHidden ? "Field List hidden." : "Field List shown."))
+            }]),
+        ]
+    }
+
     /// The Slicer tab: its settings, its buttons' columns and height, its size and style, Clear Filter and Multi-Select.
+    /// Sparkline (contextual, while the active cell shows a sparkline): Edit Data, Type, Show, the axis, Group / Ungroup and Clear.
+    /// Each change applies to the whole group under the active cell, as Excel's does; colours are in Edit Sparklines.
+    private func _sparklineGroups(_ wb: WorkbookController, _ fluent: FluentThemeData) -> [Widget] {
+        guard let (gi, _) = wb.sparklineAt(wb.active) else { return [] }
+        let g = wb.sparklineGroups()[gi], cell = wb.active
+        func change(_ f: @escaping (inout SparklineGroup) -> Void) { wb.updateSparklineGroup(at: cell, f) }
+        func show(_ label: String, _ key: String) -> Widget {
+            Chrome.small(FluentSystemIcons.check, label, fluent, checked: g.flag(key)) { change { $0.set(key, !$0.flag(key)) } }
+        }
+        let same = g.minType == "group"
+        return [
+            Chrome.group("Sparkline", fluent, [Chrome.big(FluentSystemIcons.tableEdit, "Edit Sparklines", fluent) { wb.onCommand?(.sparklineDialog(nil)) }]),
+            Chrome.group("Type", fluent, [
+                Chrome.bigToggle(ChartType.line.icon, "Line", g.kind == .line, fluent) { change { $0.kind = .line } },
+                Chrome.bigToggle(ChartType.column.icon, "Column", g.kind == .column, fluent) { change { $0.kind = .column } },
+                Chrome.bigToggle(ChartType.bar.icon, "Win/Loss", g.kind == .winLoss, fluent) { change { $0.kind = .winLoss } },
+            ]),
+            Chrome.group("Show", fluent, [
+                Chrome.rows([show("High Point", "high"), show("Low Point", "low"), show("Negative Points", "negative")]),
+                Chrome.rows([show("First Point", "first"), show("Last Point", "last"), show("Markers", "markers")]),
+            ]),
+            Chrome.group("Group", fluent, [Chrome.rows([
+                Chrome.small(FluentSystemIcons.check, "Show Axis", fluent, checked: g.flag("displayXAxis")) { change { $0.set("displayXAxis", !$0.flag("displayXAxis")) } },
+                Chrome.small(FluentSystemIcons.check, "Same Axis for All", fluent, checked: same) {
+                    change { $0.attrs["minAxisType"] = same ? nil : "group"; $0.attrs["maxAxisType"] = same ? nil : "group" }
+                },
+            ]), Chrome.rows([
+                Chrome.small(FluentSystemIcons.grid, "Group", fluent) {
+                    if !wb.groupSparklines(in: wb.selection, active: cell) { wb.onCommand?(.status("Select sparklines of more than one group to group them.")) }
+                },
+                Chrome.small(FluentSystemIcons.grid, "Ungroup", fluent, enabled: g.items.count > 1) { wb.ungroupSparklines(in: wb.selection) },
+                Chrome.small(FluentSystemIcons.textClearFormatting, "Clear", fluent) { wb.clearSparklines(in: wb.selection) },
+            ])]),
+        ]
+    }
+
     private func _slicerGroups(_ wb: WorkbookController, _ fluent: FluentThemeData) -> [Widget] {
         guard let name = wb.selectedSlicer, let s = wb.sheet.slicers.first(where: { $0.name == name }),
               let i = wb.sheet.drawings.firstIndex(where: { $0.kind == .slicer(name) }) else { return [] }
@@ -575,6 +667,7 @@ extension Ribbon {
             Chrome.big(FluentSystemIcons.numberList, "Subtotal", fluent) { wb.onCommand?(.subtotal) },
             Chrome.big(FluentSystemIcons.numberList, "Consolidate", fluent) { wb.onCommand?(.consolidate) },
             Chrome.big(FluentSystemIcons.numberList, "Scenario Manager", fluent) { wb.onCommand?(.scenarioManager) },
+            Chrome.big(FluentSystemIcons.link, "Edit Links", fluent, enabled: !wb.book.externals.isEmpty) { wb.onCommand?(.editLinks) },
             Chrome.big(FluentSystemIcons.grid, "Refresh PivotTables", fluent) {
                 let n = wb.refreshPivots()
                 wb.onCommand?(.status(n == 0 ? "No PivotTables here Excel did not make in a way this app can refresh (Excel refreshes the others)" : "\(n) PivotTable\(n == 1 ? "" : "s") refreshed"))

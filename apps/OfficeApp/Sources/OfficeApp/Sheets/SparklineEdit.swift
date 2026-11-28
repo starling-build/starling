@@ -136,6 +136,37 @@ extension WorkbookController {
         setSparklineGroups(groups)
     }
 
+    /// Sparkline > Group: every sparkline in `range` joins one group, with the look of the group under `active` (the group
+    /// that keeps its place in the list). False when the range holds sparklines of only one group, or `active` has none.
+    @discardableResult
+    func groupSparklines(in range: CellRange, active: CellAddress) -> Bool {
+        var groups = sparklineGroups()
+        guard let (keep, _) = sparklineAt(active) else { return false }
+        let others = groups.indices.filter { $0 != keep && groups[$0].items.contains { range.contains($0.cell) } }
+        guard !others.isEmpty else { return false }
+        for gi in others {
+            groups[keep].items += groups[gi].items.filter { range.contains($0.cell) }
+            groups[gi].items.removeAll { range.contains($0.cell) }
+        }
+        setSparklineGroups(groups)
+        return true
+    }
+
+    /// Sparkline > Ungroup: each group with a sparkline in `range` splits into one group per sparkline, each with the group's
+    /// look. False when no group there has more than one.
+    @discardableResult
+    func ungroupSparklines(in range: CellRange) -> Bool {
+        var out: [SparklineGroup] = []
+        var changed = false
+        for g in sparklineGroups() {
+            guard g.items.count > 1, g.items.contains(where: { range.contains($0.cell) }) else { out.append(g); continue }
+            changed = true
+            for it in g.items { var one = g; one.items = [it]; out.append(one) }
+        }
+        if changed { setSparklineGroups(out) }
+        return changed
+    }
+
     /// Clear the sparklines in `range` (Sparkline > Clear).
     func clearSparklines(in range: CellRange) {
         var groups = sparklineGroups()
