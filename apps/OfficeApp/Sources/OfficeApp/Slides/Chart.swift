@@ -7292,6 +7292,22 @@ enum ChartPainter {
             wp.color = wf
             canvas.drawRect(Rect.fromLTRB(plot.left + box.dx, plot.top - box.dy, plot.right + box.dx, vpos(max(sc.lo, min(sc.hi, 0))) - box.dy), wp)
         }
+        // (A slide's category gridlines stand at every category boundary, the plot's two edges included, under the value
+        // gridlines' look: chart-fonts slide 2 in PowerPoint's print, five lines for a bar chart's four categories. A line or area
+        // chart whose points stand on the axis' marks has them through the points.)
+        if c.onSlide, c.categoryGrid, [.column, .bar, .line, .area].contains(c.type), box == .zero, c.categories.count > 0 {
+            RuleTrace.hit("slide-category-gridlines-at-every-category-boundary")
+            let m = c.categories.count
+            let onPoints = c.onEdges
+            let steps = onPoints ? m - 1 : m
+            if steps > 0 {
+                for i in 0 ... steps {
+                    let f = Double(i) / Double(steps)
+                    if horizontal { let y = plot.top + plot.height * f; canvas.drawLine(Offset(plot.left, y), Offset(plot.right, y), gridPaint) }
+                    else { let x = plot.left + plot.width * f; canvas.drawLine(Offset(x, plot.top), Offset(x, plot.bottom), gridPaint) }
+                }
+            }
+        }
         for (i, v) in ticks.enumerated() {
             let p = vpos(v)
             let tp = valueLabelsRaw[i]
