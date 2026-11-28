@@ -8640,6 +8640,12 @@ final class DocxTests: XCTestCase {
             XCTAssertEqual(doc.selection.end, RichPosition(paragraph: i, offset: to))
             ui.type(typed); ui.pump()
             XCTAssertEqual(doc.document.paragraphs[i].text, want)
+            // Typed text drops the placeholder's grey PlaceholderText style, as in Word: every typed letter is black.
+            for o in from ..< from + typed.utf16.count {
+                let s = doc.document.paragraphs[i].style(at: o + 1)
+                XCTAssertNil(s.styleId, "control \(i) offset \(o): no PlaceholderText style")
+                XCTAssertNil(s.color, "control \(i) offset \(o): not grey")
+            }
             points += "click \(i): \(Int(p.dx)) \(Int(p.dy))\n"
         }
         // City: a double-click on "Paris" selects it; Backspace shows the placeholder again.
@@ -8651,6 +8657,33 @@ final class DocxTests: XCTestCase {
         ui.press(.backspace); ui.pump()
         XCTAssertEqual(doc.document.paragraphs[2].text, "City: Click or tap here to enter text.")
         points += "city: \(Int(city.dx)) \(Int(city.dy))\n"
+        // The Mac keyboard reports each key as the paragraph's new text, which the editor applies as a replacement
+        // of what changed: "Cork" over the City placeholder comes as "" for 7..<38 (its "C" matches the prompt's),
+        // then insertions at the caret. It replaces the prompt in black, as typing does, and stays in the control.
+        ui.click(at: try point(2, 20), kind: .mouse); ui.pump(); ui.pump()
+        XCTAssertEqual(doc.selection.start.offset, 6, "the click selects City's placeholder again")
+        doc.replaceText(in: 2, 7 ..< 38, with: "")
+        for (o, ch) in ["o", "r", "k"].enumerated() { doc.replaceText(in: 2, (7 + o) ..< (7 + o), with: ch) }
+        XCTAssertEqual(doc.document.paragraphs[2].text, "City: Cork")
+        XCTAssertEqual(doc.document.paragraphs[2].placeholderControls.first?.showing, false)
+        XCTAssertEqual(doc.document.paragraphs[2].placeholderControls.first?.range, 6 ..< 10, "Cork is all in the control")
+        for o in 6 ..< 10 {
+            XCTAssertNil(doc.document.paragraphs[2].style(at: o + 1).styleId, "Cork offset \(o): no PlaceholderText style")
+            XCTAssertNil(doc.document.paragraphs[2].style(at: o + 1).color, "Cork offset \(o): not grey")
+        }
+        // Enter in the plain text control Name (one line) does nothing, as in Word.
+        let paragraphs = doc.document.paragraphs.count
+        doc.selection = RichSelection(anchor: RichPosition(paragraph: 0, offset: 7), focus: RichPosition(paragraph: 0, offset: 7))
+        ui.press(.enter); ui.pump()
+        XCTAssertEqual(doc.document.paragraphs.count, paragraphs, "Enter makes no paragraph in a plain text control")
+        XCTAssertEqual(doc.document.paragraphs[0].text, "Name: Ada")
+        points += "fine: \(Int(try point(1, 9).dx)) \(Int(try point(1, 9).dy))\n"
+        // Bold on "Fine" in the rich text control Notes: bold, and still the control's text.
+        doc.selection = RichSelection(anchor: RichPosition(paragraph: 1, offset: 7), focus: RichPosition(paragraph: 1, offset: 11))
+        XCTAssertTrue(ui.tap(tip: "Bold (⌘B)".keys)); ui.pump()
+        for o in 7 ..< 11 { XCTAssertTrue(doc.document.paragraphs[1].style(at: o + 1).bold, "Fine offset \(o) is bold") }
+        XCTAssertEqual(doc.document.paragraphs[1].placeholderControls.first?.range, 7 ..< 11)
+        XCTAssertEqual(doc.document.paragraphs[1].text, "Notes: Fine")
         if let out {
             try points.write(toFile: out + "/points.txt", atomically: true, encoding: .utf8)
             try start.write(to: URL(fileURLWithPath: out + "/start.docx"))

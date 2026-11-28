@@ -3,7 +3,8 @@
 # "Name:" a plain text control and "Notes:" a rich text control showing their placeholders, "City:" a plain text control
 # holding Paris), window 1440x932. Delete any start.docx~ first.
 # Harness points at 1440x932, from DocxTests.testTextControlPlaceholdersInTheApp (TEXTCTL1_OUT writes them):
-# Name placeholder 542,351; Notes placeholder 515,381; City's "Paris" 454,411.
+# Name placeholder 542,351; Notes placeholder 515,381; City's "Paris" 454,411; Notes' typed "Fine" 462,381.
+# Typed text must draw BLACK (it drops the grey PlaceholderText style, as in Word), on the Mac keyboard path too.
 wait 1500
 shot ${OUT}/tc-00-start.png
 # One click selects the whole grey "Click or tap here to enter text."
@@ -14,12 +15,22 @@ shot ${OUT}/tc-01-name-selected.png
 type Ada
 wait 300
 shot ${OUT}/tc-02-name-typed.png
+# Enter in the one-line plain text control does nothing: still one line "Name: Ada", nothing moves down.
+key enter
+wait 300
+shot ${OUT}/tc-02b-name-enter.png
 # Same for Notes: "Notes: Fine".
 click 515 381
 wait 300
 type Fine
 wait 300
 shot ${OUT}/tc-03-notes-typed.png
+# A double-click selects "Fine" and Cmd+B bolds it (Notes is a rich text control).
+dclick 462 381
+wait 300
+chord cmd b
+wait 300
+shot ${OUT}/tc-03b-notes-bold.png
 # A double-click selects Paris; Backspace empties the control and the grey placeholder comes back.
 dclick 454 411
 wait 300
@@ -30,4 +41,14 @@ shot ${OUT}/tc-04-city-placeholder.png
 chord cmd z
 wait 300
 shot ${OUT}/tc-05-undone.png
+# Empty City again, click its placeholder and type "Cork" (its C is the prompt's first letter): "City: Cork" in black.
+dclick 454 411
+wait 300
+key backspace
+wait 300
+click 454 411
+wait 300
+type Cork
+wait 300
+shot ${OUT}/tc-06-city-cork.png
 quit
