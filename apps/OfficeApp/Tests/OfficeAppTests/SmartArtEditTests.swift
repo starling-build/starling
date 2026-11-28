@@ -472,6 +472,21 @@ final class SmartArtEditTests: XCTestCase {
         try checkInserted(deck, SmartArtCatalog.layouts[0])
     }
 
+    /// A cycle is closed: an arrow from every circle to the next, the last one back to the first
+    /// (PowerPoint drops the last item's arrow unless the layout says to keep it).
+    func testInsertedCircleCycleHasAnArrowForEveryItem() throws {
+        let deck = DeckController()
+        let layout = try XCTUnwrap(SmartArtCatalog.layouts.first { $0.id == "circleCycle" })
+        let shape = try XCTUnwrap(deck.addSmartArt(layout))
+        func preset(_ s: ShapeState) -> String {
+            if case .geometry(let p) = s.kind { return p.rawValue }
+            return "-"
+        }
+        let drawn = shape.opaque!.rendering.map(preset)
+        XCTAssertEqual(drawn.filter { $0 == "rightArrow" }.count, 3, drawn.joined(separator: " "))
+        XCTAssertTrue(SmartArtCatalog.layoutXML(layout).containsSubstring("hideLastTrans=\"0\""))
+    }
+
     func testInsertEveryLayoutIntoNewDeck() throws {
         for layout in SmartArtCatalog.layouts {
             let deck = DeckController()
