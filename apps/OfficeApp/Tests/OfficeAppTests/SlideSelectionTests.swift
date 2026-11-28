@@ -257,4 +257,48 @@ final class SlideArrangeTests: XCTestCase {
         ui.drag(from: from2, to: Offset(from2.dx + 80, from2.dy + 5))
         XCTAssertNotEqual(a.frame.width / a.frame.height, 2, accuracy: 0.05, "unlocked, it goes free")
     }
+
+    /// S-AR-1: a group is one entry with its members indented under it; a row dragged up or down the list moves its
+    /// shape (a group header the whole group, a member within its group), one undo step; the group's eye hides all of it.
+    func testPaneNestsGroupsAndDragsToReorder() throws {
+        let deck = DeckController()
+        let a = deck.addShape(.rect), b = deck.addShape(.rect), c = deck.addShape(.rect)
+        deck.selectShapes([b, c]); deck.groupSelection()
+        let key = try XCTUnwrap(b.group?.key)
+        XCTAssertEqual(c.group?.key, key)
+        deck.selectShapes([])
+        let ui = WidgetTester(FluentApp(theme: OfficeAppearance.theme(.light),
+                                        home: SelectionPane(deck: deck, onClose: {}), title: "Test"), size: Size(800, 900))
+        ui.pump()
+        XCTAssertTrue(ui.has(id: "selpane.group.\(key)"), "the group has its own row")
+        func row(_ s: SlideShape) throws -> Offset {
+            try XCTUnwrap(ui.centre(id: "selpane.row.\(deck.currentSlide.shapes.firstIndex { $0 === s }!)"))
+        }
+        let header = try XCTUnwrap(ui.centre(id: "selpane.group.\(key)"))
+        let members = deck.groupMembers(of: b)
+        XCTAssertGreaterThan(try row(members.last!).dx, try row(a).dx - 1, "members are indented")
+        XCTAssertGreaterThan(try row(members[0]).dy, header.dy, "members are listed under the group")
+        // Rows: group, its front member, its back member, then a. Dragging a up three rows puts it in front of the group.
+        let before = deck.currentSlide.shapes
+        let from = try row(a)
+        ui.drag(from: from, to: Offset(from.dx, from.dy - 3 * SelectionPaneState.rowHeight), kind: .mouse); ui.pump()
+        XCTAssertTrue(deck.currentSlide.shapes.last === a, "dropped on the group's row, it stands in front of the group")
+        deck.undo()
+        XCTAssertTrue(zip(deck.currentSlide.shapes, before).allSatisfy { $0 === $1 }, "one undo step")
+        ui.pump()
+        // The group's back member dragged up one row moves in front of the other member, and stays in the group's run.
+        let back = deck.groupMembers(of: b)[0], front = deck.groupMembers(of: b)[1]
+        let f2 = try row(back)
+        ui.drag(from: f2, to: Offset(f2.dx, f2.dy - SelectionPaneState.rowHeight), kind: .mouse); ui.pump()
+        let shapes = deck.currentSlide.shapes
+        XCTAssertEqual(shapes.firstIndex { $0 === back }! - 1, shapes.firstIndex { $0 === front }!)
+        // The group's header dragged to the bottom takes both members to the back.
+        let h = try XCTUnwrap(ui.centre(id: "selpane.group.\(key)"))
+        ui.drag(from: h, to: Offset(h.dx, h.dy + 20 * SelectionPaneState.rowHeight), kind: .mouse); ui.pump()
+        XCTAssertEqual(Set(deck.currentSlide.shapes.prefix(2).map(\.id)), Set([b.id, c.id]), "the whole group went to the back")
+        XCTAssertTrue(ui.tap(id: "selpane.groupEye.\(key)"))
+        XCTAssertTrue(b.invisible && c.invisible, "the group's eye hides every member")
+        XCTAssertFalse(a.invisible)
+        deck.undo(); XCTAssertFalse(b.invisible || c.invisible)
+    }
 }
