@@ -223,7 +223,7 @@ enum SmartArtCatalog {
                 + "<dgm:presOf axis=\"self\"/><dgm:constrLst/><dgm:ruleLst/></dgm:layoutNode>"
                 + space("gapAfter") + "</dgm:forEach></dgm:forEach>"
         case "circleCycle":
-            // Circles round a ring, an arrow from each to the next.
+            // Circles round a ring, an arrow from each to the next and from the last back to the first.
             out += "<dgm:alg type=\"cycle\"><dgm:param type=\"stAng\" val=\"0\"/><dgm:param type=\"spanAng\" val=\"360\"/></dgm:alg>"
                 + blank + "<dgm:constrLst>"
                 + constr("w", ["for": "ch", "forName": "circle", "refType": "w"])
@@ -233,7 +233,9 @@ enum SmartArtCatalog {
                 + constr("h", ["for": "ch", "forName": "link", "refType": "w", "refFor": "ch", "refForName": "circle", "fact": "0.2"])
                 + constr("primFontSz", ["for": "ch", "forName": "circle", "op": "equ", "val": "65"])
                 + "</dgm:constrLst><dgm:ruleLst/>"
-                + each + box("circle", "ellipse", margin: "0.12") + between
+                // (A loop over the following transition skips the last item's unless told to keep it; a cycle closes.)
+                + each + box("circle", "ellipse", margin: "0.12")
+                + "<dgm:forEach name=\"between\" axis=\"followSib\" ptType=\"sibTrans\" hideLastTrans=\"0\" cnt=\"1\">"
                 + "<dgm:layoutNode name=\"link\" styleLbl=\"sibTrans2D1\"><dgm:alg type=\"conn\"><dgm:param type=\"begPts\" val=\"auto\"/>"
                 + "<dgm:param type=\"endPts\" val=\"auto\"/><dgm:param type=\"srcNode\" val=\"circle\"/><dgm:param type=\"dstNode\" val=\"circle\"/></dgm:alg>"
                 + "<dgm:shape type=\"conn\" r:blip=\"\"><dgm:adjLst/></dgm:shape><dgm:presOf axis=\"self\"/><dgm:constrLst>"
