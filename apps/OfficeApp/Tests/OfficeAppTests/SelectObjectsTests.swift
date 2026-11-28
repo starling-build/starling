@@ -53,12 +53,12 @@ final class SelectObjectsTests: XCTestCase {
         XCTAssertFalse(c.pickObjects([text]), "a paragraph with no floating object is not picked")
     }
 
-    private let png = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==")!
+    private static let png = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==")!
 
     /// A paragraph of text with three pictures anchored in it, side by side, each wrapped square: the floats are pictures set
     /// in the line (`inlineImages`), not paragraphs of their own.
-    func threeFloatsInOneParagraph() throws -> Data {
-        let base = try DocxFormat.write(RichDocument(paragraphs: [RichParagraph(text: "Before"), RichParagraph(image: ImageAttachment(data: png, width: 100, height: 50)), RichParagraph(text: "After")]), pageSetup: .letter)
+    static func threeFloatsInOneParagraph() throws -> Data {
+        let base = try DocxFormat.write(RichDocument(paragraphs: [RichParagraph(text: "Before"), RichParagraph(image: ImageAttachment(data: Self.png, width: 100, height: 50)), RichParagraph(text: "After")]), pageSetup: .letter)
         var entries = try Zip.read(base)
         let di = try XCTUnwrap(entries.firstIndex { $0.name == "word/document.xml" })
         var xml = String(decoding: entries[di].data, as: UTF8.self)
@@ -87,7 +87,7 @@ final class SelectObjectsTests: XCTestCase {
 
     /// The same for floats anchored in a line of text (mac-ipad's case: three square-wrapped pictures in one paragraph).
     func testABoxSelectsFloatsAnchoredInOneParagraph() throws {
-        let data = try threeFloatsInOneParagraph()
+        let data = try Self.threeFloatsInOneParagraph()
         if let out = ProcessInfo.processInfo.environment["SELECTOBJ_LAB_OUT"] { try data.write(to: URL(fileURLWithPath: out)) }
         let path = NSTemporaryDirectory() + "selectobjects-\(getpid()).docx"
         try data.write(to: URL(fileURLWithPath: path))

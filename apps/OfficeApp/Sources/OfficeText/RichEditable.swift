@@ -867,11 +867,11 @@ public final class RichEditableState: State<StatefulWidget> {
         var drawn: [(o: (index: Int, id: String?), rect: Rect, z: Int64)] = []
         for i in doc.paragraphs.indices {
             let p = doc.paragraphs[i]
-            if let image = p.image, image.float != nil, let flow = _layout.imageRect(i), let c = _layout.floatCanvasRect(i, flow) {
+            if let image = p.image, image.float != nil, !image.isHiddenObject, let flow = _layout.imageRect(i), let c = _layout.floatCanvasRect(i, flow) {
                 drawn.append(((i, nil), c, Self._stackKey(image)))
             }
             for (_, id) in _controller.inlineImageOffsets(in: i) {
-                guard let image = p.inlineImages[id], image.float != nil, let r = _layout.inlineFloatRect(i, id: id),
+                guard let image = p.inlineImages[id], image.float != nil, !image.isHiddenObject, let r = _layout.inlineFloatRect(i, id: id),
                       let c = _layout.floatCanvasRect(i, r) else { continue }
                 drawn.append(((i, id), c, Self._stackKey(image)))
             }
@@ -1084,7 +1084,7 @@ public final class RichEditableState: State<StatefulWidget> {
         // (The one on top where they overlap: the highest in the stack, then the latest in the text — the paint's order.)
         var best: (z: Int64, i: Int)? = nil
         for i in doc.paragraphs.indices where doc.paragraphs[i].isImage && _controller.pictureWrap(at: i) != nil {
-            guard let image = doc.paragraphs[i].image, let flow = _layout.imageRect(i),
+            guard let image = doc.paragraphs[i].image, !image.isHiddenObject, let flow = _layout.imageRect(i),
                   _layout.floatCanvasRect(i, flow)?.contains(canvasPoint) == true else { continue }
             let z = Self._stackKey(image)
             if best.map({ (z, i) > ($0.z, $0.i) }) ?? true { best = (z, i) }
@@ -1111,7 +1111,7 @@ public final class RichEditableState: State<StatefulWidget> {
         for (k, p) in doc.paragraphs.enumerated() where !p.inlineImages.isEmpty {
             for (_, id) in _controller.inlineImageOffsets(in: k) where p.inlineImages[id]?.float != nil {
                 n += 1
-                guard let image = p.inlineImages[id], let r = _layout.inlineFloatRect(k, id: id), _layout.floatCanvasRect(k, r)?.contains(canvasPoint) == true else { continue }
+                guard let image = p.inlineImages[id], !image.isHiddenObject, let r = _layout.inlineFloatRect(k, id: id), _layout.floatCanvasRect(k, r)?.contains(canvasPoint) == true else { continue }
                 let z = Self._stackKey(image)
                 if best.map({ (z, k, n) > ($0.z, $0.k, $0.n) }) ?? true { best = (z, k, n, id) }
             }

@@ -1095,6 +1095,7 @@ extension RichLayout {
         guard slot < all.count else { return }
         let box = all[slot]
         let image = _inline[i][k]
+        if image.float != nil, image.isHiddenObject { return }
         var rect = box.toRect().shift(Offset(g.textLeft, g.inkTop))
         // (Word's lab tightstep J: a picture anchored in a line above this piece was drawn whole by the piece that holds
         // that line; the piece that goes on, its range over the picture, drew it a second time, 108pt lower.)
@@ -1256,7 +1257,7 @@ extension RichLayout {
         let image = f.k < 0 ? document.paragraphs[f.i].image : f.k < _inline[f.i].count ? _inline[f.i][f.k] : nil
         if let image, f.behind, _behindDrawn.contains("\(image.id)") { canvas.restore(); return }
         if f.turned {
-            if let image, let float = image.float { _paintOutline(image, _floatRect(float, image, g, f.i), canvas) }
+            if let image, let float = image.float, !image.isHiddenObject { _paintOutline(image, _floatRect(float, image, g, f.i), canvas) }
         } else if f.k < 0 {
             if let image, let box = imageRect(f.i) { _paintOwnPicture(f.i, image, box, canvas, document) }
         } else if let all = g.painter.inlinePlaceholderBoxes {
@@ -1269,6 +1270,8 @@ extension RichLayout {
 
     /// Paragraph `i`'s own picture (or text box) in `box`.
     func _paintOwnPicture(_ i: Int, _ image: ImageAttachment, _ box: Rect, _ canvas: any Canvas, _ document: RichDocument) {
+        // (A floating object the file hides, `wp:docPr hidden="1"` (the Selection Pane's eye), is neither shown nor printed.)
+        if image.float != nil, image.isHiddenObject { return }
         let turnedBox = _decoded[image.id] == nil && image.textBox != nil && _horizontalBoxOnVerticalPage(i, image)
         let drawn = _decoded[image.id] == nil && !turnedBox && _paintOutline(image, box, canvas)
         if let decoded = _decoded[image.id] {
