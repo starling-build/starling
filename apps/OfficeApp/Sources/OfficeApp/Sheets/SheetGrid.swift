@@ -3243,9 +3243,16 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
         }
         if !mono {
             _fillRuns(canvas, p, styled.compactMap { a, st in
-                guard !covered.contains(a), let f = st.fill else { return nil }
+                guard !covered.contains(a), let f = st.fill, printing || st.pattern == nil else { return nil }
                 return (merges.first { $0.topLeft == a }.map { rect($0) } ?? rect(a), f)
             })
+            // On screen a pattern shows its pixels; on paper (600 dots an inch) the colour they average to.
+            if !printing {
+                for (a, st) in styled {
+                    guard !covered.contains(a), let pt = st.pattern else { continue }
+                    CellPatterns.paint(canvas, pt, in: merges.first { $0.topLeft == a }.map { rect($0) } ?? rect(a))
+                }
+            }
         }
         // Conditional formats: fills over the cells' own, bars and fonts below.
         var looks: [CellAddress: CFLook] = [:]
@@ -3300,7 +3307,8 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
                !(m.top ... m.bottom).contains(where: { row in (m.left ... m.right).contains { col in
                    ws.cells[CellAddress(row: row, col: col)].map { let q = book.style($0.style); return q.fill != nil || q.borders != CellStyle.Borders() } ?? false } }) { continue }
             p.color = (mono ? nil : st.fill).map { Color(Int64(0xFF00_0000) | Int64($0)) } ?? colors.paper
-            canvas.drawRect(Rect.fromLTRB(r.left + 0.5, r.top + 0.5, r.right - 1, r.bottom - 1), p)
+            let inner = Rect.fromLTRB(r.left + 0.5, r.top + 0.5, r.right - 1, r.bottom - 1)
+            if !printing, let pt = st.pattern { CellPatterns.paint(canvas, pt, in: inner) } else { canvas.drawRect(inner, p) }
         }
         // Tables' lines, over the gridlines.
         if !tableLooks.isEmpty {
