@@ -40,6 +40,8 @@ final class SlideCanvas: StatefulWidget {
     /// The node that holds the keyboard while nothing is edited (the deck's): a click on a shape keeps it there, so
     /// the modifiers it tracks survive (Shift held over several clicks adds each shape).
     let keyboardHome: FocusNode?
+    /// A click on a SmartArt already selected: type into it, at the node drawn under the pointer (nil: none).
+    let onSmartArt: ((SlideShape, String?) -> Void)?
 
     init(key: (any Key)? = nil, deck: DeckController, cache: SlideTextCache, active: SlideShape?,
          onEdit: @escaping (SlideShape?) -> Void,
@@ -48,7 +50,9 @@ final class SlideCanvas: StatefulWidget {
          spellChecker: RichSpellChecker?, animationBadges: Bool = false,
          onContextMenu: ((Offset, SlideShape?) -> Void)? = nil,
          onPasteOptions: ((Offset) -> Void)? = nil,
-         onFollowLink: ((String) -> Void)? = nil, keyboardHome: FocusNode? = nil) {
+         onFollowLink: ((String) -> Void)? = nil, keyboardHome: FocusNode? = nil,
+         onSmartArt: ((SlideShape, String?) -> Void)? = nil) {
+        self.onSmartArt = onSmartArt
         self.onFollowLink = onFollowLink
         self.keyboardHome = keyboardHome
         self.modifiers = modifiers
@@ -1012,6 +1016,10 @@ final class SlideCanvasState: State<StatefulWidget> {
                       deck.selection.count == deck.groupMembers(of: shape).count {
                 // A second click on a selected group picks the member.
                 deck.selectShapes([shape])
+            } else if wasSelected, !_additive, let doc = shape.opaque?.diagram, let open = _w.onSmartArt {
+                // A click on a SmartArt already selected types into the node under the pointer, in the Text pane.
+                let p = _slidePoint(e.position)
+                open(shape, doc.point(at: Offset(p.dx - shape.frame.left, p.dy - shape.frame.top)))
             } else if wasSelected, shape.text != nil, _w.active !== shape {
                 // A click on a shape already selected starts typing into it,
                 // at the end of its text.

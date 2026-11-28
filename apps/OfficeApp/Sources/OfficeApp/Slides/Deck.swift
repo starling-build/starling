@@ -42,6 +42,10 @@ extension ShapeKind {
     /// the shape — selected, its data grid open — stays the same object).
     func sameObject(_ other: ShapeKind) -> Bool {
         if case .chart = self, case .chart = other { return true }
+        // (A SmartArt edited is the same object with other content.)
+        if case .opaque(let a) = self, case .opaque(let b) = other, a.diagram != nil, b.diagram != nil {
+            return a.xml == b.xml && a.sourcePart == b.sourcePart
+        }
         return self == other
     }
 }
@@ -351,6 +355,8 @@ struct OpaqueObject: Equatable {
     var clipsRendering = false
     /// The drawing is an AlternateContent branch's shapes (an equation's text box): ordinary shapes, whose autofit the file already states.
     var fromAlternate = false
+    /// A SmartArt's content, for editing: its data, and where its nodes are drawn.
+    var diagram: SmartArtDoc? = nil
 }
 
 /// An arrowhead (`a:headEnd`/`a:tailEnd`): its kind ("triangle",

@@ -1747,6 +1747,47 @@ final class DeckController: ChangeNotifier {
         _changed()
     }
 
+    /// A SmartArt's content edited: `edit` changes its data model (a node's text, the outline), and the diagram
+    /// is drawn again from the new data. A text edit keeps the file's drawing with the text brought up to date; one
+    /// that changes the hierarchy drops it, and the diagram is laid out here from its layout definition, as
+    /// PowerPoint lays it out from the data. Edits with the same `coalesce` key in a row are one undo step.
+    @discardableResult
+    func editSmartArt(_ shape: SlideShape, coalesce key: String? = nil, _ edit: (SmartArtData) -> Void) -> Bool {
+        guard case .opaque(var obj) = shape.kind, let doc = obj.diagram, let model = SmartArtData(doc.data),
+              var p = package else { return false }
+        let before = model.outline
+        edit(model)
+        let after = model.outline
+        let data = model.xml
+        guard data != SmartArtData(doc.data)?.xml else { return false }
+        var drawing: String? = nil
+        if after.map({ [$0.id: $0.depth] }) == before.map({ [$0.id: $0.depth] }), let d = doc.drawing {
+            let old = Dictionary(before.map { ($0.id, $0.text) }, uniquingKeysWith: { a, _ in a })
+            drawing = model.patchDrawing(d, Set(after.filter { old[$0.id] != $0.text }.map(\.id)))
+        }
+        if drawing == nil, doc.drawing != nil { model.apply(after) }   // (drops the data's tie to the drawing)
+        let final = model.xml
+        p.parts[doc.dataPart] = Data(final.utf8)
+        if let dp = doc.drawingPart {
+            if let drawing { p.parts[dp] = Data(drawing.utf8) } else { p.parts[dp] = nil }
+        }
+        let (rendering, redrawn) = PptxReader.smartArt(p, slidePart: doc.slidePart, frameXML: obj.xml, frame: shape.frame, id: _id)
+        if let key, let last = _smartArtEdit, last.key == key, last.at == edits {
+            edits += 1
+        } else {
+            _checkpoint()
+        }
+        _smartArtEdit = key.map { ($0, edits) }
+        obj.rendering = rendering
+        obj.diagram = doc.with(data: final, drawing: drawing, hits: redrawn?.hits ?? [])
+        var st = _state(shape)
+        st.kind = .opaque(obj)
+        _apply(st, to: shape)
+        _changed()
+        return true
+    }
+    private var _smartArtEdit: (key: String, at: Int)? = nil
+
     /// The selected pictures back to their natural proportions (the width
     /// kept), and uncropped.
     func resetPictures() {

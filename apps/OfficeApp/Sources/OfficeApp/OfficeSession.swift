@@ -377,6 +377,8 @@ final class OfficeSession {
     var onAnimationPane: (() -> Void)?
     /// Show or hide the Selection Pane (Slides).
     var onSelectionPane: (() -> Void)?
+    /// Slides: show or hide the selected SmartArt's Text pane.
+    var onSmartArtTextPane: (() -> Void)?
     var onFormatShape: (() -> Void)?
     /// Open the Format Shape pane at its 3-D Rotation section (Slides).
     var onFormatShape3D: (() -> Void)?
