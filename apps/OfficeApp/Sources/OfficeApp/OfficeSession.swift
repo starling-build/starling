@@ -187,6 +187,9 @@ final class OfficeSession {
     let navigation = NavigationModel()
     /// The pane changed something it shows (a tab, a fold, a search): rebuild the window.
     var onNavigationChanged: (() -> Void)?
+    /// Give the document keyboard focus (a pane click or drag that moved
+    /// the caret, so Cmd+Z and typing go to the document, as in Word).
+    var onFocusDocument: (() -> Void)?
     var showStyles = false
     /// Word's Selection Pane (Home > Select > Selection Pane), docked on the right.
     var showSelectionPane = false
