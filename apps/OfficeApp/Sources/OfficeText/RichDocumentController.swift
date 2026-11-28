@@ -777,15 +777,21 @@ public final class RichDocumentController: ChangeNotifier {
 
     /// Typing at a text control showing its placeholder replaces the whole placeholder, as Word does; false when the
     /// selection is not in one (then typing goes on as usual).
-    private func _typeOverPlaceholder(_ text: String) -> Bool {
-        let a = selection.start, b = selection.end
+    private func _typeOverPlaceholder(_ text: String) -> Bool { _typeOverPlaceholder(text, from: selection.start, to: selection.end, keep: false) }
+
+    /// The same for `a ..< b`. With `keep`, an input method's edit (the Mac keyboard reports each key as one, while the
+    /// placeholder is selected): the control's new text is what the edit leaves of it, so a key that matches the
+    /// placeholder's first letter fills it too. Without, typed text replaces the whole placeholder.
+    private func _typeOverPlaceholder(_ text: String, from a: RichPosition, to b: RichPosition, keep: Bool) -> Bool {
         guard a.paragraph == b.paragraph, a.paragraph < document.paragraphs.count, !text.contains(Character("\n")) else { return false }
         let p = document.paragraphs[a.paragraph]
         guard !p.controlMarkers.isEmpty,
               let c = p.placeholderControls.first(where: { $0.showing && $0.range.lowerBound <= a.offset && b.offset <= $0.range.upperBound
-                  && !($0.range.isEmpty) }),
-              let after = p.fillingPlaceholder(c.id, with: text) else { return false }
+                  && !($0.range.isEmpty) }) else { return false }
         let units = Array(p.text.utf16)
+        let text = !keep ? text : String(decoding: units[c.range.lowerBound ..< a.offset], as: UTF16.self) + text
+            + String(decoding: units[b.offset ..< c.range.upperBound], as: UTF16.self)
+        guard !text.isEmpty, let after = p.fillingPlaceholder(c.id, with: text) else { return false }
         _placeholderShown[c.name] = (String(decoding: units[c.range], as: UTF16.self), p.runs(in: c.range))
         perform(.restoreParagraphs(a.paragraph, count: 1, [after]))
         _setCaret(RichPosition(paragraph: a.paragraph, offset: c.range.lowerBound + text.utf16.count))
@@ -1003,8 +1009,23 @@ public final class RichDocumentController: ChangeNotifier {
 
     /// The style of text the editor puts in: new text is never struck out, and with track changes on it is
     /// an insertion by the reviewer, as Word records typing (`w:ins` with author and date).
+    /// The properties of the plain text content control (`w:text`) `pos` is inside (between its ends), if any.
+    func _plainTextControl(at pos: RichPosition) -> String? {
+        guard pos.paragraph < document.paragraphs.count else { return nil }
+        let marks = document.paragraphs[pos.paragraph].controlMarkers
+        for m in marks where m.isStart && m.offset < pos.offset {
+            guard let props = m.properties, props.containsSubstring("<w:text"),
+                  let end = marks.first(where: { $0.id == m.id && !$0.isStart }), pos.offset < end.offset
+                    || (pos.offset == end.offset && _typingInControl.map { $0 == (pos.paragraph, m.id) } == true) else { continue }
+            return props
+        }
+        return nil
+    }
+
     func _typed(_ style: CharStyle) -> CharStyle {
         var out = style
+        // Text typed into a content control is never the grey placeholder prompt (Word drops w:rStyle PlaceholderText).
+        if out.styleId == "PlaceholderText" { out.styleId = nil; out.color = nil; out.colorTheme = nil }
         if out.revision?.kind == .deleted { out.revision = nil }
         if let mark = _insertionMark() { out.revision = mark }
         return out
@@ -1036,6 +1057,14 @@ public final class RichDocumentController: ChangeNotifier {
     /// body text, as in every word processor.
     public func insertParagraphBreak() {
         guard !_selectionLocked() else { return }
+        // In a plain text content control Enter makes no paragraph (the control lives in one): Word adds a line break
+        // when the control allows several lines (w:multiLine) and does nothing otherwise.
+        if let props = _plainTextControl(at: selection.start), _plainTextControl(at: selection.end) == props {
+            if props.containsSubstring("<w:text w:multiLine=\"1\"") || props.containsSubstring("<w:text w:multiLine=\"true\"") {
+                insertLineBreak()
+            }
+            return
+        }
         edit {
             if hasSelection { _deleteSelectionOps() }
             // Enter on an empty list item ends the list (Word, Pages, every
@@ -1943,6 +1972,14 @@ public final class RichDocumentController: ChangeNotifier {
         let para = document.paragraphs[index]
         let lo = max(0, min(range.lowerBound, para.length)), hi = max(lo, min(range.upperBound, para.length))
         edit(kind: .typing) {
+            // (Only while the placeholder is selected, as a click leaves it: the edit is then typing over it.)
+            if let c = para.placeholderControls.first(where: { $0.showing && $0.range.lowerBound <= lo && hi <= $0.range.upperBound }),
+               selection.start.paragraph == index, selection.end.paragraph == index,
+               selection.start.offset <= c.range.lowerBound, c.range.upperBound <= selection.end.offset,
+               _typeOverPlaceholder(text, from: RichPosition(paragraph: index, offset: lo), to: RichPosition(paragraph: index, offset: hi), keep: true) {
+                typingStyle = nil
+                return
+            }
             // Replacing text takes the style of what it replaces — an IME's
             // commit keeps the style its marked text was typed in — and an
             // insertion the style before it, as typing does.
@@ -1951,6 +1988,7 @@ public final class RichDocumentController: ChangeNotifier {
             if !text.isEmpty {
                 perform(.insertText(RichPosition(paragraph: index, offset: at), text,
                                     [Run(length: text.utf16.count, style: style)]))
+                _keepTypingInControl(at: RichPosition(paragraph: index, offset: at), count: text.utf16.count)
             }
             _setCaret(RichPosition(paragraph: index, offset: at + text.utf16.count))
         }
