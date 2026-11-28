@@ -50,6 +50,7 @@ enum SheetCommand {
     case insertSlicer              // Insert → Slicer: pick the fields of the table or pivot at the active cell
     case pivotFieldSettings        // PivotTable Analyze → Field Settings: the value field, or the grouping of the row field, under the active cell
     case pivotChangeSource         // PivotTable Analyze → Change Data Source
+    case editLinks                 // Data → Edit Links: the workbooks this one links to
     case slicerSettings            // Slicer → Slicer Settings: the selected slicer's caption, header, sorting… (one dialog)
     case tableDialog               // Insert → Table: create one, or the options of the table at the cell
     case columnFilter(col: Int, kind: String)   // a filter dropdown's Number/Text/Date/Colour Filters…
@@ -666,6 +667,7 @@ extension Ribbon {
             Chrome.big(FluentSystemIcons.numberList, "Subtotal", fluent) { wb.onCommand?(.subtotal) },
             Chrome.big(FluentSystemIcons.numberList, "Consolidate", fluent) { wb.onCommand?(.consolidate) },
             Chrome.big(FluentSystemIcons.numberList, "Scenario Manager", fluent) { wb.onCommand?(.scenarioManager) },
+            Chrome.big(FluentSystemIcons.link, "Edit Links", fluent, enabled: !wb.book.externals.isEmpty) { wb.onCommand?(.editLinks) },
             Chrome.big(FluentSystemIcons.grid, "Refresh PivotTables", fluent) {
                 let n = wb.refreshPivots()
                 wb.onCommand?(.status(n == 0 ? "No PivotTables here Excel did not make in a way this app can refresh (Excel refreshes the others)" : "\(n) PivotTable\(n == 1 ? "" : "s") refreshed"))

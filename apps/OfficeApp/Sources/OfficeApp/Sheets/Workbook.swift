@@ -771,6 +771,10 @@ struct StyleSource: Sendable {
 /// names (uppercased → refersTo) and the cells it saved.
 struct ExternalBook: Sendable {
     var file: String = ""
+    /// The externalLink part it was read from (nil for none), and where that part says the linked file is (its rels Target:
+    /// a path or URL, as Excel wrote it). Edit Links > Change Source changes `target`; the save writes it back.
+    var part: String? = nil
+    var target: String = ""
     var sheetNames: [String] = []
     var names: [String: String] = [:]
     var cells: [Int: [CellAddress: CellValue]] = [:]

@@ -1162,6 +1162,7 @@ final class WorkbookController: ChangeNotifier {
         let activeSheet: Int
         var workbookProtection: [String: String]? = nil
         var slicerCaches: [SlicerCache] = []
+        var externals: [ExternalBook] = []
     }
 
     private var _undo: [Step] = []
@@ -1200,7 +1201,7 @@ final class WorkbookController: ChangeNotifier {
     }
 
     private func _bookState() -> _BookState {
-        _BookState(sheets: book.sheets.map { $0.copy() }, names: book.names, fileNames: book.fileNames, activeSheet: activeSheet, workbookProtection: book.workbookProtection, slicerCaches: book.slicerCaches)
+        _BookState(sheets: book.sheets.map { $0.copy() }, names: book.names, fileNames: book.fileNames, activeSheet: activeSheet, workbookProtection: book.workbookProtection, slicerCaches: book.slicerCaches, externals: book.externals)
     }
 
     private func _restore(_ s: _BookState) {
@@ -1209,6 +1210,7 @@ final class WorkbookController: ChangeNotifier {
         book.fileNames = s.fileNames
         book.workbookProtection = s.workbookProtection
         book.slicerCaches = s.slicerCaches
+        book.externals = s.externals
         _selections.removeAll()
         let target = min(s.activeSheet, book.sheets.count - 1)
         if activeSheet != target { activeSheet = target }

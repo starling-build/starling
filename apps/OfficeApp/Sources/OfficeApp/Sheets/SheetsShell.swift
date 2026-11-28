@@ -113,6 +113,7 @@ final class SheetsShellState: State<StatefulWidget> {
     private var _pvGroupOpen: Int?
     /// PivotTable Analyze → Change Data Source: the pivot (by index on the active sheet) whose source the dialog changes.
     private var _pvSourceOpen: Int?
+    private var _linksOpen = false
     private var _validationOpen = false
     private var _cfOpen = false
     private var _cfRulesOpen = false
@@ -615,6 +616,8 @@ final class SheetsShellState: State<StatefulWidget> {
             }
         case .pivotChangeSource:
             if let k = wb.pivotIndex(at: wb.active) { setState { _pvSourceOpen = k } }
+        case .editLinks:
+            if !wb.book.externals.isEmpty { setState { _linksOpen = true } }
         case .slicerSettings:
             if let n = wb.selectedSlicer { setState { _slicerOpen = .some(n) } }
         case .columnFilter(let col, let kind):
@@ -1568,6 +1571,13 @@ final class SheetsShellState: State<StatefulWidget> {
             return Stack(children: [window, Positioned(left: 0, top: 0, right: 0, bottom: 0, child: PivotGroupDialog(
                 controller: wb, field: open, onClose: { [weak self] in
                     self?.setState { self?._pvGroupOpen = nil }
+                    self?._grid?.focus.requestFocus()
+                }))])
+        }
+        if _linksOpen {
+            return Stack(children: [window, Positioned(left: 0, top: 0, right: 0, bottom: 0, child: EditLinksDialog(
+                controller: wb, onClose: { [weak self] in
+                    self?.setState { self?._linksOpen = false }
                     self?._grid?.focus.requestFocus()
                 }))])
         }
