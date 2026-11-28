@@ -21,7 +21,7 @@ extension DeckTheme {
             }
             return out
         }
-        var s = [rgb(background), rgb(text), mix(rgb(background), rgb(text), 0.1), rgb(subtle)]
+        var s = [rgb(background), rgb(text), light2.map(rgb) ?? mix(rgb(background), rgb(text), 0.1), rgb(dark2 ?? subtle)]
         for i in 0..<6 { s.append(i < accents.count ? rgb(accents[i]) : ColorMath.officeTheme[4 + i]) }
         return s
     }

@@ -1094,6 +1094,14 @@ struct DeckTheme: Equatable {
     var textBoxSize: Double?
     var textBoxColor: Color?
     var textBoxAlign: String?
+    /// The theme's other colour slots (`dk2`, `lt2`, `folHlink`) where a colour set or the file gave them;
+    /// nil leaves the slot as it was (our templates' own, or the file's).
+    var dark2: Color?
+    var light2: Color?
+    var followedHyperlink: Color?
+    /// The names of the colour and font sets (`a:clrScheme name`, `a:fontScheme name`) chosen in Design > Variants.
+    var colorSetName: String?
+    var fontSetName: String?
 
     /// The slide background this theme paints.
     var backgroundFill: SlideFill {

@@ -124,6 +124,9 @@ enum Pptx {
 struct PptxTheme {
     var colors: [String: Color] = [:]
     var major = "Calibri Light"
+    /// The names of the theme's colour and font schemes.
+    var colorSetName: String?
+    var fontSetName: String?
     var minor = "Calibri"
     /// The complex-script faces (`a:cs`), and each script's own
     /// (`a:font script="Hebr"`) for when that is empty: what Hebrew,
@@ -173,6 +176,7 @@ struct PptxTheme {
             $0.first("a:solidFill")?.first("a:schemeClr").flatMap { $0["val"] == "phClr" ? $0 : nil }
         }
         if let scheme = elements.first("a:clrScheme") {
+            colorSetName = scheme["name"]
             for child in scheme.children {
                 let name = String(child.name.drop { $0 != ":" }.dropFirst())
                 if let c = child.first("a:srgbClr")?["val"].flatMap(Self.hex) {
@@ -183,6 +187,7 @@ struct PptxTheme {
             }
         }
         if let fonts = elements.first("a:fontScheme") {
+            fontSetName = fonts["name"]
             if let f = fonts.first("a:majorFont")?.first("a:latin")?["typeface"], !f.isEmpty { major = f }
             if let f = fonts.first("a:minorFont")?.first("a:latin")?["typeface"], !f.isEmpty { minor = f }
             for (key, var table) in [("a:majorFont", [String: String]()), ("a:minorFont", [:])] {
@@ -1584,6 +1589,11 @@ struct PptxReader {
         d.background = c.scheme("bg1") ?? d.background
         d.text = c.scheme("tx1") ?? d.text
         d.hlink = c.scheme("hlink") ?? d.hlink
+        d.dark2 = t.colors["dk2"]
+        d.light2 = t.colors["lt2"]
+        d.followedHyperlink = t.colors["folHlink"]
+        d.colorSetName = t.colorSetName
+        d.fontSetName = t.fontSetName
         let accents = (1 ... 6).compactMap { t.colors["accent\($0)"] }
         if accents.count == 6 { d.accents = accents }
         return d
