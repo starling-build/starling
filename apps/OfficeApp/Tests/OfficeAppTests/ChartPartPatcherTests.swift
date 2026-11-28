@@ -239,6 +239,62 @@ final class ChartPartPatcherTests: XCTestCase {
         }
     }
 
+    /// Add Chart Element: category gridlines, a hidden category axis and an overlaid title save into the file's part
+    /// and read back, the rest untouched.
+    func testAddChartElementEditsOnAFileChart() throws {
+        var c = Chart(type: .column, categories: ["a", "b"], series: [ChartSeries(name: "S", values: [1, 2])])
+        c.title = "T"
+        let xml = part(c)
+        let old = try XCTUnwrap(readBack(xml))
+        XCTAssertFalse(old.categoryGrid); XCTAssertFalse(old.categoryAxisDeleted); XCTAssertFalse(old.titleOverlay)
+        var new = old
+        ChartElements.setGrid(&new, lines: .vertical, true)
+        ChartElements.setAxis(&new, .horizontal, shown: false)
+        ChartElements.setTitle(&new, .overlay)
+        let r = try XCTUnwrap(ChartPartPatcher.patch(xml, old: old, new: new))
+        let back = try XCTUnwrap(readBack(r.xml))
+        XCTAssertTrue(back.categoryGrid); XCTAssertTrue(back.categoryAxisDeleted); XCTAssertTrue(back.titleOverlay)
+        XCTAssertFalse(back.valueAxisDeleted)
+        XCTAssertEqual(back.title, "T")
+        XCTAssertTrue(r.xml.contains("<c:style val=\"42\"/>"))
+        // And back off again.
+        let r2 = try XCTUnwrap(ChartPartPatcher.patch(r.xml, old: back, new: old))
+        let back2 = try XCTUnwrap(readBack(r2.xml))
+        XCTAssertFalse(back2.categoryGrid); XCTAssertFalse(back2.categoryAxisDeleted); XCTAssertFalse(back2.titleOverlay)
+    }
+
+    /// A fresh chart's own writer keeps the same three.
+    func testFreshChartWritesCategoryGridAndOverlay() throws {
+        var c = Chart(type: .column, categories: ["a", "b"], series: [ChartSeries(name: "S", values: [1, 2])])
+        c.title = "T"; c.titleOverlay = true; c.categoryGrid = true
+        let back = try XCTUnwrap(readBack(ChartXML.chartSpace(c)))
+        XCTAssertTrue(back.categoryGrid); XCTAssertTrue(back.titleOverlay)
+    }
+
+    /// On a bar chart the horizontal axis and the vertical gridlines are the value side.
+    func testChartElementsMapBarAxesAndOfficeChoices() {
+        var bar = Chart(type: .bar, categories: ["a"], series: [ChartSeries(name: "S", values: [1])])
+        ChartElements.setAxis(&bar, .horizontal, shown: false)
+        XCTAssertTrue(bar.valueAxisDeleted); XCTAssertFalse(bar.categoryAxisDeleted)
+        ChartElements.setGrid(&bar, lines: .horizontal, true)
+        XCTAssertTrue(bar.categoryGrid)
+        ChartElements.setAxisTitle(&bar, .vertical, true)
+        XCTAssertEqual(bar.categoryAxisTitle, "Axis Title"); XCTAssertNil(bar.valueAxisTitle)
+        XCTAssertEqual(ChartElements.labelPlaces(bar).map { $0.1 }, ["ctr", "inEnd", "inBase", "outEnd"])
+        bar.stacked = true
+        XCTAssertFalse(ChartElements.labelPlaces(bar).map { $0.1 }.contains("outEnd"))
+        ChartElements.setLabels(&bar, shown: true, at: "inEnd")
+        XCTAssertTrue(bar.dataLabels); XCTAssertEqual(ChartElements.labelPlace(bar), "inEnd")
+        ChartElements.setTitle(&bar, .above)
+        XCTAssertEqual(bar.title, "S"); XCTAssertFalse(bar.titleOverlay)
+        ChartElements.setTable(&bar, .noKeys)
+        XCTAssertEqual(ChartElements.tablePlace(bar), .noKeys)
+        ChartElements.setLegend(&bar, "b")
+        XCTAssertTrue(bar.legend); XCTAssertEqual(bar.legendPosition, "b")
+        ChartElements.setLegend(&bar, nil)
+        XCTAssertFalse(bar.legend)
+    }
+
     func testTypeChangeKeepsIdsCellsAndTheSecondAxis() throws {
         var xml = twoGroupPart
         xml = xml.replacingOccurrences(of: "<c:lineChart>", with: "<c:barChart><c:barDir val=\"col\"/>", options: [], range: xml.range(of: "<c:lineChart>"))

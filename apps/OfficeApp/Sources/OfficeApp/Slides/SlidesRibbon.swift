@@ -706,7 +706,6 @@ extension Ribbon {
         func set(_ edit: @escaping (inout Chart) -> Void) -> () -> Void {
             { var c = chart; edit(&c); apply(c) }
         }
-        let axes = chart.type.hasAxes
         let stackable = [.column, .bar, .line, .area].contains(chart.type)
         let groupings: [(String, Bool, Bool)] = [("Clustered", false, false), ("Stacked", true, false), ("100% Stacked", true, true)]
         let layouts = ChartQuickLayout.layouts(for: chart)
@@ -740,20 +739,8 @@ extension Ribbon {
             ])]),
             Chrome.group("Chart Elements", fluent, [
                 Chrome.rows([
-                    Chrome.small(chart.title != nil ? FluentSystemIcons.check : FluentSystemIcons.textT, "Chart Title", fluent,
-                                 action: set { $0.title = $0.title == nil ? ($0.series.count == 1 ? $0.series[0].name : "Chart Title") : nil }),
-                    Chrome.small(chart.legend ? FluentSystemIcons.check : FluentSystemIcons.bulletList, "Legend", fluent,
-                                 action: set { $0.legend.toggle() }),
-                    Chrome.small(chart.dataLabels ? FluentSystemIcons.check : FluentSystemIcons.pageNumber, "Data Labels", fluent,
-                                 action: set { $0.dataLabels.toggle() }),
-                ]),
-                Chrome.rows([
-                    Chrome.small(chart.valueAxisTitle != nil ? FluentSystemIcons.check : FluentSystemIcons.textT, "Axis Titles", fluent,
-                                 enabled: axes, action: set { c in
-                                     let on = c.valueAxisTitle != nil
-                                     c.valueAxisTitle = on ? nil : "Axis Title"
-                                     c.categoryAxisTitle = on ? nil : "Axis Title"
-                                 }),
+                    Chrome.menuButton(FluentSystemIcons.add, "Add Chart Element", "Add or change the chart's title, axes, labels, gridlines and legend",
+                                      fluent, items: addChartElementItems(chart, fluent, apply: apply)),
                     Chrome.menuButton(FluentSystemIcons.chartColumn, "Grouping", "Clustered or stacked", fluent,
                                       items: stackable ? groupings.map { name, stacked, percent in
                                           MenuFlyoutItem(text: Text(name),
@@ -761,13 +748,6 @@ extension Ribbon {
                                                                        ? FluentSystemIcons.check : chart.type.icon,
                                                                        size: Chrome.iconSize, color: fluent.resources.textFillColorPrimary),
                                                          onPressed: set { $0.stacked = stacked; $0.percent = percent })
-                                      } : []),
-                    Chrome.menuButton(FluentSystemIcons.bulletList, "Legend Position", "Where the legend sits", fluent,
-                                      items: chart.legend ? [("Right", "r"), ("Top", "t"), ("Left", "l"), ("Bottom", "b")].map { name, pos in
-                                          MenuFlyoutItem(text: Text(name),
-                                                         leading: Icon(chart.legendPosition == pos ? FluentSystemIcons.check : FluentSystemIcons.bulletList,
-                                                                       size: Chrome.iconSize, color: fluent.resources.textFillColorPrimary),
-                                                         onPressed: set { $0.legendPosition = pos })
                                       } : []),
                 ]),
             ]),
