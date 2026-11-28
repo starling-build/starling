@@ -473,4 +473,31 @@ final class ChartPartPatcherTests: XCTestCase {
         pie.title = "P"; pie.legend = true
         XCTAssertEqual(ChartFormat.elements(pie).map(\.0), [ChartFormat.chartArea, ChartFormat.chartTitle, ChartFormat.legend])
     }
+
+    func testColumnCategoriesInReverseOrderKeepTheirData() throws {
+        var c = Chart(type: .column, categories: ["a", "b", "c"], series: [ChartSeries(name: "S", values: [1, 2, 3])])
+        c.series[0].cellLabels = [0: "first"]
+        XCTAssertTrue(ChartFormat.canReverseCategories(c))
+        let xml = part(c)
+        let old = try XCTUnwrap(readBack(xml))
+        var new = old
+        new.categoryReversed = true
+        let r = try XCTUnwrap(ChartPartPatcher.patch(xml, old: old, new: new))
+        XCTAssertTrue(r.writes.isEmpty)
+        // Read back, the data stays in its own order (an edit or save must not reverse the cells) ...
+        let back = try XCTUnwrap(readBack(r.xml))
+        XCTAssertTrue(back.categoryReversed)
+        XCTAssertEqual(back.categories, ["a", "b", "c"]); XCTAssertEqual(back.series[0].values, [1, 2, 3])
+        // ... and only the drawing runs right to left, the first point's own settings following it.
+        let drawn = back.drawnRightToLeft()
+        XCTAssertEqual(drawn.categories, ["c", "b", "a"]); XCTAssertEqual(drawn.series[0].values, [3, 2, 1])
+        XCTAssertFalse(drawn.categoryReversed)
+        // A data edit on the reversed chart writes the cells in their own order.
+        var edited = back
+        edited.series[0].values = [1, 2, 4]
+        let r2 = try XCTUnwrap(ChartPartPatcher.patch(r.xml, old: back, new: edited))
+        XCTAssertEqual(try XCTUnwrap(readBack(r2.xml)).series[0].values, [1, 2, 4])
+        var mine = c; mine.categoryReversed = true
+        XCTAssertEqual(mine.drawnRightToLeft().series[0].cellLabels, [2: "first"])
+    }
 }
