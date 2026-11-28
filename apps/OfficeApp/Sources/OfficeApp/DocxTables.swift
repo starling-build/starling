@@ -1910,7 +1910,7 @@ extension DocxFormat {
                 }
                 var changeId: Int? = nil
                 if s.formatChange != nil { changeId = nextRevisionID() }
-                var rPr = _rPrXML({ var c = s
+                var rPr = _rPrXML({ var c = _runLook(s, doc)
                                     c.formatChange = c.formatChange.map { var c = $0; c.oldRPrXML = freshRevisionIDs(c.oldRPrXML); return c }
                                     return c }(), fileFonts: doc.fileFonts, changeId: changeId)
                 if let note = s.note, doc.keptParts[note.kind == .footnote ? "word/footnotes.xml" : "word/endnotes.xml"] != nil {
@@ -2632,8 +2632,9 @@ extension DocxFormat {
             listStyleLinks[numIds[id]!] = sid
             listStylesXML += "<w:style w:type=\"numbering\" w:customStyle=\"1\" w:styleId=\"\(_esc(sid))\"><w:name w:val=\"\(_esc(name))\"/><w:pPr><w:numPr><w:numId w:val=\"\(numIds[id]!)\"/></w:numPr></w:pPr></w:style>"
         }
+        let charSave = _characterStylesForSave(doc)
         let generatedStyles = _stylesPart(doc.styles, notes: doc.keptParts.keys.contains { !$0.hasPrefix("docProps/") && !$0.hasPrefix("customXml/") && $0 != "word/webSettings.xml" }, aliases: doc.styleAliases, fileFonts: doc.fileFonts, fromFile: doc.readFromFile,
-                                                                         characterStyles: doc.keptCharacterStyles, characterStyleIds: doc.keptCharacterStyleIds, tableStyles: doc.keptTableStyles)
+                                                                         characterStyles: charSave.styles, characterStyleIds: charSave.ids, tableStyles: doc.keptTableStyles)
                 .replacingAll("<w:lang w:val=\"en-US\"/>", with: doc.defaultLangXML ?? "<w:lang w:val=\"en-US\"/>")
         var stylesXML = doc.readFromFile ? (doc.keptStylesXML.flatMap { _patchedStyles(original: $0, generated: generatedStyles, doc: doc, usedIn: document + extraParts.filter { $0.name.hasSuffix(".xml") && !$0.name.containsSubstring("styles") }.map { String(decoding: $0.data, as: UTF8.self) }.joined()) } ?? generatedStyles) : generatedStyles
         if !listStylesXML.isEmpty, let end = stylesXML.rangeOfSubstring("</w:styles>") {

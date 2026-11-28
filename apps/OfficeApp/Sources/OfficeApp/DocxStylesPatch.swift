@@ -20,6 +20,7 @@ extension DocxFormat {
         var present = Set<String>(), names = Set<String>()
         var removed: [String: String?] = [:]   // a deleted file style's id -> what it was based on
         var defaultParagraphId = "Normal"
+        let changedCharacter = Set(doc.characterStyles.filter { !$0.fromFile }.map(\.id))
         for child in root.children {
             guard child.name == "w:style" else { out.append(child); continue }
             let fid = child["w:styleId"] ?? ""
@@ -39,6 +40,11 @@ extension DocxFormat {
                         child.children.insert(XNode(name: "w:next", attrs: ["w:val": next]), at: at)
                     }
                 }
+            }
+            // W-ST-2: a character style changed in the Styles pane goes back with its new look.
+            if child["w:type"] == "character", changedCharacter.contains(fid), let g = genById[fid] {
+                child.children.removeAll { $0.name == "w:rPr" }
+                if let n = g.children.first(where: { $0.name == "w:rPr" }) { child.children.append(n) }
             }
             out.append(child)
             present.insert(fid); names.insert(nameOf(child))
@@ -82,6 +88,9 @@ extension DocxFormat {
                 add(shim)
             }
         }
+        // W-ST-2: character styles made here, used or not (Word keeps them), after their base.
+        if doc.characterStyles.contains(where: { !$0.fromFile && !present.contains($0.id) }), let g = genById["DefaultParagraphFont"] { add(g) }
+        for c in doc.characterStyles where !c.fromFile { if let g = genById[c.id] { add(g) } }
         // Whatever else the writer needs (List Paragraph, Hyperlink, the notes' styles) that the file lacks.
         for n in gen.children where n.name == "w:style" {
             guard let id = n["w:styleId"], !present.contains(id), !names.contains(nameOf(n)) else { continue }
