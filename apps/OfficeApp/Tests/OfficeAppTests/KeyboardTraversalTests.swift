@@ -556,4 +556,48 @@ final class KeyboardTraversalTests: XCTestCase {
             ui.dispose()
         }
     }
+
+    /// The Mac check of #3446: a menu a letter opens hangs under its button, its letters sit beside the items, File
+    /// has F, and the ribbon's badges are one length per stage and never overlap.
+    func testKeyTipBadgesAndMenusSitWhereWordPutsThem() {
+        KeyboardTraversal.shared.reset()
+        let ui = app(OfficeShell(initialPath: nil, startBlank: true))
+        ui.pump()
+        let kt = KeyboardTraversal.shared
+        ui.press(.alt); ui.pump()
+        let tabs = kt.tipCodes()
+        XCTAssertEqual(tabs.first { $0.stop.label() == "File" }?.code, "F", "File has F, as in Word: \(tabs.map { "\($0.stop.label() ?? "")=\($0.code)" })")
+        func badgesClear(_ codes: [(stop: KeyStop, code: String)], _ what: String) {
+            XCTAssertEqual(Set(codes.map { $0.code.count }).count, 1, "\(what): every code has the same length")
+            let placed = KeyTipLayer.place(codes.compactMap { t in t.stop.rect().map { (rect: $0, code: t.code) } }, inMenu: false)
+            XCTAssertEqual(placed.count, codes.count)
+            for (i, a) in placed.enumerated() {
+                for b in placed[(i + 1)...] {
+                    let ra = Rect.fromLTWH(a.at.dx, a.at.dy, a.size.width, a.size.height), rb = Rect.fromLTWH(b.at.dx, b.at.dy, b.size.width, b.size.height)
+                    let across: Bool = ra.left < rb.right && rb.left < ra.right
+                    let down: Bool = ra.top < rb.bottom && rb.top < ra.bottom
+                    XCTAssertFalse(across && down, "\(what): \(a.code) overlaps \(b.code)")
+                }
+            }
+        }
+        badgesClear(tabs, "tabs")
+        guard let home = tabs.first(where: { $0.stop.label() == "Home" }) else { return XCTFail("no Home") }
+        ui.type(home.code); ui.pump()
+        badgesClear(kt.tipCodes(), "Home")
+        guard let b = kt.tipCodes().first(where: { $0.stop.label() == "Borders" }), let button = b.stop.rect() else { return XCTFail("no Borders") }
+        ui.type(b.code); ui.pump(); ui.pump()
+        guard let item = ui.elements().first(where: { ($0.widget as? Text)?.data == "Bottom Border" })?.findRenderObject() as? RenderBox else { return XCTFail("the Borders menu did not open") }
+        let at = item.localToGlobal(Offset(0, 0))
+        XCTAssertGreaterThanOrEqual(at.dy, button.bottom, "the menu opens below its button, not at the window's corner")
+        XCTAssertLessThan(abs(at.dx - button.left), 200, "and beside it: button at \(button.left), menu text at \(at.dx)")
+        let items = kt.tipCodes()
+        guard let bottom = items.first(where: { $0.stop.label() == "Bottom Border" }), let row = bottom.stop.rect() else { return XCTFail("no letter for Bottom Border") }
+        let badge = KeyTipLayer.place([(rect: row, code: bottom.code)], inMenu: true)[0]
+        XCTAssertGreaterThanOrEqual(badge.at.dx, max(row.right, at.dx + item.size.width), "the letter sits beside the item, not on its text")
+        let edge = KeyTipLayer.place([(rect: Rect.fromLTWH(1200, 100, 70, 24), code: "B")], inMenu: true, windowWidth: 1280)[0]
+        XCTAssertLessThanOrEqual(edge.at.dx + edge.size.width, 1200, "at the window's right edge the letter goes on the item's left")
+        ui.press(.escape); ui.press(.escape); ui.press(.escape)
+        XCTAssertFalse(kt.tipsOn)
+        ui.dispose()
+    }
 }
