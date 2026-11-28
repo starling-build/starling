@@ -75,6 +75,28 @@ final class WordFindReplaceTests: XCTestCase {
         XCTAssertEqual(texts(d), ["a", "b"])
     }
 
+    /// A manual page break is a character before its paragraph mark ("^m^p", as Word): replacing every
+    /// ^p with "+" keeps the break, and the "+" for that mark starts the next page. ^m finds the break.
+    func testReplaceParagraphMarksKeepsPageBreak() throws {
+        let c = RichDocumentController(plainText: "Cat cat\ncat")
+        c.moveTo(RichPosition(paragraph: 1, offset: 3), extend: false)
+        c.insertPageBreak()
+        c.insertText("Page two")
+        XCTAssertEqual(c.replaceAll(try TextPattern("^p", FindOptions()), with: "+"), 2)
+        XCTAssertEqual(texts(c), ["Cat cat+cat", "+Page two"])
+        XCTAssertTrue(c.document.paragraphs[1].style.pageBreakBefore, "page 2 stays")
+        XCTAssertFalse(c.document.paragraphs[0].style.pageBreakBefore)
+        // "t^pP" does not match: the break sits between.
+        XCTAssertEqual(c.countMatches(try TextPattern("t^p+", FindOptions())), 0)
+        // ^m finds the break; replacing it with nothing takes the break out and keeps the paragraphs (Word).
+        let m = try TextPattern("^m", FindOptions())
+        XCTAssertTrue(m.spansParagraphs)
+        XCTAssertEqual(c.countMatches(m), 1)
+        XCTAssertEqual(c.replaceAll(m, with: ""), 1)
+        XCTAssertEqual(texts(c), ["Cat cat+cat", "+Page two"])
+        XCTAssertFalse(c.document.paragraphs[1].style.pageBreakBefore)
+    }
+
     /// Find Next across a paragraph mark selects into the next paragraph.
     func testFindAcrossParagraphs() throws {
         let c = RichDocumentController(plainText: "end\nstart")

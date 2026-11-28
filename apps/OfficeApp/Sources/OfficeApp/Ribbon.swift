@@ -633,13 +633,16 @@ final class Ribbon: StatelessWidget {
         let c = session.controller
         // Word's Symbol gallery: the 20 most recently used symbols (shared with the Symbol
         // dialog), filled from Word's defaults; picking one moves it to the front.
-        let symbols: [(String, () -> Void)] = SymbolData.gallery(SymbolData.decodeRecent(OfficeSettings.string(SymbolPickerState.recentKey)))
-            .compactMap { v in Unicode.Scalar(v).map { u in (String(Character(u)) + "  " + SymbolData.name(v), {
-                c.insertSymbol(String(Character(u)), font: nil)
-                let recent = SymbolData.remember(v, in: SymbolData.decodeRecent(OfficeSettings.string(SymbolPickerState.recentKey)))
-                OfficeSettings.setString(SymbolPickerState.recentKey, SymbolData.encodeRecent(recent))
-            }) } }
-            + [("More Symbols…", { [session] in session.onSymbolDialog?() })]
+        // The gallery's symbols from a face that has them, in their text form (☺ not the emoji).
+        let symbolItems: [MenuFlyoutItemBase] = SymbolData.gallery(SymbolData.decodeRecent(OfficeSettings.string(SymbolPickerState.recentKey)))
+            .compactMap { v in Unicode.Scalar(v).map { u in
+                MenuFlyoutItem(text: Text(SymbolData.shown(v) + "  " + SymbolData.name(v), style: TextStyle(fontFamilyFallback: SymbolData.glyphFaces)),
+                               onPressed: {
+                    c.insertSymbol(String(Character(u)), font: nil)
+                    let recent = SymbolData.remember(v, in: SymbolData.decodeRecent(OfficeSettings.string(SymbolPickerState.recentKey)))
+                    OfficeSettings.setString(SymbolPickerState.recentKey, SymbolData.encodeRecent(recent))
+                }) as MenuFlyoutItemBase } }
+            + [MenuFlyoutItem(text: Text("More Symbols…"), onPressed: { [session] in session.onSymbolDialog?() })]
         let shapeChoices: [(String, () -> Void)] = [("Rectangle", "rect"), ("Rounded Rectangle", "roundRect"), ("Oval", "ellipse"),
                                                     ("Triangle", "triangle"), ("Right Arrow", "rightArrow")]
             .map { name, preset in (name, { [session] in
@@ -696,7 +699,7 @@ final class Ribbon: StatelessWidget {
             ])]),
             Chrome.group("Symbols", fluent, [
                 Chrome.menu(Text("Symbol"), Icon(FluentSystemIcons.symbols, size: Chrome.iconSize,
-                                                 color: fluent.resources.textFillColorPrimary), fluent, symbols),
+                                                 color: fluent.resources.textFillColorPrimary), fluent, [], tail: symbolItems),
             ]),
         ]
     }

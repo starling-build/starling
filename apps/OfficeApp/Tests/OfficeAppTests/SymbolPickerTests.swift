@@ -152,6 +152,47 @@ final class SymbolPickerTests: XCTestCase {
         XCTAssertNil(SymbolData.subset(containing: 0x4E00))
     }
 
+    /// Special Characters shows Word for Windows' keys off the Mac and Word for Mac's on it.
+    func testSpecialShortcutsPerPlatform() {
+        let copyright = SymbolData.specials.firstIndex { $0.code == 0xA9 }!
+        XCTAssertEqual(SymbolData.shortcut(copyright, mac: false), "Alt+Ctrl+C")
+        XCTAssertEqual(SymbolData.shortcut(copyright, mac: true), "\u{2325}G")
+        XCTAssertEqual(SymbolData.shortcut(0, mac: true), "\u{2325}\u{21E7}-", "em dash")
+        for i in SymbolData.specials.indices where !SymbolData.specials[i].shortcut.isEmpty {
+            XCTAssertFalse(SymbolData.shortcut(i, mac: true).containsSubstring("Ctrl"), SymbolData.specials[i].name)
+        }
+        let ui = picker()
+        XCTAssertTrue(ui.tap(id: "sym-tab-special")); ui.pump()
+        XCTAssertTrue(ui.has(text: PrimaryG.platformIsMac ? "\u{2325}G" : "Alt+Ctrl+C"))
+    }
+
+    /// Cells draw from symbol faces where the UI face has none, and ☺ in its text form, not the
+    /// colour emoji; the character inserted is the plain one.
+    func testCellsDrawFromSymbolFaces() throws {
+        XCTAssertEqual(SymbolData.shown(0x263A), "\u{263A}\u{FE0E}")
+        XCTAssertEqual(SymbolData.shown(0x2192), "\u{2192}")
+        XCTAssertEqual(SymbolData.shown(0x41), "A")
+        XCTAssertEqual(SymbolData.shown(0xA9), "\u{A9}\u{FE0E}")
+        XCTAssertEqual(SymbolData.glyphFaces.first, "Apple Symbols")
+        let ui = picker()
+        let st = try XCTUnwrap(ui.state(SymbolPickerState.self))
+        st.choose(0x263A); ui.pump()
+        XCTAssertTrue(ui.tap(text: "Insert")); ui.pump()
+        XCTAssertEqual(log.last?.hasPrefix("\u{263A}|"), true, "inserted without the selector")
+    }
+
+    /// Typing a code picks its character as a click does: Subset goes to Arrows and the name shows,
+    /// while the box keeps what was typed.
+    func testTypedCodeUpdatesTheDialog() throws {
+        let ui = picker()
+        let st = try XCTUnwrap(ui.state(SymbolPickerState.self))
+        XCTAssertTrue(ui.tap(id: "sym-code")); ui.type("2192"); ui.pump()
+        XCTAssertEqual(st.selected, 0x2192)
+        XCTAssertEqual(SymbolData.subsets[st.subset].name, "Arrows")
+        XCTAssertTrue(st.status.containsSubstring("Rightwards Arrow"), st.status)
+        XCTAssertEqual(st._code.text, "2192", "the box keeps what was typed")
+    }
+
     /// The ribbon gallery: recently used first, then Word's defaults, 20 in all, no repeats.
     func testGallery() {
         XCTAssertEqual(SymbolData.gallery([]), SymbolData.galleryDefaults)
