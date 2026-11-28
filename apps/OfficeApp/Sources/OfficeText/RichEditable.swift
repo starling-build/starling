@@ -599,6 +599,15 @@ public final class RichEditableState: State<StatefulWidget> {
         let plainArrow = !shift && !_chords.word && !_chords.primary && !_chords.alt && (key == .left || key == .right || key == .up || key == .down)
         if plainArrow, let out = _w.onArrowOut, _arrowLeavesDocument(key), out(key == .right || key == .down) { _stickyX = nil; return true }
         let before = c.caret.paragraph
+        // A selected floating picture is nudged by the arrows, as Word moves it, one undo step a press; one in line with the text
+        // is a character, and the arrows move the caret past it.
+        if plainArrow, let at = c.selectedImageIndex ?? c.selectedInlineImage?.paragraph,
+           c.movePicture(at: at, inline: c.selectedImageIndex == nil ? c.selectedInlineImage?.id : nil,
+                         dx: key == .left ? -Self.nudgeStep : key == .right ? Self.nudgeStep : 0,
+                         dy: key == .up ? -Self.nudgeStep : key == .down ? Self.nudgeStep : 0) {
+            _repaint.notifyListeners()
+            return true
+        }
 
         switch key {
         case .left:
@@ -893,7 +902,7 @@ public final class RichEditableState: State<StatefulWidget> {
 
     /// For tests: the layout it draws, and a point of that drawing back in the editable's own coordinates.
     var layoutForTesting: RichLayout { _layout }
-    func localPointForTesting(canvas c: Offset) -> Offset { Offset(c.dx + _originX, c.dy - _scrollY + _w.padding.top) }
+    public func localPointForTesting(canvas c: Offset) -> Offset { Offset(c.dx + _originX, c.dy - _scrollY + _w.padding.top) }
 
     /// The two ends of a touch selection as caret boxes in the editable's own
     /// coordinates; nil unless the last touch was a finger and text is selected.
@@ -1017,6 +1026,9 @@ public final class RichEditableState: State<StatefulWidget> {
         let page = _layout.pageRect(_layout.page(atCanvasY: picture.top))
         return ((picture.left - page.left) / pt, (picture.top - page.top) / pt)
     }
+
+    /// How far one arrow press nudges a selected floating picture, in points.
+    static let nudgeStep = 1.0
 
     private func _selectedImageBox(group: Bool = false) -> (index: Int, rect: Rect, inline: String?)? {
         if _layout.width > 0 { _syncLayoutIfNeeded() }
