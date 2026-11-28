@@ -658,7 +658,10 @@ final class SlideCanvasState: State<StatefulWidget> {
 
     private var _marqueeRect: Rect? {
         let ends: (Offset, Offset)
-        if case .marquee(let a, let b)? = _drag { ends = (a, b) } else if case .draw(_, let a, let b)? = _drag { ends = (a, b) } else { return nil }
+        if case .marquee(let a, let b)? = _drag { ends = (a, b) } else if case .draw(let preset, let a, let b)? = _drag {
+            // The preview shows the shape the release will place, not the raw drag.
+            ends = a == b ? (a, b) : _drawnEnds(preset, a, b)
+        } else { return nil }
         let (a, b) = ends
         return Rect.fromLTRB(min(a.dx, b.dx), min(a.dy, b.dy), max(a.dx, b.dx), max(a.dy, b.dy))
     }
@@ -728,11 +731,27 @@ final class SlideCanvasState: State<StatefulWidget> {
     /// A shape chosen from the gallery waits for the drag (or click) that places it.
     private func _beginDraw(_ e: PointerDownEvent) -> Bool {
         guard let preset = deck.pendingInsert, e.buttons & kSecondaryMouseButton == 0 else { return false }
-        FocusManager.instance.focusedNode?.unfocus()
-        _w.onEdit(nil)
-        let p = _slidePoint(e.position)
+        // Keep the deck's keyboard when nothing is edited: losing it forgets a Shift or Ctrl already held.
+        if !(_w.active == nil && _w.keyboardHome != nil && FocusManager.instance.focusedNode === _w.keyboardHome) {
+            FocusManager.instance.focusedNode?.unfocus()
+            _w.onEdit(nil)
+        }
+        let p = _drawPoint(_slidePoint(e.position))
         _drag = .draw(preset: preset, start: p, now: p)
         return true
+    }
+
+    /// A point of a shape being drawn: on the grid when Snap objects to grid is on, unless Alt is held, as PowerPoint's.
+    private func _drawPoint(_ p: Offset) -> Offset {
+        guard deck.grid.snapToGrid, !_w.modifiers().contains(.alt) else { return p }
+        return Offset(deck.grid.snapped(p.dx), deck.grid.snapped(p.dy))
+    }
+
+    /// The ends of the shape being drawn, as it will be placed: Shift keeps proportions, Ctrl draws from the centre.
+    private func _drawnEnds(_ preset: ShapePreset, _ a: Offset, _ b: Offset) -> (Offset, Offset) {
+        let m = _w.modifiers()
+        return DeckController.drawnEnds(preset, from: a, to: b, keepProportions: m.contains(.shift),
+                                        fromCentre: m.contains(.control))
     }
 
     // MARK: Two-finger twist
@@ -958,7 +977,7 @@ final class SlideCanvasState: State<StatefulWidget> {
             _drag = .marquee(start: start, now: p)
             setState {}
         case .draw(let preset, let start, _):
-            _drag = .draw(preset: preset, start: start, now: p)
+            _drag = .draw(preset: preset, start: start, now: _drawPoint(p))
             setState {}
         case .guide(let i, _):
             guard deck.grid.guides.indices.contains(i) else { return }
@@ -1012,7 +1031,7 @@ final class SlideCanvasState: State<StatefulWidget> {
             if moved { deck.endFrameEdit() }
         case .draw(let preset, let a, let b):
             let m = _w.modifiers()
-            deck.placeInsert(preset, from: a, to: b, keepProportions: m.contains(.shift))
+            deck.placeInsert(preset, from: a, to: b, keepProportions: m.contains(.shift), fromCentre: m.contains(.control))
             setState {}
         case .guide(let i, let at):
             var g = deck.grid

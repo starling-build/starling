@@ -1307,17 +1307,29 @@ final class DeckController: ChangeNotifier {
     /// The drag that draws the pending shape ended: its box runs from `a` to `b` (a square or a 45-degree line with
     /// `keepProportions`); a click, with nothing dragged, drops a 1 in (72 pt) box with its corner there.
     @discardableResult
-    func placeInsert(_ preset: ShapePreset, from a: Offset, to b: Offset, keepProportions: Bool) -> SlideShape {
+    func placeInsert(_ preset: ShapePreset, from a: Offset, to b: Offset, keepProportions: Bool,
+                     fromCentre: Bool = false) -> SlideShape {
         pendingInsert = nil
+        let (a, b) = Self.drawnEnds(preset, from: a, to: b, keepProportions: keepProportions, fromCentre: fromCentre)
+        if preset.isElbow { return addShape(preset, frame: nil, ends: (a, b)) }
+        let frame = preset.isLine ? Rect.fromLTRB(a.dx, a.dy, b.dx, b.dy)
+                                  : Rect.fromLTRB(min(a.dx, b.dx), min(a.dy, b.dy), max(a.dx, b.dx), max(a.dy, b.dy))
+        return addShape(preset, frame: frame)
+    }
+
+    /// The two ends a drag from `a` to `b` draws: a click alone gives the default size; Shift keeps proportions
+    /// (a square, a line at 45° steps); Ctrl draws out from `a` as the centre, as PowerPoint does. The preview uses it too.
+    static func drawnEnds(_ preset: ShapePreset, from a: Offset, to b: Offset, keepProportions: Bool,
+                          fromCentre: Bool) -> (Offset, Offset) {
         var b = b
         let dragged = abs(b.dx - a.dx) >= 4 || abs(b.dy - a.dy) >= 4
         if preset.isElbow {
-            if !dragged { b = Offset(a.dx + 96, a.dy + 48) }
-            else if keepProportions { b = Offset(b.dx, a.dy + (b.dy < a.dy ? -1 : 1) * abs(b.dx - a.dx)) }
-            return addShape(preset, frame: nil, ends: (a, b))
+            if !dragged { return (a, Offset(a.dx + 96, a.dy + 48)) }
+            if keepProportions { b = Offset(b.dx, a.dy + (b.dy < a.dy ? -1 : 1) * abs(b.dx - a.dx)) }
+            return fromCentre ? (Offset(2 * a.dx - b.dx, 2 * a.dy - b.dy), b) : (a, b)
         }
-        if !dragged { b = Offset(a.dx + (preset.isLine ? 72 : 72), a.dy + (preset.isLine ? 0 : 72)) }
-        else if keepProportions {
+        if !dragged { return (a, Offset(a.dx + 72, a.dy + (preset.isLine ? 0 : 72))) }
+        if keepProportions {
             if preset.isLine {
                 let l = ((b.dx - a.dx) * (b.dx - a.dx) + (b.dy - a.dy) * (b.dy - a.dy)).squareRoot()
                 let ang = ((atan2(b.dy - a.dy, b.dx - a.dx)) / (Double.pi / 4)).rounded() * (Double.pi / 4)
@@ -1327,9 +1339,7 @@ final class DeckController: ChangeNotifier {
                 b = Offset(a.dx + (b.dx < a.dx ? -side : side), a.dy + (b.dy < a.dy ? -side : side))
             }
         }
-        let frame = preset.isLine ? Rect.fromLTRB(a.dx, a.dy, b.dx, b.dy)
-                                  : Rect.fromLTRB(min(a.dx, b.dx), min(a.dy, b.dy), max(a.dx, b.dx), max(a.dy, b.dy))
-        return addShape(preset, frame: frame)
+        return fromCentre ? (Offset(2 * a.dx - b.dx, 2 * a.dy - b.dy), b) : (a, b)
     }
 
     @discardableResult
