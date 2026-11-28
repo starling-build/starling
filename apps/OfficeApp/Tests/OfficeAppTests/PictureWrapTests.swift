@@ -819,7 +819,7 @@ final class TextBoxInsertTests: XCTestCase {
     /// Insert > WordArt: a box with no line or fill that takes its text's size, holding 36 pt letters with the style's own
     /// fill, outline and shadow, all of which a save and reopen keeps.
     func testWordArtIsABoxOfStyledLettersThatFitsItsText() throws {
-        XCTAssertEqual(TextBoxInsert.wordArtStyles.count, 5)
+        XCTAssertEqual(TextBoxInsert.wordArtStyles.count, 11)
         for k in TextBoxInsert.wordArtStyles.indices {
             let art = try XCTUnwrap(TextBoxInsert.makeWordArt(style: k), "style \(k) reads back as a box")
             let box = try XCTUnwrap(art.textBox)
@@ -835,6 +835,10 @@ final class TextBoxInsertTests: XCTestCase {
                 switch k {
                 case 0, 1, 2: XCTAssertNotNil(st.shadow, "style \(k) \(label): a shadow")
                 case 3: XCTAssertEqual(st.textLine?.color, Color(0xFF4472C4), "style \(k) \(label): a blue outline")
+                case 5: XCTAssertEqual(st.textLine?.color, Color(0xFFFFFFFF), "style \(k) \(label): a white outline")
+                case 6, 10: XCTAssertNotNil(st.shadow, "style \(k) \(label): a shadow")
+                case 7, 8: XCTAssertEqual(st.shadow?.glow, true, "style \(k) \(label): a glow")
+                case 9: XCTAssertFalse(st.noFill, "style \(k) \(label)")
                 default:
                     XCTAssertTrue(st.noFill, "style \(k) \(label): hollow letters")
                     XCTAssertEqual(st.textLine?.color, Color(0xFF000000), "style \(k) \(label)")
