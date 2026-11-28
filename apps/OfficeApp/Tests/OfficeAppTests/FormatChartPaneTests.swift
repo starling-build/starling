@@ -102,7 +102,15 @@ final class FormatChartPaneTests: XCTestCase {
         let data = try Pptx.write(d)
         try data.write(to: URL(fileURLWithPath: out))
         // Five charts, each in a part of its own: the new one must not take the name a kept one holds.
-        let (back, _, _) = try Pptx.read(data)
+        let (back, _, pkg) = try Pptx.read(data)
+        // Every series says how its outline looks, including the ones Switch Row/Column adds (PowerPoint draws a
+        // series with no a:ln in a black line).
+        for (name, bytes) in pkg.parts where name.hasPrefix("ppt/charts/") && name.hasSuffix(".xml") {
+            let xml = String(decoding: bytes, as: UTF8.self)
+            let sers = xml.components(separatedBy: "<c:ser>").dropFirst()
+            XCTAssertFalse(sers.isEmpty, name)
+            for ser in sers { XCTAssertTrue(ser.components(separatedBy: "</c:ser>")[0].containsSubstring("<a:ln"), name) }
+        }
         XCTAssertEqual(back.slides.map { $0.shapes.compactMap(\.chart).map(\.type) }, [[.bar], [.bar], [.column], [.column], [.column]])
         XCTAssertEqual(back.slides[4].shapes.compactMap(\.chart).first?.series[1].color, Color(0xFF00_B050))
     }
