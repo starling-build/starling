@@ -161,6 +161,8 @@ public final class KeyStop {
     /// (a slider moves its thumb). Unset, the arrows walk on like Tab.
     /// True for a document page: F6 puts typing there and the ring steps aside, so Tab and the arrows stay the editor's.
     public var handsOver = false
+    /// Tab is the control's own while it holds the keyboard (an outline's line: Tab indents it), not a move on.
+    public var keepsTab: () -> Bool = { false }
     public var onArrow: ((Int, Int) -> Bool)?
 
     public init(region: String, modal: Bool) {
@@ -409,6 +411,7 @@ public final class KeyboardTraversal {
         switch l {
         case 0xFF09, 0x1_0000_0009:                      // Tab
             guard focused != nil || _modalOpen || _stops.contains(where: { $0.isCurrent() }) else { return false }
+            if focused == nil, _stops.contains(where: { $0.isCurrent() && $0.keepsTab() }) { return false }
             move(reverse: _shift); return true
         case 0xFFBD:                                     // F6
             moveRegion(reverse: _shift); return true
