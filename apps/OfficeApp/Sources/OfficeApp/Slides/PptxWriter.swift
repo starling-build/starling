@@ -159,7 +159,8 @@ enum PptxWriter {
             _scaleMasters(from: old, to: state.slideSize, scaling, in: &b)
         }
         if recolour {
-            for r in presRelsAll where r.kind == "slideMaster" {
+            // Every master's theme: the slides', the notes' and the handouts'.
+            for r in presRelsAll where ["slideMaster", "notesMaster", "handoutMaster"].contains(r.kind) {
                 for tr in p.rels(r.target) where tr.kind == "theme" {
                     if let d = b.parts[tr.target], let x = String(data: d, encoding: .utf8) {
                         b.parts[tr.target] = Data(_recoloured(x, theme).utf8)
@@ -743,7 +744,7 @@ enum PptxWriter {
         }
     }
 
-    /// The file's own theme part with `theme`'s colours (dark and light 1, the six accents) and Latin fonts; everything else in it is left alone.
+    /// The file's own theme part with `theme`'s colours (dark and light 1, the six accents; the link colour; dark and light 2 and the followed-link colour when set), Latin fonts and set names; everything else in it is left alone.
     static func _recoloured(_ xml: String, _ theme: DeckTheme) -> String {
         var out = xml
         let accents = theme.accents + Array(repeating: Color(0xFF808080), count: max(0, 6 - theme.accents.count))
@@ -755,6 +756,18 @@ enum PptxWriter {
         swap("dk1", theme.text)
         swap("lt1", theme.background)
         for i in 0 ..< 6 { swap("accent\(i + 1)", accents[i]) }
+        if let c = theme.dark2 { swap("dk2", c) }
+        if let c = theme.light2 { swap("lt2", c) }
+        swap("hlink", theme.hlink)
+        if let c = theme.followedHyperlink { swap("folHlink", c) }
+        // The set names Design > Variants chose, on the scheme's own `name`.
+        func rename(_ scheme: String, _ name: String?) {
+            guard let name, let o = out.findRange(of: "<a:\(scheme) name=\""),
+                  let q = out.findRange(of: "\"", in: o.upperBound ..< out.endIndex) else { return }
+            out = out.replacingSubrange(o.upperBound ..< q.lowerBound, with: PptxXML.escape(name, attribute: true))
+        }
+        rename("clrScheme", theme.colorSetName)
+        rename("fontScheme", theme.fontSetName)
         func font(_ group: String, _ face: String) {
             guard let g = out.findRange(of: "<a:\(group)>"), let l = out.findRange(of: "<a:latin ", in: g.upperBound ..< out.endIndex),
                   let e = out.findRange(of: "/>", in: l.upperBound ..< out.endIndex) else { return }

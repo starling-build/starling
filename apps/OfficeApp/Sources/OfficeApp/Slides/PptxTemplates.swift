@@ -43,11 +43,11 @@ struct PptxTemplates {
         let ln = { (w: Int) in "<a:ln w=\"\(w)\" cap=\"flat\" cmpd=\"sng\" algn=\"ctr\"><a:solidFill><a:schemeClr val=\"phClr\"/></a:solidFill><a:prstDash val=\"solid\"/><a:miter lim=\"800000\"/></a:ln>" }
         return Self.head + """
         <a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="\(PptxXML.escape(theme.name, attribute: true))"><a:themeElements>\
-        <a:clrScheme name="\(PptxXML.escape(theme.name, attribute: true))">\
-        \(clr("dk1", theme.text))\(clr("lt1", theme.background))\(clr("dk2", Color(0xFF1F2A44)))\(clr("lt2", Color(0xFFE8EBF0)))\
+        <a:clrScheme name="\(PptxXML.escape(theme.colorSetName ?? theme.name, attribute: true))">\
+        \(clr("dk1", theme.text))\(clr("lt1", theme.background))\(clr("dk2", theme.dark2 ?? Color(0xFF1F2A44)))\(clr("lt2", theme.light2 ?? Color(0xFFE8EBF0)))\
         \(clr("accent1", a[0]))\(clr("accent2", a[1]))\(clr("accent3", a[2]))\(clr("accent4", a[3]))\(clr("accent5", a[4]))\(clr("accent6", a[5]))\
-        \(clr("hlink", Color(0xFF0563C1)))\(clr("folHlink", Color(0xFF954F72)))</a:clrScheme>\
-        <a:fontScheme name="\(PptxXML.escape(theme.name, attribute: true))"><a:majorFont>\(fonts(theme.headingFont))</a:majorFont>\
+        \(clr("hlink", theme.hlink))\(clr("folHlink", theme.followedHyperlink ?? Color(0xFF954F72)))</a:clrScheme>\
+        <a:fontScheme name="\(PptxXML.escape(theme.fontSetName ?? theme.name, attribute: true))"><a:majorFont>\(fonts(theme.headingFont))</a:majorFont>\
         <a:minorFont>\(fonts(theme.bodyFont))</a:minorFont></a:fontScheme>\
         <a:fmtScheme name="\(PptxXML.escape(theme.name, attribute: true))">\
         <a:fillStyleLst>\(solid)\(office.subtle)\(office.intense)</a:fillStyleLst>\

@@ -452,6 +452,32 @@ extension Ribbon {
         ]), tip: "\(t.name) theme", checked: false, width: 76, height: Chrome.rowHeight * 2 + 6, action: action)
     }
 
+    /// Design > Variants > Colors: each colour set as its eight-colour strip and name, the deck's own ticked.
+    private func _colorSetItems(_ deck: DeckController, _ fluent: FluentThemeData) -> [MenuFlyoutItemBase] {
+        ThemeColorSet.builtIn.map { set in
+            let strip = Row(mainAxisSize: .min, children: set.swatches.prefix(8).map { v in
+                Padding(padding: EdgeInsets(left: 0, top: 0, right: 1, bottom: 0),
+                        child: Chrome.swatch(Color(0xFF00_0000 | Int64(v)), fluent)) as Widget
+            })
+            let on = deck.theme.colorSetName == set.name
+            return MenuFlyoutItem(text: Row(mainAxisSize: .min, children: [
+                strip, SizedBox(width: 8, height: 0, child: nil), Text(set.name, style: Flutter.TextStyle(fontWeight: on ? .w600 : .normal)),
+            ]), onPressed: { deck.applyColorSet(set) })
+        }
+    }
+
+    /// Design > Variants > Fonts: each font set as its heading and body faces, set in themselves.
+    private func _fontSetItems(_ deck: DeckController, _ fluent: FluentThemeData) -> [MenuFlyoutItemBase] {
+        ThemeFontSet.builtIn.map { set in
+            let on = deck.theme.fontSetName == set.name
+            return MenuFlyoutItem(text: Column(crossAxisAlignment: .start, children: [
+                Text(set.name, style: Flutter.TextStyle(fontWeight: on ? .w600 : .normal)),
+                Text(set.heading, style: Flutter.TextStyle(fontSize: 15, fontFamily: OfficeFonts.substitute(set.heading))),
+                Text(set.body, style: Flutter.TextStyle(fontSize: 11, fontFamily: OfficeFonts.substitute(set.body))),
+            ]), onPressed: { deck.applyFontSet(set) })
+        }
+    }
+
     private func _design(_ deck: DeckController, _ fluent: FluentThemeData) -> [Widget] {
         let wide = abs(deck.slideSize.width / deck.slideSize.height - 16.0 / 9.0) < 0.01
         let palette = Self.shapeColors(deck.theme)
@@ -486,6 +512,10 @@ extension Ribbon {
             Chrome.group("Themes", fluent, DeckTheme.presets.map { t in
                 _themeTile(t, on: deck.theme.name == t.name, fluent) { deck.applyTheme(t) }
             }),
+            Chrome.group("Variants", fluent, [Chrome.rows([
+                Chrome.menuButton(FluentSystemIcons.paintBrush, "Colors", "Theme colours", fluent, items: _colorSetItems(deck, fluent)),
+                Chrome.menuButton(FluentSystemIcons.textFont, "Fonts", "Theme fonts", fluent, items: _fontSetItems(deck, fluent)),
+            ])]),
             Chrome.group("Customize", fluent, [Chrome.rows([
                 Chrome.menuButton(FluentSystemIcons.paintBrush, "Format Background", "Slide background", fluent, items: background),
             ])]),

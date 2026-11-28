@@ -3027,6 +3027,12 @@ final class DeckController: ChangeNotifier {
         _changed()
     }
 
+    /// Design > Variants > Colors: the deck's theme with `set`'s colours (its fonts and effects stay).
+    func applyColorSet(_ set: ThemeColorSet) { applyTheme(theme.with(set)) }
+
+    /// Design > Variants > Fonts: the deck's theme with `set`'s heading and body faces (its colours stay).
+    func applyFontSet(_ set: ThemeFontSet) { applyTheme(theme.with(set)) }
+
     /// `shape` as it would look had it been made in `new` rather than `old`: colours from `old`'s slots take
     /// `new`'s, and text that followed `old`'s fonts and colours follows `new`'s (Design > Themes, and a paste in
     /// Use Destination Theme).
@@ -3057,6 +3063,11 @@ final class DeckController: ChangeNotifier {
             let fresh = _textTheme(font: heading ? new.headingFont : new.bodyFont, size: tt.fontSize,
                                    color: shape.quickStyleLook != nil ? tt.textColor
                                        : (tt.textColor == old.subtle ? new.subtle : new.text))
+            fresh.listIndent = tt.listIndent
+            shape.textTheme = fresh
+        } else if tt.fontFamily == old.bodyFont || tt.fontFamily == old.headingFont, old.bodyFont != new.bodyFont || old.headingFont != new.headingFont {
+            // A shape's text in the theme's body or heading face (its style's fontRef) takes the new theme's.
+            let fresh = _textTheme(font: tt.fontFamily == old.headingFont ? new.headingFont : new.bodyFont, size: tt.fontSize, color: tt.textColor)
             fresh.listIndent = tt.listIndent
             shape.textTheme = fresh
         }
