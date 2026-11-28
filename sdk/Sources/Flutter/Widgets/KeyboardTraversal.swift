@@ -137,6 +137,12 @@ public final class KeyStop {
     public var box: () -> RenderBox? = { nil }
     /// Its top-left corner on screen, nil when it is not drawn.
     public func origin() -> Offset? { box()?.localToGlobal(Offset(0, 0)) }
+    /// The stop's box in global coordinates.
+    public func rect() -> Rect? {
+        guard let b = box(), b.hasSize else { return nil }
+        let o = b.localToGlobal(Offset(0, 0))
+        return Rect.fromLTWH(o.dx, o.dy, b.size.width, b.size.height)
+    }
     /// Its corner with every scroll above it undone: reading order, which must not change as a list scrolls under
     /// the ring (the list's rows would pass the buttons beside it).
     public func place() -> Offset? {
@@ -199,8 +205,9 @@ public final class KeyboardTraversal {
             pool = reachable().filter { $0.modal && $0.label() != nil }
         } else {
             let live = reachable().filter { !$0.modal && $0.region == "ribbon" }
-            guard let top = live.map({ ($0.origin()!.dy / 10).rounded() }).min() else { return [] }
-            let strip = live.filter { ($0.origin()!.dy / 10).rounded() == top }
+            // The tab strip: the stops level with the topmost one (File is a pill a little lower than the tabs).
+            guard let top = live.compactMap({ $0.rect() }).min(by: { $0.top < $1.top }) else { return [] }
+            let strip = live.filter { s in s.rect().map { $0.center.dy > top.top && $0.center.dy < top.bottom } ?? false }
             pool = (_tipStage == 0 ? strip : live.filter { s in !strip.contains { $0 === s } }).filter { $0.label() != nil }
         }
         var used = Set<String>()
