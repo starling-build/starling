@@ -6,7 +6,8 @@ import XCTest
 
 final class SheetsTableTests: XCTestCase {
     /// The fixture with a table over 'Single double'!D3:J10 (its data).
-    func withTable() throws -> Data {
+    func withTable() throws -> Data { try Self.tableFixture() }
+    static func tableFixture() throws -> Data {
         let url = try XCTUnwrap(Bundle.module.url(forResource: "karma_performance", withExtension: "xlsx", subdirectory: "Fixtures"))
         var entries = try Zip.read(try Data(contentsOf: url))
         let names = ["Run", "gcc 4.4.0 (32)", "VC++ 10 (32)", "Intel 11.1 (32)", "gcc 4.4.0 (64)", "VC++ 10 (64)", "Intel 11.1 (64)"]

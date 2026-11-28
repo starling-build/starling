@@ -47,6 +47,8 @@ enum SheetCommand {
     case subtotal                  // Data → Subtotal
     case sortDialog                // Data → Sort…
     case insertPivotTable          // Insert → PivotTable
+    case insertSlicer              // Insert → Slicer: pick the fields of the table or pivot at the active cell
+    case slicerSettings            // Slicer → Slicer Settings: the selected slicer's caption, header, sorting… (one dialog)
     case tableDialog               // Insert → Table: create one, or the options of the table at the cell
     case columnFilter(col: Int, kind: String)   // a filter dropdown's Number/Text/Date/Colour Filters…
     case nameManager               // Formulas → Name Manager
@@ -70,12 +72,13 @@ extension Ribbon {
         guard let wb = session.workbook else { return nil }
         switch tab {
         case .home: return _sheetsHome(wb, fluent)
-        case .insert: return [_tablesGroup(wb, fluent), _illustrationsGroup(wb, fluent), _chartsGroup(wb, fluent), _sparklinesGroup(wb, fluent), _functionsGroup(wb, fluent), _symbolsGroup(wb, fluent)]
+        case .insert: return [_tablesGroup(wb, fluent), _illustrationsGroup(wb, fluent), _chartsGroup(wb, fluent), _sparklinesGroup(wb, fluent), _filtersGroup(wb, fluent), _functionsGroup(wb, fluent), _symbolsGroup(wb, fluent)]
         case .formulas: return [_autoSumGroup(wb, fluent), _functionsGroup(wb, fluent), _namesGroup(wb, fluent)]
         case .data: return [_sortGroup(wb, fluent), _dataToolsGroup(wb, fluent), _outlineGroup(wb, fluent)]
         case .layout: return [_pageSetupGroup(wb, fluent), _scaleToFitGroup(wb, fluent), _sheetOptionsGroup(wb, fluent)]
         case .view: return [_sheetsZoomGroup(wb, fluent)]
         case .review: return [_commentsGroup(wb, fluent), _notesGroup(wb, fluent), _protectGroup(wb, fluent)]
+        case .slicer: return _slicerGroups(wb, fluent)
         default: return nil
         }
     }
@@ -470,6 +473,48 @@ extension Ribbon {
             Chrome.big(FluentSystemIcons.grid, "PivotTable", fluent) { wb.onCommand?(.insertPivotTable) },
             Chrome.big(FluentSystemIcons.grid, "Table", fluent) { wb.onCommand?(.tableDialog) },
         ])
+    }
+
+    private func _filtersGroup(_ wb: WorkbookController, _ fluent: FluentThemeData) -> Widget {
+        Chrome.group("Filters", fluent, [
+            Chrome.big(FluentSystemIcons.table, "Slicer", fluent) { wb.onCommand?(.insertSlicer) },
+        ])
+    }
+
+    /// The Slicer tab: its settings, its buttons' columns and height, its size and style, Clear Filter and Multi-Select.
+    private func _slicerGroups(_ wb: WorkbookController, _ fluent: FluentThemeData) -> [Widget] {
+        guard let name = wb.selectedSlicer, let s = wb.sheet.slicers.first(where: { $0.name == name }),
+              let i = wb.sheet.drawings.firstIndex(where: { $0.kind == .slicer(name) }) else { return [] }
+        let f = wb.sheet.frame(wb.sheet.drawings[i].anchor)
+        func pt(_ v: Double) -> String { let r = (v * 10).rounded() / 10; return r == r.rounded() ? "\(Int(r)) pt" : "\(r) pt" }
+        let multi = wb.slicerMultiSelect.contains(name)
+        return [
+            Chrome.group("Slicer", fluent, [
+                Chrome.big(FluentSystemIcons.settings, "Slicer Settings", fluent) { wb.onCommand?(.slicerSettings) },
+                Chrome.rows([
+                    Chrome.small(FluentSystemIcons.textClearFormatting, "Clear Filter", fluent) { wb.clearSlicer(name) },
+                    Chrome.small(FluentSystemIcons.check, multi ? "Multi-Select: On" : "Multi-Select: Off", fluent) {
+                        if multi { wb.slicerMultiSelect.remove(name) } else { wb.slicerMultiSelect.insert(name) }
+                        wb.onCommand?(.status(multi ? "Multi-Select off" : "Multi-Select on"))
+                    },
+                ]),
+            ]),
+            Chrome.group("Slicer Styles", fluent, WorkbookController.slicerStyleNames.filter { $0.hasSuffix("1") || $0.hasSuffix("2") }.map { st in
+                Chrome.small(FluentSystemIcons.paintBrush, (st == s.style ? "✓ " : "") + String(st.dropFirst("SlicerStyle".count)), fluent) { wb.setSlicer(name, style: st) }
+            }),
+            Chrome.group("Buttons", fluent, [Chrome.rows([
+                Chrome.small(FluentSystemIcons.zoomIn, "Columns: \(s.columnCount) (more)", fluent) { wb.setSlicer(name, columns: s.columnCount + 1) },
+                Chrome.small(FluentSystemIcons.zoomOut, "Fewer columns", fluent) { wb.setSlicer(name, columns: s.columnCount - 1) },
+                Chrome.small(FluentSystemIcons.zoomIn, "Height: \(pt(s.rowHeight)) (taller)", fluent) { wb.setSlicer(name, buttonHeight: s.rowHeight + 1.8) },
+                Chrome.small(FluentSystemIcons.zoomOut, "Shorter buttons", fluent) { wb.setSlicer(name, buttonHeight: s.rowHeight - 1.8) },
+            ])]),
+            Chrome.group("Size", fluent, [Chrome.rows([
+                Chrome.small(FluentSystemIcons.zoomIn, "Width: \(pt(f.width)) (wider)", fluent) { wb.setSlicerSize(name, width: f.width + 9, height: f.height) },
+                Chrome.small(FluentSystemIcons.zoomOut, "Narrower", fluent) { wb.setSlicerSize(name, width: f.width - 9, height: f.height) },
+                Chrome.small(FluentSystemIcons.zoomIn, "Height: \(pt(f.height)) (taller)", fluent) { wb.setSlicerSize(name, width: f.width, height: f.height + 9) },
+                Chrome.small(FluentSystemIcons.zoomOut, "Shorter", fluent) { wb.setSlicerSize(name, width: f.width, height: f.height - 9) },
+            ])]),
+        ]
     }
 
     private func _protectGroup(_ wb: WorkbookController, _ fluent: FluentThemeData) -> Widget {

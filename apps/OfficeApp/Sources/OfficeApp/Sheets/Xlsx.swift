@@ -164,7 +164,15 @@ enum Xlsx {
                     }
                 }
                 ws.tables = TablesXML.read(sheetPath: path, parts: parts, sheet: sheetRoots[path])
+                // Rows hidden inside a table its own filter filters are the filter's: clearing it shows them.
+                for t in ws.tables where !t.filters.isEmpty || !t.filtersModelled {
+                    let top = t.ref.top + (t.headerRow ? 1 : 0), bottom = t.ref.bottom - (t.totalsRow ? 1 : 0)
+                    for r in ws.hiddenRows where r >= top && r <= bottom {
+                        ws.hiddenRows.remove(r); ws.filteredRows.insert(r)
+                    }
+                }
                 ws.pivots = PivotsXML.read(sheetPath: path, parts: parts)
+                (ws.slicers, ws.slicerPart) = SlicersXML.readSheet(sheetPath: path, parts: parts)
                 // (Excel refills an empty header cell as it opens the file,
                 // and prints the name: lo-TableEmptyHeaders' "Column1",
                 // "Column2".)
@@ -173,6 +181,7 @@ enum Xlsx {
                 for r in _relList(_part(parts, _relsPath(path))) where r.type.hasSuffix("/hyperlink") { ws.linkTargets[r.id] = r.target }
             }
         }
+        book.slicerCaches = SlicersXML.readCaches(parts)
         if book.sheets.isEmpty { book.sheets = [Worksheet(name: "Sheet1")] }
         book.activeTab = min(max(0, activeTab), book.sheets.count - 1)
         // One selected tab is just the open sheet; several are a group, as Excel opens it.
@@ -985,6 +994,7 @@ enum Xlsx {
         var taken = Set(originalParts.keys).union(paths)
         var drawingParts: [DrawingParts] = []
         var noteParts: [NoteParts] = []
+        var slicerParts: [SlicersXML.SheetOut] = []
         var sheetRelParts: [String: Data] = [:]
         var droppedTables = Set<String>()
         var tablePartsOverride: [Int: String] = [:]
@@ -992,6 +1002,8 @@ enum Xlsx {
         var newTableParts: [String: (path: String, id: Int)] = [:]
         var nextTableId = 1 + (originalParts.filter { $0.key.hasPrefix("xl/tables/") && $0.key.hasSuffix(".xml") }
             .map { XNode.parse($0.value).flatMap { Int($0["id"] ?? "") } ?? 0 }.max() ?? 0)
+        // (A new table given its id here, for a slicer, keeps it; the others number past every id.)
+        nextTableId = max(nextTableId, 1 + (book.sheets.flatMap { $0.tables.compactMap(\.id) }.max() ?? 0))
         // Pivot tables made here: their parts, numbered past the file's.
         var madePivots: [MadePivotParts] = []
         // A file's pivot edited here is written afresh: the parts the file had for it (and its cache) go.
@@ -1013,9 +1025,11 @@ enum Xlsx {
             var changed = false
             drawingParts.append(SheetDrawingsXML.write(ws, sheetPath: paths[i], live: { sc in
                 calc.map { sc.live(book: book, engine: $0) } ?? sc.chart
-            }, original: originalParts, taken: &taken, sheetRels: &rels, relsChanged: &changed))
+            }, tableSlicer: { n in book.slicerCache(forSlicer: n, on: ws)?.isTableSlicer ?? false }, original: originalParts, taken: &taken, sheetRels: &rels, relsChanged: &changed))
             noteParts.append(NotesXML.write(ws, sheetPath: paths[i], original: originalParts, taken: &taken,
                                             sheetRels: &rels, relsChanged: &changed))
+            slicerParts.append(SlicersXML.writeSheet(ws, book: book, sheetPath: paths[i], original: originalParts,
+                                                     fresh: { freshPart("xl/slicers", "slicer") }, rels: &rels, relsChanged: &changed))
             // A table deleted with all its rows: its part, relationship and
             // <tablePart> go, or Excel repairs the file.
             if !ws.removedTables.isEmpty || ws.tables.contains(where: \.isNew) {
@@ -1034,8 +1048,8 @@ enum Xlsx {
                     while taken.contains("xl/tables/table\(n).xml") || originalParts["xl/tables/table\(n).xml"] != nil { n += 1 }
                     let path = "xl/tables/table\(n).xml"
                     taken.insert(path)
-                    newTableParts["\(i)/\(j)"] = (path, nextTableId)
-                    nextTableId += 1
+                    newTableParts["\(i)/\(j)"] = (path, t.id ?? nextTableId)
+                    if t.id == nil { nextTableId += 1 }
                     let rid = Xlsx._freshId(rels)
                     rels.append((rid, "http://schemas.openxmlformats.org/officeDocument/2006/relationships/table", "../tables/table\(n).xml"))
                     changed = true
@@ -1066,6 +1080,12 @@ enum Xlsx {
                     let base = String(paths[i].prefix(upTo: paths[i].lastIndex(of: "/").map { paths[i].index(after: $0) } ?? paths[i].startIndex))
                     for r in rels where r.type.hasSuffix("/pivotTable") && _resolve(r.target, base: base) == old { rels.removeAll { $0.id == r.id } }
                     if let id = p.cacheId, cacheOf[key] == nil { m.cacheId = id; droppedCacheIds.insert(id); reusedId = true }
+                }
+                m.slicerCacheId = p.slicerCacheId
+                // A field a slicer shows has its items listed, hidden or not, so the slicer can name them.
+                for c in book.slicerCaches where c.drives(sheetId: ws.sheetId, pivot: spec.name) {
+                    if let f = src.headers.firstIndex(of: c.sourceName), spec.groups[f] == nil, m.spec.hidden[f] == nil { m.spec.hidden[f] = [] }
+                    if m.slicerCacheId == nil, case .pivot(let id, _) = c.source { m.slicerCacheId = id }
                 }
                 if let o = cacheOf[key] {
                     // freshPart reserved names for a cache this pivot will not write; the owner's are used.
@@ -1108,6 +1128,7 @@ enum Xlsx {
             if let e = drawingParts[i].element { extra["drawing"] = e }
             if let e = tablePartsOverride[i] { extra["tableParts"] = e }
             if let e = noteParts[i].element { extra["legacyDrawing"] = e }
+            if let e = slicerParts[i].extLst { extra["extLst"] = e }
             sheetXML.append(_sheetXML(ws, book: book, selected: i == book.activeTab || ws.tabSelected, extra: extra, dynamicCm: dynamicCm,
                                       stringIndex: stringIndex))
         }
@@ -1148,7 +1169,7 @@ enum Xlsx {
 
         rels.removeAll { r in r.type.hasSuffix("/pivotCacheDefinition") && droppedCachePaths.contains(_resolve(r.target, base: "xl/")) }
         var cacheUnion: [Int: Set<Int>] = [:]
-        for m in madePivots { cacheUnion[m.cacheId, default: []].formUnion(m.spec.rows + m.spec.cols + m.spec.filters.map(\.field)) }
+        for m in madePivots { cacheUnion[m.cacheId, default: []].formUnion(m.spec.rows + m.spec.cols + m.spec.filters.map(\.field) + m.spec.hidden.keys) }
         for k in madePivots.indices { madePivots[k].cacheFields = cacheUnion[madePivots[k].cacheId] ?? [] }
         for k in madePivots.indices where madePivots[k].ownsCache {
             let id = _freshId(rels)
@@ -1169,7 +1190,20 @@ enum Xlsx {
         }
         for k in madePivots.indices { for (path, data) in madePivots[k].parts() { generated[path] = Data(data.utf8) } }
         for (k, v) in PivotsXML.patched(sheets: book.sheets, parts: originalParts) { generated[k] = v }
-        generated["xl/workbook.xml"] = Data(_workbookXML(book, ids: sheetIds, original: originalParts["xl/workbook.xml"], newCaches: madePivots.filter(\.ownsCache).map { ($0.cacheId, $0.workbookRel) }, droppedCacheIds: droppedCacheIds).utf8)
+        // Slicer caches made here, and the file's that no slicer uses any more.
+        let slicerBook = SlicersXML.writeBook(book, original: originalParts, fresh: { freshPart("xl/slicerCaches", "slicerCache") }, rels: &rels)
+        for (_, p) in slicerBook.newParts { generated[p.path] = p.data }
+        // Pivot slicers over a pivot written here: their items again, as indexes into its new cache.
+        for c in book.slicerCaches {
+            guard let path = c.path ?? slicerBook.newParts[c.name]?.path, let original = originalParts[path] ?? slicerBook.newParts[c.name]?.data,
+                  case .pivot(let id, _) = c.source else { continue }
+            guard let m = madePivots.first(where: { m in c.drives(sheetId: book.sheets[m.sheet].sheetId, pivot: m.spec.name) }),
+                  let f = m.src.headers.firstIndex(of: c.sourceName) else { continue }
+            var all = m.spec; all.rows = [f]; all.cols = []; all.filters = []; all.groups = [:]; all.hidden = [:]
+            let labels = (PivotCalc.items(all, m.src)[f] ?? []).map(\.shown)
+            generated[path] = SlicersXML.rewritePivotCache(original, c, cacheId: m.slicerCacheId ?? id, labels: labels)
+        }
+        generated["xl/workbook.xml"] = Data(SlicersXML.patchWorkbook(_workbookXML(book, ids: sheetIds, original: originalParts["xl/workbook.xml"], newCaches: madePivots.filter(\.ownsCache).map { ($0.cacheId, $0.workbookRel) }, droppedCacheIds: droppedCacheIds), slicerBook).utf8)
         generated["xl/_rels/workbook.xml.rels"] = Data(_relsXML(rels).utf8)
         // A chart sheet is not edited here: its own part stays as it was (a worksheet body
         // inside a chartsheet root is not a file Excel opens as a chart sheet).
@@ -1183,11 +1217,11 @@ enum Xlsx {
         for (i, ws) in book.sheets.enumerated() {
             for (j, t) in ws.tables.enumerated() {
                 var t = t
-                if t.isNew, let np = newTableParts["\(i)/\(j)"] {
-                    t.path = np.path
-                    newTableTypes.append(("/" + np.path, "application/vnd.openxmlformats-officedocument.spreadsheetml.table+xml"))
-                }
+                if t.isNew, let np = newTableParts["\(i)/\(j)"] { t.path = np.path }
                 guard let original = originalParts[t.path] ?? (newTableParts["\(i)/\(j)"].map { TablesXML.newPart(t, id: $0.id) }) else { continue }
+                // (Every table part written gets its type, a kept one too: a file whose types leave a table out is
+                // refused outright by Excel, and saving it must not keep it so.)
+                newTableTypes.append(("/" + t.path, "application/vnd.openxmlformats-officedocument.spreadsheetml.table+xml"))
                 generated[t.path] = TablesXML.write(t, original: original, header: { col in
                     let v = ws.value(CellAddress(row: t.ref.top, col: col))
                     return NumberFormat.display(v, book.style(ws.cells[CellAddress(row: t.ref.top, col: col)]?.style ?? 0).numberFormat,
@@ -1217,6 +1251,11 @@ enum Xlsx {
             generated.merge(n.parts) { $1 }
             extraTypes += n.overrides
         }
+        for sp in slicerParts {
+            generated.merge(sp.parts) { $1 }
+            extraTypes += sp.overrides
+        }
+        extraTypes += slicerBook.overrides
         if newMetadata { extraTypes.append(("/xl/metadata.xml", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheetMetadata+xml")) }
         generated.merge(sheetRelParts) { $1 }
 
@@ -1228,6 +1267,8 @@ enum Xlsx {
         dropped.formUnion(droppedDrawings)
         dropped.formUnion(droppedTables)
         dropped.formUnion(droppedPivotParts)
+        dropped.formUnion(slicerBook.dropped)
+        for sp in slicerParts { dropped.formUnion(sp.dropped) }
         // A package built from an .xls has no content-type list of its own: type the
         // chart and drawing parts it holds, and the picture extensions, or Excel refuses the file.
         for name in Set(originalParts.keys).union(generated.keys) where !dropped.contains(name) {

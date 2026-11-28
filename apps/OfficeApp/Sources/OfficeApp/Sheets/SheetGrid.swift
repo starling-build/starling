@@ -1056,8 +1056,33 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
         }
     }
 
+    /// A press on a slicer's button, its Clear Filter or its Multi-Select: done, and true; false anywhere else on it.
+    private func _pressSlicer(_ d: SheetDrawing, at p: Offset) -> Bool {
+        guard case .slicer(let name) = d.kind, let v = controller.book.slicerView(name, on: controller.sheet) else { return false }
+        let l = v.layout(in: drawingRect(d.anchor), pt: scale)
+        let c = controller
+        if let r = l.clear, r.contains(p) { c.clearSlicer(name); return true }
+        if let r = l.multi, r.contains(p) {
+            if c.slicerMultiSelect.contains(name) { c.slicerMultiSelect.remove(name) } else { c.slicerMultiSelect.insert(name) }
+            c._notify(selectionOnly: true)
+            return true
+        }
+        guard let i = l.buttons.firstIndex(where: { $0.contains(p) }) else { return false }
+        c.pressSlicer(name, key: v.buttons[i].key, additive: _chords.control || _chords.meta || c.selectMultiple)
+        return true
+    }
+
     /// A drawing stands upright on a mirrored screen: it keeps its place, not its handedness.
-    func _paintDrawing(_ canvas: any Canvas, _ d: SheetDrawing, chart: Chart?, in r: Rect, theme: DeckTheme) {
+    func _paintDrawing(_ canvas: any Canvas, _ d: SheetDrawing, chart: Chart?, in r: Rect, theme: DeckTheme, ws: Worksheet? = nil) {
+        // (A slicer is drawn upright, its buttons read left to right on a mirrored sheet too.)
+        if case .slicer(let name) = d.kind {
+            if let ws, var v = controller.book.slicerView(name, on: ws), r.width > 1, r.height > 1 {
+                v.controls = !printing
+                v.multiSelect = controller.slicerMultiSelect.contains(name)
+                v.paint(canvas, in: r, pt: scale, theme: controller.book.themeColors, font: theme.bodyFont)
+            }
+            return
+        }
         guard rtl else { _paintDrawingBody(canvas, d, chart: chart, in: r, theme: theme); return }
         canvas.save()
         canvas.translate(r.center.dx, 0); canvas.scale(-1, 1); canvas.translate(-r.center.dx, 0)
@@ -1071,7 +1096,7 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
         if case .shape(let shape) = d.kind, SheetShape.lineGeometries.contains(shape.geometry) { isLine = true }
         guard isLine ? max(r.width, r.height) > 1 : r.width > 1 && r.height > 1 else { return }
         switch d.kind {
-        case .other: return
+        case .other, .slicer: return
         case .shape(let shape):
             shape.paint(canvas, in: shape.unturned(r), pxPerPt: scale, font: OfficeFonts.drawn(theme.bodyFont),
                         lineHeight: SheetPrintMetrics.lineEm(family: theme.bodyFont))
@@ -2143,6 +2168,8 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
         // Pictures and charts sit over the cells: they take the press first.
         if let hit = _drawingHit(p) {
             commitEdit()
+            // A slicer's buttons filter; its caption and frame select and move it like any drawing.
+            if hit.handle == nil, !_chords.shift, _pressSlicer(c.sheet.drawings[hit.index], at: p) { return }
             // Picking several: Shift-click, or Select Multiple's tap. A mouse toggles on the press; a finger on one that is not
             // selected still scrolls, and picks it on release if it never moved.
             let picking = (_chords.shift || c.selectMultiple) && c.selectedDrawing != nil && hit.handle == nil
@@ -2962,7 +2989,7 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
                 for (i, d) in ws.drawings.enumerated() {
                     let r = drawingRect(d.anchor)
                     guard r.overlaps(clip), !d.hidden, !(printing && d.screenOnly) else { continue }
-                    _paintDrawing(canvas, d, chart: charts[i], in: r, theme: book.chartTheme)
+                    _paintDrawing(canvas, d, chart: charts[i], in: r, theme: book.chartTheme, ws: ws)
                 }
                 _paintObjects(canvas, ws, clip: clip)
                 canvas.restore()

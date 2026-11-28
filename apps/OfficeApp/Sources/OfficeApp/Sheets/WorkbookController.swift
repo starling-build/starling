@@ -358,6 +358,8 @@ final class WorkbookController: ChangeNotifier {
     private(set) var alsoSelectedDrawings: Set<Int> = []
     /// A finger has no Shift: while this is on, a tap on a chart or picture adds it to the selection or takes it out.
     var selectMultiple = false
+    /// Slicers (by name) whose Multi-Select button is on: a plain press toggles an item rather than picking it alone.
+    var slicerMultiSelect: Set<String> = []
     /// Whether a press on a cell or header extends the selection from its anchor: Shift held, or (a finger has no Shift) the
     /// Select Multiple toggle on. Chords and pointer code ask here rather than reading Shift alone.
     func extendsSelection(shift: Bool) -> Bool { shift || selectMultiple }
@@ -1157,6 +1159,7 @@ final class WorkbookController: ChangeNotifier {
         let fileNames: [DefinedName]
         let activeSheet: Int
         var workbookProtection: [String: String]? = nil
+        var slicerCaches: [SlicerCache] = []
     }
 
     private var _undo: [Step] = []
@@ -1195,7 +1198,7 @@ final class WorkbookController: ChangeNotifier {
     }
 
     private func _bookState() -> _BookState {
-        _BookState(sheets: book.sheets.map { $0.copy() }, names: book.names, fileNames: book.fileNames, activeSheet: activeSheet, workbookProtection: book.workbookProtection)
+        _BookState(sheets: book.sheets.map { $0.copy() }, names: book.names, fileNames: book.fileNames, activeSheet: activeSheet, workbookProtection: book.workbookProtection, slicerCaches: book.slicerCaches)
     }
 
     private func _restore(_ s: _BookState) {
@@ -1203,6 +1206,7 @@ final class WorkbookController: ChangeNotifier {
         book.names = s.names
         book.fileNames = s.fileNames
         book.workbookProtection = s.workbookProtection
+        book.slicerCaches = s.slicerCaches
         _selections.removeAll()
         let target = min(s.activeSheet, book.sheets.count - 1)
         if activeSheet != target { activeSheet = target }
@@ -1220,7 +1224,9 @@ final class WorkbookController: ChangeNotifier {
     func structural(_ change: () -> Void) {
         let before = _bookState()
         let sel = selection, act = active, others0 = otherRanges
+        let fixed = _fixedSizeFrames()
         change()
+        _keepFixedSizeFrames(fixed)
         _push(.structure(before: before, after: _bookState(), selection: sel, active: act, others: others0))
         engine.recalculate()
         _notify()

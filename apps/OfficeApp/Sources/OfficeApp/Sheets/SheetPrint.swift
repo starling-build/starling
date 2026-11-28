@@ -740,7 +740,7 @@ extension SheetGridState {
                         // (Nor one set not to print: chart-tdf140489's "Tip"
                         // callout, which the pages' extent already left out.)
                         guard r.overlaps(clip), !d.hidden, !d.screenOnly else { continue }
-                        _paintDrawing(canvas, d, chart: charts[i], in: r, theme: book.chartTheme)
+                        _paintDrawing(canvas, d, chart: charts[i], in: r, theme: book.chartTheme, ws: ws)
                     }
                     if setup.notes == .asDisplayed { _paintPrintedNotes(canvas, ws, book, clip: clip, shift: Offset(-insetX / s, -insetY / s)) }
                     canvas.save()

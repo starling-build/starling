@@ -44,7 +44,7 @@ extension WorkbookController {
         if sheet.autoFilter != nil {
             structural {
                 sheet.autoFilter = nil
-                sheet.filteredRows = []
+                sheet.filteredRows = book.tableFilteredRows(sheet)
             }
             return
         }
@@ -93,7 +93,7 @@ extension WorkbookController {
         af.raw = nil
         structural {
             sheet.autoFilter = af
-            sheet.filteredRows = []
+            sheet.filteredRows = book.tableFilteredRows(sheet)
         }
     }
 
@@ -114,7 +114,7 @@ extension WorkbookController {
                     || tests.contains(where: { !$0(row) }) { hidden.insert(row) }
             }
         }
-        sheet.filteredRows = hidden
+        sheet.filteredRows = hidden.union(book.tableFilteredRows(sheet))   // (a table's own filter's rows stay hidden)
     }
 
     /// Sort the filter's data by one column; the filter is then re-run, so

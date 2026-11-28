@@ -454,6 +454,9 @@ final class Worksheet {
     var tables: [SheetTable] = []
     /// Pivot tables on the sheet, for their styles (the parts are kept).
     var pivots: [SheetPivot] = []
+    /// Slicers on the sheet (Slicers.swift), and the part that lists them.
+    var slicers: [SheetSlicer] = []
+    var slicerPart: String? = nil
     /// Tables deleted with all their rows or columns: their parts, their
     /// relationship and their `<tablePart>` go on save.
     var removedTables: [SheetTable] = []
@@ -540,6 +543,8 @@ final class Worksheet {
         s.linkTargets = linkTargets
         s.noteParts = noteParts
         s.filteredRows = filteredRows
+        s.slicers = slicers
+        s.slicerPart = slicerPart
         s.hiddenRows = hiddenRows
         s.hiddenCols = hiddenCols
         return s
@@ -610,6 +615,8 @@ final class Workbook {
     /// back exactly as read (see Xlsx._stylesXML).
     var styleSource: StyleSource? = nil
 
+    /// The slicer caches (Slicers.swift): what each slicer filters, and a pivot slicer's picks.
+    var slicerCaches: [SlicerCache] = []
     /// The .xlsx package it was read from: every part, so a save keeps
     /// what the model does not (charts, drawings, themes, pivot caches).
     var package: [ZipEntry]? = nil

@@ -96,6 +96,8 @@ struct SheetDrawing: Equatable {
         case chart(SheetChart)
         /// A shape or text box (its XML always written back as read).
         case shape(SheetShape)
+        /// A slicer (Slicers.swift), by its name; the frame's XML is written back as read while it stays put.
+        case slicer(String)
         /// A group or anything else not modelled: not
         /// drawn, and written back exactly as read.
         case other
@@ -107,6 +109,9 @@ struct SheetDrawing: Equatable {
     /// written back verbatim while the drawing has not moved.
     var raw: String? = nil
     var rawAnchor: SheetAnchor? = nil
+    /// A two-cell anchor's `editAs`: "absolute" (neither moves nor sizes with its cells), "oneCell" (moves, keeps its
+    /// size) or nil (moves and sizes with them). Hiding the rows under an absolute or oneCell frame keeps its size.
+    var editAs: String? = nil
     /// The drawing part's relationship to its picture or chart.
     var relId: String? = nil
     /// `cNvPr@hidden`: in the file, and neither drawn nor printed.
@@ -164,6 +169,7 @@ enum SheetDrawingsXML {
                 continue
             }
             var d = SheetDrawing(name: "", anchor: anchor, kind: .other, raw: raw, rawAnchor: anchor)
+            if case .twoCell = anchor, let e = el["editAs"], e == "absolute" || e == "oneCell" { d.editAs = e }
             if let pic = el.child("pic"), let embed = pic.child("blipFill")?.child("blip")?["r:embed"],
                let path = rels[embed], let data = parts[path] {
                 d.name = pic.child("nvPicPr")?.child("cNvPr")?["name"] ?? "Picture"
@@ -204,6 +210,11 @@ enum SheetDrawingsXML {
                 shape.native = true
                 shape.fill = diagram.background.flatMap { $0.child("solidFill") }.flatMap { colors.color(in: $0) }
                 d.kind = .shape(shape)
+            } else if let frame = el.child("graphicFrame") ?? el.child("AlternateContent")?.child("Choice")?.child("graphicFrame"),
+                      let gd = frame.child("graphic")?.child("graphicData"), gd["uri"] == SlicersXML.graphicURI,
+                      let name = gd.child("slicer")?["name"] {
+                d.name = name
+                d.kind = .slicer(name)
             } else if let sp = el.child("sp") ?? el.child("cxnSp") {
                 d.name = (sp.child("nvSpPr") ?? sp.child("nvCxnSpPr"))?.child("cNvPr")?["name"] ?? "Shape"
                 d.kind = .shape(SheetShape.read(sp, colors: colors))
@@ -570,6 +581,7 @@ extension SheetDrawingsXML {
     /// The parts for a sheet whose drawings changed here. `taken` holds
     /// every part name already in use and gains the new ones.
     static func write(_ ws: Worksheet, sheetPath: String, live: (SheetChart) -> Chart,
+                      tableSlicer: (String) -> Bool = { _ in false },
                       original: [String: Data], taken: inout Set<String>,
                       sheetRels: inout [(id: String, type: String, target: String)], relsChanged: inout Bool) -> DrawingParts {
         var out = DrawingParts()
@@ -637,6 +649,19 @@ extension SheetDrawingsXML {
             var content: String
             switch d.kind {
             case .other, .shape: continue      // kept by their raw text above
+            case .slicer(let sname):
+                // One made here: the slicer frame for Excel 2010 on, and a plain box for what cannot show one.
+                let table = tableSlicer(sname)
+                let req = table ? "sle15" : "a14"
+                let decl = table ? "xmlns:sle15=\"http://schemas.microsoft.com/office/drawing/2012/slicer\"" : "xmlns:a14=\"http://schemas.microsoft.com/office/drawing/2010/main\""
+                content = "<mc:AlternateContent xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\" \(decl)><mc:Choice Requires=\"\(req)\">"
+                    + "<xdr:graphicFrame macro=\"\"><xdr:nvGraphicFramePr><xdr:cNvPr id=\"\(shapeId)\" name=\"\(name)\"/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr>"
+                    + "<xdr:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"0\" cy=\"0\"/></xdr:xfrm><a:graphic><a:graphicData uri=\"\(SlicersXML.graphicURI)\">"
+                    + "<sle:slicer xmlns:sle=\"\(SlicersXML.graphicURI)\" name=\"\(Xlsx._esc(sname))\"/></a:graphicData></a:graphic></xdr:graphicFrame></mc:Choice>"
+                    + "<mc:Fallback><xdr:sp macro=\"\" textlink=\"\"><xdr:nvSpPr><xdr:cNvPr id=\"0\" name=\"\"/><xdr:cNvSpPr><a:spLocks noTextEdit=\"1\"/></xdr:cNvSpPr></xdr:nvSpPr>"
+                    + "<xdr:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"0\" cy=\"0\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom><a:solidFill><a:prstClr val=\"white\"/></a:solidFill>"
+                    + "<a:ln w=\"1\"><a:solidFill><a:prstClr val=\"green\"/></a:solidFill></a:ln></xdr:spPr><xdr:txBody><a:bodyPr vertOverflow=\"clip\" horzOverflow=\"clip\"/><a:lstStyle/>"
+                    + "<a:p><a:r><a:rPr lang=\"en-US\" sz=\"1100\"/><a:t>This shape represents a slicer. Slicers are supported in Excel 2010 or later.</a:t></a:r></a:p></xdr:txBody></xdr:sp></mc:Fallback></mc:AlternateContent>"
             case .picture(let path, let data):
                 // A picture put in here carries its bytes: the media part is new.
                 if original[path] == nil, !path.isEmpty { out.parts[path] = data; taken.insert(path) }
@@ -661,7 +686,7 @@ extension SheetDrawingsXML {
                     + "<xdr:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"0\" cy=\"0\"/></xdr:xfrm><a:graphic><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/chart\">"
                     + "<c:chart xmlns:c=\"http://schemas.openxmlformats.org/drawingml/2006/chart\" r:id=\"\(id)\"/></a:graphicData></a:graphic></xdr:graphicFrame>"
             }
-            body += _anchorXML(d.anchor, content: content)
+            body += _anchorXML(d.anchor, content: content, editAs: d.editAs)
         }
         let root = (partIsNew ? nil : ws.drawingRoot) ?? "<xdr:wsDr \(ns)>"
         let rootName = root.dropFirst().prefix { !" >\n\t\r/".contains($0) }
@@ -739,14 +764,14 @@ extension SheetDrawingsXML {
 
     /// Corner to corner, moving and sizing with its cells (Excel's default
     /// for a chart; a moved picture keeps its aspect through its locks).
-    private static func _anchorXML(_ a: SheetAnchor, content: String) -> String {
+    private static func _anchorXML(_ a: SheetAnchor, content: String, editAs: String? = nil) -> String {
         func marker(_ tag: String, _ m: SheetMarker) -> String {
             "<xdr:\(tag)><xdr:col>\(m.col)</xdr:col><xdr:colOff>\(Int((m.colOff * emuPerPt).rounded()))</xdr:colOff>"
                 + "<xdr:row>\(m.row)</xdr:row><xdr:rowOff>\(Int((m.rowOff * emuPerPt).rounded()))</xdr:rowOff></xdr:\(tag)>"
         }
         switch a {
         case .twoCell(let from, let to):
-            return "<xdr:twoCellAnchor \(ns)>" + marker("from", from) + marker("to", to) + content + "<xdr:clientData/></xdr:twoCellAnchor>"
+            return "<xdr:twoCellAnchor\(editAs.map { " editAs=\"\($0)\"" } ?? "") \(ns)>" + marker("from", from) + marker("to", to) + content + "<xdr:clientData/></xdr:twoCellAnchor>"
         case .oneCell(let from, let w, let h):
             return "<xdr:oneCellAnchor \(ns)>" + marker("from", from)
                 + "<xdr:ext cx=\"\(Int((w * emuPerPt).rounded()))\" cy=\"\(Int((h * emuPerPt).rounded()))\"/>" + content + "<xdr:clientData/></xdr:oneCellAnchor>"
@@ -1034,8 +1059,10 @@ extension WorkbookController {
         let gone = selectedDrawingIndexes.filter { ws.drawings.indices.contains($0) && ws.drawings[$0].kind != .other }
         guard !gone.isEmpty else { return }
         structural {
+            let frames = gone.map { ws.drawings[$0] }
             for i in gone.sorted(by: >) { ws.drawings.remove(at: i) }
             ws.drawingsEdited = true
+            dropSlicers(ws, framedBy: frames)
         }
         selectedDrawing = nil
         _notify(selectionOnly: true)
@@ -1045,8 +1072,9 @@ extension WorkbookController {
         let ws = sheet
         guard ws.drawings.indices.contains(index), ws.drawings[index].kind != .other else { return }
         structural {
-            ws.drawings.remove(at: index)
+            let frame = ws.drawings.remove(at: index)
             ws.drawingsEdited = true
+            dropSlicers(ws, framedBy: [frame])
         }
         selectedDrawing = nil
         _notify(selectionOnly: true)
@@ -1513,5 +1541,37 @@ extension Chart {
         if categoryAxisTitle != nil, categoryAxisTitleSize == nil { categoryAxisTitleSize = 10 }
         if valueAxisTitle != nil, valueAxisTitleSize == nil { valueAxisTitleSize = 10 }
         if categoryAxisTitle != nil || valueAxisTitle != nil, axisTitleSize == nil { axisTitleBold = true; axisTitleBoldOut = true }
+    }
+}
+
+extension WorkbookController {
+    /// The frames of the drawings that keep their size when their cells change (two-cell anchors with `editAs`
+    /// absolute or oneCell), by sheet and drawing.
+    func _fixedSizeFrames() -> [(sheet: Int, drawing: Int, anchor: SheetAnchor, frame: (x: Double, y: Double, width: Double, height: Double))] {
+        var out: [(sheet: Int, drawing: Int, anchor: SheetAnchor, frame: (x: Double, y: Double, width: Double, height: Double))] = []
+        for (si, ws) in book.sheets.enumerated() {
+            for (di, d) in ws.drawings.enumerated() where d.editAs != nil && d.kind != .other {
+                let f = ws.frame(d.anchor)
+                out.append((si, di, d.anchor, (f.x, f.y, f.width, f.height)))
+            }
+        }
+        return out
+    }
+
+    /// After a change to rows or columns (hidden by a filter or a slicer, unhidden, resized), a frame from
+    /// `_fixedSizeFrames` whose anchor the change left alone but whose cells grew, shrank or hid is anchored again:
+    /// an absolute one where it was, a oneCell one at its first cell, both at the size they had.
+    func _keepFixedSizeFrames(_ fixed: [(sheet: Int, drawing: Int, anchor: SheetAnchor, frame: (x: Double, y: Double, width: Double, height: Double))]) {
+        for f in fixed where book.sheets.indices.contains(f.sheet) {
+            let ws = book.sheets[f.sheet]
+            guard ws.drawings.indices.contains(f.drawing), ws.drawings[f.drawing].anchor == f.anchor,
+                  let e = ws.drawings[f.drawing].editAs else { continue }
+            let now = ws.frame(f.anchor)
+            let x = e == "absolute" ? f.frame.x : now.x, y = e == "absolute" ? f.frame.y : now.y
+            guard abs(now.width - f.frame.width) > 0.01 || abs(now.height - f.frame.height) > 0.01
+                    || abs(now.x - x) > 0.01 || abs(now.y - y) > 0.01 else { continue }
+            ws.drawings[f.drawing].anchor = ws.anchor(x: x, y: y, width: f.frame.width, height: f.frame.height)
+            ws.drawingsEdited = true
+        }
     }
 }

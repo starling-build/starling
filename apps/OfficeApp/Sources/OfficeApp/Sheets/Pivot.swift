@@ -63,6 +63,9 @@ struct PivotSpec: Equatable, Sendable {
     var origin: CellAddress
     /// Fields grouped into number ranges or date parts (Excel keeps this with the cache, so every pivot on one source has the same).
     var groups: [Int: PivotGroup] = [:]
+    /// Items left out (by their shown label), field by field: a slicer's unpicked items. A field here has its items listed in the
+    /// file even when nothing is hidden, so a slicer can name them.
+    var hidden: [Int: Set<String>] = [:]
 }
 
 enum PivotDateUnit: String, Sendable, CaseIterable {
@@ -251,7 +254,7 @@ enum PivotCalc {
     /// The items of every field used on an axis or as a filter.
     static func items(_ spec: PivotSpec, _ src: PivotSource) -> [Int: [PivotItem]] {
         var out: [Int: [PivotItem]] = [:]
-        for f in spec.rows + spec.cols + spec.filters.map(\.field) {
+        for f in spec.rows + spec.cols + spec.filters.map(\.field) + spec.hidden.keys.sorted() where out[f] == nil {
             if let g = groupItems(spec, src, f) { out[f] = g; continue }
             out[f] = Array(Set(src.rows.map { PivotItem($0[f]) })).sorted()
         }
@@ -281,6 +284,7 @@ enum PivotCalc {
         out.dataNames = spec.data.map { $0.name ?? $0.function.caption + src.headers[$0.field] }
         var recs = src.rows
         for f in spec.filters { if let i = f.item { recs = recs.filter { key($0[f.field], f.field, spec, src).shown == i } } }
+        for (f, h) in spec.hidden where !h.isEmpty { recs = recs.filter { !h.contains(key($0[f], f, spec, src).shown) } }
 
         // Rows, in the order the table shows them.
         struct Line { var depth: Int; var item: Int; var label: String; var recs: [[CellValue]] }
@@ -445,7 +449,8 @@ enum PivotWriter {
     }
 
     /// The cache definition: every field with its heading, the axis fields with their items.
-    static func cacheDefinition(_ spec: PivotSpec, _ src: PivotSource, items: [Int: [PivotItem]], relId: String) -> String {
+    /// `slicerId` is the x14 `pivotCacheId` slicers name the cache by.
+    static func cacheDefinition(_ spec: PivotSpec, _ src: PivotSource, items: [Int: [PivotItem]], relId: String, slicerId: Int? = nil) -> String {
         var s = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<pivotCacheDefinition xmlns=\"\(main)\" xmlns:r=\"\(rel)\" r:id=\"\(relId)\""
         s += " refreshOnLoad=\"1\" refreshedBy=\"Starling\" refreshedDate=\"\(num(((Date().timeIntervalSince1970 / 86400 + 25569) * 100000).rounded() / 100000))\" createdVersion=\"8\" refreshedVersion=\"8\" minRefreshableVersion=\"3\" recordCount=\"\(src.rows.count)\">"
         s += "<cacheSource type=\"worksheet\"><worksheetSource ref=\"\(esc(src.ref.a1))\" sheet=\"\(esc(src.sheet))\"/></cacheSource>"
@@ -489,7 +494,7 @@ enum PivotWriter {
             s += "</cacheField>"
         }
         // (Excel's own extension block: the 2009 cache marker.)
-        return s + "</cacheFields><extLst><ext uri=\"{725AE2AE-9491-48be-B2B4-4EB974FC3084}\" xmlns:x14=\"http://schemas.microsoft.com/office/spreadsheetml/2009/9/main\"><x14:pivotCacheDefinition/></ext></extLst></pivotCacheDefinition>"
+        return s + "</cacheFields><extLst><ext uri=\"{725AE2AE-9491-48be-B2B4-4EB974FC3084}\" xmlns:x14=\"http://schemas.microsoft.com/office/spreadsheetml/2009/9/main\"><x14:pivotCacheDefinition\(slicerId.map { " pivotCacheId=\"\($0)\"" } ?? "")/></ext></extLst></pivotCacheDefinition>"
     }
 
     static func cacheRecords(_ src: PivotSource, items: [Int: [PivotItem]]) -> String {
@@ -529,7 +534,8 @@ enum PivotWriter {
             if let axis { a += " axis=\"\(axis)\"" }
             if spec.data.contains(where: { $0.field == f }) { a += " dataField=\"1\"" }
             if let its = lay.items[f] {
-                s += "<pivotField\(a) showAll=\"0\"><items count=\"\(its.count + 1)\">" + its.indices.map { "<item x=\"\($0)\"/>" }.joined() + "<item t=\"default\"/></items></pivotField>"
+                let h = spec.hidden[f] ?? []
+                s += "<pivotField\(a) showAll=\"0\"><items count=\"\(its.count + 1)\">" + its.indices.map { h.contains(its[$0].shown) ? "<item h=\"1\" x=\"\($0)\"/>" : "<item x=\"\($0)\"/>" }.joined() + "<item t=\"default\"/></items></pivotField>"
             } else { s += "<pivotField\(a) showAll=\"0\"/>" }
         }
         s += "</pivotFields>"
@@ -750,6 +756,8 @@ struct MadePivotParts {
     /// field any of them puts on an axis or a filter), the others only point at it.
     var ownsCache = true
     var cacheFields: Set<Int> = []
+    /// The x14 cache id its slicers name it by (kept from the file).
+    var slicerCacheId: Int? = nil
     /// The workbook's relationship id for the cache definition.
     var workbookRel: String
 
@@ -767,7 +775,7 @@ struct MadePivotParts {
             var all = spec; all.rows = cacheFields.sorted(); all.cols = []; all.filters = []; all.groups = [:]
             let shared = PivotCalc.items(all, src)
             out += [
-                (cache, PivotWriter.cacheDefinition(spec, src, items: shared, relId: "rId1")),
+                (cache, PivotWriter.cacheDefinition(spec, src, items: shared, relId: "rId1", slicerId: slicerCacheId)),
                 ("xl/pivotCache/_rels/" + name(cache) + ".rels", rels("pivotCacheRecords", name(records))),
                 (records, PivotWriter.cacheRecords(src, items: shared)),
             ]
