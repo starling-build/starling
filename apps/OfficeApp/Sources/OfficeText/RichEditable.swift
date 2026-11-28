@@ -206,6 +206,8 @@ public final class RichEditableState: State<StatefulWidget> {
     private var _scrollY = 0.0
     /// Ctrl is down with no other key since: a tap opens Paste Options.
     private var _ctrlTap = false
+    /// A Shift pressed with only Ctrl held, until another key comes: which one (true for the right Shift).
+    private var _directionShift: Bool?
     private var _viewport = Size.zero
     /// Where the canvas's left edge sits in the widget (pages are centred).
     private var _originX = 0.0
@@ -565,6 +567,18 @@ public final class RichEditableState: State<StatefulWidget> {
         } else if keyData.type == .down {
             _ctrlTap = false
         }
+        // Ctrl+Right Shift / Ctrl+Left Shift, let go with no other key between: Word's Right-to-Left /
+        // Left-to-Right Text Direction for the selected paragraphs (W-PA-5).
+        if KeyChordTracker.named(keyData.logical) == .shift {
+            let right = keyData.logical == 0xFFE2 || keyData.logical == 0x2_0000_0103
+            if keyData.type == .down { _directionShift = _chords.modifiers == .control ? right : nil }
+            else if keyData.type == .up, let r = _directionShift, r == right, _chords.modifiers.contains(.control) {
+                _directionShift = nil
+                _controller.setParagraphDirection(rightToLeft: r)
+            }
+        } else if keyData.type == .down {
+            _directionShift = nil
+        }
         defer { _controller.heldModifiers = _chords.modifiers }
         if _chords.track(keyData) {
             // Shift let go after a keyboard selection: that selection has
@@ -611,13 +625,13 @@ public final class RichEditableState: State<StatefulWidget> {
 
         switch key {
         case .left:
-            if _chords.word { c.moveWordLeft(extend: shift) }
+            if _chords.word { c.moveLeftShown(extend: shift, byWord: true) }
             else if _chords.primary && KeyModifiers.primary == .meta { _moveLineEdge(home: true, extend: shift) }
-            else { c.moveLeft(extend: shift) }
+            else { c.moveLeftShown(extend: shift) }
         case .right:
-            if _chords.word { c.moveWordRight(extend: shift) }
+            if _chords.word { c.moveRightShown(extend: shift, byWord: true) }
             else if _chords.primary && KeyModifiers.primary == .meta { _moveLineEdge(home: false, extend: shift) }
-            else { c.moveRight(extend: shift) }
+            else { c.moveRightShown(extend: shift) }
         case .up:
             keepStickyX = true
             // (To the document's start or end shows it, whether or not

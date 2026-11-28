@@ -34,7 +34,10 @@ struct ToolbarSummary: Equatable {
     var revision = 0
     var painting = false
     var list: ListKind? = nil
+    /// The side the caret's paragraph shows on (Align Right in a right-to-left paragraph set to its start).
     var alignment: ParagraphAlignment = .left
+    /// The caret's paragraph runs right to left (Word's w:bidi).
+    var rightToLeft = false
     var lineSpacing = 1.0
     var canUndo = false
     var canRedo = false
@@ -544,7 +547,9 @@ final class OfficeSession {
             s.imageAspectLock = c.pictureAspectLock
         }
         s.list = ps.list
-        s.alignment = ps.alignment
+        // The side the text shows on: Word's Align Right lights in a right-to-left paragraph set to its start (W-PA-5).
+        s.rightToLeft = deck == nil && ps.rightToLeft
+        s.alignment = RichDocumentController.alignment(shown: ps.alignment, rightToLeft: s.rightToLeft)
         s.lineSpacing = ps.lineSpacing
         s.canUndo = c.canUndo
         s.canRedo = c.canRedo

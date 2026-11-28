@@ -1167,8 +1167,8 @@ public final class RichDocumentController: ChangeNotifier {
                 let text = String(piece)
                 if !text.isEmpty {
                     let pos = selection.focus
-                    let runs = style.map { [Run(length: text.utf16.count, style: _typed(_leavingField($0, at: pos)))] }
-                    let inherited = _typed(fieldStart ?? _leavingField(document.paragraphs[pos.paragraph].style(at: pos.offset), at: pos))
+                    let runs = style.map { [Run(length: text.utf16.count, style: _directed(_typed(_leavingField($0, at: pos)), text))] }
+                    let inherited = _directed(_typed(fieldStart ?? _leavingField(document.paragraphs[pos.paragraph].style(at: pos.offset), at: pos)), text)
                     perform(.insertText(pos, text, runs ?? [Run(length: text.utf16.count, style: inherited)]))
                     if i == 0, let refill { _refillControl(refill, in: pos.paragraph, at: pos.offset, count: text.utf16.count) }
                     else { _keepTypingInControl(at: pos, count: text.utf16.count) }

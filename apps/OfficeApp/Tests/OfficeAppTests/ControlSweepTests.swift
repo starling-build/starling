@@ -45,7 +45,7 @@ final class ControlSweepTests: XCTestCase {
         // Nothing to select on a fresh blank slide (an icon-only button of the Editing group once that group gives way).
         "Select All",
         // Already the paragraph's state in the fixture (left, no indent, no formatting): idempotent.
-        "Align Left", "Decrease Indent", "Clear All Formatting",
+        "Align Left", "Decrease Indent", "Clear All Formatting", "Left-to-Right Text Direction",
     ].map(\.keys))
     /// Slides has no selection fixture here yet, so its formatting controls cannot be told from dead ones.
     private static let slidesFormatting: Set<String> = Set([

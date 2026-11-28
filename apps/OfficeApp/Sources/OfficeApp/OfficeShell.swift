@@ -2028,6 +2028,11 @@ final class OfficeShellState: State<StatefulWidget> {
         setState { session.summary = session.summarize() }
     }
 
+    /// Ctrl+L / E / R / J: in Writer each means the side it shows, whatever the paragraph's direction (W-PA-5).
+    private func _align(_ side: ParagraphAlignment) {
+        if session.deck == nil { controller.setAlignmentShown(side) } else { controller.setAlignment(side) }
+    }
+
     func _shortcut(_ key: KeyData, _ mods: KeyModifiers) -> Bool {
         let named = KeyChordTracker.named(key.logical)
         if named == .escape {
@@ -2147,11 +2152,11 @@ final class OfficeShellState: State<StatefulWidget> {
         case "v" where mods.contains(.shift): c.pasteFormat(session.paintedStyle ?? c.copyFormat()); setState { session.summary = session.summarize() }
         // Word's alignment keys; Export lives in Backstage.
         case "e" where mods.contains(.shift): session.onToggleTrackChanges?()   // ⌘⇧E: Track Changes, as Word's Ctrl+Shift+E
-        case "e": c.setAlignment(.center)
+        case "e": _align(.center)
         case "l" where mods.contains(.shift): c.toggleList(.bullet)   // ⌘⇧L: bullets, as in Word
-        case "l": c.setAlignment(.left)
-        case "r": c.setAlignment(.right)
-        case "j": c.setAlignment(.justify)
+        case "l": _align(.left)
+        case "r": _align(.right)
+        case "j": _align(.justify)
         // Word's indent keys: ⌘M / ⌘⇧M move the left indent a default tab stop in or out, ⌘T / ⌘⇧T hang the paragraph.
         case "m": c.stepIndent(forward: !mods.contains(.shift), hanging: false)
         case "t": c.stepIndent(forward: !mods.contains(.shift), hanging: true)

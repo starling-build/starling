@@ -608,11 +608,21 @@ final class Ribbon: StatelessWidget {
             MenuFlyoutSeparator(),
             MenuFlyoutItem(text: Text("Borders and Shading…"), onPressed: { [session] in session.onBordersShadingDialog?() }),
         ])
+        // In Writer each button means the side it shows, whatever the paragraph's direction (W-PA-5).
+        let align: (ParagraphAlignment) -> Void = session.deck == nil ? { c.setAlignmentShown($0) } : { c.setAlignment($0) }
         let paraRow2 = Chrome.row([
-            Chrome.toggle(FluentSystemIcons.alignLeft, "Align Left", s.alignment == .left, fluent) { c.setAlignment(.left) },
-            Chrome.toggle(FluentSystemIcons.alignCenter, "Center", s.alignment == .center, fluent) { c.setAlignment(.center) },
-            Chrome.toggle(FluentSystemIcons.alignRight, "Align Right", s.alignment == .right, fluent) { c.setAlignment(.right) },
-            Chrome.toggle(FluentSystemIcons.alignJustify, "Justify", s.alignment == .justify, fluent) { c.setAlignment(.justify) },
+            Chrome.toggle(FluentSystemIcons.alignLeft, "Align Left", s.alignment == .left, fluent) { align(.left) },
+            Chrome.toggle(FluentSystemIcons.alignCenter, "Center", s.alignment == .center, fluent) { align(.center) },
+            Chrome.toggle(FluentSystemIcons.alignRight, "Align Right", s.alignment == .right, fluent) { align(.right) },
+            Chrome.toggle(FluentSystemIcons.alignJustify, "Justify", s.alignment == .justify, fluent) { align(.justify) },
+        ] + (session.deck != nil ? [] : [
+            // W-PA-5: Word's Left-to-Right / Right-to-Left Text Direction (Ctrl+Left Shift / Ctrl+Right Shift).
+            Chrome.gap(2),
+            Chrome.toggle(FluentSystemIcons.paragraphDirectionLeft, "Left-to-Right Text Direction", !s.rightToLeft, fluent) {
+                c.setParagraphDirection(rightToLeft: false) },
+            Chrome.toggle(FluentSystemIcons.paragraphDirectionRight, "Right-to-Left Text Direction", s.rightToLeft, fluent) {
+                c.setParagraphDirection(rightToLeft: true) },
+        ]) + [
             Chrome.gap(2),
             Chrome.menu(nil, Icon(FluentSystemIcons.lineSpacing, size: Chrome.iconSize,
                                   color: fluent.resources.textFillColorPrimary), fluent, spacingChoices, tip: "Line Spacing"),
