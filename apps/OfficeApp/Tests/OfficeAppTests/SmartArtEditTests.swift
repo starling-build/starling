@@ -199,6 +199,67 @@ final class SmartArtEditTests: XCTestCase {
         XCTAssertEqual(shape.opaque!.diagram!.outline.map(\.depth), [0, 1, 1, 0, 1, 1])
     }
 
+
+    /// SmartArt Design: Add Shape After/Before/Above/Below beside the node the user is on, the new node then the
+    /// current one; with none, after the last top-level shape. Each is one undo step.
+    func testDesignTabAddsShapesBesideTheCurrentNode() throws {
+        let (deck, shape) = try open("lo-tdf132302_SmartArt_rightArrow.pptx")
+        deck.selectShapes([shape])
+        func texts() -> [String] { shape.opaque!.diagram!.outline.map { $0.text.joined() } }
+        func depths() -> [Int] { shape.opaque!.diagram!.outline.map(\.depth) }
+        XCTAssertTrue(deck.smartArtAddShape(.after))
+        XCTAssertEqual(texts(), ["Topic A", "Detail One", "Detail Two", "Topic B", "Detail Three", "Detail Four", ""])
+        XCTAssertEqual(deck.smartArtNode, shape.opaque!.diagram!.outline.last?.id)
+        deck.undo()
+        XCTAssertEqual(texts().count, 6)
+        deck.smartArtNode = shape.opaque!.diagram!.outline[1].id      // Detail One
+        XCTAssertTrue(deck.smartArtAddShape(.before))
+        XCTAssertEqual(texts(), ["Topic A", "", "Detail One", "Detail Two", "Topic B", "Detail Three", "Detail Four"])
+        XCTAssertEqual(depths(), [0, 1, 1, 1, 0, 1, 1])
+        deck.undo()
+        deck.smartArtNode = shape.opaque!.diagram!.outline[3].id      // Topic B
+        XCTAssertTrue(deck.smartArtAddShape(.below))
+        XCTAssertEqual(depths(), [0, 1, 1, 0, 1, 1, 1])
+        XCTAssertEqual(texts()[4], "")
+        deck.undo()
+        deck.smartArtNode = shape.opaque!.diagram!.outline[3].id
+        XCTAssertTrue(deck.smartArtAddShape(.above))
+        XCTAssertEqual(depths(), [0, 1, 1, 0, 1, 2, 2])
+        XCTAssertEqual(texts()[3], "")
+    }
+
+    /// Promote, Demote, Move Up and Move Down take the node's branch with it, and are greyed where they cannot act.
+    func testDesignTabMovesTheCurrentNode() throws {
+        let (deck, shape) = try open("lo-tdf132302_SmartArt_rightArrow.pptx")
+        deck.selectShapes([shape])
+        func texts() -> [String] { shape.opaque!.diagram!.outline.map { $0.text.joined() } }
+        func depths() -> [Int] { shape.opaque!.diagram!.outline.map(\.depth) }
+        deck.smartArtNode = shape.opaque!.diagram!.outline[3].id      // Topic B
+        XCTAssertFalse(deck.smartArtCanMove(.promote))
+        XCTAssertFalse(deck.smartArtCanMove(.down))
+        XCTAssertTrue(deck.smartArtMove(.up))
+        XCTAssertEqual(texts(), ["Topic B", "Detail Three", "Detail Four", "Topic A", "Detail One", "Detail Two"])
+        XCTAssertTrue(deck.smartArtMove(.down))
+        XCTAssertEqual(texts()[3], "Topic B")
+        deck.smartArtNode = shape.opaque!.diagram!.outline[2].id      // Detail Two
+        XCTAssertTrue(deck.smartArtMove(.demote))
+        XCTAssertEqual(depths(), [0, 1, 2, 0, 1, 1])
+        XCTAssertTrue(deck.smartArtMove(.promote))
+        XCTAssertTrue(deck.smartArtMove(.promote))
+        XCTAssertEqual(depths(), [0, 1, 0, 0, 1, 1])
+        XCTAssertEqual(texts(), ["Topic A", "Detail One", "Detail Two", "Topic B", "Detail Three", "Detail Four"])
+    }
+
+    /// The SmartArt Design tab shows while a SmartArt graphic is selected, and its Add Shape menu adds one.
+    func testTheDesignTabShowsForASelectedSmartArt() throws {
+        let (deck, shape) = try open("lo-tdf132302_SmartArt_rightArrow.pptx")
+        XCTAssertFalse(RibbonTab.smartArtDesign.title.isEmpty)
+        XCTAssertTrue(RibbonTab.smartArtDesign.isContextual)
+        XCTAssertNil(deck.selectedSmartArt)
+        deck.selectShapes([shape])
+        XCTAssertTrue(deck.selectedSmartArt === shape)
+    }
+
 }
 
 private final class TextSpyCanvas: Canvas {

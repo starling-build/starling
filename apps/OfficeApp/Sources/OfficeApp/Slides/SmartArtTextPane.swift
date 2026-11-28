@@ -61,6 +61,8 @@ final class SmartArtTextPaneState: State<StatefulWidget> {
     private var _focus: String? = nil
     private var _focusGen = 0
     private var _listening: DeckController? = nil
+    /// The deck's current node as the pane last saw it: one the ribbon moves to (a shape just added) takes the focus.
+    private var _seen: String? = nil
 
     /// The diagram the pane is for: the one shape selected, when it is a SmartArt.
     private var _shape: SlideShape? {
@@ -86,6 +88,8 @@ final class SmartArtTextPaneState: State<StatefulWidget> {
         guard let focus, let id = focus.split(separator: "#").first else { return }
         _focus = String(id)
         _focusGen += 1
+        _seen = _focus
+        deck.smartArtNode = _focus
     }
 
     override func dispose() {
@@ -104,6 +108,11 @@ final class SmartArtTextPaneState: State<StatefulWidget> {
     /// saying it is left alone, so its cursor stays where the user is typing.
     private func _sync() {
         guard let doc = _shape?.opaque?.diagram else { return }
+        if let n = deck.smartArtNode, n != _seen {
+            _seen = n
+            _focus = n
+            _focusGen += 1
+        }
         for line in doc.outline {
             let said = line.text.joined(separator: " ")
             if let c = _text[line.id] {
@@ -127,6 +136,8 @@ final class SmartArtTextPaneState: State<StatefulWidget> {
         if act.focus < now.count {
             _focus = now[act.focus].id
             _focusGen += 1
+            _seen = _focus
+            deck.smartArtNode = _focus
         }
         _sync()
         setState {}
@@ -160,6 +171,7 @@ final class SmartArtTextPaneState: State<StatefulWidget> {
                                 // (A box set to its node's text, after an undo, is no edit.)
                                 guard shape.opaque?.diagram?.outline.first(where: { $0.id == id })?.text.joined(separator: " ") != text
                                 else { return }
+                                deck.smartArtNode = id
                                 deck.editSmartArt(shape, coalesce: "satext.\(id)") { $0.setText(id, [text]) }
                             },
                             autofocus: focused,

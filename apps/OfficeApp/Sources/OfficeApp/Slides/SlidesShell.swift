@@ -125,6 +125,7 @@ final class SlidesShellState: State<StatefulWidget> {
     /// The SmartArt Text pane, and the node to type into when it opens.
     private var _smartArtPane = false
     private var _smartArtFocus: String? = nil
+    private weak var _hadSmartArt: SlideShape? = nil
     private var _formatShape = false
     /// The Format Shape section to show first ("rotation3d"), nil for the pane's usual order.
     private var _formatShapeSection: String? = nil
@@ -902,6 +903,11 @@ final class SlidesShellState: State<StatefulWidget> {
             _chartData = false
         }
         _hadChart = chart
+        // And a SmartArt graphic and SmartArt Design.
+        let smartArt = deck.selectedSmartArt
+        if let smartArt, smartArt !== _hadSmartArt { _tab = .smartArtDesign }
+        if smartArt == nil, _tab == .smartArtDesign { _tab = .home }
+        _hadSmartArt = smartArt
         // A slide that went away takes its editing with it.
         if let a = _active, !deck.currentSlide.shapes.contains(where: { $0 === a }) {
             _active = nil

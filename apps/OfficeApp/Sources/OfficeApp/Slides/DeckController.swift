@@ -1798,6 +1798,81 @@ final class DeckController: ChangeNotifier {
     }
     private var _smartArtEdit: (key: String, at: Int)? = nil
 
+    /// The one selected SmartArt, for the SmartArt Design tab.
+    var selectedSmartArt: SlideShape? {
+        guard selection.count == 1, let s = selection.first, s.opaque?.diagram != nil else { return nil }
+        return s
+    }
+
+    /// The SmartArt node the user is on (clicked, or typing into in the Text pane): what the Design tab's Add Shape,
+    /// Promote, Demote and Move act on. A node no longer in the selected diagram counts as none.
+    var smartArtNode: String? {
+        get {
+            guard let id = _smartArtNode, selectedSmartArt?.opaque?.diagram?.outline.contains(where: { $0.id == id }) == true
+            else { return nil }
+            return id
+        }
+        set { _smartArtNode = newValue }
+    }
+    private var _smartArtNode: String? = nil
+
+    enum SmartArtAdd { case after, before, above, below }
+
+    /// Line of the node acted on: the current node, or with none the last line at the top level (PowerPoint adds after
+    /// the last shape when the whole graphic is selected).
+    private func _smartArtLine(_ lines: [SmartArtLine]) -> Int? {
+        if let id = smartArtNode, let i = lines.firstIndex(where: { $0.id == id }) { return i }
+        return lines.lastIndex { $0.depth == 0 }
+    }
+
+    /// Add Shape: a new empty node beside, above or below the current one, which becomes the current node.
+    @discardableResult
+    func smartArtAddShape(_ place: SmartArtAdd) -> Bool {
+        guard let shape = selectedSmartArt else { return false }
+        return editSmartArt(shape) { m in
+            let lines = m.outline
+            let i = _smartArtLine(lines)
+            let id = m.addNode([""])
+            _smartArtNode = id
+            guard let i else { m.apply([SmartArtLine(id: id, depth: 0, text: [""])]); return }
+            switch place {
+            case .after: m.apply(SmartArtOutline.after(lines, i, id: id))
+            case .before: m.apply(SmartArtOutline.before(lines, i, id: id))
+            case .above: m.apply(SmartArtOutline.above(lines, i, id: id))
+            case .below: m.apply(SmartArtOutline.below(lines, i, id: id))
+            }
+        }
+    }
+
+    enum SmartArtMove { case promote, demote, up, down }
+
+    /// Promote, Demote, Move Up and Move Down on the current node and the nodes under it.
+    @discardableResult
+    func smartArtMove(_ move: SmartArtMove) -> Bool {
+        guard let shape = selectedSmartArt, let lines = shape.opaque?.diagram?.outline, let i = _smartArtLine(lines) else { return false }
+        let to: [SmartArtLine]?
+        switch move {
+        case .promote: to = SmartArtOutline.promote(lines, i)
+        case .demote: to = SmartArtOutline.demote(lines, i)
+        case .up: to = SmartArtOutline.move(lines, i, up: true)
+        case .down: to = SmartArtOutline.move(lines, i, up: false)
+        }
+        guard let to else { return false }
+        smartArtNode = lines[i].id
+        return editSmartArt(shape) { $0.apply(to) }
+    }
+
+    /// Whether `move` can act on the current node now (for the buttons' enabled state).
+    func smartArtCanMove(_ move: SmartArtMove) -> Bool {
+        guard let lines = selectedSmartArt?.opaque?.diagram?.outline, let i = _smartArtLine(lines) else { return false }
+        switch move {
+        case .promote: return SmartArtOutline.promote(lines, i) != nil
+        case .demote: return SmartArtOutline.demote(lines, i) != nil
+        case .up: return SmartArtOutline.move(lines, i, up: true) != nil
+        case .down: return SmartArtOutline.move(lines, i, up: false) != nil
+        }
+    }
+
     /// The selected pictures back to their natural proportions (the width
     /// kept), and uncropped.
     func resetPictures() {
