@@ -1025,9 +1025,11 @@ public final class RichEditableState: State<StatefulWidget> {
         if let i = _controller.selectedImageIndex, let flow = _layout.imageRect(i), let c = _layout.floatCanvasRect(i, flow) {
             canvas = c; index = i
         } else if let hit = _controller.selectedInlineImage,
-                  let c = _layout.canvasSelectionRects(_controller.selection, _shownDocument).first {
-            // (A picture set in a line of text: the box its character takes; one that floats, the box it is drawn in.)
-            canvas = _layout.inlineFloatRect(hit.paragraph, id: hit.id).flatMap { _layout.floatCanvasRect(hit.paragraph, $0) } ?? c
+                  let c = _layout.inlineFloatRect(hit.paragraph, id: hit.id).flatMap({ _layout.floatCanvasRect(hit.paragraph, $0) })
+                      ?? _layout.canvasSelectionRects(_controller.selection, _shownDocument).first {
+            // (A picture set in a line of text: the box its character takes; one that floats, the box it is drawn in. Its
+            // character has no box of its own then, so the float's is asked first: selobj's floats drew no frame.)
+            canvas = c
             index = hit.paragraph; inline = hit.id
         } else { return nil }
         var rect = Rect.fromLTWH(canvas.left + _originX, canvas.top + _w.padding.top - _scrollY,
@@ -1040,6 +1042,20 @@ public final class RichEditableState: State<StatefulWidget> {
         if let d = _dragSize, !(group && _controller.groupChild != nil) { rect = Rect.fromLTWH(rect.left, rect.top, d.width, d.height) }
         if let d = _moveDelta, !(group && _controller.groupChild != nil) { rect = rect.shift(d) }
         return (index, rect, inline)
+    }
+
+    /// The boxes (editable coordinates) that draw a frame and eight handles: the selected picture's, then every object
+    /// picked with it, floats set in a line of text included.
+    func _framedObjects() -> [Rect] {
+        var framed: [Rect] = []
+        if let box = _selectedImageBox() { framed.append(box.rect) }
+        guard !_controller.shapePicks.isEmpty else { return framed }
+        for o in _controller.pickedObjects.dropFirst() {
+            guard let flow = o.id.map({ _layout.inlineFloatRect(o.index, id: $0) }) ?? _layout.imageRect(o.index),
+                  let c = _layout.floatCanvasRect(o.index, flow) else { continue }
+            framed.append(Rect.fromLTWH(c.left + _originX, c.top + _w.padding.top - _scrollY, c.width, c.height))
+        }
+        return framed
     }
 
     /// The page's layout of the nested table at paragraph `i` (`RichLayout.boxFrame`).
@@ -2260,9 +2276,8 @@ public final class RichEditableState: State<StatefulWidget> {
                                editableSize: size, transform: TextInputChannel.windowTransform(of: box))
         }
 
-        // A selected picture: its outline and eight handles.
-        if focused, let box = _selectedImageBox() {
-            let r = box.rect
+        // A selected picture: its outline and eight handles; so has every other object picked with it.
+        for r in focused ? _framedObjects() : [] {
             let line = Paint()
             line.style = .stroke
             line.strokeWidth = 1
@@ -2307,20 +2322,6 @@ public final class RichEditableState: State<StatefulWidget> {
             line.strokeWidth = 1
             line.color = _layout.theme.selectionColor.withOpacity(1)
             canvas.drawRect(r, line)
-        }
-
-        // Shapes picked along with it (Shift-click): their outlines.
-        if focused, !_controller.shapePicks.isEmpty {
-            let line = Paint()
-            line.style = .stroke
-            line.strokeWidth = 1
-            line.color = _layout.theme.selectionColor.withOpacity(1)
-            for o in _controller.pickedObjects.dropFirst() {
-                guard let flow = o.id.map({ _layout.inlineFloatRect(o.index, id: $0) }) ?? _layout.imageRect(o.index),
-                      let c = _layout.floatCanvasRect(o.index, flow) else { continue }
-                let r = Rect.fromLTWH(c.left + _originX, c.top + _w.padding.top - _scrollY, c.width, c.height)
-                canvas.drawRect(Rect.fromLTRB(r.left.rounded() + 0.5, r.top.rounded() + 0.5, r.right.rounded() - 0.5, r.bottom.rounded() - 0.5), line)
-            }
         }
 
         // A placed caret: a knob under it, to drag.
