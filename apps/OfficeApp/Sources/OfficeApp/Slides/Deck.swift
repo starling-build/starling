@@ -169,6 +169,9 @@ struct KeptPicture: Equatable {
     var freeform = false
     /// Its border and effects as read: changed ones (Picture Border, Picture Effects) are written in place of the old.
     var look = PictureLook()
+    /// The picture file Compress Pictures put in place of the one read: the kept element is written with its blip pointed
+    /// at the new file (and its crop patched), everything else as read.
+    var compressedImageId: String? = nil
 }
 
 /// A picture's border (`a:ln`) and effects (`a:effectLst`) as the deck models them.

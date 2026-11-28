@@ -86,6 +86,27 @@ final class SlideTextCache {
     /// is laid out at its own size; its pictures are the editor's).
     weak var imageSource: SlideTextCache?
 
+    /// A picture's pixels as a slide shows them: a TIFF as its BMP, a damaged PNG made whole, a CMYK JPEG converted, and a
+    /// colour-managed picture's profile applied (`converted` true then; otherwise the PNG's profile chunks are ignored).
+    @MainActor static func decode(_ attachment: ImageAttachment) async -> (Image?, converted: Bool) {
+        var bytes = [UInt8](attachment.data)
+        if Tiff.isTiff(bytes), let bmp = Tiff.bmp(bytes) { bytes = bmp }
+        var decoded: Image? = nil
+        if let codec = try? await instantiateImageCodec(attachment.colourManaged == true ? bytes : IccConvert.rawPng(bytes)) {
+            decoded = (try? await codec.getNextFrame())?.image
+            codec.dispose()
+        }
+        // (A damaged PNG, made whole as PowerPoint reads it.)
+        if decoded == nil, let fixed = Png.repaired(bytes), let codec = try? await instantiateImageCodec(fixed) {
+            decoded = (try? await codec.getNextFrame())?.image
+            codec.dispose()
+        }
+        if decoded != nil, let c = await CmykJpeg.decoded(bytes) { decoded?.dispose(); decoded = c }
+        var converted = false
+        if attachment.colourManaged == true, let d = decoded, let c = await IccConvert.converted(d, bytes: bytes) { d.dispose(); decoded = c; converted = true }
+        return (decoded, converted)
+    }
+
     /// The decoded picture, or nil while it decodes (the request starts
     /// here, once).
     func image(_ attachment: ImageAttachment) -> Image? {
@@ -104,19 +125,7 @@ final class SlideTextCache {
         if Tiff.isTiff(bytes), let bmp = Tiff.bmp(bytes) { bytes = bmp }
         let id = attachment.id
         Task { @MainActor [weak self] in
-            var decoded: Image? = nil
-            if let codec = try? await instantiateImageCodec(attachment.colourManaged == true ? bytes : IccConvert.rawPng(bytes)) {
-                decoded = (try? await codec.getNextFrame())?.image
-                codec.dispose()
-            }
-            // (A damaged PNG, made whole as PowerPoint reads it.)
-            if decoded == nil, let fixed = Png.repaired(bytes), let codec = try? await instantiateImageCodec(fixed) {
-                decoded = (try? await codec.getNextFrame())?.image
-                codec.dispose()
-            }
-            if decoded != nil, let c = await CmykJpeg.decoded(bytes) { decoded?.dispose(); decoded = c }
-            var converted = false
-            if attachment.colourManaged == true, let d = decoded, let c = await IccConvert.converted(d, bytes: bytes) { d.dispose(); decoded = c; converted = true }
+            let (decoded, converted) = await Self.decode(attachment)
             guard let self else { decoded?.dispose(); return }
             self._decoding.remove(id)
             if let decoded {

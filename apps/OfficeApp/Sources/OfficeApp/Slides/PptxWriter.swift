@@ -1263,7 +1263,10 @@ private struct SlideXML {
             }
             // The same image, turned or cropped since it was read: the picture as it was with only the turn and the crop changed, so its
             // recolouring, transparency, flip, shape and outline stay.
-            if let xml = s.sourceXML, let k = s.keptPicture, k.imageId == image.id, let p = source, let part = s.sourcePart {
+            if let xml = s.sourceXML, let k = s.keptPicture, k.imageId == image.id || k.compressedImageId == image.id, let p = source, let part = s.sourcePart {
+                // Compressed since it was read: the element points at the new picture file (the old one's alternates,
+                // such as an SVG or HD Photo in the blip's extensions, go with it).
+                let swapped: String? = k.imageId == image.id ? nil : _media(image, media: &media, builder: &builder)
                 let crop = s.crop, rotation = s.rotation, flipH = s.flipH, flipV = s.flipV
                 let lock = s.aspectLock, alpha = s.pictureAlpha, alphaChanged = k.alpha != s.pictureAlpha
                 let bright = s.pictureBrightness, contrast = s.pictureContrast
@@ -1276,8 +1279,13 @@ private struct SlideXML {
                 oldEffects.outline = look.outline; oldEffects.outlineWidth = look.outlineWidth
                 oldEffects.outlineDash = look.outlineDash; oldEffects.outlineScheme = look.outlineScheme
                 let lineChanged = oldLine != look, effectsChanged = oldEffects != look
-                return kept(xml, sourcePart: part, package: p, builder: &builder, patch: s.frame, fileId: s.fileId, alt: _altChange(s, pictureAlt: .some(k.alt)), edit: { node in
+                let out = kept(xml, sourcePart: part, package: p, builder: &builder, patch: s.frame, fileId: s.fileId, alt: _altChange(s, pictureAlt: .some(k.alt)), edit: { node in
                     if let lock { Self._lockEdit(lock)(node) }
+                    if swapped != nil, let blip = node.first("p:blipFill")?.first("a:blip") {
+                        blip.attrs["r:embed"] = Self.compressedSentinel
+                        blip.attrs["r:link"] = nil
+                        blip.children.removeAll { $0.name == "a:extLst" }
+                    }
                     if let x = node.first("p:spPr")?.first("a:xfrm") {
                         if rotation != 0 { x.attrs["rot"] = "\(Int((rotation * 60000).rounded()))" } else { x.attrs["rot"] = nil }
                         x.attrs["flipH"] = flipH ? "1" : nil
@@ -1314,6 +1322,8 @@ private struct SlideXML {
                         fill.children.insert(r, at: at)
                     }
                 })
+                if let swapped { return out.replacingAll(Self.compressedSentinel, with: swapped) }
+                return out
             }
             let id = _id(s.fileId)
             let rid = _media(image, media: &media, builder: &builder)
@@ -1774,6 +1784,10 @@ private struct SlideXML {
     /// set to where the deck has it now, its shape id made unique, and its
     /// relationships re-pointed — the parts they name copied over with
     /// everything those parts reach.
+    /// Stands in for a compressed picture's new relationship id inside `kept`, which would otherwise read it as one of the
+    /// source part's ids.
+    static let compressedSentinel = "rIdStarlingCompressedPicture"
+
     mutating func kept(_ xml: String, sourcePart: String, package p: PptxPackage,
                        builder b: inout PackageBuilder, patch frame: Rect?, fileId: Int? = nil, alt: (descr: String?, title: String?)? = nil,
                        rotation: Double? = nil, placeIfMissing: Bool = false, flips: (h: Bool, v: Bool)? = nil,

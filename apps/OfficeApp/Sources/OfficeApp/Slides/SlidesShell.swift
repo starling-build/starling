@@ -108,6 +108,7 @@ final class SlidesShellState: State<StatefulWidget> {
     /// More Colors… from Shape Fill (false) or Shape Outline (true), while its dialog is up.
     private var _shapeColorFor: Bool?
     private var _altText = false
+    private var _compress = false
     /// View > Zoom (or the status bar's percent) opened the Zoom dialog.
     private var _zoomDialog = false
     private var _cellMargins = false
@@ -426,6 +427,11 @@ final class SlidesShellState: State<StatefulWidget> {
             guard let self else { return }
             self._endEditing()
             self.setState { self._zoomDialog = true }
+        }
+        session.onCompressPictures = { [weak self] in
+            guard let self, !self.deck.compressTargets(onlySelected: false).isEmpty else { return }
+            self._endEditing()
+            self.setState { self._compress = true }
         }
         session.onAltText = { [weak self] in
             guard let self, !self.deck.selection.isEmpty else { return }
@@ -1712,6 +1718,7 @@ final class SlidesShellState: State<StatefulWidget> {
             if _setUpShow { setState { _setUpShow = false }; return true }
             if _sectionDialog != nil { setState { _sectionDialog = nil }; return true }
             if _altText { setState { _altText = false }; return true }
+            if _compress { setState { _compress = false }; return true }
             if _zoomDialog { setState { _zoomDialog = false }; return true }
             if _cellMargins { setState { _cellMargins = false }; return true }
             if _linkOpen { setState { _linkOpen = false }; return true }
@@ -2009,6 +2016,24 @@ final class SlidesShellState: State<StatefulWidget> {
                         self?.setState { self?._zoomDialog = false }
                     },
                     onCancel: { [weak self] in self?.setState { self?._zoomDialog = false } })),
+            ])
+        }
+        if _compress {
+            return Stack(children: [
+                IgnorePointer(ignoring: true, child: window),
+                Positioned(left: 0, top: 0, right: 0, bottom: 0, child: CompressPicturesDialog(
+                    hasSelection: !deck.compressTargets(onlySelected: true).isEmpty,
+                    onApply: { [weak self] ppi, cut, only in
+                        guard let self else { return }
+                        self.setState { self._compress = false }
+                        let deck = self.deck
+                        Task { @MainActor [weak self] in
+                            let n = await deck.compressPictures(ppi: ppi, deleteCropped: cut, onlySelected: only)
+                            self?._flash(n == 0 ? "The pictures are already as small as these settings make them"
+                                                : n == 1 ? "1 picture compressed" : "\(n) pictures compressed")
+                        }
+                    },
+                    onCancel: { [weak self] in self?.setState { self?._compress = false } })),
             ])
         }
         if _altText {

@@ -408,6 +408,8 @@ final class OfficeSession {
     var onCellMarginsDialog: (() -> Void)?
     /// Slides Picture Format > Alt Text: open the dialog for the selected picture.
     var onAltText: (() -> Void)?
+    /// Picture Format > Compress Pictures: open its dialog.
+    var onCompressPictures: (() -> Void)?
     var onTextOptions: (() -> Void)?
     var onLink: (() -> Void)?
     /// W-FN-1: insert a footnote or endnote at the caret and open its text; edit the note the caret is next to.
