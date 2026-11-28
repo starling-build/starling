@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // W-OB-5: Insert > Equation > Insert New Equation in Word. The equation is typed in Word's linear format (x^2, a/b,
-// √(x), ∑_(i=1)^n i ...) and built up as Word builds it (WordLinearMath) when OK is pressed.
+// √(x), ∑_(i=1)^n i ...) and built up as Word builds it (WordLinearMath) when OK is pressed, or picked from Word's
+// built-in equations (Area of Circle ... Trig Identity 2), which go in at once.
 
 import Flutter
 import FlutterSwiftBridge
@@ -34,6 +35,10 @@ final class EquationDialogState: State<StatefulWidget> {
             PKeyed("eq-piece-\(k)", Chrome.textToggle(p.0, false, fluent,
                                                       action: { [weak self] in self?.setState { self?._text.text += p.1 } }))
         }
+        // Word's built-in equations: one press inserts it, as Word's gallery does.
+        let builtIn: [Widget] = WordLinearMath.gallery.enumerated().map { k, g in
+            PKeyed("eq-gallery-\(k)", Chrome.textToggle(g.name, false, fluent, action: { [weak self] in self?._w.onOK(g.linear) }))
+        }
         let ok = WordLinearMath.omml(_text.text, display: false) != nil
         return DialogShell(title: "Equation", page: Column(crossAxisAlignment: .start, children: [
             Padding(padding: EdgeInsets(left: 0, top: 0, right: 0, bottom: 6), child: Text("Type the equation (linear format)")),
@@ -43,6 +48,8 @@ final class EquationDialogState: State<StatefulWidget> {
                 autofocus: true))),
             Padding(padding: EdgeInsets(left: 0, top: 10, right: 0, bottom: 4), child: Text("Insert")),
             Wrap(spacing: 4, runSpacing: 2, children: pieces),
+            Padding(padding: EdgeInsets(left: 0, top: 10, right: 0, bottom: 4), child: Text("Built-in")),
+            Wrap(spacing: 4, runSpacing: 2, children: builtIn),
         ]), width: 420,
         onOK: { [weak self] in
             guard let self, ok else { return }
