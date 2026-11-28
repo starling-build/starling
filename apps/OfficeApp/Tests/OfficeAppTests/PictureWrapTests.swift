@@ -246,10 +246,13 @@ final class PictureWrapTests: XCTestCase {
             return canvas.fills.filter { $0 == 1 || $0 == 0xFF0000FF || $0 == 0xFFFF0000 }
                 .reduce(into: [Int]()) { if $0.last != $1 { $0.append($1) } }
         }
-        XCTAssertTrue(c.arrangePicture(at: shapes[0], .front))   // the red one, first in the text, to the top
+        // The red one, drawn last, starts on top though it is first in the text.
         XCTAssertEqual(try order().suffix(2), [0xFF0000FF, 0xFFFF0000], "red over blue")
+        XCTAssertFalse(c.arrangePicture(at: shapes[0], .front), "already in front")
         XCTAssertTrue(c.arrangePicture(at: shapes[1], .front))
         XCTAssertEqual(try order().suffix(2), [0xFFFF0000, 0xFF0000FF], "blue over red")
+        XCTAssertTrue(c.arrangePicture(at: shapes[0], .front))
+        XCTAssertEqual(try order().suffix(2), [0xFF0000FF, 0xFFFF0000], "red over blue again")
         XCTAssertFalse(try order().dropLast(2).contains { $0 != 1 }, "both after the text")
     }
 
