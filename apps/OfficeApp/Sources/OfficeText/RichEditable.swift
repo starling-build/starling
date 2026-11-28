@@ -686,7 +686,9 @@ public final class RichEditableState: State<StatefulWidget> {
                 case "a": c.selectAll()
                 case "c": _copy()
                 case "x": _cut()
-                case "v": if shift { return false } else { _paste() }   // (⇧⌘V is the Format Painter's paste, handled by the shell; plain paste is ⌥⌘V: W-P0-5)
+                // (⇧⌘V is the Format Painter's paste, handled by the shell; plain paste is ⌥⌘V: W-P0-5. ⌃⌘V on the
+                // Mac is Paste Special, also the shell's: W-ED-1.)
+                case "v": if shift || (KeyModifiers.primary == .meta && _chords.control) { return false } else { _paste() }
                 case "z": if shift { c.redo() } else { c.undo() }
                 case "y": c.redo()
                 // A button click announces through its own action; a shortcut says the new state here.
