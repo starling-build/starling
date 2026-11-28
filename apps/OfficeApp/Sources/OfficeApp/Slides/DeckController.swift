@@ -1797,6 +1797,30 @@ final class DeckController: ChangeNotifier {
         return shape
     }
 
+    /// Insert > SmartArt: a new graphic of `layout` with three empty nodes, centred on the slide and selected,
+    /// ready for typing (its nodes are clicked into, or filled in the Text pane).
+    @discardableResult
+    func addSmartArt(_ layout: SmartArtCatalog.Layout) -> SlideShape? {
+        let w = (slideSize.width * 0.6).rounded(), h = (slideSize.height * 0.6).rounded()
+        let frame = Rect.fromLTWH(((slideSize.width - w) / 2).rounded(), ((slideSize.height - h) / 2).rounded(), w, h)
+        let name = "Diagram \(_nextId)"
+        let slideLayout = package != nil ? currentSlide.layoutPart : nil
+        let (xml, doc) = SmartArtDoc.new(layout, name: name, frame: frame, taken: Set(package.map { Array($0.parts.keys) } ?? []),
+                                         slideLayout: slideLayout)
+        guard let p = _smartArtPackage(doc) else { return nil }
+        let (rendering, drawn) = _drawSmartArt(p, doc, xml, frame)
+        guard let drawn else { return nil }
+        _checkpoint()
+        var obj = OpaqueObject(xml: xml, label: "SmartArt", sourcePart: doc.slidePart)
+        obj.rendering = rendering
+        obj.diagram = doc.with(data: doc.data, drawing: nil, hits: drawn.hits)
+        let shape = SlideShape(id: _id(), name: name, kind: .opaque(obj), frame: frame, text: nil, textTheme: nil)
+        currentSlide.shapes.append(shape)
+        selection = [shape]
+        _changed()
+        return shape
+    }
+
     /// The one selected chart, for the Chart Design tab and the data grid.
     /// Whether the selection holds a shape that PowerPoint's Shape Format tab acts on: a drawn shape, a
     /// placeholder or a text box (pictures, tables and charts have their own tabs).
@@ -1837,7 +1861,7 @@ final class DeckController: ChangeNotifier {
     @discardableResult
     func editSmartArt(_ shape: SlideShape, coalesce key: String? = nil, _ edit: (SmartArtData) -> Void) -> Bool {
         guard case .opaque(var obj) = shape.kind, let doc = obj.diagram, let model = SmartArtData(doc.data),
-              var p = package else { return false }
+              var p = _smartArtPackage(doc) else { return false }
         let before = model.outline
         edit(model)
         let after = model.outline
@@ -1855,7 +1879,7 @@ final class DeckController: ChangeNotifier {
         if let dp = doc.drawingPart {
             if let drawing { p.parts[dp] = Data(drawing.utf8) } else { p.parts[dp] = nil }
         }
-        let (rendering, redrawn) = PptxReader.smartArt(p, slidePart: doc.slidePart, frameXML: obj.xml, frame: shape.frame, id: _id)
+        let (rendering, redrawn) = _drawSmartArt(p, doc, obj.xml, shape.frame)
         if let key, let last = _smartArtEdit, last.key == key, last.at == edits {
             edits += 1
         } else {
@@ -1874,9 +1898,23 @@ final class DeckController: ChangeNotifier {
 
     /// The part the selected diagram's frame names by relationship `key` (`r:cs` colours, `r:qs` style, `r:lo` layout).
     private func _smartArtPart(_ shape: SlideShape, _ key: String) -> String? {
-        guard case .opaque(let obj) = shape.kind, let doc = obj.diagram, let package,
+        guard case .opaque(let obj) = shape.kind, let doc = obj.diagram, let package = _smartArtPackage(doc),
               let el = XNode.parse(Data(obj.xml.utf8)), let rid = el.descendant("dgm:relIds")?[key] else { return nil }
         return package.rels(doc.slidePart).first { $0.id == rid }?.target
+    }
+
+    /// The package a SmartArt's parts resolve in: the deck's file, or none for one inserted here into a deck with
+    /// no file, which carries its own (put in with its other replaced parts).
+    private func _smartArtPackage(_ doc: SmartArtDoc) -> PptxPackage? {
+        guard var p = package ?? (doc.standalone ? PptxPackage([]) : nil) else { return nil }
+        doc.applied(to: &p)
+        return p
+    }
+
+    /// A SmartArt drawn from `p`; the deck's theme and slide size stand in where there is no file to read them from.
+    private func _drawSmartArt(_ p: PptxPackage, _ doc: SmartArtDoc, _ xml: String, _ frame: Rect) -> ([ShapeState], SmartArtDoc?) {
+        PptxReader.smartArt(p, slidePart: doc.slidePart, frameXML: xml, frame: frame, slideSize: slideSize,
+                            theme: PptxTemplates(theme: theme, slideSize: slideSize).themeXML(), id: _id)
     }
 
     /// The colours the selected SmartArt has, when they are one of the Design tab's.
@@ -1922,7 +1960,7 @@ final class DeckController: ChangeNotifier {
     /// the diagram laid out afresh (PowerPoint's cached drawing holds the old colours, so it goes).
     private func _replaceSmartArtPart(_ key: String, _ xml: String, properties: [String: String], relayout: Bool = false) -> Bool {
         guard let shape = selectedSmartArt, case .opaque(var obj) = shape.kind, let doc = obj.diagram,
-              let model = SmartArtData(doc.data), var p = package, let name = _smartArtPart(shape, key) else { return false }
+              let model = SmartArtData(doc.data), var p = _smartArtPackage(doc), let name = _smartArtPart(shape, key) else { return false }
         guard doc.parts[name] != xml else { return false }
         for (k, v) in properties.sorted(by: { $0.key < $1.key }) { model.setDocProperty(k, v) }
         if relayout { model.dropPresentation() } else { model.dropDrawing() }
@@ -1930,7 +1968,7 @@ final class DeckController: ChangeNotifier {
         let next = doc.with(data: data, drawing: nil, hits: nil, part: name, xml)
         next.applied(to: &p)
         if let dp = doc.drawingPart { p.parts[dp] = nil }
-        let (rendering, redrawn) = PptxReader.smartArt(p, slidePart: doc.slidePart, frameXML: obj.xml, frame: shape.frame, id: _id)
+        let (rendering, redrawn) = _drawSmartArt(p, doc, obj.xml, shape.frame)
         _checkpoint()
         _smartArtEdit = nil
         obj.rendering = rendering
