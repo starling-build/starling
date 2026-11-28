@@ -62,8 +62,10 @@ struct SheetNote: Equatable, Sendable {
 struct NoteParts {
     var parts: [String: Data] = [:]
     var overrides: [(String, String)] = []
-    /// The sheet's `<legacyDrawing>` when the notes' VML part is new.
+    /// The sheet's `<legacyDrawing>` when the notes' VML part is new ("" when it went).
     var element: String? = nil
+    /// Parts that went with the sheet's last note (with their relationships).
+    var dropped: Set<String> = []
 }
 
 /// The note parts of one sheet.
@@ -141,6 +143,24 @@ enum NotesXML {
         guard notes.contains(where: { $0.origin != $0.at || $0.edited || $0.shownChanged }) else { return out }
         var map: [CellAddress: SheetNote] = [:]
         for n in notes { if let o = n.origin { map[o] = n } }
+
+        // The last note or thread deleted: its parts go, as Excel leaves no empty <commentList> (one it repairs).
+        if !notes.contains(where: { $0.at != nil }) {
+            let base = String(sheetPath.prefix(upTo: sheetPath.lastIndex(of: "/").map { sheetPath.index(after: $0) } ?? sheetPath.startIndex))
+            func target(_ path: String) -> (String) -> Bool { { Xlsx._resolve($0, base: base) == path } }
+            var gone = Set(p.threaded)
+            if let c = p.comments { gone.insert(c) }
+            // The VML goes only when no other shape (a form control) is left in it.
+            if let v = p.vml, let data = original[v] {
+                let vml = _patchShapes(String(decoding: data, as: UTF8.self), map)
+                if vml.containsSubstring("<v:shape ") { out.parts[v] = Data(vml.utf8) } else { gone.insert(v); out.element = "" }
+            }
+            let before = sheetRels.count
+            sheetRels.removeAll { r in gone.contains { target($0)(r.target) } }
+            if sheetRels.count != before { relsChanged = true }
+            for g in gone { out.dropped.insert(g); out.dropped.insert(Xlsx._relsPath(g)) }
+            return out
+        }
 
         // The comments part: the file's, patched, or a new one.
         var commentsPath = p.comments

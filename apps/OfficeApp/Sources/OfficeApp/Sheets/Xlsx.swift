@@ -1216,6 +1216,7 @@ enum Xlsx {
         for n in noteParts {
             generated.merge(n.parts) { $1 }
             extraTypes += n.overrides
+            droppedDrawings.formUnion(n.dropped)
         }
         if newMetadata { extraTypes.append(("/xl/metadata.xml", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheetMetadata+xml")) }
         generated.merge(sheetRelParts) { $1 }
