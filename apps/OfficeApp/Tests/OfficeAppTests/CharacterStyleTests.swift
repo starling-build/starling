@@ -205,13 +205,13 @@ final class CharacterStyleTests: XCTestCase {
         XCTAssertTrue(ui.tap(id: "sp-modify-Loud")); ui.pump()
         XCTAssertTrue(ui.has(id: "ms-italic"))
         XCTAssertTrue(ui.tap(id: "ms-italic")); ui.pump()
-        XCTAssertEqual(c.document.characterStyles.first?.look.italic, true)
+        XCTAssertEqual(c.document.characterStyles.first { $0.id == "Loud" }?.look.italic, true)
         XCTAssertEqual(run(c, 0, "hello")?.italic, true)
         XCTAssertTrue(ui.tap(id: "ms-bold")); ui.pump()
-        XCTAssertEqual(c.document.characterStyles.first?.look.bold, false)
+        XCTAssertEqual(c.document.characterStyles.first { $0.id == "Loud" }?.look.bold, false)
         c.undo()
-        XCTAssertEqual(c.document.characterStyles.first?.look.italic, false)
-        XCTAssertEqual(c.document.characterStyles.first?.look.bold, true)
+        XCTAssertEqual(c.document.characterStyles.first { $0.id == "Loud" }?.look.italic, false)
+        XCTAssertEqual(c.document.characterStyles.first { $0.id == "Loud" }?.look.bold, true)
     }
 
     func testNewStyleDialogMakesACharacterStyle() {
@@ -225,8 +225,8 @@ final class CharacterStyleTests: XCTestCase {
         ui.press(.enter); ui.pump()
         XCTAssertFalse(ui.has(id: "ns-name"))
         XCTAssertNil(c.document.styles["Loud"])
-        XCTAssertEqual(c.document.characterStyles.first?.id, "Loud")
-        XCTAssertEqual(c.document.characterStyles.first?.look.bold, true)
+        XCTAssertTrue(c.document.characterStyles.contains { $0.id == "Loud" })
+        XCTAssertEqual(c.document.characterStyles.first { $0.id == "Loud" }?.look.bold, true)
         XCTAssertEqual(c.currentCharacterStyleId, "Loud")
     }
 
@@ -263,7 +263,7 @@ final class CharacterStyleTests: XCTestCase {
         record("modify strip", ["ms-italic", "ms-underline", "ms-bold"], texts: ["Done"])
         XCTAssertTrue(ui.tap(id: "ms-italic")); ui.pump()
         XCTAssertTrue(ui.tap(text: "Done")); ui.pump()
-        XCTAssertEqual(c.document.characterStyles.first?.look.italic, true)
+        XCTAssertEqual(c.document.characterStyles.first { $0.id == "Loud" }?.look.italic, true)
         record("after modify", ["sp-char-Loud", "sp-delete-Loud"])
         if let path = ProcessInfo.processInfo.environment["CS_MARKS"] { try out.write(toFile: path, atomically: true, encoding: .utf8) }
     }
