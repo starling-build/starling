@@ -1,0 +1,545 @@
+view	1440 932
+text	Sheets	77.5 26	39 16
+tip	Save (Ctrl+S)	137 26	32 32
+text		137 26	17 17
+tip	Undo (Ctrl+Z)	169 26	32 32
+text		169 26	17 17
+tip	Redo (Ctrl+Shift+Z)	201 26	32 32
+text		201 26	17 17
+text	xce2-ui-2243977.xlsx	657.5 26	126 16
+tip	Toggle automatic recovery copies	1138 26	80.5 30
+text	AutoSave off	1138 26	62.5 13
+text	Find in workbook (Ctrl+F)	1309 25	210 17
+text	File	36.5 79	20.5 16
+text	Home	96.5 81	36 16
+text	Insert	155 81	32 16
+text	Layout	214 81	38.5 16
+text	Formulas	283.5 81	52.5 16
+text	Data	347 81	26.5 16
+text	Review	404.5 81	40 16
+text	View	462 81	27.5 16
+text		30 124.5	28 28
+text	Paste	30 149	26 13
+text		64 112	16 16
+text	Cut	86.5 112	17 13
+text		64 132	16 16
+text	Copy	90.5 132	25 13
+text		64 152	16 16
+text	Paste Special	109.5 152	63 13
+text		64 172	16 16
+text	Format Painter	113.5 172	71.5 13
+text	Clipboard	83.5 188.5	47.5 13
+text	Calibri	242.5 116	104 16
+text	11	348.5 116	28 16
+tip	Bold (Ctrl+B)	192.5 148	28 28
+text		192.5 148	16 16
+tip	Italic (Ctrl+I)	220.5 148	28 28
+text		220.5 148	16 16
+tip	Underline (Ctrl+U)	248.5 148	28 28
+text		248.5 148	16 16
+tip	Underline Options	269.5 148	14 28
+text		269.5 148	9 9
+tip	Strikethrough	290.5 148	28 28
+text		290.5 148	16 16
+tip	Borders	328.5 148	40 28
+text		322.5 148	16 16
+text		339 148	9 9
+tip	Fill Color	368.5 148	40 28
+text		362.5 148	16 16
+text		379 148	9 9
+tip	Font Color	408.5 148	40 28
+text		402.5 148	16 16
+text		419 148	9 9
+text	Font	303.5 188.5	22 13
+tip	Align Left	463.5 116	28 28
+text		463.5 116	16 16
+tip	Center	491.5 116	28 28
+text		491.5 116	16 16
+tip	Align Right	519.5 116	28 28
+text		519.5 116	16 16
+tip	Decrease Indent	547.5 116	28 28
+text		547.5 116	16 16
+tip	Increase Indent	575.5 116	28 28
+text		575.5 116	16 16
+text	Wrap Text	482 148	49.5 13
+text	Merge & Center	562 148	78.5 13
+tip	Merge options	621.5 148	24 28
+text		624 148	9 9
+text	Vertical	657.5 148	36 13
+text		684 148	9 9
+text	Alignment	571.5 188.5	50.5 13
+text	General	742.5 116	44 16
+text		773.5 116	9 9
+tip	Currency	728.5 148	28 28
+text	$	728.5 148	7.5 16
+tip	Percent Style	756.5 148	28 28
+text	%	756.5 148	11 16
+tip	Comma Style	784.5 148	28 28
+text	,	784.5 148	3.5 16
+tip	Increase Decimal	812.5 148	28 28
+text	.0+	812.5 148	16 13
+tip	Decrease Decimal	840.5 148	28 28
+text	.0−	840.5 148	15.5 13
+text	Number	784.5 188.5	40 13
+tip	Conditional formatting	965 116	179 28
+text		889.5 116	16 16
+text	Conditional Formatting	970 116	133 16
+text		1045 116	9 9
+text	Styles	965 188.5	28 13
+tip	Insert cells	1119 115.5	86.5 26.5
+text		1094 115.5	16 16
+text	Insert	1124 115.5	32 16
+text		1148.5 115.5	9 9
+tip	Delete cells	1119 142	86.5 26.5
+text		1091.5 142	16 16
+text	Delete	1124 142	37 16
+text		1151 142	9 9
+tip	Format cells size	1119 168.5	86.5 26.5
+text		1089.5 168.5	16 16
+text	Format	1124 168.5	40.5 16
+text		1153 168.5	9 9
+text	Cells	1119 188.5	22.5 13
+text		1197.5 112.5	16 16
+text	AutoSum	1234 112.5	45 13
+text		1208 136.5	16 16
+text	Fill	1229 136.5	13.5 13
+text		1244 136.5	9 9
+text		1202.5 163	16 16
+text	Clear	1229 163	24.5 13
+text		1249.5 163	9 9
+text		1278.5 112	16 16
+text	Find	1302.5 112	20.5 13
+text		1278.5 132	16 16
+text	Replace	1311 132	38 13
+text		1278.5 152	16 16
+text	Go To Special…	1329.5 152	74.5 13
+text		1278.5 172	16 16
+text	Select Multiple	1328 172	72 13
+text	Editing	1279 188.5	34 13
+tip	Collapse the ribbon	1418 182	28 28
+text		1418 182	16 16
+text	A1	56 217	76 16
+text		118.5 218	9 9
+tip	Cancel	148 218	28 28
+text		148 218	16 16
+tip	Enter	176 218	28 28
+text		176 218	16 16
+tip	Insert Function	204 218	28 28
+text	fx	204 218	11.5 16
+tip	Double-click to rename	34 885	52 28
+text	Data	34 883	28 16
+tip	New sheet	74 885	28 28
+text		74 885	16 16
+tip	Sheet Menu	108 885	40 28
+text		102 885	16 16
+text		118.5 885	9 9
+text	Ready	27 916	29.5 13
+text	Opened xce2-ui-2243977.xlsx	133 916	143 13
+tip	Zoom Out	1346 916	28 28
+text		1346 916	16 16
+text	100%	1382 916	44 13
+tip	Zoom In	1418 916	28 28
+text		1418 916	16 16
+# Formulas tab
+view	1440 932
+text	Sheets	77.5 26	39 16
+tip	Save (Ctrl+S)	137 26	32 32
+text		137 26	17 17
+tip	Undo (Ctrl+Z)	169 26	32 32
+text		169 26	17 17
+tip	Redo (Ctrl+Shift+Z)	201 26	32 32
+text		201 26	17 17
+text	xce2-ui-2243977.xlsx	657.5 26	126 16
+tip	Toggle automatic recovery copies	1138 26	80.5 30
+text	AutoSave off	1138 26	62.5 13
+text	Find in workbook (Ctrl+F)	1309 25	210 17
+text	File	36.5 79	20.5 16
+text	Home	96 81	35 16
+text	Insert	153.5 81	32 16
+text	Layout	212.5 81	38.5 16
+text	Formulas	283.5 81	55 16
+text	Data	348 81	26.5 16
+text	Review	405.5 81	40 16
+text	View	463.5 81	27.5 16
+text		52 124.5	28 28
+text	Insert Function	52 149	72 13
+text		122.5 124.5	28 28
+text	AutoSum	122.5 149	45 13
+text	Function Library	80.5 188.5	78 13
+text	Math	191 116	25.5 13
+text		212 116	9 9
+text	Logical	244.5 116	34 13
+text		270 116	9 9
+text	Lookup	304 116	36 13
+text		330.5 116	9 9
+text	Text	188.5 148	20.5 13
+text		207 148	9 9
+text	Date & Time	253 148	61.5 13
+text		292 148	9 9
+text	Financial	328.5 148	42 13
+text		358.5 148	9 9
+text	Functions	270 188.5	46.5 13
+text		432.5 124.5	28 28
+text	Name Manager	432.5 149	75.5 13
+text		534.5 124.5	28 28
+text	Create from Selection	534.5 149	105 13
+text	Use in Formula	635.5 116	72.5 13
+text		680 116	9 9
+text	Defined Names	539 188.5	75 13
+tip	Collapse the ribbon	1418 182	28 28
+text		1418 182	16 16
+text	A1	56 217	76 16
+text		118.5 218	9 9
+tip	Cancel	148 218	28 28
+text		148 218	16 16
+tip	Enter	176 218	28 28
+text		176 218	16 16
+tip	Insert Function	204 218	28 28
+text	fx	204 218	11.5 16
+tip	Double-click to rename	34 885	52 28
+text	Data	34 883	28 16
+tip	New sheet	74 885	28 28
+text		74 885	16 16
+tip	Sheet Menu	108 885	40 28
+text		102 885	16 16
+text		118.5 885	9 9
+text	Ready	27 916	29.5 13
+text	Opened xce2-ui-2243977.xlsx	133 916	143 13
+tip	Zoom Out	1346 916	28 28
+text		1346 916	16 16
+text	100%	1382 916	44 13
+tip	Zoom In	1418 916	28 28
+text		1418 916	16 16
+# Insert Function open
+view	1440 932
+text	Sheets	77.5 26	39 16
+tip	Save (Ctrl+S)	137 26	32 32
+text		137 26	17 17
+tip	Undo (Ctrl+Z)	169 26	32 32
+text		169 26	17 17
+tip	Redo (Ctrl+Shift+Z)	201 26	32 32
+text		201 26	17 17
+text	xce2-ui-2243977.xlsx	657.5 26	126 16
+tip	Toggle automatic recovery copies	1138 26	80.5 30
+text	AutoSave off	1138 26	62.5 13
+text	Find in workbook (Ctrl+F)	1309 25	210 17
+text	File	36.5 79	20.5 16
+text	Home	96 81	35 16
+text	Insert	153.5 81	32 16
+text	Layout	212.5 81	38.5 16
+text	Formulas	283.5 81	55 16
+text	Data	348 81	26.5 16
+text	Review	405.5 81	40 16
+text	View	463.5 81	27.5 16
+text		52 124.5	28 28
+text	Insert Function	52 149	72 13
+text		122.5 124.5	28 28
+text	AutoSum	122.5 149	45 13
+text	Function Library	80.5 188.5	78 13
+text	Math	191 116	25.5 13
+text		212 116	9 9
+text	Logical	244.5 116	34 13
+text		270 116	9 9
+text	Lookup	304 116	36 13
+text		330.5 116	9 9
+text	Text	188.5 148	20.5 13
+text		207 148	9 9
+text	Date & Time	253 148	61.5 13
+text		292 148	9 9
+text	Financial	328.5 148	42 13
+text		358.5 148	9 9
+text	Functions	270 188.5	46.5 13
+text		432.5 124.5	28 28
+text	Name Manager	432.5 149	75.5 13
+text		534.5 124.5	28 28
+text	Create from Selection	534.5 149	105 13
+text	Use in Formula	635.5 116	72.5 13
+text		680 116	9 9
+text	Defined Names	539 188.5	75 13
+tip	Collapse the ribbon	1418 182	28 28
+text		1418 182	16 16
+text	A1	56 217	76 16
+text		118.5 218	9 9
+tip	Cancel	148 218	28 28
+text		148 218	16 16
+tip	Enter	176 218	28 28
+text		176 218	16 16
+tip	Insert Function	204 218	28 28
+text	fx	204 218	11.5 16
+tip	Double-click to rename	34 885	52 28
+text	Data	34 883	28 16
+tip	New sheet	74 885	28 28
+text		74 885	16 16
+tip	Sheet Menu	108 885	40 28
+text		102 885	16 16
+text		118.5 885	9 9
+text	Ready	27 916	29.5 13
+text	Opened xce2-ui-2243977.xlsx	133 916	143 13
+tip	Zoom Out	1346 916	28 28
+text		1346 916	16 16
+text	100%	1382 916	44 13
+tip	Zoom In	1418 916	28 28
+text		1418 916	16 16
+text	Insert Function	533 276.5	138 28
+text	Search for a function:	720 310.5	512 16
+text	Type a brief description of what you want to do and then click Go	684 336	420 17
+text	Go	944 337	16.5 16
+text	Or select a category:	529 373.5	130 16
+text	Most Recently Used	698 373.5	184 16
+text	Select a function:	720 403.5	512 16
+text	SUM	490 427.5	27.5 16
+text	AVERAGE	503.5 451.5	54.5 16
+text	IF	481 475.5	10 16
+text	HYPERLINK	508.5 499.5	65 16
+text	COUNT	497.5 523.5	43.5 16
+text	MAX	490 547.5	27.5 16
+text	SIN	486 571.5	20 16
+text	SUMIF	494.5 595.5	37.5 16
+text	PMT	489 619.5	26 16
+text	STDEV	494.5 643.5	37.5 16
+text	SUM(number1,number2,...)	720 599.5	512 16
+text	Adds all the numbers in a range of cells.	720 616	512 13
+text	OK	888.5 655.5	17.5 16
+text	Cancel	946 655.5	38 16
+# searched max
+view	1440 932
+text	Sheets	77.5 26	39 16
+tip	Save (Ctrl+S)	137 26	32 32
+text		137 26	17 17
+tip	Undo (Ctrl+Z)	169 26	32 32
+text		169 26	17 17
+tip	Redo (Ctrl+Shift+Z)	201 26	32 32
+text		201 26	17 17
+text	xce2-ui-2243977.xlsx	657.5 26	126 16
+tip	Toggle automatic recovery copies	1138 26	80.5 30
+text	AutoSave off	1138 26	62.5 13
+text	Find in workbook (Ctrl+F)	1309 25	210 17
+text	File	36.5 79	20.5 16
+text	Home	96 81	35 16
+text	Insert	153.5 81	32 16
+text	Layout	212.5 81	38.5 16
+text	Formulas	283.5 81	55 16
+text	Data	348 81	26.5 16
+text	Review	405.5 81	40 16
+text	View	463.5 81	27.5 16
+text		52 124.5	28 28
+text	Insert Function	52 149	72 13
+text		122.5 124.5	28 28
+text	AutoSum	122.5 149	45 13
+text	Function Library	80.5 188.5	78 13
+text	Math	191 116	25.5 13
+text		212 116	9 9
+text	Logical	244.5 116	34 13
+text		270 116	9 9
+text	Lookup	304 116	36 13
+text		330.5 116	9 9
+text	Text	188.5 148	20.5 13
+text		207 148	9 9
+text	Date & Time	253 148	61.5 13
+text		292 148	9 9
+text	Financial	328.5 148	42 13
+text		358.5 148	9 9
+text	Functions	270 188.5	46.5 13
+text		432.5 124.5	28 28
+text	Name Manager	432.5 149	75.5 13
+text		534.5 124.5	28 28
+text	Create from Selection	534.5 149	105 13
+text	Use in Formula	635.5 116	72.5 13
+text		680 116	9 9
+text	Defined Names	539 188.5	75 13
+tip	Collapse the ribbon	1418 182	28 28
+text		1418 182	16 16
+text	A1	56 217	76 16
+text		118.5 218	9 9
+tip	Cancel	148 218	28 28
+text		148 218	16 16
+tip	Enter	176 218	28 28
+text		176 218	16 16
+tip	Insert Function	204 218	28 28
+text	fx	204 218	11.5 16
+tip	Double-click to rename	34 885	52 28
+text	Data	34 883	28 16
+tip	New sheet	74 885	28 28
+text		74 885	16 16
+tip	Sheet Menu	108 885	40 28
+text		102 885	16 16
+text		118.5 885	9 9
+text	Ready	27 916	29.5 13
+text	Opened xce2-ui-2243977.xlsx	133 916	143 13
+tip	Zoom Out	1346 916	28 28
+text		1346 916	16 16
+text	100%	1382 916	44 13
+tip	Zoom In	1418 916	28 28
+text		1418 916	16 16
+text	Insert Function	533 276.5	138 28
+text	Search for a function:	720 310.5	512 16
+text	max|	684 336	420 17
+text	Go	944 337	16.5 16
+text	Or select a category:	529 373.5	130 16
+text	Recommended	698 373.5	184 16
+text	Select a function:	720 403.5	512 16
+text	MAX	490 427.5	27.5 16
+text	MAXA	494 451.5	36 16
+text	MAXIFS	498 475.5	44.5 16
+text	MAX(number1,number2,...)	720 599.5	512 16
+text	Returns the largest value in a set of values. Ignores logical values and text.	720 616	512 13
+text	OK	888.5 655.5	17.5 16
+text	Cancel	946 655.5	38 16
+# Function Arguments
+view	1440 932
+text	Sheets	77.5 26	39 16
+tip	Save (Ctrl+S)	137 26	32 32
+text		137 26	17 17
+tip	Undo (Ctrl+Z)	169 26	32 32
+text		169 26	17 17
+tip	Redo (Ctrl+Shift+Z)	201 26	32 32
+text		201 26	17 17
+text	xce2-ui-2243977.xlsx	657.5 26	126 16
+tip	Toggle automatic recovery copies	1138 26	80.5 30
+text	AutoSave off	1138 26	62.5 13
+text	Find in workbook (Ctrl+F)	1309 25	210 17
+text	File	36.5 79	20.5 16
+text	Home	96 81	35 16
+text	Insert	153.5 81	32 16
+text	Layout	212.5 81	38.5 16
+text	Formulas	283.5 81	55 16
+text	Data	348 81	26.5 16
+text	Review	405.5 81	40 16
+text	View	463.5 81	27.5 16
+text		52 124.5	28 28
+text	Insert Function	52 149	72 13
+text		122.5 124.5	28 28
+text	AutoSum	122.5 149	45 13
+text	Function Library	80.5 188.5	78 13
+text	Math	191 116	25.5 13
+text		212 116	9 9
+text	Logical	244.5 116	34 13
+text		270 116	9 9
+text	Lookup	304 116	36 13
+text		330.5 116	9 9
+text	Text	188.5 148	20.5 13
+text		207 148	9 9
+text	Date & Time	253 148	61.5 13
+text		292 148	9 9
+text	Financial	328.5 148	42 13
+text		358.5 148	9 9
+text	Functions	270 188.5	46.5 13
+text		432.5 124.5	28 28
+text	Name Manager	432.5 149	75.5 13
+text		534.5 124.5	28 28
+text	Create from Selection	534.5 149	105 13
+text	Use in Formula	635.5 116	72.5 13
+text		680 116	9 9
+text	Defined Names	539 188.5	75 13
+tip	Collapse the ribbon	1418 182	28 28
+text		1418 182	16 16
+text	A1	56 217	76 16
+text		118.5 218	9 9
+tip	Cancel	148 218	28 28
+text		148 218	16 16
+tip	Enter	176 218	28 28
+text		176 218	16 16
+tip	Insert Function	204 218	28 28
+text	fx	204 218	11.5 16
+tip	Double-click to rename	34 885	52 28
+text	Data	34 883	28 16
+tip	New sheet	74 885	28 28
+text		74 885	16 16
+tip	Sheet Menu	108 885	40 28
+text		102 885	16 16
+text		118.5 885	9 9
+text	Ready	27 916	29.5 13
+text	Opened xce2-ui-2243977.xlsx	133 916	143 13
+tip	Zoom Out	1346 916	28 28
+text		1346 916	16 16
+text	100%	1382 916	44 13
+tip	Zoom In	1418 916	28 28
+text		1418 916	16 16
+text	Function Arguments	598 373	187.5 28
+text	MAX	720 407	432 16
+text	number1	564 435	120 16
+text	number2	564 467	120 16
+text	Returns the largest value in a set of values. Ignores logical values and text.	720 495.5	432 13
+text	Formula result = 	720 518	432 16
+text	OK	848.5 559	17.5 16
+text	Cancel	906 559	38 16
+# typed C1:C3
+view	1440 932
+text	Sheets	77.5 26	39 16
+tip	Save (Ctrl+S)	137 26	32 32
+text		137 26	17 17
+tip	Undo (Ctrl+Z)	169 26	32 32
+text		169 26	17 17
+tip	Redo (Ctrl+Shift+Z)	201 26	32 32
+text		201 26	17 17
+text	xce2-ui-2243977.xlsx	657.5 26	126 16
+tip	Toggle automatic recovery copies	1138 26	80.5 30
+text	AutoSave off	1138 26	62.5 13
+text	Find in workbook (Ctrl+F)	1309 25	210 17
+text	File	36.5 79	20.5 16
+text	Home	96 81	35 16
+text	Insert	153.5 81	32 16
+text	Layout	212.5 81	38.5 16
+text	Formulas	283.5 81	55 16
+text	Data	348 81	26.5 16
+text	Review	405.5 81	40 16
+text	View	463.5 81	27.5 16
+text		52 124.5	28 28
+text	Insert Function	52 149	72 13
+text		122.5 124.5	28 28
+text	AutoSum	122.5 149	45 13
+text	Function Library	80.5 188.5	78 13
+text	Math	191 116	25.5 13
+text		212 116	9 9
+text	Logical	244.5 116	34 13
+text		270 116	9 9
+text	Lookup	304 116	36 13
+text		330.5 116	9 9
+text	Text	188.5 148	20.5 13
+text		207 148	9 9
+text	Date & Time	253 148	61.5 13
+text		292 148	9 9
+text	Financial	328.5 148	42 13
+text		358.5 148	9 9
+text	Functions	270 188.5	46.5 13
+text		432.5 124.5	28 28
+text	Name Manager	432.5 149	75.5 13
+text		534.5 124.5	28 28
+text	Create from Selection	534.5 149	105 13
+text	Use in Formula	635.5 116	72.5 13
+text		680 116	9 9
+text	Defined Names	539 188.5	75 13
+tip	Collapse the ribbon	1418 182	28 28
+text		1418 182	16 16
+text	A1	56 217	76 16
+text		118.5 218	9 9
+tip	Cancel	148 218	28 28
+text		148 218	16 16
+tip	Enter	176 218	28 28
+text		176 218	16 16
+tip	Insert Function	204 218	28 28
+text	fx	204 218	11.5 16
+tip	Double-click to rename	34 885	52 28
+text	Data	34 883	28 16
+tip	New sheet	74 885	28 28
+text		74 885	16 16
+tip	Sheet Menu	108 885	40 28
+text		102 885	16 16
+text		118.5 885	9 9
+text	Ready	27 916	29.5 13
+text	Opened xce2-ui-2243977.xlsx	133 916	143 13
+tip	Zoom Out	1346 916	28 28
+text		1346 916	16 16
+text	100%	1382 916	44 13
+tip	Zoom In	1418 916	28 28
+text		1418 916	16 16
+text	Function Arguments	598 372.5	187.5 28
+text	MAX	720 406.5	432 16
+text	number1	564 435	120 16
+text	C1:C3|	714 434	160 17
+text	= 2	874 435	124 13
+text	number2	564 467.5	120 16
+text	Returns the largest value in a set of values. Ignores logical values and text.	720 496	432 13
+text	Formula result = 5	720 518.5	432 16
+text	OK	848.5 559.5	17.5 16
+text	Cancel	906 559.5	38 16

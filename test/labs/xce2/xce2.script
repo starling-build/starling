@@ -1,0 +1,44 @@
+# X-CE-2 driver (macOS, OFFICE_SCRIPT): Formulas > Insert Function, search "max", Go, OK,
+# Function Arguments number1 = C1:C3, OK. Then Shift+F3 and the formula bar's fx open it again.
+# Run with OFFICE_FILE=<this folder>/xce2.xlsx (sheet Data, C1:C3 = 2, 3, 5; opens on A1).
+# Points at 1440 x 932 from sheets-insert-function-1440x932.txt
+# (SheetsInsertFunctionTests.testTheWholeAppInsertsAFunction with SCREEN_MARKS_DIR set).
+wait 1500
+shot ${OUT}/xce2-0-opened.png
+# Formulas tab, then Insert Function (first big button of Function Library)
+click 283.5 81
+wait 300
+shot ${OUT}/xce2-1-formulas-tab.png
+click 52 149
+wait 400
+shot ${OUT}/xce2-2-dialog.png
+# Search box, type, Go: the list becomes "Recommended" with MAX picked
+click 684 336
+type max
+click 944 337
+wait 300
+shot ${OUT}/xce2-3-searched.png
+# OK: Function Arguments for MAX
+click 888.5 655.5
+wait 400
+shot ${OUT}/xce2-4-arguments.png
+# number1 box (right of its label), type the range: "= 2" beside it, "Formula result = 5", a number2 box opens
+click 714 435
+type C1:C3
+wait 300
+shot ${OUT}/xce2-5-typed.png
+# OK: A1 holds =MAX(C1:C3) showing 5
+click 848.5 559.5
+wait 400
+shot ${OUT}/xce2-6-inserted.png
+# Shift+F3 on the grid opens the dialog again; Escape closes it
+key f3 shift
+wait 400
+shot ${OUT}/xce2-7-shift-f3.png
+key escape
+wait 300
+# The fx beside the formula bar opens it too
+click 204 218
+wait 400
+shot ${OUT}/xce2-8-fx.png
+key escape

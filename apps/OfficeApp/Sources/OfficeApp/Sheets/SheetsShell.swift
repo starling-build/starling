@@ -96,6 +96,7 @@ final class SheetsShellState: State<StatefulWidget> {
     private var _goToSpecialOpen = false
     private var _scnOpen = false
     private var _goalOpen = false
+    private var _insertFunctionOpen = false
     private var _chartTitlesOpen: Int? = nil
     private var _dtOpen = false
     private var _chartSeriesOpen: Int? = nil
@@ -570,6 +571,8 @@ final class SheetsShellState: State<StatefulWidget> {
             setState { _sparklineOpen = true; _sparklineKind = kind }
         case .goalSeek:
             setState { _goalOpen = true }
+        case .insertFunction:
+            setState { _insertFunctionOpen = true }
         case .removeDuplicates:
             if let region = wb.sortRegion() { setState { _dupOpen = region } }
             else { _flash(DuplicatesProblem.nothingToCheck.message) }
@@ -1033,7 +1036,9 @@ final class SheetsShellState: State<StatefulWidget> {
                     Chrome.icon(FluentSystemIcons.check, "Enter", fluent, enabled: _formulaEditing || _grid?.edit != nil) { [weak self] in
                         self?._commitFormula(self?._formula.text ?? "")
                     },
-                    Text("fx", style: fluent.typography.bodyStrong?.copyWith(fontStyle: .italic)),
+                    Tooltip(message: "Insert Function", child: SizedBox(key: ValueKey("sheets-fx"), width: 28, height: 28, child: FlatButton(
+                        child: Center(child: Text("fx", style: fluent.typography.bodyStrong?.copyWith(fontStyle: .italic))),
+                        checked: false, width: 28, height: 28, action: { [weak self] in self?.wb.onCommand?(.insertFunction) }))),
                     Chrome.gap(8),
                     Expanded(child: SizedBox(width: nil, height: 28, child: FluentTextBox(
                         controller: _formula, semanticLabel: "Formula Bar",
@@ -1503,6 +1508,13 @@ final class SheetsShellState: State<StatefulWidget> {
             return Stack(children: [window, Positioned(left: 0, top: 0, right: 0, bottom: 0, child: DataTableDialog(
                 controller: wb, onClose: { [weak self] in
                     self?.setState { self?._dtOpen = false }
+                    self?._grid?.focus.requestFocus()
+                }))])
+        }
+        if _insertFunctionOpen {
+            return Stack(children: [window, Positioned(left: 0, top: 0, right: 0, bottom: 0, child: InsertFunctionDialog(
+                controller: wb, onClose: { [weak self] in
+                    self?.setState { self?._insertFunctionOpen = false }
                     self?._grid?.focus.requestFocus()
                 }))])
         }

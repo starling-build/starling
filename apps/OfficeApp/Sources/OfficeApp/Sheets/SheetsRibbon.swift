@@ -41,6 +41,7 @@ enum SheetCommand {
     case chartForm(ChartFormKind)  // Insert → Charts: Stock or Bubble, asking for the data the chart lacks
     case sparklineDialog(SparklineGroup.Kind?)   // Insert → Sparklines: make them, or (nil) change the ones under the active cell
     case goalSeek                  // Data → What-If Analysis → Goal Seek
+    case insertFunction            // Formulas → Insert Function (Shift+F3, the formula bar's fx)
     case removeDuplicates          // Data → Remove Duplicates
     case textToColumns             // Data → Text to Columns
     case subtotal                  // Data → Subtotal
@@ -345,6 +346,7 @@ extension Ribbon {
 
     private func _autoSumGroup(_ wb: WorkbookController, _ fluent: FluentThemeData) -> Widget {
         Chrome.group("Function Library", fluent, [
+            Chrome.big(FluentSystemIcons.mathFormula, "Insert Function", fluent) { wb.onCommand?(.insertFunction) },
             Chrome.big(FluentSystemIcons.mathFormula, "AutoSum", fluent) { Self._autoSum(wb) },
         ])
     }
