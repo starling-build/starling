@@ -1289,10 +1289,12 @@ private struct SlideXML {
         switch s.kind {
         case .opaque(let o):
             // XML made here (ink kept from the show: no source part) names no other part, so it needs no source file.
-            guard var p = source ?? (o.sourcePart.isEmpty ? PptxPackage([]) : nil) else { return "" }
+            // (A SmartArt inserted here carries its own parts, and needs no source file either.)
+            let standalone = o.diagram?.standalone == true
+            guard var p = source ?? (o.sourcePart.isEmpty || standalone ? PptxPackage([]) : nil) else { return "" }
             // An edited SmartArt: its data part as edited, copied in place of the file's.
             if let d = o.diagram, d.edited { d.applied(to: &p) }
-            return kept(o.xml, sourcePart: o.sourcePart, package: p, builder: &builder, patch: s.frame, fileId: s.fileId, alt: _altChange(s))
+            return kept(o.xml, sourcePart: standalone ? o.diagram!.slidePart : o.sourcePart, package: p, builder: &builder, patch: s.frame, fileId: s.fileId, alt: _altChange(s))
         case .picture(let image) where s.media != nil:
             // A sound or movie put here: the poster frame as the picture, the
             // file as a media part named twice, as PowerPoint writes it

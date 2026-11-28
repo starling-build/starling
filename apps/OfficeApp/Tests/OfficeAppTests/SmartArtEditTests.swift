@@ -435,6 +435,49 @@ final class SmartArtEditTests: XCTestCase {
         XCTAssertTrue(deck.selectedSmartArt === shape)
     }
 
+    /// Insert > SmartArt puts a new diagram of the chosen layout on the slide, three empty items ready to type
+    /// into; it saves as a full diagram (data, layout, style and colours parts) that reads back, and undo takes it away.
+    private func checkInserted(_ deck: DeckController, _ layout: SmartArtCatalog.Layout) throws {
+        let count = deck.currentSlide.shapes.count
+        let shape = try XCTUnwrap(deck.addSmartArt(layout), layout.name)
+        XCTAssertEqual(deck.currentSlide.shapes.count, count + 1)
+        let doc = try XCTUnwrap(shape.opaque?.diagram)
+        XCTAssertEqual(doc.outline.count, 3, layout.name)
+        XCTAssertFalse(shape.opaque!.rendering.isEmpty, layout.name)
+        XCTAssertFalse(doc.hits.isEmpty, layout.name)
+        XCTAssertTrue(deck.editSmartArt(shape) { $0.setText(doc.outline[0].id, ["Inserted item"]) }, layout.name)
+        let typed = try XCTUnwrap(deck.currentSlide.shapes.last)
+        XCTAssertTrue(typed.opaque!.rendering.contains { $0.text?.plainText() == "Inserted item" }, layout.name)
+        let saved = try Pptx.write(deck)
+        let p = try parts(saved)
+        let types = String(decoding: try XCTUnwrap(p["[Content_Types].xml"]), as: UTF8.self)
+        for kind in ["diagramData", "diagramLayout", "diagramStyle", "diagramColors"] {
+            XCTAssertTrue(types.containsSubstring("drawingml.\(kind)+xml"), "\(layout.name) \(kind)")
+        }
+        let layoutPart = try XCTUnwrap(p.first { $0.key.hasPrefix("ppt/diagrams/layout") && String(decoding: $0.value, as: UTF8.self).containsSubstring(layout.uniqueId) }, layout.name)
+        XCTAssertNotNil(layoutPart)
+        let (state, theme, pkg) = try Pptx.read(saved)
+        let again = DeckController()
+        again.load(state, theme: theme, package: pkg)
+        let back = try XCTUnwrap(again.slides[deck.current].shapes.last { $0.opaque?.diagram != nil }, layout.name)
+        XCTAssertEqual(back.opaque!.diagram!.outline.first?.text, ["Inserted item"], layout.name)
+        XCTAssertTrue(back.opaque!.rendering.contains { $0.text?.plainText() == "Inserted item" }, layout.name)
+        deck.undo()
+        deck.undo()
+        XCTAssertEqual(deck.currentSlide.shapes.count, count, layout.name)
+    }
+
+    func testInsertSmartArtIntoLoadedDeck() throws {
+        let (deck, _) = try open("lo-tdf132302_SmartArt_rightArrow.pptx")
+        try checkInserted(deck, SmartArtCatalog.layouts[0])
+    }
+
+    func testInsertEveryLayoutIntoNewDeck() throws {
+        for layout in SmartArtCatalog.layouts {
+            let deck = DeckController()
+            try checkInserted(deck, layout)
+        }
+    }
 }
 
 private final class TextSpyCanvas: Canvas {

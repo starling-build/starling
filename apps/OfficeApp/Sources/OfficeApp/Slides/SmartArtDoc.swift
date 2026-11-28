@@ -78,6 +78,10 @@ final class SmartArtDoc: Equatable {
     func applied(to package: inout PptxPackage) {
         package.parts[dataPart] = Data(data.utf8)
         for (name, xml) in parts { package.parts[name] = Data(xml.utf8) }
+        // (A part made here has no content type in the file: it takes its kind's.)
+        for (name, xml) in [(dataPart, data)] + parts.map({ ($0.key, $0.value) }) where package.overrides[name] == nil {
+            package.overrides[name] = Self.contentType(xml)
+        }
     }
 
     /// The node drawn at `p` (points from the diagram's frame), the smallest box that holds it.
@@ -509,15 +513,15 @@ extension SmartArtDoc {
 extension PptxReader {
     /// A SmartArt drawn again from `package` (a copy with the diagram's data edited): the shapes that show it and
     /// its editable state. The slide's colours, fonts and defaults are read as `read()` reads them.
-    static func smartArt(_ package: PptxPackage, slidePart: String, frameXML: String, frame: Rect,
-                         id: () -> Int) -> ([ShapeState], SmartArtDoc?) {
-        guard let el = XNode.parse(Data(frameXML.utf8)), let slide = package.xml(slidePart),
-              let root = package.xml("_rels/.rels"),
-              let presPart = root.all("Relationship").first(where: { ($0["Type"] ?? "").hasSuffix("/officeDocument") })?["Target"]
-        else { return ([], nil) }
-        let pres = presPart.hasPrefix("/") ? String(presPart.dropFirst()) : presPart
-        let presentation = package.xml(pres)
-        var size = Size(960, 540)
+    /// A diagram inserted here into a deck with no file behind it has no presentation, layout or master to read:
+    /// `slideSize` and `theme` (a theme part) stand in for them.
+    static func smartArt(_ package: PptxPackage, slidePart: String, frameXML: String, frame: Rect, slideSize: Size? = nil,
+                         theme fallbackTheme: String? = nil, id: () -> Int) -> ([ShapeState], SmartArtDoc?) {
+        guard let el = XNode.parse(Data(frameXML.utf8)), let slide = package.xml(slidePart) else { return ([], nil) }
+        let presPart = package.xml("_rels/.rels")?.all("Relationship")
+            .first(where: { ($0["Type"] ?? "").hasSuffix("/officeDocument") })?["Target"]
+        let presentation = presPart.flatMap { package.xml($0.hasPrefix("/") ? String($0.dropFirst()) : $0) }
+        var size = slideSize ?? Size(960, 540)
         if let sz = presentation?.first("p:sldSz"), let cx = sz["cx"].flatMap(Double.init), let cy = sz["cy"].flatMap(Double.init) {
             size = Size(cx / Pptx.emu, cy / Pptx.emu)
         }
@@ -527,7 +531,7 @@ extension PptxReader {
         let masterPart = layoutPart.flatMap { package.rel($0, kind: "slideMaster")?.target }
         let master = masterPart.flatMap(package.xml)
         let themePart = masterPart.flatMap { package.rel($0, kind: "theme")?.target }
-        var theme = PptxTheme(themePart.flatMap(package.xml))
+        var theme = PptxTheme(themePart.flatMap(package.xml) ?? fallbackTheme.flatMap { XNode.parse(Data($0.utf8)) })
         theme.part = themePart
         var colors = ColorContext(theme: theme)
         if let map = master?.first("p:clrMap") { for (k, v) in map.attrs { colors.map[k] = v } }
@@ -543,5 +547,70 @@ extension PptxReader {
             doc = SmartArtDoc.read(package, slidePart: slidePart, dataPart: data, drawingPart: drawing, tree: tree)
         }
         return (shapes, doc)
+    }
+}
+
+extension SmartArtDoc {
+    /// Whether the diagram carries its own slide and parts (one inserted here) rather than resolving them in the
+    /// file the deck was read from: it draws and saves with no file behind the deck.
+    var standalone: Bool { parts[slidePart] != nil }
+
+    /// A new SmartArt of `layout` with three empty nodes, for Insert > SmartArt: its frame element and its state.
+    /// The state carries every part the diagram needs (data, layout, colours, style, and a slide whose
+    /// relationships name them), numbered past the names in `taken`. `slideLayout` is the layout part of the
+    /// slide it goes on, when the deck was read from a file: the theme it leads to colours the diagram.
+    static func new(_ layout: SmartArtCatalog.Layout, colors: SmartArtCatalog.Colors = SmartArtCatalog.colors[0],
+                    style: SmartArtCatalog.Style = SmartArtCatalog.styles[0], name: String, frame: Rect,
+                    taken: Set<String>, slideLayout: String?) -> (xml: String, doc: SmartArtDoc) {
+        var k = 1
+        while taken.contains("ppt/diagrams/data\(k).xml") || taken.contains("ppt/diagrams/layout\(k).xml") { k += 1 }
+        let slide = "ppt/slides/starlingSmartArt\(k).xml"
+        let data = "ppt/diagrams/data\(k).xml", lo = "ppt/diagrams/layout\(k).xml"
+        let qs = "ppt/diagrams/quickStyle\(k).xml", cs = "ppt/diagrams/colors\(k).xml"
+        let head = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
+        let ns = "xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" "
+            + "xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" "
+        let rt = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/"
+        var rels = [("rId1", "diagramData", data), ("rId2", "diagramLayout", lo), ("rId3", "diagramQuickStyle", qs),
+                    ("rId4", "diagramColors", cs)]
+        if let slideLayout { rels.append(("rId5", "slideLayout", slideLayout)) }
+        let relsXML = head + "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">"
+            + rels.map { "<Relationship Id=\"\($0.0)\" Type=\"\(rt)\($0.1)\" Target=\"\(Pptx.relative($0.2, from: slide))\"/>" }.joined()
+            + "</Relationships>"
+        // The data: the document point naming the definitions, then three empty top-level nodes.
+        let empty = "<dgm:t><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr lang=\"en-US\"/></a:p></dgm:t>"
+        let start = head + "<dgm:dataModel xmlns:dgm=\"http://schemas.openxmlformats.org/drawingml/2006/diagram\" \(ns)>"
+            + "<dgm:ptLst><dgm:pt modelId=\"{00000000-0000-4000-A000-000000000001}\" type=\"doc\">"
+            + "<dgm:prSet loTypeId=\"\(layout.uniqueId)\" loCatId=\"\(layout.category)\" qsTypeId=\"\(style.uniqueId)\" "
+            + "qsCatId=\"simple\" csTypeId=\"\(colors.uniqueId)\" csCatId=\"\(colors.category)\"/><dgm:spPr/>\(empty)</dgm:pt></dgm:ptLst>"
+            + "<dgm:cxnLst/><dgm:bg/><dgm:whole/></dgm:dataModel>"
+        let model = SmartArtData(start)!
+        let ids = (0..<3).map { _ in model.addNode() }
+        model.apply(ids.map { SmartArtLine(id: $0, depth: 0, text: [""]) })
+        let parts = [
+            slide: head + "<p:sld xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" \(ns)>"
+                + "<p:cSld><p:spTree/></p:cSld></p:sld>",
+            Pptx.relsPath(slide): relsXML,
+            lo: SmartArtCatalog.layoutXML(layout), qs: SmartArtCatalog.styleXML(style), cs: SmartArtCatalog.colorsXML(colors),
+        ]
+        func emu(_ v: Double) -> Int { Int((v * Pptx.emu).rounded()) }
+        let xml = "<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id=\"1\" name=\"\(PptxXML.escape(name, attribute: true))\"/>"
+            + "<p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr>"
+            + "<p:xfrm><a:off x=\"\(emu(frame.left))\" y=\"\(emu(frame.top))\"/><a:ext cx=\"\(emu(frame.width))\" cy=\"\(emu(frame.height))\"/></p:xfrm>"
+            + "<a:graphic><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/diagram\">"
+            + "<dgm:relIds xmlns:dgm=\"http://schemas.openxmlformats.org/drawingml/2006/diagram\" r:dm=\"rId1\" r:lo=\"rId2\" r:qs=\"rId3\" r:cs=\"rId4\"/>"
+            + "</a:graphicData></a:graphic></p:graphicFrame>"
+        return (xml, SmartArtDoc(slidePart: slide, dataPart: data, drawingPart: nil, data: model.xml, drawing: nil,
+                                 edited: true, hits: [], parts: parts))
+    }
+
+    /// The content type of a diagram part, by its root element.
+    static func contentType(_ xml: String) -> String? {
+        let base = "application/vnd.openxmlformats-officedocument.drawingml."
+        for (tag, kind) in [("dgm:dataModel", "diagramData"), ("dgm:layoutDef", "diagramLayout"),
+                            ("dgm:styleDef", "diagramStyle"), ("dgm:colorsDef", "diagramColors")] where xml.containsSubstring("<" + tag) {
+            return base + kind + "+xml"
+        }
+        return nil
     }
 }

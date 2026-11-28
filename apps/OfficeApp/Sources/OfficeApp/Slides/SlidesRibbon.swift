@@ -424,6 +424,17 @@ extension Ribbon {
                         Chrome.vgap(4),
                         Text("Shapes", style: fluent.typography.caption),
                     ])), tip: "Insert a shape", width: nil, height: Chrome.rowHeight * 2 + 6, menu: _shapeItems(deck, fluent)),
+                // SmartArt: a graphic from an outline, picked by layout; its own Design tab opens with it selected.
+                FlatButton(child: Padding(padding: EdgeInsets(left: 6, top: 2, right: 6, bottom: 2),
+                    child: Column(mainAxisAlignment: .center, crossAxisAlignment: .center, children: [
+                        Icon(FluentSystemIcons.grid, size: Chrome.bigIconSize, color: fluent.resources.textFillColorPrimary),
+                        Chrome.vgap(4),
+                        Text("SmartArt", style: fluent.typography.caption),
+                    ])), tip: "Insert a SmartArt graphic to show a list, process, cycle or hierarchy", width: nil,
+                    height: Chrome.rowHeight * 2 + 6,
+                    menu: SmartArtCatalog.layouts.map { layout in
+                        MenuFlyoutItem(text: Text(layout.name), onPressed: { deck.addSmartArt(layout) })
+                    }),
             ]),
         ]
     }
