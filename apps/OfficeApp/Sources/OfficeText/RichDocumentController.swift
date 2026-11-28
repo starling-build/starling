@@ -411,7 +411,7 @@ public final class RichDocumentController: ChangeNotifier {
             selection = RichSelection(anchor: a, focus: f, block: block)
             if selection != oldValue {
                 // Shapes picked along with the selected one (Shift-click) last only while a picture stays selected.
-                if !shapePicks.isEmpty, selectedImageIndex == nil { shapePicks = [] }
+                if !shapePicks.isEmpty, selectedImageIndex == nil, selectedInlineImage == nil { shapePicks = [] }
                 if groupChild != nil { groupChild = nil }
                 // A caret move breaks the typing run and drops the pending
                 // style: Word does exactly this.
@@ -470,6 +470,9 @@ public final class RichDocumentController: ChangeNotifier {
     public internal(set) var shapePicks: [String] = []
     /// Home > Select > Select Objects (W-ED-4): while on, a drag on the page draws a box that selects the floating objects
     /// wholly inside it, and a click selects the one under it; no text is selected. Escape, or the command again, ends it.
+    /// The modifier keys the page last saw held, for a pane beside it whose click adds to the selection with Shift or Ctrl
+    /// (the pane takes no keys of its own). Not a change to notify.
+    public var heldModifiers: KeyModifiers = []
     public var selectingObjects = false { didSet { if selectingObjects != oldValue { notifyListeners() } } }
     /// The child picked inside the selected group (click on the selected group, then on the child): its place among the group's shapes.
     public internal(set) var groupChild: Int?

@@ -565,6 +565,7 @@ public final class RichEditableState: State<StatefulWidget> {
         } else if keyData.type == .down {
             _ctrlTap = false
         }
+        defer { _controller.heldModifiers = _chords.modifiers }
         if _chords.track(keyData) {
             // Shift let go after a keyboard selection: that selection has
             // ended, which is when the Format Painter applies.
@@ -858,20 +859,30 @@ public final class RichEditableState: State<StatefulWidget> {
 
     /// The floating objects (picture paragraphs) Select Objects takes for a box from `a` to `b` (canvas points): every
     /// one drawn wholly inside it, or for a click (a box under 4 points across) the frontmost one drawn under the point.
-    func objectsForMarquee(from a: Offset, to b: Offset) -> [Int] {
+    func objectsForMarquee(from a: Offset, to b: Offset) -> [(index: Int, id: String?)] {
         _syncLayoutIfNeeded()
         let doc = _controller.document
-        var drawn: [(Int, Rect)] = []
-        for i in doc.paragraphs.indices where doc.paragraphs[i].image?.float != nil {
-            if let flow = _layout.imageRect(i), let c = _layout.floatCanvasRect(i, flow) { drawn.append((i, c)) }
+        // Every floating object as drawn: a picture paragraph, or a picture set in a line of text that floats clear of it
+        // (several can be anchored in one paragraph).
+        var drawn: [(o: (index: Int, id: String?), rect: Rect, z: Int64)] = []
+        for i in doc.paragraphs.indices {
+            let p = doc.paragraphs[i]
+            if let image = p.image, image.float != nil, let flow = _layout.imageRect(i), let c = _layout.floatCanvasRect(i, flow) {
+                drawn.append(((i, nil), c, Self._stackKey(image)))
+            }
+            for (_, id) in _controller.inlineImageOffsets(in: i) {
+                guard let image = p.inlineImages[id], image.float != nil, let r = _layout.inlineFloatRect(i, id: id),
+                      let c = _layout.floatCanvasRect(i, r) else { continue }
+                drawn.append(((i, id), c, Self._stackKey(image)))
+            }
         }
         let box = Rect.fromLTRB(min(a.dx, b.dx), min(a.dy, b.dy), max(a.dx, b.dx), max(a.dy, b.dy))
         if box.width < 4, box.height < 4 {
-            let hit = drawn.filter { $0.1.contains(a) }
-            let front = hit.max { RichLayout._stackHeight(doc.paragraphs[$0.0].image!) < RichLayout._stackHeight(doc.paragraphs[$1.0].image!) }
-            return front.map { [$0.0] } ?? []
+            // A click: the frontmost one under it.
+            let front = drawn.filter { $0.rect.contains(a) }.max { $0.z < $1.z }
+            return front.map { [$0.o] } ?? []
         }
-        return drawn.filter { box.left <= $0.1.left && box.top <= $0.1.top && $0.1.right <= box.right && $0.1.bottom <= box.bottom }.map(\.0)
+        return drawn.filter { box.left <= $0.rect.left && box.top <= $0.rect.top && $0.rect.right <= box.right && $0.rect.bottom <= box.bottom }.map(\.o)
     }
 
     private func _canvasPoint(_ local: Offset) -> Offset {
@@ -2304,8 +2315,9 @@ public final class RichEditableState: State<StatefulWidget> {
             line.style = .stroke
             line.strokeWidth = 1
             line.color = _layout.theme.selectionColor.withOpacity(1)
-            for i in _controller.pickedShapeIndexes where i != _controller.selectedImageIndex {
-                guard let flow = _layout.imageRect(i), let c = _layout.floatCanvasRect(i, flow) else { continue }
+            for o in _controller.pickedObjects.dropFirst() {
+                guard let flow = o.id.map({ _layout.inlineFloatRect(o.index, id: $0) }) ?? _layout.imageRect(o.index),
+                      let c = _layout.floatCanvasRect(o.index, flow) else { continue }
                 let r = Rect.fromLTWH(c.left + _originX, c.top + _w.padding.top - _scrollY, c.width, c.height)
                 canvas.drawRect(Rect.fromLTRB(r.left.rounded() + 0.5, r.top.rounded() + 0.5, r.right.rounded() - 0.5, r.bottom.rounded() - 0.5), line)
             }

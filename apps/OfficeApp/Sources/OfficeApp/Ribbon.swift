@@ -431,6 +431,7 @@ final class Ribbon: StatelessWidget {
             Chrome.menuButton(FluentSystemIcons.textT, "Select", "Select text or objects", fluent, items: [
                 MenuFlyoutItem(text: Text("Select All"), onPressed: { c.selectAll() }),
                 MenuFlyoutItem(text: Text(c.selectingObjects ? "✓ Select Objects" : "Select Objects"), onPressed: { c.selectingObjects.toggle() }),
+                MenuFlyoutItem(text: Text(session.showSelectionPane ? "✓ Selection Pane..." : "Selection Pane..."), onPressed: { [session] in session.onToggleSelectionPane?() }),
             ]),
         ])])
 
