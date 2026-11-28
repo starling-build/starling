@@ -23,6 +23,8 @@ struct PageSetupChange: Equatable {
     var gridlines: Bool? = nil, headings: Bool? = nil
     var centerHorizontally: Bool? = nil, centerVertically: Bool? = nil
     var overThenDown: Bool? = nil
+    /// Comments and notes: none removes the attribute (the schema's default).
+    var notes: NotesPrint? = nil
     var headerFooter: HeaderFooter? = nil
 }
 
@@ -97,6 +99,7 @@ extension Worksheet {
         if let v = c.landscape { setup.append(("orientation", v ? "landscape" : "portrait")) }
         if let v = c.paperSize { setup.append(("paperSize", String(v))); setup.append(("usePrinterDefaults", nil)) }
         if let v = c.overThenDown { setup.append(("pageOrder", v ? "overThenDown" : "downThenOver")) }
+        if let v = c.notes { setup.append(("cellComments", v == .none ? nil : v.rawValue)) }
         var fit: Bool? = nil
         if let s = c.scale { setup.append(("scale", String(min(400, max(10, s))))); fit = false }
         if c.fitWide != nil || c.fitTall != nil {

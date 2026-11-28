@@ -37,6 +37,8 @@ struct SheetPrintSetup: Equatable {
     var headerFooter = HeaderFooter()
     /// `pageSetup@blackAndWhite`.
     var blackAndWhite = false
+    /// `pageSetup@cellComments`: Page Setup > Sheet > Comments and notes.
+    var notes = NotesPrint.none
     /// `pageSetup@pageOrder="overThenDown"`.
     var overThenDown = false
     /// `pageSetup@firstPageNumber`, when `useFirstPageNumber` is set.
@@ -92,6 +94,7 @@ struct SheetPrintSetup: Equatable {
             if let v = Double(p["scale"] ?? ""), v >= 10, v <= 400 { s.scale = v }
             s.overThenDown = p["pageOrder"] == "overThenDown"
             s.blackAndWhite = yes(p["blackAndWhite"])
+            s.notes = NotesPrint(rawValue: p["cellComments"] ?? "") ?? .none
             if p["useFirstPageNumber"] == "1" || p["useFirstPageNumber"] == "true" { s.firstPageNumber = Int(p["firstPageNumber"] ?? "") ?? 1 }  // (Set and unnumbered: page 1, the schema's default.)
             if fit {
                 s.fitWidth = Int(p["fitToWidth"] ?? "") ?? 1
@@ -417,6 +420,8 @@ extension SheetGridState {
             var setup: SheetPrintSetup
             var names: (areas: [CellRange], titleRows: ClosedRange<Int>?, titleCols: ClosedRange<Int>?)
             var jobs: [(pages: [SheetPage], scale: Double)]
+            /// "At end of sheet": the notes pages after the sheet's.
+            var notePages: [[(label: String, text: String, bold: Bool)]] = []
         }
         var parts: [Part] = []
         let indices = wholeBook ? book.sheets.indices.filter { !book.sheets[$0].hidden } : [savedSheet]
@@ -492,9 +497,10 @@ extension SheetGridState {
                 if names.titleRows != nil || names.titleCols != nil { return job }
                 return (_withoutTrailingBlanks(job.pages, ws: ws, book: book, overThenDown: setup.overThenDown, styledBlanks: !names.areas.isEmpty, usedRows: names.areas.isEmpty ? nil : used.top ... used.bottom), job.scale)
             }
-            parts.append(Part(sheet: si, setup: setup, names: names, jobs: jobs))
+            parts.append(Part(sheet: si, setup: setup, names: names, jobs: jobs,
+                              notePages: setup.notes == .atEnd ? _noteSheetPages(ws, setup: setup, pitch: rows.def) : []))
         }
-        let pageCount = parts.reduce(0) { $0 + $1.jobs.reduce(0) { $0 + $1.pages.count } }
+        let pageCount = parts.reduce(0) { $0 + $1.notePages.count + $1.jobs.reduce(0) { $0 + $1.pages.count } }
         guard pageCount > 0 else { return false }
         if let countOnly { countOnly.value = pageCount; return true }
         func paint() -> [PdfDocument.Page] {
@@ -502,7 +508,7 @@ extension SheetGridState {
             for part in parts {
                 if let maxPages, out.count >= maxPages { break }
                 if c.activeSheet != part.sheet { c.activeSheet = part.sheet }
-                _paintPart(sheet: part.sheet, setup: part.setup, names: part.names, jobs: part.jobs, pageCount: pageCount,
+                _paintPart(sheet: part.sheet, setup: part.setup, names: part.names, jobs: part.jobs, notePages: part.notePages, pageCount: pageCount,
                            title: title, filePath: filePath, maxPages: maxPages, into: &out)
             }
             return out
@@ -617,7 +623,7 @@ extension SheetGridState {
     /// The active sheet's pages, appended to `out`.
     private func _paintPart(sheet: Int, setup: SheetPrintSetup,
                             names: (areas: [CellRange], titleRows: ClosedRange<Int>?, titleCols: ClosedRange<Int>?),
-                            jobs: [(pages: [SheetPage], scale: Double)], pageCount: Int,
+                            jobs: [(pages: [SheetPage], scale: Double)], notePages: [[(label: String, text: String, bold: Bool)]] = [], pageCount: Int,
                             title: String, filePath: String?, maxPages: Int?, into out: inout [PdfDocument.Page]) {
         let c = controller
         let ws = c.sheet, book = c.book
@@ -736,6 +742,7 @@ extension SheetGridState {
                         guard r.overlaps(clip), !d.hidden, !d.screenOnly else { continue }
                         _paintDrawing(canvas, d, chart: charts[i], in: r, theme: book.chartTheme)
                     }
+                    if setup.notes == .asDisplayed { _paintPrintedNotes(canvas, ws, book, clip: clip, shift: Offset(-insetX / s, -insetY / s)) }
                     canvas.save()
                     canvas.translate(-insetX / s, -insetY / s)
                     _paintObjects(canvas, ws, clip: clip.shift(Offset(insetX / s, insetY / s)))
@@ -802,6 +809,18 @@ extension SheetGridState {
                 _paintHeaderFooter(canvas, setup: setup, fields: fields, position: out.count + 1, base: hfFont, size: size, scale: s, ws: ws)
                 out.append(PdfDocument.Page(picture: recorder.endRecording(), width: size.width, height: size.height))
             }
+        }
+        // The notes pages, with the sheet's header and footer, numbered on.
+        let pitch = rows.def
+        for lines in notePages {
+            if let maxPages, out.count >= maxPages { return }
+            let recorder = NativePictureRecorder()
+            let canvas = NativeCanvas(recorder: recorder, cullRect: Rect.fromLTWH(0, 0, size.width, size.height))
+            fields.page = setup.firstPageNumber + out.count
+            _paintHeaderFooter(canvas, setup: setup, fields: fields, position: out.count + 1, base: hfFont, size: size, scale: 1, ws: ws, pictures: true)
+            _paintNoteSheet(canvas, ws, lines, setup: setup, book: book, pitch: pitch)
+            _paintHeaderFooter(canvas, setup: setup, fields: fields, position: out.count + 1, base: hfFont, size: size, scale: 1, ws: ws)
+            out.append(PdfDocument.Page(picture: recorder.endRecording(), width: size.width, height: size.height))
         }
     }
 
@@ -942,6 +961,128 @@ extension SheetGridState {
             } else {
                 await _decodeNow(key, data)
             }
+        }
+    }
+}
+
+/// Page Setup > Sheet > Comments and notes, as `pageSetup@cellComments` writes it.
+enum NotesPrint: String, CaseIterable {
+    case none, atEnd, asDisplayed
+    var label: String {
+        switch self {
+        case .none: return "None"
+        case .atEnd: return "At end of sheet"
+        case .asDisplayed: return "As displayed on sheet"
+        }
+    }
+}
+
+// Page Setup > Sheet > Comments and notes (X-NT-2). Measured against Excel's
+// print of lab xnt2 (Calibri 11 book, notes with no font of their own).
+extension SheetGridState {
+    /// The lines of a note's text, the author's heading ("Ada:") marked bold.
+    static func noteLines(_ n: SheetNote) -> [(text: String, bold: Bool)] {
+        // (Split on scalars: "\r\n" is one Character, so splitting the String on "\n" misses it.)
+        let lines = n.text.unicodeScalars.split(separator: "\n", omittingEmptySubsequences: false)
+            .map { String(String.UnicodeScalarView($0.filter { $0 != "\r" })) }
+        return lines.enumerated().map { i, l in (l, i == 0 && !n.author.isEmpty && l == n.author + ":") }
+    }
+
+    /// The notes' font: the book's default (Excel's notes in the lab carry none of their own).
+    func _noteFont(_ book: Workbook, bold: Bool = false) -> GridTextStyle {
+        let st = book.style(0)
+        var f = GridTextStyle(family: OfficeFonts.sheetFace(book.fontName(st)), size: book.fontSize(st), color: Int64(0xFF000000))
+        f.bold = bold
+        return f
+    }
+
+    /// One line of a note, set as a cell's text is at the foot of a default row from `top` (Excel's notes page and
+    /// boxes step one printed default row, 14.52 pt for Calibri 11, each line's baseline 10.56 under its top as the
+    /// cells' are under theirs).
+    func _noteLine(_ canvas: any Canvas, _ ws: Worksheet, _ book: Workbook, _ text: String, _ style: GridTextStyle, x: Double, top: Double, pitch: Double, right: Bool = false) {
+        let tp = texts.painter(text, style)
+        tp.paint(canvas, Offset(right ? x - tp.width : x, _footTop(book.style(0), book, ws, row: 0, tp, bottom: top + pitch)))
+    }
+
+    /// "As displayed": the shown notes' boxes over the band (every note's with Show All Notes), each at its anchor,
+    /// pale yellow (#FFFFE1) in a 0.75 pt black rule, its connector a hairline to the cell's top-right corner ending
+    /// in a black arrowhead 5.7 pt long and 5.4 wide (Excel's is a picture of one). `shift` is where the band's drawings stand from its cells.
+    func _paintPrintedNotes(_ canvas: any Canvas, _ ws: Worksheet, _ book: Workbook, clip: Rect, shift: Offset) {
+        let all = book.showComments == "commIndAndComment"
+        let pitch = rows.def
+        for n in ws.notes {
+            guard let a = n.at, n.shown || all, let anchor = n.box else { continue }
+            let box = drawingRect(anchor).shift(shift)
+            let corner = drawingRect(.oneCell(from: SheetMarker(col: a.col + 1, colOff: 0, row: a.row, rowOff: 0), width: 0, height: 0)).topLeft
+            // (The tip on the cell's own corner, which does not shift with the drawings.)
+            let tip = corner
+            guard box.overlaps(clip) || clip.contains(tip) else { continue }
+            let p = Paint()
+            p.style = .stroke
+            p.color = Color(0xFF000000)
+            p.strokeWidth = 0.14
+            // The connector from the box's top-left corner, its arrowhead's tip on the cell's corner.
+            let from = box.topLeft
+            let dx = tip.dx - from.dx, dy = tip.dy - from.dy, len = (dx * dx + dy * dy).squareRoot()
+            if len > 4 {
+                let ux = dx / len, uy = dy / len, head = 5.7, half = 2.7
+                let base = Offset(tip.dx - ux * head, tip.dy - uy * head)
+                canvas.drawLine(from, base, p)
+                let tri = Path()
+                tri.moveTo(tip.dx, tip.dy)
+                tri.lineTo(base.dx - uy * half, base.dy + ux * half)
+                tri.lineTo(base.dx + uy * half, base.dy - ux * half)
+                tri.close()
+                let f = Paint()
+                f.style = .fill
+                f.color = Color(0xFF000000)
+                canvas.drawPath(tri, f)
+            }
+            let fill = Paint()
+            fill.style = .fill
+            fill.color = Color(0xFFFFFFE1)
+            canvas.drawRect(box, fill)
+            p.strokeWidth = 0.75
+            canvas.drawRect(box, p)
+            // The text 15 printer dots in and 3 down from the box's corner, clipped to the box.
+            canvas.save()
+            canvas.clipRect(box)
+            var top = box.top + 3 * 72 / 600
+            for l in Self.noteLines(n) {
+                _noteLine(canvas, ws, book, l.text, _noteFont(book, bold: l.bold), x: box.left + 15 * 72 / 600, top: top, pitch: pitch)
+                top += pitch
+                if top > box.bottom { break }
+            }
+            canvas.restore()
+        }
+    }
+
+    /// "At end of sheet": every note in reading order (hidden ones too), in pages of lines: "Cell:" and its
+    /// address, "Comment:" and the note's first line, its further lines below, a blank line between notes.
+    /// Labels bold and set right to 48 pt in from the left margin, the values 2.54 pt past that.
+    func _noteSheetPages(_ ws: Worksheet, setup: SheetPrintSetup, pitch: Double) -> [[(label: String, text: String, bold: Bool)]] {
+        let notes = ws.notes.filter { $0.at != nil }.sorted { ($0.at!.row, $0.at!.col) < ($1.at!.row, $1.at!.col) }
+        guard !notes.isEmpty, pitch > 0 else { return [] }
+        let perPage = max(1, Int(((setup.pageSize.height - setup.top - setup.bottom) / pitch).rounded(.down)))
+        var pages: [[(label: String, text: String, bold: Bool)]] = [[]]
+        for n in notes {
+            var entry: [(label: String, text: String, bold: Bool)] = [("Cell:", n.at!.a1, false)]
+            for (i, l) in Self.noteLines(n).enumerated() { entry.append((i == 0 ? "Comment:" : "", l.text, false)) }
+            // (A note never splits across pages; the blank line after it may fall off the page's foot.)
+            if !pages[pages.count - 1].isEmpty, pages[pages.count - 1].count + entry.count > perPage { pages.append([]) }
+            pages[pages.count - 1] += entry
+            if pages[pages.count - 1].count < perPage { pages[pages.count - 1].append(("", "", false)) }
+        }
+        return pages
+    }
+
+    func _paintNoteSheet(_ canvas: any Canvas, _ ws: Worksheet, _ lines: [(label: String, text: String, bold: Bool)], setup: SheetPrintSetup, book: Workbook, pitch: Double) {
+        var top = setup.top
+        let x = setup.left + 48
+        for l in lines {
+            if !l.label.isEmpty { _noteLine(canvas, ws, book, l.label, _noteFont(book, bold: true), x: x, top: top, pitch: pitch, right: true) }
+            if !l.text.isEmpty { _noteLine(canvas, ws, book, l.text, _noteFont(book, bold: l.bold), x: x + 2.54, top: top, pitch: pitch) }
+            top += pitch
         }
     }
 }

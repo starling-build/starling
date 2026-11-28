@@ -830,6 +830,8 @@ enum XlsBuild {
             if g & 4 == 0, g & 0x40 == 0 { a += " orientation=\"\(g & 2 != 0 ? "portrait" : "landscape")\"" } else { a += " orientation=\"portrait\"" }
             if g & 8 != 0 { a += " blackAndWhite=\"1\"" }
             if g & 0x10 != 0 { a += " draft=\"1\"" }
+            // (SETUP fNotes 0x20 prints the notes; fEndNotes 0x200 puts them at the end, else as displayed.)
+            if g & 0x20 != 0 { a += " cellComments=\"\(g & 0x200 != 0 ? "atEnd" : "asDisplayed")\"" }
             x += "<pageSetup\(a)/>"
         }
         if hdrFtr[0] != nil || hdrFtr[1] != nil {

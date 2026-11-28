@@ -31,6 +31,18 @@ struct SheetNote: Equatable, Sendable {
     var shown = false
     /// `shown` was changed here, so the save writes it.
     var shownChanged = false
+    /// Where the file's box sits (its VML `<x:Anchor>`, pixels made points).
+    var anchor: SheetAnchor? = nil
+
+    /// Where the box prints: the file's own place while the note is on the
+    /// cell it was read on, else where Excel puts a new note's (and the save
+    /// writes it): a column right of its cell and a row up, two columns
+    /// wide and four rows tall.
+    var box: SheetAnchor? {
+        guard let a = at else { return nil }
+        if let anchor, a == origin { return anchor }
+        return NotesXML.anchor([a.col + 1, 15, max(0, a.row - 1), 10, a.col + 3, 15, a.row + 3, 4].map(Double.init))
+    }
 
     /// The note without Excel's "Author:" heading line.
     var body: String {
@@ -85,13 +97,27 @@ enum NotesXML {
             notes.append(SheetNote(origin: a, at: a, author: author, text: text,
                                    threaded: author.hasPrefix("tc=") || text.hasPrefix("[Threaded comment]")))
         }
-        // A note shown all the time has `<x:Visible/>` in its VML shape (found by its x:Row / x:Column).
-        if let vml = p.vml.flatMap({ parts[$0] }).map({ String(decoding: $0, as: UTF8.self) }), vml.containsSubstring("<x:Visible") {
+        // A note shown all the time has `<x:Visible/>` in its VML shape (found by its x:Row / x:Column);
+        // its `<x:Anchor>` is where its box sits.
+        if let vml = p.vml.flatMap({ parts[$0] }).map({ String(decoding: $0, as: UTF8.self) }) {
             _eachShape(vml) { shape, at in
-                if shape.containsSubstring("<x:Visible"), let i = notes.firstIndex(where: { $0.at == at }) { notes[i].shown = true }
+                guard let i = notes.firstIndex(where: { $0.at == at }) else { return }
+                if shape.containsSubstring("<x:Visible") { notes[i].shown = true }
+                if let a0 = shape.findRange(of: "<x:Anchor>"), let a1 = shape.findRange(of: "</x:Anchor>", in: a0.upperBound ..< shape.endIndex) {
+                    let v = shape[a0.upperBound ..< a1.lowerBound].split(separator: ",").compactMap { Double(String($0).trimmingWhitespace()) }
+                    notes[i].anchor = anchor(v)
+                }
             }
         }
         return (notes, p)
+    }
+
+    /// A VML `<x:Anchor>`: left column, its offset in pixels, top row, offset, right column, offset, bottom row, offset.
+    static func anchor(_ v: [Double]) -> SheetAnchor? {
+        guard v.count == 8, v.allSatisfy({ $0 >= 0 }) else { return nil }
+        let px = 0.75
+        return .twoCell(from: SheetMarker(col: Int(v[0]), colOff: v[1] * px, row: Int(v[2]), rowOff: v[3] * px),
+                        to: SheetMarker(col: Int(v[4]), colOff: v[5] * px, row: Int(v[6]), rowOff: v[7] * px))
     }
 
     private static let commentsType = "application/vnd.openxmlformats-officedocument.spreadsheetml.comments+xml"

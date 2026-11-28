@@ -23,6 +23,7 @@ struct PageSetupForm {
     var left: String, right: String, top: String, bottom: String, header: String, footer: String
     var area: String, titleRows: String, titleCols: String
     var centerH: Bool, centerV: Bool, gridlines: Bool, headings: Bool, overThenDown: Bool
+    var notes: NotesPrint
     var hf: HeaderFooter
 
     /// The boxes as the sheet has them now.
@@ -39,6 +40,7 @@ struct PageSetupForm {
         header = inch(s.headerMargin); footer = inch(s.footerMargin)
         centerH = s.centerHorizontally; centerV = s.centerVertically
         gridlines = s.gridlines; headings = s.headings; overThenDown = s.overThenDown
+        notes = s.notes
         hf = s.headerFooter
     }
 
@@ -99,6 +101,7 @@ struct PageSetupForm {
         c.left = v[0]; c.right = v[1]; c.top = v[2]; c.bottom = v[3]; c.header = v[4]; c.footer = v[5]
         c.centerHorizontally = centerH; c.centerVertically = centerV
         c.gridlines = gridlines; c.headings = headings; c.overThenDown = overThenDown
+        c.notes = notes
         c.headerFooter = hf
         return (c, nil)
     }
@@ -234,6 +237,12 @@ final class PageSetupPanelState: State<StatefulWidget> {
             check("gridlines", "Print gridlines", form.gridlines) { self.form.gridlines = $0 },
             check("headings", "Print row and column headings", form.headings) { self.form.headings = $0 },
             check("overThenDown", "Pages run across, then down", form.overThenDown) { self.form.overThenDown = $0 },
+            Padding(padding: EdgeInsets(left: 0, top: 3, right: 0, bottom: 3), child: Row(children: [
+                SizedBox(width: 140, height: nil, child: Text("Comments and notes", style: fluent.typography.body)),
+                ComboBox<NotesPrint>(key: ValueKey("pagesetup-notes"), value: form.notes,
+                                     items: NotesPrint.allCases.map { ComboBoxItem<NotesPrint>(value: $0, child: Text($0.label)) },
+                                     onChanged: { [weak self] v in if let v { self?.setState { self?.form.notes = v } } }),
+            ])),
             Chrome.gap(8),
             Text(message, style: fluent.typography.caption),
         ]))
