@@ -87,9 +87,44 @@ final class SlideInsertShapeTests: XCTestCase {
         ui.drag(from: state.screenPoint(Offset(100, 100)), to: state.screenPoint(Offset(340, 220)), steps: 6, kind: .mouse)
         XCTAssertEqual(deck.currentSlide.shapes.count, n + 1)
         let s = try XCTUnwrap(deck.currentSlide.shapes.last)
-        XCTAssertEqual(s.frame.left, 100, accuracy: 1); XCTAssertEqual(s.frame.width, 240, accuracy: 1)
+        // The ends land on the 6 pt grid (snap is on by default): 100 goes to 102.
+        XCTAssertEqual(s.frame.left, 102, accuracy: 0.001); XCTAssertEqual(s.frame.width, 240, accuracy: 1)
         XCTAssertEqual(s.frame.height, 120, accuracy: 1)
         XCTAssertNil(deck.pendingInsert)
+    }
+
+    func testCtrlDrawsOutFromTheCentre() {
+        let deck = DeckController()
+        let s = deck.placeInsert(.rect, from: Offset(200, 200), to: Offset(260, 230), keepProportions: false, fromCentre: true)
+        XCTAssertEqual(s.frame, Rect.fromLTRB(140, 170, 260, 230))
+        // Ctrl+Shift: a square about the centre.
+        let q = deck.placeInsert(.ellipse, from: Offset(200, 200), to: Offset(260, 220), keepProportions: true, fromCentre: true)
+        XCTAssertEqual(q.frame, Rect.fromLTRB(140, 140, 260, 260))
+        let l = deck.placeInsert(.line, from: Offset(100, 100), to: Offset(150, 100), keepProportions: false, fromCentre: true)
+        XCTAssertEqual(l.frame.width, 100, accuracy: 0.01)
+    }
+
+    func testDrawnShapesSnapToTheGridUnlessAltIsHeld() throws {
+        for alt in [false, true] {
+            let deck = DeckController()
+            var g = deck.grid; g.snapToGrid = true; g.spacing = 6; deck.setGrid(g)
+            deck.beginInsert(.rect)
+            let canvas = SlideCanvas(deck: deck, cache: SlideTextCache(), active: nil, onEdit: { _ in },
+                                     onShortcut: { _, _ in false }, modifiers: { alt ? [.alt] : [] }, spellChecker: nil)
+            let ui = WidgetTester(FluentApp(theme: OfficeAppearance.theme(.light), home: canvas, title: "Test"))
+            for _ in 0 ..< 3 { ui.pump(); for cb in FrameCallbackScheduler.shared.takePostFrameCallbacks() { cb(.zero) } }
+            ui.pump()
+            let state = try XCTUnwrap(ui.state(SlideCanvasState.self))
+            ui.drag(from: state.screenPoint(Offset(101.5, 98.5)), to: state.screenPoint(Offset(340.5, 220.5)), steps: 6, kind: .mouse)
+            let f = try XCTUnwrap(deck.currentSlide.shapes.last).frame
+            if alt {
+                XCTAssertNotEqual(f.left.truncatingRemainder(dividingBy: 6), 0, "Alt draws off the grid")
+            } else {
+                for v in [f.left, f.top, f.right, f.bottom] {
+                    XCTAssertEqual(v.truncatingRemainder(dividingBy: 6), 0, accuracy: 0.001, "\(f) is on the 6 pt grid")
+                }
+            }
+        }
     }
 
     func testWritesThePowerPointCheckFile() throws {
