@@ -381,7 +381,7 @@ enum WordArt {
     @discardableResult
     static func paint(lines paragraphs: [[(text: String, style: Flutter.TextStyle, look: RunLook?)]], alignment: ParagraphAlignment,
                       warp: TextWarp, area: Rect, canvas: any Canvas, pxPerPt px: Double, shadow: Shadow? = nil,
-                      fitsPath: Bool = false, fitsInk: Bool = false, family: String? = nil) -> Bool {
+                      fitsPath: Bool = false, fitsInk: Bool = false, family: String? = nil, stacksLetters: Bool = false) -> Bool {
         guard draws(warp), area.width > 1, area.height > 1 else { return false }
         var lines: [Line] = []
         for runs in paragraphs {
@@ -395,7 +395,15 @@ enum WordArt {
         }
         defer { for l in lines { for g in l.glyphs { g.painter.dispose() } } }
         guard !lines.isEmpty else { return true }
-        _paint(lines, warp, area, canvas, pxPerPt: px, cache: nil, shadow: shadow, fitsPath: fitsPath, fitsInk: fitsInk)
+        // Letters stacked one a line (a VML textpath's v-rotate-letters): Word sets each letter's ink a space's
+        // advance below the one before, a space taking its own advance more (Word's print, Calibri and Arial).
+        var gap: Double?
+        if stacksLetters, let run = paragraphs.lazy.flatMap({ $0 }).first {
+            let space = _glyph(" ", run.style, run.look, family: family)
+            gap = space.width
+            space.painter.dispose()
+        }
+        _paint(lines, warp, area, canvas, pxPerPt: px, cache: nil, shadow: shadow, fitsPath: fitsPath, fitsInk: fitsInk, letterGap: gap)
         return true
     }
 
@@ -444,6 +452,8 @@ enum WordArt {
         // Text on a path is filled letter by letter, each with the whole
         // gradient; text fitted to the box shares one across it.
         let fillsEachGlyph: Bool
+        /// Lines stacked by their ink, this far apart (see `paint(lines:...stacksLetters:)`); nil: by the line pitch.
+        var letterGap: Double? = nil
 
     func draw(_ g: Glyph, origin: Offset, x: Offset, y: Offset, map: ((Double, Double) -> Offset)? = nil) {
         var warped: Path? = nil
@@ -603,12 +613,24 @@ enum WordArt {
             let height = lines.map(\.height).max() ?? 0
             var placed: [(glyph: Glyph, origin: Offset)] = []
             var ink: Rect?
+            var cursor = 0.0
             for (index, line) in lines.enumerated() {
                 let baseline = line.glyphs.map { $0.painter.computeDistanceToActualBaseline(.alphabetic) }.max() ?? 0
                 let spare = width - line.width
                 var x = line.alignment == .center ? spare / 2 : line.alignment == .right ? spare : 0
+                var top = Double(index) * height * linePitch
+                if let gap = letterGap {
+                    let own = line.glyphs.compactMap { g in g.ink.flatMap { $0.isEmpty ? nil : $0.shift(Offset(0, baseline - g.painter.computeDistanceToActualBaseline(.alphabetic))) } }
+                    if let first = own.first {
+                        let span = own.dropFirst().reduce(first) { $0.expandToInclude($1) }
+                        top = cursor - span.top
+                        cursor += span.height + gap
+                    } else {
+                        cursor += line.width + gap
+                    }
+                }
                 for glyph in line.glyphs {
-                    let origin = Offset(x, Double(index) * height * linePitch + baseline - glyph.painter.computeDistanceToActualBaseline(.alphabetic))
+                    let origin = Offset(x, top + baseline - glyph.painter.computeDistanceToActualBaseline(.alphabetic))
                     placed.append((glyph, origin))
                     if let bounds = glyph.ink?.shift(origin), !bounds.isEmpty {
                         ink = ink.map { $0.expandToInclude(bounds) } ?? bounds
@@ -946,8 +968,9 @@ enum WordArt {
     /// The lines fitted into `area` and drawn: the shadow first, if any,
     /// then the letters.
     private static func _paint(_ lines: [Line], _ warp: TextWarp, _ area: Rect, _ canvas: any Canvas,
-                               pxPerPt px: Double, cache: SlideTextCache?, shadow: Shadow?, fitsPath: Bool = false, fitsInk: Bool = false, frontless: Bool = false, collect: PathBag? = nil) {
+                               pxPerPt px: Double, cache: SlideTextCache?, shadow: Shadow?, fitsPath: Bool = false, fitsInk: Bool = false, frontless: Bool = false, collect: PathBag? = nil, letterGap: Double? = nil) {
         var run = _PaintPass(lines: lines, warp: warp, area: area, canvas: canvas, px: px, cache: cache, shadow: shadow, fitsPath: fitsPath, fitsInk: fitsInk, collect: collect, fillsEachGlyph: followsPath.contains(warp.preset))
+        run.letterGap = letterGap
         if let shadow {
             let p = Paint()
             p.style = .fill

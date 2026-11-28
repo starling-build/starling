@@ -436,6 +436,9 @@ enum WriterGroups {
         /// along an arch keeps its size, or runs the arc's length.
         var size: Double = 36
         var fitsPath = false
+        /// `v-rotate-letters`: each letter turned a quarter left along the path, so the shape (turned a quarter right,
+        /// as Word's vertical WordArt is) shows the letters upright, one under the other.
+        var rotatesLetters = false
     }
     /// VML's text shapes (`o:spt` 136 to 175), in the order DrawingML's
     /// text warps take them.
@@ -851,7 +854,8 @@ enum WriterGroups {
                                family: family, bold: st["font-weight"] == "bold", italic: st["font-style"] == "italic",
                                color: base, look: look.isPlain ? nil : look, shadow: shadow, alignment: align,
                                size: points(st["font-size"]) ?? 36,
-                               fitsPath: !off(path["fitshape"] ?? "f") || !off(path["fitpath"] ?? "f"))
+                               fitsPath: !off(path["fitshape"] ?? "f") || !off(path["fitpath"] ?? "f"),
+                               rotatesLetters: !off(st["v-rotate-letters"] ?? "f"))
         }
         let g = style(group)
         // (A flat frame — a straight connector alone, `registerVMLShape` — has one side 0: its
@@ -1199,8 +1203,21 @@ enum WriterGroups {
                 // letters' size, 1.8pt high.)
                 let base = Flutter.TextStyle(color: art.color, fontSize: art.size * (sx + sy) / 2, fontWeight: black ? .w900 : art.bold ? .bold : .normal,
                                              fontStyle: art.italic ? .italic : .normal, fontFamily: family)
-                WordArt.paint(lines: art.lines.map { [($0, base, art.look)] }, alignment: art.alignment, warp: art.warp,
-                              area: r, canvas: canvas, pxPerPt: (sx + sy) / 2, shadow: art.shadow, fitsPath: art.fitsPath)
+                if art.rotatesLetters, art.warp.preset == "textPlain" {
+                    // Letters turned along the path: drawn upright, one letter a line, in the shape's frame turned
+                    // back a quarter, the whole stack fitted to the frame at one scale by the letters' ink (Word's
+                    // print of AddTextEffect's vertical presets: an "l" keeps its thinness beside a stretched "S").
+                    canvas.translate(c.dx, c.dy)
+                    canvas.rotate(-.pi / 2)
+                    canvas.translate(-c.dx, -c.dy)
+                    let column = Rect.fromLTWH(c.dx - r.height / 2, c.dy - r.width / 2, r.height, r.width)
+                    WordArt.paint(lines: art.lines.joined(separator: "\n").filter { $0 != "\n" }.map { [(String($0), base, art.look)] },
+                                  alignment: .center, warp: art.warp, area: column, canvas: canvas, pxPerPt: (sx + sy) / 2,
+                                  shadow: art.shadow, fitsInk: true, stacksLetters: true)
+                } else {
+                    WordArt.paint(lines: art.lines.map { [($0, base, art.look)] }, alignment: art.alignment, warp: art.warp,
+                                  area: r, canvas: canvas, pxPerPt: (sx + sy) / 2, shadow: art.shadow, fitsPath: art.fitsPath)
+                }
                 canvas.restore()
                 continue
             }
