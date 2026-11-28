@@ -239,6 +239,19 @@ extension RichDocumentController {
         notifyListeners()
     }
 
+    /// Select the floating objects at paragraphs `indices` together, as Select Objects' box does: the first in document
+    /// order is the selected one, the others are picked along with it (as a Shift-click picks). Paragraphs that hold no
+    /// floating object are left out. False when none is left.
+    @discardableResult
+    public func pickObjects(_ indices: [Int]) -> Bool {
+        let floats = Set(indices).sorted().filter { $0 < document.paragraphs.count && _floating($0, nil) != nil }
+        guard let first = floats.first else { return false }
+        selectImage(at: first)
+        shapePicks = floats.dropFirst().compactMap { _floating($0, nil)?.id }
+        notifyListeners()
+        return true
+    }
+
     /// One undo step: the picture paragraphs `indices` give way to paragraphs holding `images` (at the first one's place), and
     /// the first of them is selected.
     @discardableResult

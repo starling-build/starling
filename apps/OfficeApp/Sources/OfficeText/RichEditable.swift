@@ -584,6 +584,7 @@ public final class RichEditableState: State<StatefulWidget> {
         // (The function keys go to the app with any modifiers: Shift+F9 and Alt+F9 show field codes, as F9 updates.)
         var function = false
         if case .function = key { function = true }
+        if key == .escape, c.selectingObjects { c.selectingObjects = false; return true }
         if let onShortcut = _w.onShortcut, _chords.primary || key == .escape || function,
            onShortcut(keyData, _chords.modifiers) {
             return true
@@ -845,6 +846,27 @@ public final class RichEditableState: State<StatefulWidget> {
     public var commentBalloonsForTesting: [(id: String, rect: Rect)] {
         let at = (context?.findRenderObject() as? RenderBox)?.localToGlobal(Offset.zero) ?? Offset.zero
         return _balloons.map { ($0.id, $0.rect.shift(Offset(_originX + at.dx, _w.padding.top - _scrollY + at.dy))) }
+    }
+
+    /// Select Objects' box being dragged, from the press to the pointer, in canvas points.
+    private var _marquee: (from: Offset, to: Offset)?
+
+    /// The floating objects (picture paragraphs) Select Objects takes for a box from `a` to `b` (canvas points): every
+    /// one drawn wholly inside it, or for a click (a box under 4 points across) the frontmost one drawn under the point.
+    func objectsForMarquee(from a: Offset, to b: Offset) -> [Int] {
+        _syncLayoutIfNeeded()
+        let doc = _controller.document
+        var drawn: [(Int, Rect)] = []
+        for i in doc.paragraphs.indices where doc.paragraphs[i].image?.float != nil {
+            if let flow = _layout.imageRect(i), let c = _layout.floatCanvasRect(i, flow) { drawn.append((i, c)) }
+        }
+        let box = Rect.fromLTRB(min(a.dx, b.dx), min(a.dy, b.dy), max(a.dx, b.dx), max(a.dy, b.dy))
+        if box.width < 4, box.height < 4 {
+            let hit = drawn.filter { $0.1.contains(a) }
+            let front = hit.max { RichLayout._stackHeight(doc.paragraphs[$0.0].image!) < RichLayout._stackHeight(doc.paragraphs[$1.0].image!) }
+            return front.map { [$0.0] } ?? []
+        }
+        return drawn.filter { box.left <= $0.1.left && box.top <= $0.1.top && $0.1.right <= box.right && $0.1.bottom <= box.bottom }.map(\.0)
     }
 
     private func _canvasPoint(_ local: Offset) -> Offset {
@@ -1319,6 +1341,12 @@ public final class RichEditableState: State<StatefulWidget> {
                                          b.rect.width, b.rect.height))
             return
         }
+        if _controller.selectingObjects, event.kind == .touch || event.buttons & 1 != 0 {
+            let p = _canvasPoint(event.localPosition)
+            _marquee = (p, p)
+            _repaint.notifyListeners()
+            return
+        }
         _textDrag = nil
         _dropPosition = nil
         _touchMode = event.kind == .touch
@@ -1560,6 +1588,11 @@ public final class RichEditableState: State<StatefulWidget> {
 
     private func _pointerMove(_ event: PointerEvent) {
         if _drawFrom != nil { return }
+        if let m = _marquee {
+            _marquee = (m.from, _canvasPoint(event.localPosition))
+            _repaint.notifyListeners()
+            return
+        }
         if _edgeDragging, _w.onCellEdge != nil { _edgeToolAlong(event.localPosition); return }
         if event.kind == .touch, _twoFingerActive {
             // Two fingers are down: a tap only while neither travels.
@@ -1729,6 +1762,13 @@ public final class RichEditableState: State<StatefulWidget> {
     }
 
     private func _pointerUp(_ event: PointerEvent) {
+        if let m = _marquee {
+            _marquee = nil
+            let picked = objectsForMarquee(from: m.from, to: _canvasPoint(event.localPosition))
+            if !picked.isEmpty { _controller.pickObjects(picked) }
+            _repaint.notifyListeners()
+            return
+        }
         if let d = _drawFrom {
             _drawFrom = nil
             _w.onDrawTable?(d.cell, event.localPosition.dx - d.local.dx, event.localPosition.dy - d.local.dy)
@@ -2238,6 +2278,21 @@ public final class RichEditableState: State<StatefulWidget> {
             canvas.drawRect(Rect.fromLTWH(box.rect.left + c.left * pt + m.dx, box.rect.top + c.top * pt + m.dy, c.width * pt, c.height * pt), line)
         }
 
+        // Select Objects' box while it is dragged: a thin outline over a light wash.
+        if let m = _marquee {
+            let r = Rect.fromLTRB(min(m.from.dx, m.to.dx) + _originX, min(m.from.dy, m.to.dy) + _w.padding.top - _scrollY,
+                                  max(m.from.dx, m.to.dx) + _originX, max(m.from.dy, m.to.dy) + _w.padding.top - _scrollY)
+            let wash = Paint()
+            wash.style = .fill
+            wash.color = _layout.theme.selectionColor.withOpacity(0.15)
+            canvas.drawRect(r, wash)
+            let line = Paint()
+            line.style = .stroke
+            line.strokeWidth = 1
+            line.color = _layout.theme.selectionColor.withOpacity(1)
+            canvas.drawRect(r, line)
+        }
+
         // Shapes picked along with it (Shift-click): their outlines.
         if focused, !_controller.shapePicks.isEmpty {
             let line = Paint()
@@ -2388,6 +2443,7 @@ public final class RichEditableState: State<StatefulWidget> {
         else if _hoverColumnBorder || _columnDrag != nil { cursor = SystemMouseCursors.resizeColumn }
         else if _hoverRowBorder || _rowDrag != nil { cursor = SystemMouseCursors.resizeRow }
         else if _hoverTableHandle { cursor = SystemMouseCursors.move }
+        else if _controller.selectingObjects { cursor = SystemMouseCursors.basic }
         else if _hoverOverImage { cursor = SystemMouseCursors.basic }
         else if _hoverLink != nil && _chords.primary { cursor = SystemMouseCursors.click }
         else { cursor = SystemMouseCursors.text }
