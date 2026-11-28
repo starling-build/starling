@@ -267,6 +267,25 @@ final class FormatCellsDialogState: State<StatefulWidget> {
         _column([
             Text("Background colour", style: fluent.typography.bodyStrong),
             _swatches("fc-fill", values.fill, noneLabel: "No fill") { [weak self] c in self?._set { $0.fill = c } },
+            SizedBox(height: FormatCellsDialog.groupGap),
+            Text("Pattern Color", style: fluent.typography.bodyStrong),
+            _swatches("fc-pattern-color", values.patternColor, noneLabel: "Automatic") { [weak self] c in self?._set { $0.patternColor = c } },
+            SizedBox(height: FormatCellsDialog.groupGap),
+            Text("Pattern Style", style: fluent.typography.bodyStrong),
+            Wrap(spacing: 4, runSpacing: 4, children: [
+                _choice("fc-pattern-none", "None", selected: values.pattern == nil) { [weak self] in self?._set { $0.pattern = nil } },
+                _choice("fc-pattern-solid", "Solid", selected: values.pattern == "solid") { [weak self] in self?._set { $0.pattern = "solid" } },
+            ] + CellPattern.kinds.map { kind, name in
+                SizedBox(key: ValueKey("fc-pattern-\(kind)"), width: 28, height: 28, child: FlatButton(
+                    child: SizedBox(width: 18, height: 18, child: CustomPaint(painter: CellPatternSwatchPainter(
+                        CellPattern(kind: kind, color: values.patternColor, background: values.fill), pixel: 1))),
+                    tip: name, checked: values.pattern == kind, action: { [weak self] in self?._set { $0.pattern = kind } }))
+            }),
+            SizedBox(height: FormatCellsDialog.groupGap),
+            Text("Sample", style: fluent.typography.bodyStrong),
+            SizedBox(key: ValueKey("fc-fill-sample"), width: 240, height: 36, child: CustomPaint(painter: CellPatternSwatchPainter(
+                values.pattern.flatMap { $0 == "solid" ? nil : CellPattern(kind: $0, color: values.patternColor, background: values.fill) },
+                solid: values.pattern == "solid" ? (values.patternColor ?? 0) : values.fill, pixel: 1))),
         ])
     }
 
