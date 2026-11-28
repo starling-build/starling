@@ -20,6 +20,14 @@ extension DocxFormat {
         var present = Set<String>(), names = Set<String>()
         var removed: [String: String?] = [:]   // a deleted file style's id -> what it was based on
         var defaultParagraphId = "Normal"
+        for n in root.children where n.name == "w:style" && n["w:type"] == "paragraph" && n["w:default"] == "1" {
+            defaultParagraphId = n["w:styleId"] ?? "Normal"
+        }
+        // The file's id for one of our style ids (Normal is the file's default paragraph style).
+        func fileId(_ ours: String?) -> String {
+            guard let ours, ours != RichNamedStyle.normalId else { return defaultParagraphId }
+            return doc.styleSource[ours] ?? ours
+        }
         let changedCharacter = Set(doc.characterStyles.filter { !$0.fromFile }.map(\.id))
         for child in root.children {
             guard child.name == "w:style" else { out.append(child); continue }
@@ -38,6 +46,12 @@ extension DocxFormat {
                         child.children.removeAll { $0.name == "w:next" }
                         let at = child.children.firstIndex { $0.name == "w:link" || $0.name == "w:uiPriority" || $0.name == "w:qFormat" || $0.name == "w:pPr" } ?? child.children.count
                         child.children.insert(XNode(name: "w:next", attrs: ["w:val": next]), at: at)
+                    }
+                    // Modify Style's Based on: the new base, under the file's id for it.
+                    if entry.basedOn != was.basedOn {
+                        child.children.removeAll { $0.name == "w:basedOn" }
+                        let at = child.children.firstIndex { $0.name != "w:name" && $0.name != "w:aliases" } ?? child.children.count
+                        child.children.insert(XNode(name: "w:basedOn", attrs: ["w:val": fileId(entry.basedOn)]), at: at)
                     }
                 }
             }
@@ -71,6 +85,10 @@ extension DocxFormat {
                 for c in n.children where (c.name == "w:basedOn" || c.name == "w:next") && c["w:val"] == "Normal" && !present.contains("Normal") {
                     c.attrs["w:val"] = defaultParagraphId
                 }
+            }
+            // A created style based on a style the file defines under another id.
+            for c in n.children where c.name == "w:basedOn" {
+                if let v = c["w:val"], !present.contains(v), let src = doc.styleSource[v], present.contains(src) { c.attrs["w:val"] = src }
             }
             out.append(n); present.insert(id); names.insert(nameOf(n))
         }

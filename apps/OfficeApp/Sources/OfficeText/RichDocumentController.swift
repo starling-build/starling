@@ -2374,19 +2374,32 @@ public final class RichDocumentController: ChangeNotifier {
     public func setStyleEntry(_ entry: RichNamedStyle, coalescing: Bool = false) {
         guard let old = document.styles[entry.id], old != entry else { return }
         edit(kind: coalescing ? .styleEdit : .other) {
-            perform(.setStyleEntry(old: old, new: entry))
-            // Paragraph props are stored on each paragraph: those that still
-            // hold the old entry's value follow the new one, as in Word.
-            for i in document.paragraphs.indices where document.styles.id(of: document.paragraphs[i].style) == entry.id {
-                let before = document.paragraphs[i].style
-                var after = before
-                func follow<T: Equatable>(_ k: WritableKeyPath<RichParagraphStyle, T>) {
-                    if before[keyPath: k] == old.paragraph[keyPath: k] { after[keyPath: k] = entry.paragraph[keyPath: k] }
-                }
-                follow(\.alignment); follow(\.indentLeft); follow(\.indentRight); follow(\.firstLineIndent)
-                follow(\.spaceBefore); follow(\.spaceAfter); follow(\.lineSpacing)
-                if after != before { perform(.setParagraphStyle(i, old: before, new: after)) }
+            _replaceStyle(old: old, new: entry, done: [])
+        }
+    }
+
+    /// One sheet entry replaced inside an edit: its paragraphs follow, and so do the styles based on it
+    /// (Modify Normal's font reaches Heading 1 unless Heading 1 states its own, as in Word).
+    func _replaceStyle(old: RichNamedStyle, new entry: RichNamedStyle, done: Set<String>) {
+        perform(.setStyleEntry(old: old, new: entry))
+        // Paragraph props are stored on each paragraph: those that still
+        // hold the old entry's value follow the new one, as in Word.
+        for i in document.paragraphs.indices where document.styles.id(of: document.paragraphs[i].style) == entry.id {
+            let before = document.paragraphs[i].style
+            var after = before
+            func follow<T: Equatable>(_ k: WritableKeyPath<RichParagraphStyle, T>) {
+                if before[keyPath: k] == old.paragraph[keyPath: k] { after[keyPath: k] = entry.paragraph[keyPath: k] }
             }
+            follow(\.alignment); follow(\.indentLeft); follow(\.indentRight); follow(\.firstLineIndent)
+            follow(\.spaceBefore); follow(\.spaceAfter); follow(\.lineSpacing)
+            if after != before { perform(.setParagraphStyle(i, old: before, new: after)) }
+        }
+        guard old.char != entry.char || old.paragraph != entry.paragraph else { return }
+        let done = done.union([entry.id])
+        for child in document.styles.styles where !done.contains(child.id) && child.id != RichNamedStyle.normalId
+            && (child.basedOn ?? RichNamedStyle.normalId) == entry.id {
+            let rebased = child.rebased(from: old, to: entry)
+            if rebased != child { _replaceStyle(old: child, new: rebased, done: done) }
         }
     }
 
@@ -2430,7 +2443,10 @@ public final class RichDocumentController: ChangeNotifier {
         var ps = currentParagraphStyle
         ps.list = nil; ps.listLevel = 0; ps.listId = nil; ps.pageBreakBefore = false
         ps.named = unique; ps.heading = nil
-        let entry = RichNamedStyle(id: unique, name: name, paragraph: ps, char: char, next: unique)
+        // Based on the paragraph's style, as Word's Create a Style is.
+        let from = document.styles.id(of: currentParagraphStyle)
+        let base: String? = from == RichNamedStyle.normalId || document.styles[from] == nil ? nil : from
+        let entry = RichNamedStyle(id: unique, name: name, paragraph: ps, char: char, next: unique, basedOn: base)
         edit {
             perform(.addStyle(entry))
             let sheet = document.styles
