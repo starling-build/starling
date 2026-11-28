@@ -89,6 +89,53 @@ final class SheetsSparklineTests: XCTestCase {
         XCTAssertEqual(l2.lo, -2); XCTAssertEqual(l2.hi, 6)
     }
 
+    /// Sparkline > Ungroup splits the group under the selection into one group per sparkline, each keeping the look; Group joins
+    /// the selected ones into the active cell's group. One undo step each.
+    func testUngroupThenGroup() {
+        let c = book()
+        c.addSparklines(kind: .column, data: "A1:D3", location: "F1:F3")
+        c.updateSparklineGroup(at: CellAddress("F1")!) { $0.set("high", true) }
+        XCTAssertFalse(c.groupSparklines(in: CellRange("F1:F3")!, active: CellAddress("F1")!), "one group already")
+        XCTAssertTrue(c.ungroupSparklines(in: CellRange("F2:F2")!))
+        let split = c.sparklineGroups()
+        XCTAssertEqual(split.map { $0.items.map { $0.cell.a1 } }, [["F1"], ["F2"], ["F3"]])
+        XCTAssertTrue(split.allSatisfy { $0.kind == .column && $0.flag("high") })
+        XCTAssertFalse(c.ungroupSparklines(in: CellRange("F1:F3")!), "nothing left to split")
+        c.updateSparklineGroup(at: CellAddress("F3")!) { $0.kind = .line }
+        XCTAssertTrue(c.groupSparklines(in: CellRange("F2:F3")!, active: CellAddress("F3")!))
+        let joined = c.sparklineGroups()
+        XCTAssertEqual(joined.map { $0.items.map { $0.cell.a1 } }, [["F1"], ["F3", "F2"]])
+        XCTAssertEqual(joined[1].kind, .line, "the active cell's group keeps its look")
+        c.undo()
+        XCTAssertEqual(c.sparklineGroups().count, 3)
+    }
+
+    /// The Sparkline tab shows while the active cell has a sparkline, and its Type and Show buttons change the group.
+    func testSparklineTab() {
+        let session = OfficeSession(kind: .workbook)
+        let c = session.workbook!
+        c.setInputs([(CellAddress("A1")!, "1"), (CellAddress("B1")!, "-2"), (CellAddress("C1")!, "3")])
+        XCTAssertNil(c.addSparklines(kind: .line, data: "A1:C1", location: "E1"))
+        func nodes(_ tab: RibbonTab) -> (WidgetTester, [SemanticsSnapshotNode]) {
+            let t = WidgetTester(FluentApp(theme: OfficeAppearance.theme(.light), home: Center(child:
+                SizedBox(width: 1600, height: 200, child: Ribbon(session: session, tab: tab, collapsed: false, onTab: { _ in }, onCollapse: {})))))
+            return (t, t.semantics())
+        }
+        c.select(CellAddress("A1")!)
+        var (t, n) = nodes(.home)
+        XCTAssertFalse(n.contains { $0.label == RibbonTab.sparkline.title })
+        t.dispose()
+        c.select(CellAddress("E1")!)
+        (t, n) = nodes(.sparkline)
+        XCTAssertTrue(n.contains { $0.label == RibbonTab.sparkline.title })
+        n.first { $0.label.hasSuffix("Column") }?.tap?()
+        n.first { $0.label.hasSuffix("Negative Points") }?.tap?()
+        t.dispose()
+        let g = c.sparklineGroups()[0]
+        XCTAssertEqual(g.kind, .column)
+        XCTAssertTrue(g.flag("negative"))
+    }
+
     func testClearTakesSparklinesOut() {
         let c = book()
         c.addSparklines(kind: .line, data: "A1:D3", location: "F1:F3")

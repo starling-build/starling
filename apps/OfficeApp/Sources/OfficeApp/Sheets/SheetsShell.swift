@@ -1370,7 +1370,8 @@ final class SheetsShellState: State<StatefulWidget> {
                 self._findQuery.text = q
                 self._openFind(replace: false)
             }),
-            Ribbon(session: session, tab: (_tab == .slicer && wb.selectedSlicer == nil) || (_tab == .pivotAnalyze && wb.pivotIndex(at: wb.active) == nil) ? .home : _tab, collapsed: _ribbonCollapsed,
+            Ribbon(session: session, tab: (_tab == .slicer && wb.selectedSlicer == nil) || (_tab == .pivotAnalyze && wb.pivotIndex(at: wb.active) == nil)
+                || (_tab == .sparkline && wb.sparklineAt(wb.active) == nil) ? .home : _tab, collapsed: _ribbonCollapsed,
                    onTab: { [weak self] t in self?.setState { self?._tab = t } },
                    onCollapse: { [weak self] in self?.setState { self?._ribbonCollapsed.toggle() } }),
         ]
