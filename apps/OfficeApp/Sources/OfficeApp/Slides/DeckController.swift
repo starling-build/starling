@@ -1904,14 +1904,28 @@ final class DeckController: ChangeNotifier {
         _replaceSmartArtPart("r:qs", SmartArtCatalog.styleXML(style), properties: ["qsTypeId": style.uniqueId, "qsCatId": "simple"])
     }
 
+    /// The layout the selected SmartArt has, when it is one of the Design tab's.
+    var smartArtLayout: SmartArtCatalog.Layout? {
+        guard let d = selectedSmartArt?.opaque?.diagram, let id = SmartArtData(d.data)?.docProperty("loTypeId") else { return nil }
+        return SmartArtCatalog.layouts.first { $0.uniqueId == id }
+    }
+
+    /// Change Layout: the selected SmartArt's nodes arranged by `layout`. The text and the outline stay; the shapes
+    /// the old layout made go. One undo step.
+    @discardableResult
+    func setSmartArtLayout(_ layout: SmartArtCatalog.Layout) -> Bool {
+        _replaceSmartArtPart("r:lo", SmartArtCatalog.layoutXML(layout),
+                             properties: ["loTypeId": layout.uniqueId, "loCatId": layout.category], relayout: true)
+    }
+
     /// The selected diagram with the part its frame names by `key` replaced, the data naming the new definition, and
     /// the diagram laid out afresh (PowerPoint's cached drawing holds the old colours, so it goes).
-    private func _replaceSmartArtPart(_ key: String, _ xml: String, properties: [String: String]) -> Bool {
+    private func _replaceSmartArtPart(_ key: String, _ xml: String, properties: [String: String], relayout: Bool = false) -> Bool {
         guard let shape = selectedSmartArt, case .opaque(var obj) = shape.kind, let doc = obj.diagram,
               let model = SmartArtData(doc.data), var p = package, let name = _smartArtPart(shape, key) else { return false }
         guard doc.parts[name] != xml else { return false }
         for (k, v) in properties.sorted(by: { $0.key < $1.key }) { model.setDocProperty(k, v) }
-        model.dropDrawing()
+        if relayout { model.dropPresentation() } else { model.dropDrawing() }
         let data = model.xml
         let next = doc.with(data: data, drawing: nil, hits: nil, part: name, xml)
         next.applied(to: &p)
