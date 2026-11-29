@@ -737,6 +737,23 @@ public final class RichDocumentController: ChangeNotifier {
         return false
     }
 
+    /// Whether Restrict Editing lets the selection's text be changed (typed over, cut, pasted into): anywhere when
+    /// unprotected or tracked; under forms protection only in a field or control; never otherwise.
+    public var selectionTakesText: Bool {
+        guard !readOnly else { return false }
+        switch document.protectionKind {
+        case nil, "trackedChanges": return true
+        case "forms": return _selectionInForm()
+        default: return false
+        }
+    }
+
+    /// Whether Restrict Editing lets the selection be formatted (Bold, Italic...): a protected form takes only
+    /// what its fields are filled with, as in Word.
+    public var selectionTakesFormatting: Bool {
+        !readOnly && (document.protectionKind == nil || document.protectionKind == "trackedChanges")
+    }
+
     // MARK: Restrict Editing: filling in forms
 
     /// Set while a form element is filled by its own control (a check box ticked, a list entry or a date picked):
