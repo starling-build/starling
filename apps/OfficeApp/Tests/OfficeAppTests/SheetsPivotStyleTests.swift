@@ -30,6 +30,17 @@ final class SheetsPivotStyleTests: XCTestCase {
         XCTAssertEqual(p.subheadingRows, [1: 0, 4: 0, 6: 0])        // East, North, West on lines of their own
     }
 
+    func testCompactInnerItemsAreIndented() {
+        // Excel's refresh writes compact form's inner items as left-aligned cells indented one step per depth.
+        let wc = pivot()
+        func indent(_ a: String) -> Int { wc.book.style(wc.sheet.cells[CellAddress(a)!]?.style ?? 0).indent }
+        XCTAssertEqual(indent("F2"), 0)                                  // East
+        XCTAssertEqual(indent("F3"), 1); XCTAssertEqual(wc.book.style(wc.sheet.cells[CellAddress("F3")!]?.style ?? 0).hAlign, .left)
+        XCTAssertEqual(indent("F10"), 0)                                 // Grand Total
+        XCTAssertNil(wc.setPivotLayout(sheet: wc.sheet, pivot: 0) { $0.form = .outline })
+        XCTAssertEqual(indent("G3"), 0)                                  // outline form: a column per field, no indent
+    }
+
     func testLight16() {
         let wc = pivot()
         let head = look(wc, "F1")

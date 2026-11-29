@@ -224,6 +224,8 @@ struct PivotLayout {
     var formats: [CellAddress: String] = [:]
     /// Cells Excel draws as field buttons (it styles them `pivotButton`).
     var buttons: Set<CellAddress> = []
+    /// Compact form's label cells of inner items, by depth: Excel writes each as a left-aligned cell indented that many steps.
+    var indents: [CellAddress: Int] = [:]
     /// The table (without its page filters), and everything including them.
     var location = CellRange(top: 0, left: 0, bottom: 0, right: 0)
     var whole = CellRange(top: 0, left: 0, bottom: 0, right: 0)
@@ -450,6 +452,7 @@ enum PivotCalc {
             case .subtotal: row[at] = .text(label(l.path) + " Total")
             case .blank: break
             }
+            if form == .compact, d > 0, l.kind != .blank { out.indents[CellAddress(row: top + grid.count, col: left)] = d }
             if l.kind == .heading { out.subheadingLines[grid.count] = d }
             if l.kind == .subtotal { out.subtotalLines[grid.count] = d }
             let empty = l.kind == .blank || (l.kind == .heading && subtotals != .top)
@@ -750,6 +753,7 @@ extension WorkbookController {
             c.input = NumberFormat.display(v, "General", width: 255).text
             c.value = v; c.cached = v
             if let f = lay.formats[a] { var st = book.style(c.style ?? ws.defaultStyle(at: a)); st.numberFormat = f; c.style = book.styleIndex(st) }
+            if let n = lay.indents[a] { var st = book.style(c.style ?? ws.defaultStyle(at: a)); st.hAlign = .left; st.indent = n; c.style = book.styleIndex(st) }
             if lay.buttons.contains(a) { var st = book.style(c.style ?? ws.defaultStyle(at: a)); st.pivotButton = true; c.style = book.styleIndex(st) }
             ws.cells[a] = c
         }
