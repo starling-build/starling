@@ -471,6 +471,11 @@ public final class RichDocumentController: ChangeNotifier {
     /// The last rich fragment copied from THIS controller, so an in-app paste
     /// keeps its formatting while the system clipboard only carries text.
     public private(set) var copiedFragment: [RichParagraph]?
+    /// The text put on the clipboard with `copiedFragment`: a paste whose text is this is our own copy.
+    var _copiedText: String?
+    /// The clipboard text of a copied object (picture, shape, chart, diagram), which has no text of its own: a
+    /// clipboard drops an empty string (the iPad's does), and the paste could then not know the object as ours.
+    public static let objectClipText = "\u{FFFC}"
 
     /// Editing is refused when set (a viewer, a locked document).
     /// Whether dragging a picture's handles, and its Width and Height boxes, keep the picture's proportions. On by
@@ -1188,6 +1193,7 @@ public final class RichDocumentController: ChangeNotifier {
                 let i = selection.focus.paragraph
                 var added = RichParagraph()
                 added.style.markRevision = _insertionMark()
+                added.cell = document.paragraphs[i].cell  // still in the picture's table cell
                 perform(.insertParagraphs(at: i + 1, [added]))
                 _setCaret(RichPosition(paragraph: i + 1, offset: 0))
             }
@@ -1296,6 +1302,7 @@ public final class RichDocumentController: ChangeNotifier {
         if document.paragraphs[pos.paragraph].isImage {
             var added = RichParagraph()
             added.style.markRevision = _insertionMark()
+            added.cell = document.paragraphs[pos.paragraph].cell  // still in the picture's table cell
             perform(.insertParagraphs(at: pos.paragraph + 1, [added]))
             _setCaret(RichPosition(paragraph: pos.paragraph + 1, offset: 0))
             return
@@ -1344,6 +1351,7 @@ public final class RichDocumentController: ChangeNotifier {
                 let i = selection.focus.paragraph
                 var added = RichParagraph()
                 added.style.markRevision = _insertionMark()
+                added.cell = document.paragraphs[i].cell  // still in the picture's table cell
                 perform(.insertParagraphs(at: i + 1, [added]))
                 _setCaret(RichPosition(paragraph: i + 1, offset: 0))
             }
@@ -1360,6 +1368,9 @@ public final class RichDocumentController: ChangeNotifier {
                 let at = pos.offset > 0 ? pos.paragraph + 1 : pos.paragraph
                 var para = fragment[0]
                 if let mark { para.style.markRevision = mark }
+                // In the table cell the caret is in (or out of every table), wherever it was copied from.
+                para.cell = document.paragraphs[pos.paragraph].cell
+                para.keptTable = nil
                 perform(.insertParagraphs(at: at, [para]))
                 _setCaret(RichPosition(paragraph: at, offset: 0))
                 return
@@ -1790,14 +1801,20 @@ public final class RichDocumentController: ChangeNotifier {
             if hasSelection { _deleteSelectionOps() }
             let pos = selection.focus
             let para = document.paragraphs[pos.paragraph]
+            // The picture goes in the table cell the caret is in.
+            func picture(_ style: RichParagraphStyle? = nil) -> RichParagraph {
+                var p = style.map { RichParagraph(image: image, style: $0) } ?? RichParagraph(image: image)
+                p.cell = para.cell
+                return p
+            }
             if para.isImage {
-                perform(.insertParagraphs(at: pos.paragraph + 1, [RichParagraph(image: image)]))
+                perform(.insertParagraphs(at: pos.paragraph + 1, [picture()]))
                 _setCaret(RichPosition(paragraph: pos.paragraph + 1, offset: 0))
                 return
             }
             if para.text.isEmpty {
                 // An empty paragraph becomes the picture; a fresh one follows.
-                perform(.insertParagraphs(at: pos.paragraph, [RichParagraph(image: image, style: para.style)]))
+                perform(.insertParagraphs(at: pos.paragraph, [picture(para.style)]))
                 _setCaret(RichPosition(paragraph: pos.paragraph + 1, offset: 0))
                 return
             }
@@ -1806,9 +1823,11 @@ public final class RichDocumentController: ChangeNotifier {
             if pos.offset < para.length {
                 perform(.splitParagraph(pos, tailStyle: tailStyle))
             } else {
-                perform(.insertParagraphs(at: pos.paragraph + 1, [RichParagraph(style: tailStyle)]))
+                var tail = RichParagraph(style: tailStyle)
+                tail.cell = para.cell
+                perform(.insertParagraphs(at: pos.paragraph + 1, [tail]))
             }
-            perform(.insertParagraphs(at: pos.paragraph + 1, [RichParagraph(image: image)]))
+            perform(.insertParagraphs(at: pos.paragraph + 1, [picture()]))
             _setCaret(RichPosition(paragraph: pos.paragraph + 2, offset: 0))
         }
     }
@@ -5805,7 +5824,9 @@ public final class RichDocumentController: ChangeNotifier {
         guard hasSelection else { return nil }
         let fragment = document.fragment(selection)
         copiedFragment = fragment
-        return fragment.map(\.text).joined(separator: "\n")
+        let text = fragment.map(\.text).joined(separator: "\n")
+        _copiedText = text
+        return text
     }
 
     public func cutSelection() -> String? {
@@ -5819,8 +5840,7 @@ public final class RichDocumentController: ChangeNotifier {
     /// rich fragment; otherwise plain text.
     public func paste(text: String) {
         guard !_selectionLocked() else { return }
-        if let fragment = copiedFragment,
-           fragment.map(\.text).joined(separator: "\n") == text {
+        if let fragment = _ownCopy(ClipboardData(text: text)) {
             insertFragment(fragment)
         } else {
             insertText(text)
@@ -5846,7 +5866,9 @@ public final class RichDocumentController: ChangeNotifier {
         guard hasSelection || object != nil else { return nil }
         let fragment = object.map { [document.paragraphs[$0]] } ?? document.fragment(selection)
         copiedFragment = fragment
-        let text = fragment.map(\.text).joined(separator: "\n")
+        var text = fragment.map(\.text).joined(separator: "\n")
+        if object != nil, text.isEmpty { text = Self.objectClipText }
+        _copiedText = text
         var data = ClipboardData(text: text)
         if let codec = clipboardCodec {
             data = codec.encode(fragment, styles: document.styles, text: text)
@@ -5919,7 +5941,7 @@ public final class RichDocumentController: ChangeNotifier {
             paste(data: ClipboardData(text: nil, png: png))
         case .mergeFormatting:
             var fragment: [RichParagraph]?
-            if let text = data.text, let own = copiedFragment, own.map(\.text).joined(separator: "\n") == text {
+            if let own = _ownCopy(data) {
                 fragment = own
             } else if let codec = clipboardCodec, let decoded = codec.decode(data), !decoded.isEmpty {
                 fragment = decoded
@@ -5940,11 +5962,20 @@ public final class RichDocumentController: ChangeNotifier {
         }
     }
 
+    /// Our own last copy when `data` is what it put on the clipboard: the same text, or for a copied picture the same
+    /// picture (a clipboard may hand back the picture without the text).
+    func _ownCopy(_ data: ClipboardData) -> [RichParagraph]? {
+        guard let fragment = copiedFragment else { return nil }
+        if let text = data.text, text == _copiedText { return fragment }
+        if fragment.count == 1, let image = fragment[0].image, let png = data.png, png == image.data,
+           (data.text ?? "").isEmpty || data.text == _copiedText { return fragment }
+        return nil
+    }
+
     /// Paste clipboard data: our own last copy as the fragment, else the
     /// richest flavour the codec reads, else a picture, else the text.
     public func paste(data: ClipboardData) {
-        if let text = data.text, let fragment = copiedFragment,
-           fragment.map(\.text).joined(separator: "\n") == text {
+        if let fragment = _ownCopy(data) {
             insertFragment(fragment, smart: true)
             return
         }
