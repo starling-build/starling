@@ -229,9 +229,12 @@ final class SymbolPickerState: State<StatefulWidget> {
         let face: String? = fontIndex == 0 ? nil : h.fonts[fontIndex]
         let body = fluent.typography.body
         let caption = fluent.typography.caption?.copyWith(color: fluent.resources.textFillColorSecondary)
+        // A cell grows with the system text size and is a finger's width on touch; the card widens to keep 14 a row.
+        let k = SystemDisplay.current.chromeTextScale
+        let side = Chrome.tap(30 * k)
         func cell(_ v: UInt32, _ key: String) -> Widget {
             let on = selected == v
-            return PKeyed(key, SizedBox(width: 30, height: 30, child: Button(
+            return PKeyed(key, SizedBox(width: side, height: side, child: Button(
                 onPressed: { [weak self] in self?.choose(v) },
                 child: Text(SymbolData.shown(v),
                             style: body?.copyWith(fontWeight: on ? .bold : nil, fontFamily: face, fontFamilyFallback: SymbolData.glyphFaces)))))
@@ -263,11 +266,11 @@ final class SymbolPickerState: State<StatefulWidget> {
                     }))),
             ]),
             SizedBox(width: nil, height: 10, child: nil),
-            SizedBox(width: nil, height: 210, child: SingleChildScrollView(
+            SizedBox(width: nil, height: 210 * side / 30, child: SingleChildScrollView(
                 child: Column(crossAxisAlignment: .start, children: rows(SymbolData.characters(in: range), prefix: "sym-")))),
             SizedBox(width: nil, height: 10, child: nil),
             Text("Recently used symbols", style: caption),
-            Row(children: recent.isEmpty ? [SizedBox(width: nil, height: 30, child: nil)]
+            Row(children: recent.isEmpty ? [SizedBox(width: nil, height: side, child: nil)]
                 : recent.prefix(14).map { cell($0, "rec-" + String($0, radix: 16, uppercase: true)) }),
             SizedBox(width: nil, height: 10, child: nil),
             Row(crossAxisAlignment: .center, children: [
@@ -323,7 +326,7 @@ final class SymbolPickerState: State<StatefulWidget> {
             Text(status.isEmpty ? " " : status, style: caption),  // a blank line held, so the dialog does not move
         ]
         return DialogShell(title: "Symbol", page: Column(crossAxisAlignment: .stretch, children: page),
-                           okLabel: "Insert", cancelLabel: "Close", width: 560,
+                           okLabel: "Insert", cancelLabel: "Close", width: max(560, (14 * side + 48) / k),
                            onOK: { [weak self] in self?.insertSelected() }, onCancel: _w.onClose)
     }
 }

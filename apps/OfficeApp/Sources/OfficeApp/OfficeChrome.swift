@@ -240,6 +240,8 @@ enum Chrome {
     /// minimumTouchTarget instead, which follows it.
     static var touch: Bool { SystemDisplay.current.touchFirst }
     /// A tap target's side: `pointer` with a mouse, at least a finger's size on a touch-first device.
+    /// A width that holds a label: it grows with the system text size, as the label does.
+    static func labelWidth(_ w: Double) -> Double { w * SystemDisplay.current.chromeTextScale }
     static func tap(_ pointer: Double) -> Double { touch ? max(pointer, DisplaySettings.touchTarget) : pointer }
     /// A tap target at least a finger's size under a touch theme (the content stays where `alignment` puts it inside
     /// the larger box); under a pointer, `child` itself, unchanged.

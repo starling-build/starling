@@ -96,6 +96,14 @@ public final class WidgetTester {
         elements().filter { (($0 as? RenderObjectElement)?.renderObject as? RenderFlex)?._hasOverflow == true }.count
     }
 
+    /// The overflowing Rows and Columns, each with its element and by how much it overflows.
+    public func overflowingFlexElements() -> [(element: Element, flex: RenderFlex, overflow: Double)] {
+        elements().compactMap { e in
+            guard let f = (e as? RenderObjectElement)?.renderObject as? RenderFlex, f._hasOverflow else { return nil }
+            return (e, f, f._overflow)
+        }
+    }
+
     public func texts() -> [String] { elements().compactMap { ($0.widget as? Text)?.data }.filter { !$0.isEmpty } }
 
     /// The state object of the first stateful widget of type `W`: how a test reads the model.

@@ -513,7 +513,7 @@ extension Ribbon {
             ])))
         return FlatButton(child: Column(mainAxisAlignment: .center, crossAxisAlignment: .center, children: [
             face, Chrome.vgap(3), Text(t.name, style: fluent.typography.caption),
-        ]), tip: "\(t.name) theme", checked: false, width: 76, height: Chrome.rowHeight * 2 + 6, action: action)
+        ]), tip: "\(t.name) theme", checked: false, width: 76, height: OfficeAppearance.rowHeight(Chrome.rowHeight * 2 + 6), action: action)
     }
 
     /// Design > Variants > Colors: each colour set as its eight-colour strip and name, the deck's own ticked.

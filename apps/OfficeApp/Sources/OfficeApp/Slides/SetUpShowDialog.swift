@@ -17,7 +17,7 @@ private func _sheet(_ fluent: FluentThemeData, width: Double, _ card: Widget) ->
         Positioned(left: 0, top: 0, right: 0, bottom: 0, child: Listener(
             behavior: .opaque,
             child: ColoredBox(color: Color(0x33000000), child: SizedBox(expand: ())))),
-        Positioned(left: 0, top: 0, right: 0, bottom: 0, child: Center(child: SizedBox(width: width, height: nil, child: DecoratedBox(
+        Positioned(left: 0, top: 0, right: 0, bottom: 0, child: Center(child: SizedBox(width: width * SystemDisplay.current.chromeTextScale, height: nil, child: DecoratedBox(
             decoration: BoxDecoration(color: OfficeAppearance.surface(fluent),
                                       border: Border.all(color: fluent.resources.controlStrokeColorDefault, width: 1),
                                       borderRadius: BorderRadius.circular(8),
@@ -415,7 +415,7 @@ final class SectionNameDialogState: State<StatefulWidget> {
             Row(children: [
                 Text("Section name:"),
                 SizedBox(width: 10, height: nil, child: nil),
-                SizedBox(width: 240, height: Chrome.fieldHeight, child: FluentTextBox(controller: _name)),
+                Expanded(child: SizedBox(width: nil, height: Chrome.fieldHeight, child: FluentTextBox(controller: _name))),
             ]),
             _gap(16),
             Row(mainAxisAlignment: .end, children: [
