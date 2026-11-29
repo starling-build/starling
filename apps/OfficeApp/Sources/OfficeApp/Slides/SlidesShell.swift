@@ -2074,7 +2074,7 @@ final class SlidesShellState: State<StatefulWidget> {
                 panes.append(AnimationPane(deck: deck, onClose: { [weak self] in self?.setState { self?._animationPane = false } }))
             }
             if _smartArtPane {
-                panes.append(SmartArtTextPane(deck: deck, focus: _smartArtFocus,
+                panes.append(SmartArtTextPane(host: deck, focus: _smartArtFocus,
                                               onClose: { [weak self] in self?.setState { self?._smartArtPane = false } }))
             }
             if _commentsPane {

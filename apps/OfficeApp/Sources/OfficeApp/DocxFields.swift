@@ -1117,7 +1117,11 @@ extension DocxFormat {
     /// text, when it has any, a text box of its own at `dsp:txXfrm` whose
     /// DrawingML paragraphs are read as Word ones. `cx` by `cy` (EMU) is
     /// the frame's extent, the drawing's own space.
-    static func _diagramGroup(_ drawing: XNode, cx: Double, cy: Double) -> XNode? {
+    /// `colors` resolves the theme colours its text names (the document's theme; Office's where it has none).
+    static func _diagramGroup(_ drawing: XNode, cx: Double, cy: Double, colors: ColorContext? = nil) -> XNode? {
+        // The colour the shape's style gives its text (`a:fontRef`), where a run names none: the white of a filled
+        // node in Word's print (lab wobsa2), its theme `lt1`.
+        var styleText: String? = nil
         guard let tree = drawing.descendant("dsp:spTree") else { return nil }
         func el(_ name: String, _ attrs: [String: String] = [:], _ children: [XNode] = []) -> XNode {
             let n = XNode(name: name, attrs: attrs)
@@ -1168,6 +1172,8 @@ extension DocxFormat {
                 if rPr?["b"] == "1" { out.append(el("w:b")) }
                 if rPr?["i"] == "1" { out.append(el("w:i")) }
                 if let hex = rPr?.first("a:solidFill")?.first("a:srgbClr")?["val"] { out.append(el("w:color", ["w:val": hex])) }
+                else if let fill = rPr?.first("a:solidFill"), let c = colors?.color(in: fill) { out.append(el("w:color", ["w:val": _hex(c)])) }
+                else if let hex = styleText { out.append(el("w:color", ["w:val": hex])) }
                 let points: Double = rPr?["sz"].flatMap { Double($0) }.map { $0 / 100 } ?? size
                 let half = String(Int((points * 2).rounded()))
                 out.append(el("w:sz", ["w:val": half]))
@@ -1192,6 +1198,7 @@ extension DocxFormat {
             guard let spPr = sp.first("dsp:spPr") else { continue }
             var parts = [el("wps:cNvSpPr"), renamed(spPr, "wps:spPr")]
             if let style = sp.first("dsp:style") { parts.append(renamed(style, "wps:style")) }
+            styleText = sp.first("dsp:style")?.first("a:fontRef").flatMap { f in colors?.color(in: f) }.map(_hex)
             parts.append(el("wps:bodyPr"))
             shapes.append(el("wps:wsp", [:], parts))
             guard let body = sp.first("dsp:txBody"), body.all("a:p").contains(where: { !$0.descendants("a:t").isEmpty }),

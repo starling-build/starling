@@ -546,9 +546,13 @@ extension DocxFormat {
                let dm = ids["r:dm"].flatMap({ notes.rels[$0] }), !dm.external,
                let model = notes.part(_resolvePath("word", dm.target)).flatMap(XNode.parse) {
                 var group: XNode? = nil
+                func themeColors() -> ColorContext {
+                    let target = notes.rels.values.first(where: { $0.type.hasSuffix("/theme") && !$0.external })?.target ?? "theme/theme1.xml"
+                    return ColorContext(theme: PptxTheme(notes.part(_resolvePath("word", target)).flatMap { XNode.parse($0) }))
+                }
                 if let rid = model.descendant("dsp:dataModelExt")?["relId"], let rel = notes.rels[rid], !rel.external,
                    let drawing = notes.part(_resolvePath("word", rel.target)).flatMap(XNode.parse) {
-                    group = Self._diagramGroup(drawing, cx: w * 12700, cy: h * 12700)
+                    group = Self._diagramGroup(drawing, cx: w * 12700, cy: h * 12700, colors: themeColors())
                     if let g = group, let theme = notes.themeFonts { Self._resolveThemeFonts(g, theme) }
                 }
                 // (No drawing part, as in a file LibreOffice wrote: laid out
@@ -561,7 +565,8 @@ extension DocxFormat {
                         ids[key].flatMap { notes.rels[$0] }.flatMap { $0.external ? nil : notes.part(_resolvePath("word", $0.target)) }.flatMap(XNode.parse)
                     }
                     if let tree = DiagramLayout.render(data: model, layout: layoutDef, colors: part("r:cs"), style: part("r:qs"),
-                                                       frame: Rect.fromLTWH(0, 0, w, h), word: true) {
+                                                       frame: Rect.fromLTWH(0, 0, w, h), word: true,
+                                                       face: notes.themeFonts?.minor) {
                         func renamed(_ n: XNode) -> XNode {
                             let c = XNode(name: n.name.hasPrefix("p:") ? "dsp:" + n.name.dropFirst(2) : n.name, attrs: n.attrs)
                             c.text = n.text
@@ -570,7 +575,7 @@ extension DocxFormat {
                         }
                         let drawing = XNode(name: "dsp:drawing", attrs: [:])
                         drawing.children = [renamed(tree)]
-                        group = Self._diagramGroup(drawing, cx: w * 12700, cy: h * 12700)
+                        group = Self._diagramGroup(drawing, cx: w * 12700, cy: h * 12700, colors: themeColors())
                         if let g = group, let theme = notes.themeFonts { Self._resolveThemeFonts(g, theme) }
                     }
                 }

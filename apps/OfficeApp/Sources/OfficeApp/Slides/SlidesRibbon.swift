@@ -975,14 +975,14 @@ extension Ribbon {
     /// The selected chart's tab: its kind, its data, the parts it shows.
     /// The SmartArt Design tab: the graphic's shapes added, moved and levelled, acting on the node the user is on (the
     /// last top-level one when the whole graphic is selected), and its Text pane.
-    private func _smartArtDesign(_ deck: DeckController, _ fluent: FluentThemeData) -> [Widget] {
-        guard deck.selectedSmartArt != nil else { return [] }
+    func _smartArtDesign(_ deck: SmartArtDesignHost, _ fluent: FluentThemeData) -> [Widget] {
+        guard deck.smartArtOutline != nil else { return [] }
         let ink = fluent.resources.textFillColorPrimary
-        func add(_ name: String, _ place: DeckController.SmartArtAdd) -> MenuFlyoutItemBase {
+        func add(_ name: String, _ place: SmartArtAdd) -> MenuFlyoutItemBase {
             MenuFlyoutItem(text: Text(name), leading: Icon(FluentSystemIcons.add, size: Chrome.iconSize, color: ink),
                            onPressed: { deck.smartArtAddShape(place) })
         }
-        func move(_ icon: IconData, _ name: String, _ m: DeckController.SmartArtMove) -> Widget {
+        func move(_ icon: IconData, _ name: String, _ m: SmartArtMove) -> Widget {
             Chrome.small(icon, name, fluent, enabled: deck.smartArtCanMove(m)) { deck.smartArtMove(m) }
         }
         func tick(_ on: Bool) -> Widget {
@@ -1028,8 +1028,8 @@ extension Ribbon {
     }
 
     /// Change Colors: each scheme with the colours its first shapes take, the current one ticked.
-    private func _smartArtColorItems(_ deck: DeckController, _ fluent: FluentThemeData) -> [MenuFlyoutItemBase] {
-        let theme = deck.theme
+    private func _smartArtColorItems(_ deck: SmartArtDesignHost, _ fluent: FluentThemeData) -> [MenuFlyoutItemBase] {
+        let theme = deck.smartArtTheme
         func resolve(_ name: String) -> Color {
             if name.hasPrefix("accent"), let n = Int(name.dropFirst(6)), (1 ... 6).contains(n), theme.accents.count >= n {
                 return theme.accents[n - 1]

@@ -257,6 +257,8 @@ struct DiagramLayout {
     private var wordLayout = false
     /// The height PowerPoint grows the text boxes of an `h` INF rule to for their text (set by `render` once a size is chosen).
     private var slideGrow: Double? = nil
+    /// The face Word sets a run naming none in: the document theme's minor Latin face (Aptos where it has no theme).
+    private var wordFace = "Calibri"
     /// A line was too long for its slot and no rule let its steps shrink: PowerPoint's text rule runs on to its floor first.
     private final class Flag { var on = false }
     private let squeezedUnruled = Flag()
@@ -278,7 +280,8 @@ struct DiagramLayout {
 
     /// The diagram as a `p:spTree` of `p:sp` elements in EMU, the frame's
     /// origin at 0,0.
-    static func render(data: XNode, layout: XNode, colors: XNode?, style: XNode?, frame: Rect, word: Bool = false) -> XNode? {
+    /// `face`: Word's theme minor Latin face, which text naming no face is measured in.
+    static func render(data: XNode, layout: XNode, colors: XNode?, style: XNode?, frame: Rect, word: Bool = false, face: String? = nil) -> XNode? {
         guard let first = DiagramLayout(data: data, layout: layout, colors: colors, style: style),
               let rootDef = layout.first("dgm:layoutNode") else { return nil }
         let box = Rect.fromLTWH(0, 0, frame.width, frame.height)
@@ -287,6 +290,7 @@ struct DiagramLayout {
             engine.fontCap = fontCap
             engine.slideGrow = grow
             engine.wordLayout = word
+            if let face { engine.wordFace = face }
             let root = engine.build(rootDef, point: engine.model.root, iter: (0, 1), parent: nil)
             root.rect = box
             engine.layoutNode(root)
@@ -480,7 +484,7 @@ struct DiagramLayout {
     private func wordParagraphs(_ n: DgmPresNode) -> (words: [[String]], bold: Bool, face: String) {
         var out: [[String]] = []
         var bold = false
-        var face = "Calibri"
+        var face = wordFace
         for p in n.presOf.compactMap({ $0.text }).flatMap({ $0.all("a:p") }) {
             let runs = p.all("a:r")
             let text = runs.map { $0.first("a:t")?.text ?? "" }.joined()
@@ -501,13 +505,27 @@ struct DiagramLayout {
             defer { tp.dispose() }
             return tp.width
         }
-        let space = measure("a a") - measure("aa")
+        // Aptos, Word's own widths where it sets on Windows (the stand-in drawing it is 1% wider: lab wobsa2), and
+        // none of the 0.4% a hinted face (Calibri) can gain, Aptos having no hinting that moves its advances.
+        let aptos = OfficeFonts.wordOnWindows && face.lowercased() == "aptos"
+        func advance(_ t: String) -> Double {
+            guard aptos else { return measure(t) * 1.004 }
+            let table = bold ? OfficeFonts.aptosBoldAdvances : OfficeFonts.aptosAdvances
+            let other = bold ? OfficeFonts.aptosBoldOtherAdvances : OfficeFonts.aptosOtherAdvances
+            var em = 0.0
+            for u in t.unicodeScalars {
+                let v = Int(u.value)
+                if v >= 0x20, v - 0x20 < table.count { em += table[v - 0x20] } else if let w = other[u.value] { em += w } else { return measure(t) }
+            }
+            return em * size
+        }
+        let space = aptos ? advance(" ") : measure("a a") - measure("aa")
         var lines = 0, whole = true
         for para in words {
             var used = 0.0
             lines += 1
             for (i, w) in para.enumerated() {
-                let ww = measure(w) * 1.004
+                let ww = advance(w)
                 if ww > width + 0.01 { whole = false }
                 if i == 0 { used = ww } else if used + space + ww <= width + 0.01 { used += space + ww } else { lines += 1; used = ww }
             }
@@ -528,14 +546,26 @@ struct DiagramLayout {
         return 1
     }
 
-    /// The room a box's text has: an ellipse's is the rectangle inscribed in it.
+    /// The room a box's text has, its preset's text rectangle: an ellipse's is the rectangle inscribed in it, a
+    /// rounded rectangle's stands in from each corner by 0.29289 of its radius (lab wobsa2: Word's cached text box
+    /// of a 121.5 x 109.35 roundRect is 110.82 x 98.67).
     private func textRoom(_ n: DgmPresNode) -> (width: Double, height: Double) {
-        let k = n.shapeType == "ellipse" ? 0.7071 : 1
-        return (n.rect.width * k, n.rect.height * k)
+        switch n.shapeType {
+        case "ellipse": return (n.rect.width * 0.7071, n.rect.height * 0.7071)
+        case "roundRect":
+            let adj = n.adjustments.first { $0.0 == 1 }?.1 ?? 0.16667
+            let inset = 2 * 0.29289 * min(0.5, max(0, adj)) * min(n.rect.width, n.rect.height)
+            return (n.rect.width - inset, n.rect.height - inset)
+        default: return (n.rect.width, n.rect.height)
+        }
     }
 
+    /// The height Word gives a node's line: the face's line (Calibri's and Aptos's 1.2207 of the size) at the 90%
+    /// spacing Word writes into every node it lays out (lab wobsa2: 36 pt two lines in 80.7 of height, 32 pt two in 71.2).
+    private static let wordLine = 1.2207 * 0.9
+
     /// Word's own rule check of a diagram's text at a font cap: every word whole in its box, and the lines
-    /// (Calibri's 1.2207 of the size) inside the box's height, grown as the layout lets it (lab sa1a-sa2b:
+    /// (`wordLine` of the size) inside the box's height, grown as the layout lets it (lab sa1a-sa2b:
     /// 37, 18, 17 and 8 pt, whole points, from the widest word and the height).
     func wordTextFits(_ root: DgmPresNode, cap: Double) -> Bool {
         for n in root.descendants where n.algType == "tx" && n.shapeType != nil && !n.hideGeom && n.rect.width > 0 {
@@ -551,7 +581,7 @@ struct DiagramLayout {
             // (Where it may grow, the check is of the text as it will stand — its last paragraph's space after
             // too, 0.35 of the size: lab sa2b's 9 pt, four lines in a box 34 to 51 high, does not fit; 8 does.)
             let growth = heightGrowth(n, size: size)
-            if Double(m.lines) * 1.2207 * size + (growth > 1 ? 0.35 * size : 0) + vert > room.height * growth + 0.01 { return false }
+            if Double(m.lines) * Self.wordLine * size + (growth > 1 ? 0.35 * size : 0) + vert > room.height * growth + 0.01 { return false }
         }
         return true
     }
@@ -581,7 +611,7 @@ struct DiagramLayout {
                 let m = wordLines(t.words, bold: t.bold, face: t.face, size: size, width: max(1, room.width - (r["lMarg"]! + r["rMarg"]!) * size))
                 if !m.whole { return false }
                 let growth = heightGrowth(n, size: size)
-                if Double(m.lines) * 1.2207 * size + (growth > 1 ? 0.35 * size : 0) + (r["tMarg"]! + r["bMarg"]!) * size > room.height * growth + 0.01 { return false }
+                if Double(m.lines) * Self.wordLine * size + (growth > 1 ? 0.35 * size : 0) + (r["tMarg"]! + r["bMarg"]!) * size > room.height * growth + 0.01 { return false }
             }
             return true
         }

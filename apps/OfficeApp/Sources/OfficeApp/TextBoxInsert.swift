@@ -144,11 +144,14 @@ enum TextBoxInsert {
             guard let close = relsXML.rangeOfSubstring("</Relationships>") else { return nil }
             var added = ""
             var seen = Set<String>()
+            // Renamed through a placeholder first, so a drawing whose ids already read `rIdGroupPart<n>` (one read
+            // here before, being redrawn) cannot have one id renamed onto another and then renamed again.
             for rel in rels where seen.insert(rel.id).inserted {
                 let nid = "rIdGroupPart\(seen.count)"
-                for attr in DocxFormat._relationshipAttributes { drawing = drawing.replacingAll("\(attr)=\"\(rel.id)\"", with: "\(attr)=\"\(nid)\"") }
+                for attr in DocxFormat._relationshipAttributes { drawing = drawing.replacingAll("\(attr)=\"\(rel.id)\"", with: "\(attr)=\"\u{1}\(nid)\"") }
                 added += "<Relationship Id=\"\(nid)\" Type=\"\(DocxFormat._esc(rel.type))\" Target=\"\(DocxFormat._esc(rel.target))\"\(rel.external ? " TargetMode=\"External\"" : "")/>"
             }
+            drawing = drawing.replacingAll("=\"\u{1}", with: "=\"")
             relsXML.insert(contentsOf: added, at: close.lowerBound)
             entries[ri] = ZipEntry(name: entries[ri].name, data: Data(relsXML.utf8))
             for (path, data) in parts.sorted(by: { $0.key < $1.key }) where !entries.contains(where: { $0.name == path }) {

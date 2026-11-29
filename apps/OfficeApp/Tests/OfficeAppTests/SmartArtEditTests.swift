@@ -197,7 +197,7 @@ final class SmartArtEditTests: XCTestCase {
         deck.selectShapes([shape])
         let id = try XCTUnwrap(shape.opaque?.diagram?.outline[2].id)
         let ui = WidgetTester(FluentApp(theme: OfficeAppearance.theme(.light),
-                                        home: SmartArtTextPane(deck: deck, focus: id + "#1", onClose: {}), title: "T"),
+                                        home: SmartArtTextPane(host: deck, focus: id + "#1", onClose: {}), title: "T"),
                               size: Size(1280, 800))
         defer { ui.dispose() }
         ui.pump()
