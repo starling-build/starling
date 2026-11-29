@@ -40,6 +40,9 @@ final class ControlSweepTests: XCTestCase {
     private static let idle: Set<String> = Set([
         "Redo (⇧⌘Z)", "Undo (⌘Z)", "Decrease", "Cancel", "Enter", "Double-click to rename",
         "Direction and sequence", "Normal", "Print Layout",
+        // Greyed, as PowerPoint's: they act on the selected shape or its animation, and a blank slide has neither.
+        "Direction, amount and sequence", "Entrance, emphasis, exit and motion path effects",
+        "Another effect on the selected shape, after its others", "Start the animation when a shape is clicked",
         // Greyed, as PowerPoint's: a blank slide has no transition, so there are no effect options.
         "Effect Options",
         // Nothing to select on a fresh blank slide (an icon-only button of the Editing group once that group gives way).

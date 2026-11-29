@@ -1,9 +1,11 @@
 // Copyright the Starling authors
 // SPDX-License-Identifier: Apache-2.0
 
-// The Animation Pane (S7): the current slide's entrances in the order they
-// play, numbered by the click that starts them, beside the slide. A row
-// selects its shape; the pane's buttons reorder and remove.
+// The Animation Pane (S7): the current slide's animations in the order they
+// play, numbered by the click that starts them, beside the slide; each
+// trigger shape's under its own heading. A row picks that animation (and
+// selects its shape) for the ribbon's edits; the pane's buttons reorder and
+// remove.
 
 import Flutter
 import OfficeText
@@ -21,39 +23,54 @@ final class AnimationPane: StatelessWidget {
         super.init()
     }
 
+    /// PowerPoint's colours for the four kinds: green comes in, yellow stands out, red goes, the accent moves.
+    static func kindColor(_ k: ShapeAnimation.Kind, _ accent: Color) -> Color {
+        switch k {
+        case .entrance: return Color(0xFF2E9E44)
+        case .emphasis: return Color(0xFFC9A000)
+        case .exit: return Color(0xFFD13438)
+        case .path: return accent
+        }
+    }
+
     override func build(_ context: any BuildContext) -> Widget {
         let fluent = FluentTheme.of(context)
         let ink = fluent.resources.textFillColorPrimary
         let accent = fluent.accentColor.defaultBrushFor(fluent.brightness)
         let slide = deck.currentSlide
         let numbers = AnimationPlan.clickNumbers(slide.animations)
-        let selected = deck.selectedAnimations.first.flatMap { slide.animations.firstIndex(of: $0) }
+        let selectedSet = deck.selectedAnimationIndices
+        let selected = selectedSet.first
         var rows: [Widget] = []
-        for (i, a) in slide.animations.enumerated() {
-            let shape = slide.shapes.first { $0.id == a.shapeId }
-            var label = shape?.name ?? "Shape"
-            if let p = a.paragraph, let text = shape?.text?.document.paragraphs[safe: p]?.text {
-                label = text.count > 28 ? String(text.prefix(28)) + "…" : text
-            } else if let text = shape?.text?.document.plainText(), !text.isEmpty {
-                label = text.count > 28 ? String(text.prefix(28)) + "…" : text
+        // The slide's own clicks first, then each trigger shape's section.
+        var sections: [Int?] = [nil]
+        for a in slide.animations { if let t = a.trigger, !sections.contains(t) { sections.append(t) } }
+        for section in sections {
+            if let t = section {
+                rows.append(Padding(padding: EdgeInsets(left: 8, top: 10, right: 8, bottom: 4), child: Text(
+                    "Trigger: \(deck.animationLabel(t))", style: fluent.typography.bodyStrong)))
             }
-            let isSelected = deck.selection.contains { $0.id == a.shapeId }
-            let number = a.start == .onClick ? "\(numbers[i])" : ""
-            let marker: Widget = a.start == .afterPrevious
-                ? Icon(FluentSystemIcons.clock, size: 12, color: fluent.resources.textFillColorSecondary)
-                : SizedBox(width: 12, height: 12, child: nil)
-            rows.append(KeyboardRow(label: "\(a.effect.name) \(label)", activate: { [deck] in if let shape { deck.selectShapes([shape]) } }, child: Listener(
-                onPointerDown: { [deck] _ in if let shape { deck.selectShapes([shape]) } },
-                behavior: .opaque,
-                child: ColoredBox(
-                    color: isSelected ? accent.withOpacity(0.14) : Color(0x00000000),
-                    child: Padding(padding: EdgeInsets(left: 8, top: 6, right: 8, bottom: 6), child: Row(children: [
-                        SizedBox(width: 22, height: nil, child: Text(number, style: fluent.typography.bodyStrong)),
-                        marker,
-                        SizedBox(width: 6, height: nil, child: nil),
-                        SizedBox(width: 70, height: nil, child: Text(a.effect.name, style: fluent.typography.caption?.copyWith(color: accent))),
-                        Expanded(child: Text(label, style: fluent.typography.caption, overflow: .ellipsis, maxLines: 1)),
-                    ]))))))
+            for (i, a) in slide.animations.enumerated() where a.trigger == section {
+                let label = deck.animationLabel(a.shapeId, paragraph: a.paragraph)
+                let isSelected = selectedSet.contains(i)
+                let number = a.start == .onClick || numbers[i] == 0 ? "\(numbers[i])" : ""
+                let marker: Widget = a.start == .afterPrevious
+                    ? Icon(FluentSystemIcons.clock, size: 12, color: fluent.resources.textFillColorSecondary)
+                    : SizedBox(width: 12, height: 12, child: nil)
+                rows.append(KeyboardRow(label: "\(a.effect.kind.name) \(a.effect.name) \(label)", activate: { [deck] in deck.pickAnimation(i) }, child: Listener(
+                    onPointerDown: { [deck] _ in deck.pickAnimation(i) },
+                    behavior: .opaque,
+                    child: ColoredBox(
+                        color: isSelected ? accent.withOpacity(0.14) : Color(0x00000000),
+                        child: Padding(padding: EdgeInsets(left: 8, top: 6, right: 8, bottom: 6), child: Row(children: [
+                            SizedBox(width: 22, height: nil, child: Text(number, style: fluent.typography.bodyStrong)),
+                            marker,
+                            SizedBox(width: 6, height: nil, child: nil),
+                            SizedBox(width: 84, height: nil, child: Text(a.effect.name,
+                                                                         style: fluent.typography.caption?.copyWith(color: Self.kindColor(a.effect.kind, accent)))),
+                            Expanded(child: Text(label, style: fluent.typography.caption, overflow: .ellipsis, maxLines: 1)),
+                        ]))))))
+            }
         }
         if rows.isEmpty {
             rows.append(Padding(padding: EdgeInsets(left: 8, top: 8, right: 8, bottom: 8), child: Text(

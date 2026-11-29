@@ -765,8 +765,33 @@ final class SlidePainter: CustomPainter {
         }
     }
 
+    /// Draws a shape as `r` says: moved along its motion path, turned, scaled and faded by emphasis effects, and as far into its entrance (or out of its exit) as it has got.
     static func reveal(_ r: ShapeReveal, _ box: Rect, slide: Rect, _ canvas: any Canvas, _ draw: () -> Void) {
-        guard r.progress > 0 else { return }
+        guard r.progress > 0, r.opacity > 0 else { return }
+        guard r.dx != 0 || r.dy != 0 || r.rotation != 0 || r.scale != 1 || r.opacity < 1 else {
+            _entrance(r, box, slide: slide, canvas, draw)
+            return
+        }
+        canvas.save()
+        canvas.translate(r.dx * slide.width, r.dy * slide.height)
+        let c = box.center
+        canvas.translate(c.dx, c.dy)
+        if r.rotation != 0 { canvas.rotate(r.rotation * .pi / 180) }
+        if r.scale != 1 { canvas.scale(max(0.01, r.scale), max(0.01, r.scale)) }
+        canvas.translate(-c.dx, -c.dy)
+        if r.opacity < 1 {
+            let p = Paint()
+            p.color = Color(Int((min(1, r.opacity) * 255).rounded()) << 24)
+            canvas.saveLayer(box.inflate(max(box.width, box.height) + 8), p)
+            _entrance(r, box, slide: slide, canvas, draw)
+            canvas.restore()
+        } else {
+            _entrance(r, box, slide: slide, canvas, draw)
+        }
+        canvas.restore()
+    }
+
+    private static func _entrance(_ r: ShapeReveal, _ box: Rect, slide: Rect, _ canvas: any Canvas, _ draw: () -> Void) {
         guard r.progress < 1 else { draw(); return }
         let t = r.progress
         let e = 1 - pow(1 - t, 3)
@@ -809,6 +834,9 @@ final class SlidePainter: CustomPainter {
             canvas.scale(max(0.01, e), max(0.01, e))
             canvas.translate(-c.dx, -c.dy)
             faded(t, box.inflate(4))
+        default:
+            // (Only entrances come here: exits are drawn as their entrance, the rest move the shape.)
+            draw()
         }
         canvas.restore()
     }

@@ -459,7 +459,18 @@ final class DeckController: ChangeNotifier {
     /// colours and fonts on save.
     private(set) var recolourTheme = false
     /// Shapes selected on the current slide, in selection order.
-    var selection: [SlideShape] = []
+    var selection: [SlideShape] = [] {
+        didSet {
+            guard selection.map(\.id) != oldValue.map(\.id) else { return }
+            pickedAnimation = nil
+            // Animation Painter: the next shape picked takes the copied animations.
+            if let copied = animationPainter, !selection.isEmpty,
+               !selection.contains(where: { $0.id == copied.first?.shapeId }) {
+                animationPainter = nil
+                _paintAnimations(copied)
+            }
+        }
+    }
     private var _nextId = 1
 
     private var _undo: [DeckState] = []
@@ -700,7 +711,12 @@ final class DeckController: ChangeNotifier {
         var map: [Int: Int] = [:]
         for (a, b) in zip(source.shapes, shapes) { map[a.id] = b.id }
         copy.animations = source.animations.compactMap { a in
-            map[a.shapeId].map { var c = a; c.shapeId = $0; return c }
+            guard let id = map[a.shapeId] else { return nil }
+            var c = a
+            c.shapeId = id
+            // A trigger is the copy's own shape (a trigger off the slide would never be clicked).
+            if let t = a.trigger { guard let tid = map[t] else { return nil }; c.trigger = tid }
+            return c
         }
         copy.transition = source.transition
         copy.footerFrames = source.footerFrames
@@ -1640,33 +1656,112 @@ final class DeckController: ChangeNotifier {
     /// file had them).
     var canAnimate: Bool { !currentSlide.animationsKept }
 
-    /// The selected shapes' entrance animations, in slide order.
-    var selectedAnimations: [ShapeAnimation] {
-        currentSlide.animations.filter { a in selection.contains { $0.id == a.shapeId } }
+    /// The one animation picked in the Animation Pane, by its index on the current slide: while its shape is the
+    /// selection, the ribbon's edits apply to it alone.
+    var pickedAnimation: Int? = nil
+
+    /// Animation Painter: the animations copied from a shape, waiting for the shape that takes them.
+    var animationPainter: [ShapeAnimation]? = nil
+
+    /// The indices of the animations the ribbon edits: the picked one, else every animation of the selected shapes.
+    private var _animationTargets: [Int] {
+        let slide = currentSlide
+        if let p = pickedAnimation, slide.animations.indices.contains(p),
+           selection.contains(where: { $0.id == slide.animations[p].shapeId }) { return [p] }
+        return slide.animations.indices.filter { i in selection.contains { $0.id == slide.animations[i].shapeId } }
     }
 
-    /// The gallery: each selected shape gets `effect` (nil takes its
-    /// animation away) — every paragraph of a build by paragraph — keeping
-    /// its place, start and timing; a shape without one goes to the end, on
-    /// a click.
+    /// The slide indices of `selectedAnimations`.
+    var selectedAnimationIndices: [Int] { _animationTargets }
+
+    /// The animations the ribbon edits (see `pickedAnimation`), in slide order.
+    var selectedAnimations: [ShapeAnimation] {
+        _animationTargets.map { currentSlide.animations[$0] }
+    }
+
+    /// The gallery: the edited animations take `effect` (nil takes them
+    /// away) — every paragraph of a build by paragraph — keeping their
+    /// place, start, timing and trigger; a selected shape without one gets
+    /// it at the end, on a click.
     func setEntrance(_ effect: ShapeAnimation.Effect?) {
         guard canAnimate, !selection.isEmpty else { return }
         _checkpoint()
         let slide = currentSlide
+        let targets = _animationTargets
+        guard let effect else {
+            for i in targets.reversed() { slide.animations.remove(at: i) }
+            pickedAnimation = nil
+            _changed()
+            return
+        }
+        for i in targets { slide.animations[i].setEffect(effect) }
+        for shape in selection where !slide.animations.contains(where: { $0.shapeId == shape.id }) {
+            slide.animations.append(ShapeAnimation(shapeId: shape.id, effect: effect))
+        }
+        _changed()
+    }
+
+    /// Add Animation: one more effect on each selected shape, at the end, on a click (picked, where it is one shape's).
+    func addAnimation(_ effect: ShapeAnimation.Effect) {
+        guard canAnimate, !selection.isEmpty else { return }
+        _checkpoint()
+        let slide = currentSlide
+        for shape in selection { slide.animations.append(ShapeAnimation(shapeId: shape.id, effect: effect)) }
+        pickedAnimation = selection.count == 1 ? slide.animations.count - 1 : nil
+        _changed()
+    }
+
+    /// Trigger > On Click of: the edited animations start when that shape is clicked in the show (nil: on the slide's clicks).
+    func setTrigger(_ shapeId: Int?) {
+        guard canAnimate, !selectedAnimations.isEmpty else { return }
+        editAnimations { $0.trigger = shapeId }
+    }
+
+    /// The shapes Trigger > On Click of offers: every shape on the slide, by name.
+    var triggerChoices: [(id: Int, name: String)] {
+        currentSlide.shapes.map { ($0.id, animationLabel($0.id)) }
+    }
+
+    /// How the Animation Pane and Trigger menu name a shape (or one paragraph of it): its text's start, else its name.
+    func animationLabel(_ shapeId: Int, paragraph: Int? = nil) -> String {
+        let shape = currentSlide.shapes.first { $0.id == shapeId }
+        func cut(_ t: String) -> String { t.count > 28 ? String(t.prefix(28)) + "…" : t }
+        if let p = paragraph, let text = shape?.text?.document.paragraphs[safe: p]?.text { return cut(text) }
+        if let text = shape?.text?.document.plainText(), !text.isEmpty { return cut(text) }
+        return shape?.name ?? "Shape"
+    }
+
+    /// A row of the Animation Pane: its shape selected, and the ribbon's edits on that animation alone.
+    func pickAnimation(_ index: Int) {
+        let slide = currentSlide
+        guard slide.animations.indices.contains(index),
+              let shape = slide.shapes.first(where: { $0.id == slide.animations[index].shapeId }) else { return }
+        selectShapes([shape])
+        pickedAnimation = index
+        _notify()
+    }
+
+    /// Animation Painter: copy the selected shape's animations, for the next shape picked.
+    func copyAnimations() {
+        guard let shape = selection.first else { return }
+        let mine = currentSlide.animations.filter { $0.shapeId == shape.id }
+        animationPainter = mine.isEmpty ? nil : mine
+    }
+
+    private func _paintAnimations(_ copied: [ShapeAnimation]) {
+        guard canAnimate else { return }
+        _checkpoint()
+        let slide = currentSlide
         for shape in selection {
-            let mine = slide.animations.indices.filter { slide.animations[$0].shapeId == shape.id }
-            guard !mine.isEmpty else {
-                if let effect { slide.animations.append(ShapeAnimation(shapeId: shape.id, effect: effect)) }
-                continue
-            }
-            guard let effect else {
-                slide.animations.removeAll { $0.shapeId == shape.id }
-                continue
-            }
-            for i in mine {
-                let was = slide.animations[i].effect
-                slide.animations[i].effect = effect
-                if was == .appear || effect == .appear { slide.animations[i].duration = effect.defaultDuration }
+            slide.animations.removeAll { $0.shapeId == shape.id }
+            for a in copied {
+                var c = a
+                c.shapeId = shape.id
+                // A build by paragraph goes to a shape with that paragraph; the rest come whole.
+                if let p = c.paragraph, (shape.text?.document.paragraphs.count ?? 0) <= p { continue }
+                if c.paragraph != nil && shape.text == nil { c.paragraph = nil }
+                if slide.animations.contains(c) { continue }
+                slide.animations.append(c)
             }
         }
         _changed()
@@ -1706,14 +1801,12 @@ final class DeckController: ChangeNotifier {
         selectedAnimations.contains { $0.paragraph != nil }
     }
 
-    /// Change the selected shapes' animations: start, direction, timing.
+    /// Change the edited animations (see `selectedAnimations`): start, direction, timing, amount, trigger.
     func editAnimations(_ edit: (inout ShapeAnimation) -> Void) {
         guard canAnimate, !selectedAnimations.isEmpty else { return }
         _checkpoint()
         let slide = currentSlide
-        for i in slide.animations.indices where selection.contains(where: { $0.id == slide.animations[i].shapeId }) {
-            edit(&slide.animations[i])
-        }
+        for i in _animationTargets { edit(&slide.animations[i]) }
         _changed()
     }
 
@@ -4378,7 +4471,7 @@ final class DeckController: ChangeNotifier {
         // A shape that went takes its animations with it.
         for slide in slides where !slide.animations.isEmpty {
             let ids = Set(slide.shapes.map(\.id))
-            slide.animations.removeAll { !ids.contains($0.shapeId) }
+            slide.animations.removeAll { !ids.contains($0.shapeId) || $0.trigger.map { !ids.contains($0) } == true }
         }
         if _sessionWanted && !keepSession && _session == nil {
             _session = (snapshot(), _textRevisions())

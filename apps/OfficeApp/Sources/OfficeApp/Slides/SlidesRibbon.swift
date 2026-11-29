@@ -720,25 +720,73 @@ extension Ribbon {
             case .flyIn?: return FluentSystemIcons.up
             case .wipe?: return FluentSystemIcons.paintBrush
             case .zoom?: return FluentSystemIcons.zoomIn
+            case .pulse?: return FluentSystemIcons.favorite
+            case .spin?: return FluentSystemIcons.refresh
+            case .growShrink?: return FluentSystemIcons.pageFit
+            case .teeter?: return FluentSystemIcons.restart
+            case .transparency?: return FluentSystemIcons.highlight
+            case .disappear?: return FluentSystemIcons.cut
+            case .fadeOut?: return FluentSystemIcons.moon
+            case .flyOut?: return FluentSystemIcons.chevronDown
+            case .wipeOut?: return FluentSystemIcons.textClearFormatting
+            case .zoomOut?: return FluentSystemIcons.zoomOut
+            case .lines?: return FluentSystemIcons.chartLine
+            case .circle?: return FluentSystemIcons.shapes
+            case .customPath?: return FluentSystemIcons.edit
             }
         }
         let anySelected = !deck.selection.isEmpty
+        // The gallery shows the section of the animation being edited (Entrance to begin with); More Effects has all four.
+        let kind = first?.effect.kind ?? .entrance
         var gallery: [Widget] = [
             Chrome.bigToggle(effectIcon(nil), "None", anySelected && selected.isEmpty, fluent) { deck.setEntrance(nil) },
         ]
-        for e in ShapeAnimation.Effect.allCases {
+        for e in ShapeAnimation.Effect.gallery(kind) {
             gallery.append(Chrome.bigToggle(effectIcon(e), e.name, first?.effect == e, fluent) { deck.setEntrance(e) })
         }
+        func sections(_ pick: @escaping (ShapeAnimation.Effect) -> Void) -> [MenuFlyoutItemBase] {
+            ShapeAnimation.Kind.allCases.map { k in
+                MenuFlyoutSubItem(text: Text(k.name), items: ShapeAnimation.Effect.gallery(k).map { e in
+                    MenuFlyoutItem(text: Text(e.name),
+                                   leading: Icon(first?.effect == e ? FluentSystemIcons.check : effectIcon(e), size: Chrome.iconSize, color: ink),
+                                   onPressed: { pick(e) })
+                })
+            }
+        }
+        gallery.append(Chrome.menuButton(FluentSystemIcons.moreHorizontal, "More Effects", "Entrance, emphasis, exit and motion path effects",
+                                         fluent, items: sections { deck.setEntrance($0) }, enabled: anySelected))
         var options: [MenuFlyoutItemBase] = []
         if let f = first, f.effect.hasDirection {
             options += ShapeAnimation.Direction.allCases.map { d in
-                MenuFlyoutItem(text: Text(d.name),
+                MenuFlyoutItem(text: Text(f.effect.directionName(d)),
                                leading: Icon(f.direction == d ? FluentSystemIcons.check : FluentSystemIcons.up,
                                              size: Chrome.iconSize, color: ink),
-                               onPressed: { deck.editAnimations { $0.direction = d } })
+                               onPressed: { deck.editAnimations { $0.setDirection(d) } })
             }
         }
+        // Grow/Shrink's size, Spin's turn, Transparency's amount.
+        func amounts(_ choices: [(String, Double)]) -> [MenuFlyoutItemBase] {
+            choices.map { name, v in
+                MenuFlyoutItem(text: Text(name),
+                               leading: Icon(abs((first?.amount ?? 0) - v) < 1e-6 ? FluentSystemIcons.check : FluentSystemIcons.settings,
+                                             size: Chrome.iconSize, color: ink),
+                               onPressed: { deck.editAnimations { $0.amount = v } })
+            }
+        }
+        switch first?.effect {
+        case .growShrink?:
+            options += amounts([("Tiny", 1.1), ("Smaller", 0.5), ("Larger", 1.5), ("Huge", 4)])
+        case .spin?:
+            let turn = abs(first?.amount ?? 360), sign = (first?.amount ?? 360) < 0 ? -1.0 : 1
+            options += amounts([("Clockwise", turn), ("Counterclockwise", -turn)])
+            options.append(MenuFlyoutSeparator())
+            options += amounts([("Quarter Spin", 90 * sign), ("Half Spin", 180 * sign), ("Full Spin", 360 * sign), ("Two Spins", 720 * sign)])
+        case .transparency?:
+            options += amounts([("25%", 0.75), ("50%", 0.5), ("75%", 0.25), ("100%", 0)])
+        default: break
+        }
         if deck.selection.contains(where: { $0.text != nil }), first != nil {
+            if !options.isEmpty { options.append(MenuFlyoutSeparator()) }
             let byParagraph = deck.selectionByParagraph
             options += [
                 MenuFlyoutItem(text: Text("As One Object"),
@@ -749,6 +797,32 @@ extension Ribbon {
                                onPressed: { deck.setByParagraph(true) }),
             ]
         }
+        // Trigger: the slide's clicks, or a click on one of its shapes.
+        let trigger = first?.trigger
+        let triggerItems: [MenuFlyoutItemBase] = [
+            MenuFlyoutItem(text: Text("On Sequence of Clicks"),
+                           leading: Icon(trigger == nil ? FluentSystemIcons.check : FluentSystemIcons.numberList, size: Chrome.iconSize, color: ink),
+                           onPressed: { deck.setTrigger(nil) }),
+            MenuFlyoutSubItem(text: Text("On Click of"), items: deck.triggerChoices.map { c in
+                MenuFlyoutItem(text: Text(c.name),
+                               leading: Icon(trigger == c.id ? FluentSystemIcons.check : FluentSystemIcons.shapes, size: Chrome.iconSize, color: ink),
+                               onPressed: { deck.setTrigger(c.id) })
+            }),
+        ]
+        let advanced = Chrome.group("Advanced Animation", fluent, [
+            Chrome.menuButton(FluentSystemIcons.add, "Add Animation", "Another effect on the selected shape, after its others", fluent,
+                              items: sections { deck.addAnimation($0) }, enabled: anySelected),
+            Chrome.big(FluentSystemIcons.numberList, "Animation Pane", fluent) { [session] in session.onAnimationPane?() },
+            Chrome.rows([
+                Chrome.menuButton(FluentSystemIcons.bolt, "Trigger", "Start the animation when a shape is clicked", fluent,
+                                  items: triggerItems, enabled: first != nil),
+                Chrome.small(FluentSystemIcons.paintBrush, deck.animationPainter == nil ? "Animation Painter" : "Click a shape to paint", fluent,
+                             enabled: first != nil || deck.animationPainter != nil) {
+                    if deck.animationPainter == nil { deck.copyAnimations() } else { deck.animationPainter = nil }
+                    deck.notifyViewChanged()
+                },
+            ]),
+        ])
         func seconds(_ v: Double) -> String { ChartPainter.label(v, percent: false) + " s" }
         let timing = Chrome.group("Timing", fluent, [Chrome.rows([
             Chrome.menuButton(FluentSystemIcons.clock, "Start: \(first?.start.name ?? "On Click")", "When the animation starts", fluent,
@@ -768,7 +842,7 @@ extension Ribbon {
                                   MenuFlyoutItem(text: Text(seconds(v)), onPressed: { deck.editAnimations { $0.delay = v } })
                               }),
         ])])
-        let index = first.flatMap { f in deck.currentSlide.animations.firstIndex(of: f) }
+        let index = deck.selectedAnimationIndices.first
         let order = Chrome.group("Order", fluent, [Chrome.rows([
             Chrome.small(FluentSystemIcons.chevronUp, "Move Earlier", fluent, enabled: (index ?? 0) > 0) {
                 if let i = index { deck.moveAnimation(i, by: -1) }
@@ -781,13 +855,11 @@ extension Ribbon {
         return [
             preview,
             Chrome.group("Animation", fluent, gallery + [
-                Chrome.menuButton(FluentSystemIcons.settings, "Effect Options", "Direction and sequence", fluent, items: options,
+                Chrome.menuButton(FluentSystemIcons.settings, "Effect Options", "Direction, amount and sequence", fluent, items: options,
                                   enabled: !options.isEmpty),
             ]),
             timing,
-            Chrome.group("Advanced", fluent, [
-                Chrome.big(FluentSystemIcons.numberList, "Animation Pane", fluent) { [session] in session.onAnimationPane?() },
-            ]),
+            advanced,
             order,
         ]
     }

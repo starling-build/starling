@@ -81,6 +81,10 @@ final class SlideShowState: State<StatefulWidget>, TickerProvider {
     private var _plan = AnimationPlan([])
     private var _played = 0
     private var _playing = false
+    /// The trigger shape whose sequence is playing (nil: the slide's own clicks).
+    private var _seq: Int? = nil
+    /// How far each trigger shape's sequence has played.
+    private var _triggered: [Int: AnimationPlan.Progress] = [:]
     private var _build: AnimationController!
     /// Presenter view's timer: time banked before the last start, and when
     /// it last started (nil while paused).
@@ -174,9 +178,9 @@ final class SlideShowState: State<StatefulWidget>, TickerProvider {
         _build.addStatusListener({ [weak self] status in
             guard let self, status == .completed, self._playing else { return }
             self.setState {
-                self._playing = false
-                self._played += 1
-                if self._played == self._plan.groups.count { _ = self._startCued(.automatically) }
+                let main = self._seq == nil
+                self._finishGroup()
+                if main && self._played == self._plan.groups.count { _ = self._startCued(.automatically) }
             }
         })
         _enterSlide(forward: true)
@@ -211,6 +215,8 @@ final class SlideShowState: State<StatefulWidget>, TickerProvider {
     private func _enterSlide(forward: Bool) {
         _build.stop()
         _playing = false
+        _seq = nil
+        _triggered = [:]
         _plan = _at < _order.count ? AnimationPlan(_w.deck.slides[_order[_at]].animations) : AnimationPlan([])
         _played = forward ? 0 : _plan.groups.count
         // Coming back, the slide's clips count as already started.
@@ -242,10 +248,49 @@ final class SlideShowState: State<StatefulWidget>, TickerProvider {
         guard _played < _plan.groups.count else { return }
         let length = _plan.length(_played)
         guard length > 0 else { _played += 1; return }
+        _seq = nil
         _playing = true
         _build.duration = .milliseconds(Int(length * 1000))
         _build.value = 0
         _build.forward()
+    }
+
+    /// A click on a trigger shape: its next group plays (one playing already finishes first).
+    private func _playTrigger(_ shape: Int) {
+        if _playing { _build.stop(); _finishGroup() }
+        let done = _triggered[shape]?.played ?? 0
+        guard done < (_plan.triggers[shape]?.count ?? 0) else { return }
+        let length = _plan.length(trigger: shape, done)
+        guard length > 0 else { _triggered[shape, default: .init()].played += 1; return }
+        _seq = shape
+        _playing = true
+        _build.duration = .milliseconds(Int(length * 1000))
+        _build.value = 0
+        _build.forward()
+    }
+
+    /// The playing group is done: counted as played in its sequence.
+    private func _finishGroup() {
+        _playing = false
+        if let t = _seq { _triggered[t, default: .init()].played += 1 } else { _played += 1 }
+        _seq = nil
+    }
+
+    /// The trigger shape under a press with groups still to play, if any (the topmost shape there).
+    private func _trigger(at p: Offset, size: Size) -> Int? {
+        guard _at < _order.count, !_plan.triggers.isEmpty, let pt = _toSlide(p, size: size) else { return nil }
+        for shape in _w.deck.slides[_order[_at]].shapes.reversed() where !shape.invisible {
+            var q = pt
+            if shape.rotation != 0 {
+                let c = shape.frame.center, a = -shape.rotation * .pi / 180
+                let dx = pt.dx - c.dx, dy = pt.dy - c.dy
+                q = Offset(c.dx + dx * cos(a) - dy * sin(a), c.dy + dx * sin(a) + dy * cos(a))
+            }
+            guard shape.frame.contains(q) else { continue }
+            guard let groups = _plan.triggers[shape.id] else { return nil }
+            return (_triggered[shape.id]?.played ?? 0) < groups.count ? shape.id : nil
+        }
+        return nil
     }
 
     /// `back`: stepping back a slide, which arrives with its animations
@@ -394,6 +439,7 @@ final class SlideShowState: State<StatefulWidget>, TickerProvider {
         if !secondary, let size, let a = _action(at: position, size: size), let l = a.click,
            _act(l, extra: a.extras?.click, rect: a.rect) { return }
         if !secondary, let size, let clip = _clip(at: position, size: size) { _toggleMedia(clip); return }
+        if !secondary, let size, let t = _trigger(at: position, size: size) { setState { _playTrigger(t) }; return }
         // Zoomed in, a click is for links and clips: the right button steps back out, and nothing moves the show on.
         if _zoom > 1 { if secondary { zoomOut() }; return }
         if _w.landing { _pointerStart = position }
@@ -412,7 +458,7 @@ final class SlideShowState: State<StatefulWidget>, TickerProvider {
         if _controller.value < 1 { _controller.value = 1; return }
         if _playing {
             _build.stop()
-            setState { _playing = false; _played += 1 }
+            setState { _finishGroup() }
             return
         }
         if _played < _plan.groups.count {
@@ -425,6 +471,11 @@ final class SlideShowState: State<StatefulWidget>, TickerProvider {
     }
 
     private func _previous() {
+        if _at < _order.count, _playing, _seq != nil {
+            _build.stop()
+            setState { _finishGroup() }
+            return
+        }
         if _at < _order.count, _played > 0 || _playing {
             _build.stop()
             setState {
@@ -1371,8 +1422,15 @@ final class SlideShowState: State<StatefulWidget>, TickerProvider {
         let current: Slide? = _at < _order.count ? deck.slides[_order[_at]] : nil
         let previous: Slide? = _from.flatMap { $0 < _order.count ? deck.slides[_order[$0]] : nil }
         let progress = _controller.value
-        let elapsed = _playing ? _build.value * _plan.length(_played) : nil
-        var reveals = _plan.reveals(played: _played, elapsed: elapsed)
+        var triggered = _triggered
+        var elapsed: Double? = nil
+        if _playing, let t = _seq {
+            let done = triggered[t]?.played ?? 0
+            triggered[t, default: .init()].elapsed = _build.value * _plan.length(trigger: t, done)
+        } else if _playing {
+            elapsed = _build.value * _plan.length(_played)
+        }
+        var reveals = _plan.reveals(played: _played, elapsed: elapsed, triggered: triggered)
         for id in hiddenClips { reveals.whole[id] = ShapeReveal(effect: .appear, direction: .bottom, progress: 0) }
         let laserKey: Int = _laser.map { Int($0.dx * 8) &* 31 &+ Int($0.dy * 8) } ?? -1
         let inkRevision: Int = _inkRevision &* 65537 &+ laserKey &* 257
@@ -1393,7 +1451,8 @@ final class SlideShowState: State<StatefulWidget>, TickerProvider {
                                       ink: _at < _order.count ? _ink[_order[_at]] ?? [] : [], laser: _laser,
                                       zoom: _zoom, zoomCenter: _zoomCenter,
                                       revision: inkRevision &+ Int(_zoom * 7) &* 104729 &+ Int(_zoomCenter.dx * 4) &* 613 &+ Int(_zoomCenter.dy * 4) &* 1013 &+ deck.revision &+ Int(progress * 1000) &+ (_blank == nil ? 0 : 7) &+ _at * 10007
-                                          &+ _played * 131 &+ _frameSerial &* 977 &+ _videoFrames.keys.reduce(0, &+) &+ Int((elapsed ?? -1) * 1000) * 7919),
+                                          &+ _played * 131 &+ _frameSerial &* 977 &+ _videoFrames.keys.reduce(0, &+) &+ Int((elapsed ?? -1) * 1000) * 7919 &+ (_playing ? Int(_build.value * 1000) &* 31 : 0)
+                                          &+ _triggered.values.reduce(0) { $0 &+ $1.played } &* 613),
                 child: SizedBox(expand: ())))
         let body: Widget = _w.presenter ? _presenterView(context, show: show) : show
         var layers: [Widget] = [body]

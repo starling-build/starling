@@ -1178,7 +1178,15 @@ struct PptxReader {
             var sourceAnimations: [ShapeAnimation]? = nil
             if let timing = slide.first("p:timing"), let read = AnimationXML.read(timing) {
                 let mapped = read.compactMap { r -> ShapeAnimation? in
-                    byFileId[r.spid].map { var a = r.animation; a.shapeId = $0; return a }
+                    guard let id = byFileId[r.spid] else { return nil }
+                    var a = r.animation
+                    a.shapeId = id
+                    // A trigger names its shape by file id too; one this app cannot find keeps the slide's timing as read.
+                    if let t = a.trigger {
+                        guard let tid = byFileId[t] else { return nil }
+                        a.trigger = tid
+                    }
+                    return a
                 }
                 if mapped.count == read.count {
                     animations = mapped
