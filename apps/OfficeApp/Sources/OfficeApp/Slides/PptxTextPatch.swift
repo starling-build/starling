@@ -10,23 +10,25 @@ import OfficeText
 enum PptxTextPatch {
     /// `xml` (a shape element as read) with the paragraphs of `old` changed into those of `new`, or nil
     /// when the edit is not one this can patch (the caller then writes the shape from the model).
-    static func apply(_ xml: String, old: RichDocument, new: RichDocument) -> String? {
+    /// `listIndent` is the shape's list slot, without which a list made, removed or moved a level is not patched.
+    static func apply(_ xml: String, old: RichDocument, new: RichDocument, listIndent: Double? = nil) -> String? {
         guard let node = XNode.parse(Data(xml.utf8)), let body = node.first("p:txBody") else { return nil }
         if oldEqualsNew(old, new) { return xml }
-        return patchBody(body, old: old, new: new) ? PptxXML.serialize(node) : nil
+        return patchBody(body, old: old, new: new, listIndent: listIndent) ? PptxXML.serialize(node) : nil
     }
 
     private static func oldEqualsNew(_ a: RichDocument, _ b: RichDocument) -> Bool { a.paragraphs == b.paragraphs }
 
     /// The same edit made inside a text body (`p:txBody` or a table cell's `a:txBody`) in place; false when it cannot be.
-    static func patchBody(_ body: XNode, old: RichDocument, new: RichDocument) -> Bool {
+    static func patchBody(_ body: XNode, old: RichDocument, new: RichDocument, listIndent: Double? = nil) -> Bool {
         let before = body.children.map { clone($0) }
-        if patchBodyUnchecked(body, old: old, new: new) { return true }
+        if patchBodyUnchecked(body, old: old, new: new, listIndent: listIndent) { return true }
         body.children = before
         return false
     }
 
-    private static func patchBodyUnchecked(_ body: XNode, old: RichDocument, new: RichDocument) -> Bool {
+    private static func patchBodyUnchecked(_ body: XNode, old: RichDocument, new: RichDocument, listIndent: Double?) -> Bool {
+        let at = Where(doc: new, listIndent: listIndent)
         let paras = body.children.filter { $0.name == "a:p" }
         guard paras.count == old.paragraphs.count, !paras.isEmpty else { return false }
         let o = old.paragraphs, n = new.paragraphs
@@ -40,20 +42,20 @@ enum PptxTextPatch {
         var replacement: [XNode] = []
         if oldMid.count == newMid.count {
             for k in 0 ..< oldMid.count {
-                guard patchParagraph(srcMid[k], old: oldMid[k], new: newMid[k]) else { return false }
+                guard patchParagraph(srcMid[k], old: oldMid[k], new: newMid[k], at) else { return false }
             }
             replacement = srcMid
         } else if oldMid.count == 1, newMid.count >= 2 {
             // Enter: each new paragraph is a copy of the one that was split.
             for p in newMid {
                 let copy = clone(srcMid[0])
-                guard patchParagraph(copy, old: oldMid[0], new: p) else { return false }
+                guard patchParagraph(copy, old: oldMid[0], new: p, at) else { return false }
                 replacement.append(copy)
             }
         } else if oldMid.count >= 2, newMid.count == 1 {
             // Backspace or Delete across paragraphs: the first stays, the rest are gone.
             let first = clone(srcMid[0])
-            guard patchParagraph(first, old: oldMid[0], new: newMid[0]) else { return false }
+            guard patchParagraph(first, old: oldMid[0], new: newMid[0], at) else { return false }
             replacement = [first]
         } else {
             return false
@@ -79,18 +81,30 @@ enum PptxTextPatch {
         return c
     }
 
+    /// Each character's look. (A run's right-to-left mark is the editor's, given to letters typed in a right-to-left
+    /// script; DrawingML keeps direction on the paragraph and the reader never sets it, so it is not a look a patch must write.)
     private static func styles(_ p: RichParagraph) -> [CharStyle]? {
         var out: [CharStyle] = []
-        for r in p.runs { out.append(contentsOf: Array(repeating: r.style, count: max(0, r.length))) }
+        for r in p.runs {
+            var st = r.style
+            st.rightToLeft = false
+            out.append(contentsOf: Array(repeating: st, count: max(0, r.length)))
+        }
         return out.count == p.text.utf16.count ? out : nil
     }
 
     /// One paragraph's text edit, made inside the paragraph's own runs. False when the edit changes a
     /// look, or the paragraph's runs do not read back as the model's text.
-    private static func patchParagraph(_ src: XNode, old: RichParagraph, new: RichParagraph) -> Bool {
-        guard old.style == new.style, old.image == nil, new.image == nil,
-              let oldStyles = styles(old), let newStyles = styles(new) else { return false }
-        if old.text == new.text, oldStyles != newStyles { return restyle(src, old: oldStyles, new: newStyles, text: Array(old.text.utf16)) }
+    /// What a paragraph's settings are written against: the edited text (its lists' numbering) and the shape's list slot.
+    struct Where { var doc: RichDocument; var listIndent: Double? }
+
+    private static func patchParagraph(_ src: XNode, old: RichParagraph, new: RichParagraph, _ at: Where) -> Bool {
+        guard old.image == nil, new.image == nil, let oldStyles = styles(old), let newStyles = styles(new) else { return false }
+        if old.style != new.style, !patchPPr(src, from: old.style, to: new.style, at) { return false }
+        if old.text == new.text {
+            if oldStyles == newStyles { return true }
+            return restyle(src, old: oldStyles, new: newStyles, text: Array(old.text.utf16))
+        }
         let slots = slots(src)
         let o = Array(old.text.utf16), n = Array(new.text.utf16)
         guard slots.flatMap({ $0.text }) == o else { return false }
@@ -184,6 +198,99 @@ enum PptxTextPatch {
         return out
     }
 
+    // MARK: A paragraph setting changed (alignment, indents, spacing, direction): the paragraph's own a:pPr, nothing else,
+    // so its tab stops, bullets and the settings it inherits stay as they were.
+
+    /// `n` with the settings a patch can write put back to `o`'s: what is left must be equal, or the edit is not patchable.
+    private static func neutral(_ n: RichParagraphStyle, like o: RichParagraphStyle, lists: Bool) -> RichParagraphStyle {
+        var x = n
+        x.alignment = o.alignment; x.rightToLeft = o.rightToLeft
+        x.lineSpacing = o.lineSpacing; x.lineHeightPoints = o.lineHeightPoints
+        x.lineHeightIsMinimum = o.lineHeightIsMinimum; x.lineSpacingUnstated = o.lineSpacingUnstated
+        x.spaceBefore = o.spaceBefore; x.spaceAfter = o.spaceAfter
+        x.spaceBeforeAuto = o.spaceBeforeAuto; x.spaceAfterAuto = o.spaceAfterAuto
+        x.indentRight = o.indentRight; x.tabStops = o.tabStops
+        // (A list's marL and indent hold the list's own indent too, which the shape knows and this does not.)
+        if lists || (o.list == nil && n.list == nil) { x.indentLeft = o.indentLeft; x.firstLineIndent = o.firstLineIndent }
+        if lists {
+            x.list = o.list; x.listLevel = o.listLevel; x.listId = o.listId
+            x.bulletText = o.bulletText; x.bulletColor = o.bulletColor; x.bulletScale = o.bulletScale; x.bulletFontFamily = o.bulletFontFamily
+        }
+        return x
+    }
+
+    /// a:pPr's children in the schema's order.
+    private static let pPrOrder = ["a:lnSpc", "a:spcBef", "a:spcAft", "a:buClrTx", "a:buClr", "a:buSzTx", "a:buSzPct", "a:buSzPts",
+                                   "a:buFontTx", "a:buFont", "a:buNone", "a:buAutoNum", "a:buChar", "a:buBlip", "a:tabLst", "a:defRPr", "a:extLst"]
+
+    private static func setSpacing(_ pPr: XNode, _ name: String, points: Double? = nil, percent: Double? = nil) {
+        let node = XNode(name: name, attrs: [:])
+        node.children = [points.map { XNode(name: "a:spcPts", attrs: ["val": String(Int(($0 * 100).rounded()))]) }
+                         ?? XNode(name: "a:spcPct", attrs: ["val": String(Int(((percent ?? 1) * 100000).rounded()))])]
+        if let i = pPr.children.firstIndex(where: { $0.name == name }) { pPr.children[i] = node; return }
+        let later = Set(pPrOrder.drop { $0 != name }.dropFirst())
+        insert(node, into: pPr, before: later)
+    }
+
+    private static func patchPPr(_ p: XNode, from o: RichParagraphStyle, to n: RichParagraphStyle, _ at: Where) -> Bool {
+        guard neutral(n, like: o, lists: at.listIndent != nil) == o else { return false }
+        let pPr: XNode
+        if let have = p.first("a:pPr") { pPr = have } else {
+            pPr = XNode(name: "a:pPr", attrs: [:])
+            p.children.insert(pPr, at: 0)
+        }
+        if o.rightToLeft != n.rightToLeft { pPr.attrs["rtl"] = n.rightToLeft ? "1" : "0" }
+        if o.alignment != n.alignment || o.rightToLeft != n.rightToLeft {
+            // (The reader hands a right-to-left paragraph's l and r to the layout swapped, as its start and end: swap them back.)
+            switch n.alignment {
+            case .center: pPr.attrs["algn"] = "ctr"
+            case .justify: pPr.attrs["algn"] = "just"
+            case .left: pPr.attrs["algn"] = n.rightToLeft ? "r" : "l"
+            case .right: pPr.attrs["algn"] = n.rightToLeft ? "l" : "r"
+            }
+        }
+        let listed = o.list != nil || n.list != nil
+        if listed, let slot = at.listIndent,
+           o.list != n.list || o.listLevel != n.listLevel || o.indentLeft != n.indentLeft || o.firstLineIndent != n.firstLineIndent {
+            // As a list paragraph is written anew: its edge and hang hold the list slot too (the reader's inverse).
+            let marL = n.list == nil ? n.indentLeft : n.indentLeft + slot * Double(n.listLevel + 1)
+            let hang = n.list == nil ? n.firstLineIndent : n.firstLineIndent - slot
+            pPr.attrs["marL"] = String(Int((marL * Pptx.emu).rounded()))
+            pPr.attrs["indent"] = String(Int((hang * Pptx.emu).rounded()))
+            pPr.attrs["lvl"] = n.listLevel > 0 ? String(n.listLevel) : nil
+        } else if !listed {
+            if o.indentLeft != n.indentLeft { pPr.attrs["marL"] = String(Int((n.indentLeft * Pptx.emu).rounded())) }
+            if o.firstLineIndent != n.firstLineIndent { pPr.attrs["indent"] = String(Int((n.firstLineIndent * Pptx.emu).rounded())) }
+        }
+        if o.list != n.list || o.listId != n.listId || o.bulletText != n.bulletText || o.bulletColor != n.bulletColor
+            || o.bulletScale != n.bulletScale || o.bulletFontFamily != n.bulletFontFamily
+            || (n.list == .numbered && o.listLevel != n.listLevel) {
+            guard let bullets = XNode.parse(Data("<b>\(PptxText.bulletXML(at.doc, n))</b>".utf8)) else { return false }
+            pPr.children.removeAll { $0.name.hasPrefix("a:bu") }
+            insert(bullets.children, into: pPr, before: ["a:tabLst", "a:defRPr", "a:extLst"])
+        }
+        if o.lineSpacing != n.lineSpacing || o.lineHeightPoints != n.lineHeightPoints {
+            setSpacing(pPr, "a:lnSpc", points: n.lineHeightPoints, percent: n.lineSpacing)
+        }
+        if o.spaceBefore != n.spaceBefore { setSpacing(pPr, "a:spcBef", points: n.spaceBefore) }
+        if o.spaceAfter != n.spaceAfter { setSpacing(pPr, "a:spcAft", points: n.spaceAfter) }
+        if o.indentRight != n.indentRight { pPr.attrs["marR"] = String(Int((n.indentRight * Pptx.emu).rounded())) }
+        if o.tabStops != n.tabStops {
+            // PowerPoint's four kinds; a stop's leader is Word's and has no place here.
+            pPr.children.removeAll { $0.name == "a:tabLst" }
+            if !n.tabStops.isEmpty {
+                let list = XNode(name: "a:tabLst", attrs: [:])
+                list.children = n.tabStops.map { s in
+                    let algn: String
+                    switch s.alignment { case .center: algn = "ctr"; case .right: algn = "r"; case .decimal: algn = "dec"; case .left: algn = "l" }
+                    return XNode(name: "a:tab", attrs: ["pos": String(Int((s.position * Pptx.emu).rounded())), "algn": algn])
+                }
+                insert(list, into: pPr, before: ["a:defRPr", "a:extLst"])
+            }
+        }
+        return true
+    }
+
     // MARK: A look changed (bold, size, colour, face...): the edited runs' own a:rPr, nothing else.
 
     /// `c` with the look properties a patch can write put back to `o`'s: what is left must be equal, or the edit is not patchable.
@@ -191,7 +298,7 @@ enum PptxTextPatch {
         var x = c
         x.bold = o.bold; x.italic = o.italic; x.underline = o.underline; x.strikethrough = o.strikethrough
         x.fontSize = o.fontSize; x.color = o.color; x.fontFamily = o.fontFamily; x.highlight = o.highlight
-        x.script = o.script; x.caps = o.caps; x.smallCaps = o.smallCaps
+        x.script = o.script; x.caps = o.caps; x.smallCaps = o.smallCaps; x.letterSpacing = o.letterSpacing
         x.link = o.link; x.linkTip = o.linkTip; x.hoverLink = o.hoverLink; x.hoverLinkTip = o.hoverLinkTip
         return x
     }
@@ -249,9 +356,11 @@ enum PptxTextPatch {
                                                       "a:hlinkClick", "a:hlinkMouseOver", "a:rtl", "a:extLst"]
     private static let afterLatin: Set<String> = ["a:ea", "a:cs", "a:sym", "a:hlinkClick", "a:hlinkMouseOver", "a:rtl", "a:extLst"]
 
-    private static func insert(_ child: XNode, into rPr: XNode, before names: Set<String>) {
-        let at = rPr.children.firstIndex { names.contains($0.name) } ?? rPr.children.count
-        rPr.children.insert(child, at: at)
+    private static func insert(_ child: XNode, into rPr: XNode, before names: Set<String>) { insert([child], into: rPr, before: names) }
+
+    private static func insert(_ children: [XNode], into node: XNode, before names: Set<String>) {
+        let at = node.children.firstIndex { names.contains($0.name) } ?? node.children.count
+        node.children.insert(contentsOf: children, at: at)
     }
 
     private static func patchRPr(_ run: XNode, from o: CharStyle, to w: CharStyle) -> Bool {
@@ -272,6 +381,12 @@ enum PptxTextPatch {
             case .subscript: rPr.attrs["baseline"] = "-25000"
             case .normal: rPr.attrs["baseline"] = "0"
             }
+        }
+        // Character spacing moves by what the edit moved it: the model's own also holds what the reader added for the face.
+        if o.letterSpacing != w.letterSpacing {
+            let was = rPr.attrs["spc"].flatMap(Double.init) ?? 0
+            let spc = Int((was + ((w.letterSpacing ?? 0) - (o.letterSpacing ?? 0)) * 100).rounded())
+            rPr.attrs["spc"] = spc == 0 ? nil : String(spc)
         }
         if o.fontSize != w.fontSize {
             if let z = w.fontSize { rPr.attrs["sz"] = String(Int((z * 100).rounded())) } else { rPr.attrs["sz"] = nil }

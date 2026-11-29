@@ -4481,3 +4481,21 @@ final class DeckController: ChangeNotifier {
         notifyListeners()
     }
 }
+
+// MARK: Character spacing (S-TX-3)
+
+extension DeckController {
+    /// Home > Character Spacing, as PowerPoint names its steps: points between letters.
+    static let characterSpacings: [(String, Double)] = [
+        ("Very Tight", -3), ("Tight", -1.5), ("Normal", 0), ("Loose", 3), ("Very Loose", 6),
+    ]
+
+    /// Sets the selection's spacing between letters. A run in a face drawn at a stand-in's widths keeps what the reader
+    /// added for it (`SlideContext.faceSpacing`), so "Normal" looks and saves as the file's normal.
+    static func setCharacterSpacing(_ points: Double, in text: RichDocumentController) {
+        text.applyCharStyle { s in
+            let v = points + SlideContext.faceSpacingShift(s)
+            s.letterSpacing = v == 0 ? nil : v
+        }
+    }
+}

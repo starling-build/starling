@@ -1541,7 +1541,7 @@ private struct SlideXML {
                 var base: String? = xml
                 if s.text != s.sourceText {
                     base = nil
-                    if let old = s.sourceText, let new = s.text { base = PptxTextPatch.apply(xml, old: old, new: new) }
+                    if let old = s.sourceText, let new = s.text { base = PptxTextPatch.apply(xml, old: old, new: new, listIndent: s.listIndent) }
                 }
                 if let base {
                     let flipped = read.flipH != s.flipH || read.flipV != s.flipV
@@ -2208,15 +2208,7 @@ enum PptxText {
                 ?? "<a:lnSpc><a:spcPct val=\"\(Int((st.lineSpacing * 100000).rounded()))\"/></a:lnSpc>"
             inner += "<a:spcBef><a:spcPts val=\"\(Int((st.spaceBefore * 100).rounded()))\"/></a:spcBef>"
             inner += "<a:spcAft><a:spcPts val=\"\(Int((st.spaceAfter * 100).rounded()))\"/></a:spcAft>"
-            switch st.list {
-            case .bullet?, .numbered?:
-                if let c = st.bulletColor { inner += "<a:buClr><a:srgbClr val=\"\(PptxText.hex(c))\"/></a:buClr>" }
-                if let k = st.bulletScale { inner += "<a:buSzPct val=\"\(Int((k * 100000).rounded()))\"/>" }
-                inner += st.list == .bullet
-                    ? "<a:buFont typeface=\"\(PptxXML.escape(st.bulletFontFamily ?? "Arial", attribute: true))\"/><a:buChar char=\"\(PptxXML.escape(st.bulletText ?? "•", attribute: true))\"/>"
-                    : "<a:buFont typeface=\"+mj-lt\"/>" + Self._autoNum(doc, st)
-            case nil: inner += "<a:buNone/>"
-            }
+            inner += bulletXML(doc, st)
             out += "<a:p><a:pPr\(pPr)>\(inner)</a:pPr>"
             var offset = 0
             let utf16 = Array(p.text.utf16)
@@ -2264,6 +2256,12 @@ enum PptxText {
         case .subscript: a += " baseline=\"-25000\""
         case .normal: break
         }
+        // Character spacing, less what the reader added for a face drawn at a stand-in's widths. (A vertical box's spacing
+        // is its column's places, set on reading: not the file's.)
+        if s.bodyVert == nil, let ls = c.letterSpacing {
+            let spc = Int(((ls - SlideContext.faceSpacingShift(c)) * 100).rounded())
+            if spc != 0 { a += " spc=\"\(spc)\"" }
+        }
         a += " dirty=\"0\""
         // (Linked text in the theme's link colour has it from the link, which PowerPoint draws so: the run's own is the box's.)
         let color = c.link != nil && c.color != nil && c.color == PptxText.hlink ? s.color : c.color ?? s.color
@@ -2308,6 +2306,17 @@ enum PptxText {
     /// Notes: plain paragraphs, no looks.
     /// A numbered paragraph's `a:buAutoNum`: the scheme and start its
     /// list was read with (a, b / i, ii / 1)…), "1." for a list made here.
+    /// A paragraph's bullet or number (or none), as a:pPr's bu* children.
+    static func bulletXML(_ doc: RichDocument, _ st: RichParagraphStyle) -> String {
+        guard st.list != nil else { return "<a:buNone/>" }
+        var inner = ""
+        if let c = st.bulletColor { inner += "<a:buClr><a:srgbClr val=\"\(PptxText.hex(c))\"/></a:buClr>" }
+        if let k = st.bulletScale { inner += "<a:buSzPct val=\"\(Int((k * 100000).rounded()))\"/>" }
+        return inner + (st.list == .bullet
+            ? "<a:buFont typeface=\"\(PptxXML.escape(st.bulletFontFamily ?? "Arial", attribute: true))\"/><a:buChar char=\"\(PptxXML.escape(st.bulletText ?? "•", attribute: true))\"/>"
+            : "<a:buFont typeface=\"+mj-lt\"/>" + Self._autoNum(doc, st))
+    }
+
     private static func _autoNum(_ doc: RichDocument, _ st: RichParagraphStyle) -> String {
         let lvl = min(8, max(0, st.listLevel))
         guard let id = st.listId, let f = doc.listFormats[id]?[lvl] else { return "<a:buAutoNum type=\"arabicPeriod\"/>" }
