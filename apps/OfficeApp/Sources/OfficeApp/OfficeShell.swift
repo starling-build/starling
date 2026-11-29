@@ -1425,10 +1425,12 @@ final class OfficeShellState: State<StatefulWidget> {
         }
     }
 
-    private func _loadRecent() -> [String] { OfficeHost.browserRecent?.names() ?? OfficeRecent.load() }
+    private func _loadRecent() -> [String] { OfficeHost.hostRecent?() ?? OfficeHost.browserRecent?.names() ?? OfficeRecent.load() }
 
     private func _remember(_ path: String) {
         // A tab's list is the page's (its bytes went there with `_rememberInBrowser`).
+        // The host's list (the iPad's) holds the original, never the working copy at `path`.
+        if let host = OfficeHost.hostRecent { _recent = host(); return }
         if let browser = OfficeHost.browserRecent { _recent = browser.names(); return }
         _recent = OfficeRecent.remember(path, in: _recent)
     }

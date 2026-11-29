@@ -92,6 +92,9 @@ final class OfficeScene {
     /// over, so the editor does not show its own file panel.
     var openRequested: (() -> Bool)?
 
+    /// Opens a Recent entry of `OfficeHost.hostRecent` in this window (the host's own way, not as a bare path).
+    var openRecent: ((String) -> Void)?
+
     /// Set by OfficeRoot while mounted: switch the whole window to the
     /// document at `path`, whatever its kind.
     var openPath: ((String) -> Void)?
@@ -362,6 +365,11 @@ enum OfficeHost {
     /// file back in place, else from the copy. Nil natively, where
     /// the list is of paths on disk (`OfficeRecent`); the web build sets it from `WebFiles`, tests from a stand-in.
     nonisolated(unsafe) static var browserRecent: BrowserRecent?
+
+    /// A host that keeps Recent itself (the iPad: its documents are edited as working copies, so the list is of the
+    /// originals, each with the access needed to open it again): the paths, newest first. Nil elsewhere
+    /// (`OfficeRecent`). A window opens one of them with `OfficeScene.openRecent`.
+    nonisolated(unsafe) static var hostRecent: (() -> [String])?
 
     struct BrowserRecent {
         /// The names, newest first.

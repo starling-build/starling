@@ -203,7 +203,7 @@ final class SlidesShellState: State<StatefulWidget> {
         bind(_notesFocus)
         bind(_outlineFocus)
         _outlineCtl.addListener({ [weak self] in self?._outlineEdited() }, owner: self)
-        _recent = OfficeHost.browserRecent?.names() ?? OfficeRecent.load()
+        _recent = OfficeHost.hostRecent?() ?? OfficeHost.browserRecent?.names() ?? OfficeRecent.load()
         _wire()
         officeScene.registerFlush(owner: self) { [weak self] in self?._autosaveNow() }
         officeScene.setPictureDrop({ [weak self] path in self?._insertPicture(path) }, owner: self)
@@ -1341,6 +1341,8 @@ final class SlidesShellState: State<StatefulWidget> {
     /// A deck opened or saved: natively its path goes to the top of Recent; in a tab the list is the page's.
     /// A browser tab's recovery copy is no file the user opened: Recent is left alone.
     private func _remember(_ path: String, recovered: Bool) {
+        // The host's list (the iPad's) holds the original, never the working copy at `path`.
+        if let host = OfficeHost.hostRecent { _recent = host(); return }
         if let browser = OfficeHost.browserRecent { _recent = browser.names(); return }
         if !(recovered && OfficeHost.browserRecovery != nil) { _recent = OfficeRecent.remember(path, in: _recent) }
     }
