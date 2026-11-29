@@ -1143,6 +1143,9 @@ public struct RichNamedStyle: Hashable, Codable, Sendable {
     /// from. nil is Normal (Normal itself is based on nothing). The look above is already resolved down
     /// the chain; the base decides which values follow when the base changes.
     public var basedOn: String? = nil
+    /// The properties this style states itself (its `w:pPr`/`w:rPr`), the rest coming from its base; nil
+    /// where not known (a built-in sheet): then whatever differs from the base (RichNamedStyle+Own.swift).
+    public var own: Set<StyleProp>? = nil
 
     public init(id: String, name: String, paragraph: RichParagraphStyle = .body,
                 char: CharStyle = CharStyle(), next: String? = nil, basedOn: String? = nil) {
@@ -1155,13 +1158,13 @@ public struct RichNamedStyle: Hashable, Codable, Sendable {
     }
 
     public static func == (a: RichNamedStyle, b: RichNamedStyle) -> Bool {
-        a.id == b.id && a.name == b.name && a.next == b.next && a.basedOn == b.basedOn
+        a.id == b.id && a.name == b.name && a.next == b.next && a.basedOn == b.basedOn && a.own == b.own
             && (a._paragraph === b._paragraph || a._paragraph.value == b._paragraph.value)
             && (a._char === b._char || a._char.value == b._char.value)
     }
 
     public func hash(into h: inout Hasher) {
-        h.combine(id); h.combine(name); h.combine(_paragraph.value); h.combine(_char.value); h.combine(next); h.combine(basedOn)
+        h.combine(id); h.combine(name); h.combine(_paragraph.value); h.combine(_char.value); h.combine(next); h.combine(basedOn); h.combine(own)
     }
 
     public static let normalId = "Normal"

@@ -2373,6 +2373,11 @@ public final class RichDocumentController: ChangeNotifier {
     /// `breakUndoCoalescing` is called, so one dialog is one step as in Word.
     public func setStyleEntry(_ entry: RichNamedStyle, coalescing: Bool = false) {
         guard let old = document.styles[entry.id], old != entry else { return }
+        // What the edit changed is now the style's own (Word writes it, and a base change no longer moves it).
+        var entry = entry
+        if entry.id != RichNamedStyle.normalId, entry.basedOn == old.basedOn {
+            entry = entry.owning(changesFrom: old, base: document.styles[old.basedOn ?? RichNamedStyle.normalId])
+        }
         edit(kind: coalescing ? .styleEdit : .other) {
             _replaceStyle(old: old, new: entry, done: [])
         }
@@ -2398,7 +2403,9 @@ public final class RichDocumentController: ChangeNotifier {
         let done = done.union([entry.id])
         for child in document.styles.styles where !done.contains(child.id) && child.id != RichNamedStyle.normalId
             && (child.basedOn ?? RichNamedStyle.normalId) == entry.id {
-            let rebased = child.rebased(from: old, to: entry)
+            var known = child
+            known.own = child.ownProps(over: old)
+            let rebased = known.overlaid(on: entry)
             if rebased != child { _replaceStyle(old: child, new: rebased, done: done) }
         }
     }
@@ -2422,7 +2429,10 @@ public final class RichDocumentController: ChangeNotifier {
         ps.heading = old.paragraph.heading
         entry.paragraph = ps
         guard entry != old else { return }
-        edit { perform(.setStyleEntry(old: old, new: entry)) }
+        if id != RichNamedStyle.normalId {
+            entry = entry.owning(changesFrom: old, base: document.styles[old.basedOn ?? RichNamedStyle.normalId])
+        }
+        edit { _replaceStyle(old: old, new: entry, done: []) }
     }
 
     /// Create a style named `name` from the caret's formatting and apply it

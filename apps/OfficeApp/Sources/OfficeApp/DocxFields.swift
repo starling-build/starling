@@ -501,6 +501,44 @@ extension DocxFormat {
         return out.joined(separator: " ")
     }
 
+    /// The properties a style element's own `w:pPr`/`w:rPr` state (an element present says it, off values too).
+    static func _statedStyleProps(_ style: XNode) -> Set<StyleProp> {
+        var out = Set<StyleProp>()
+        for c in style.first("w:rPr")?.children ?? [] {
+            switch c.name {
+            case "w:rFonts": out.insert(.font)
+            case "w:sz", "w:szCs": out.insert(.size)
+            case "w:b", "w:bCs": out.insert(.bold)
+            case "w:i", "w:iCs": out.insert(.italic)
+            case "w:u": out.insert(.underline)
+            case "w:strike", "w:dstrike": out.insert(.strike)
+            case "w:caps": out.insert(.caps)
+            case "w:smallCaps": out.insert(.smallCaps)
+            case "w:color": out.insert(.color)
+            case "w:vertAlign": out.insert(.script)
+            default: break
+            }
+        }
+        for c in style.first("w:pPr")?.children ?? [] {
+            switch c.name {
+            case "w:jc": out.insert(.align)
+            case "w:keepNext": out.insert(.keepNext)
+            case "w:keepLines": out.insert(.keepLines)
+            case "w:bidi": out.insert(.bidi)
+            case "w:ind":
+                if c["w:left"] != nil || c["w:start"] != nil || c["w:leftChars"] != nil || c["w:startChars"] != nil { out.insert(.indentLeft) }
+                if c["w:right"] != nil || c["w:end"] != nil || c["w:rightChars"] != nil || c["w:endChars"] != nil { out.insert(.indentRight) }
+                if c["w:firstLine"] != nil || c["w:hanging"] != nil || c["w:firstLineChars"] != nil || c["w:hangingChars"] != nil { out.insert(.firstLine) }
+            case "w:spacing":
+                if c["w:before"] != nil || c["w:beforeAutospacing"] != nil || c["w:beforeLines"] != nil { out.insert(.before) }
+                if c["w:after"] != nil || c["w:afterAutospacing"] != nil || c["w:afterLines"] != nil { out.insert(.after) }
+                if c["w:line"] != nil || c["w:lineRule"] != nil { out.insert(.line) }
+            default: break
+            }
+        }
+        return out
+    }
+
     /// Our sheet id for a Word style name (lowercased), or nil.
     static func _styleId(_ name: String) -> String? {
         for level in 1 ... 6 where name == "heading \(level)" || name == "heading\(level)" {
