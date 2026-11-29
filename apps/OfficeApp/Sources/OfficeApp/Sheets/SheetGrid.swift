@@ -4654,13 +4654,29 @@ extension SheetGridState {
         let text = String(e.text)
         let tp = texts.painter(text.isEmpty ? " " : text, style)
         let pad = 2 * zoom
-        let w = max(r.width, min(size.width - r.left - 2, tp.width + pad * 2 + 4))
+        let w = max(r.width, min(size.width - r.left - 2, _textWidth(e, e.text.count, style) + pad * 2 + 4))
         let box = Rect.fromLTWH(r.left, r.top, w, r.height)
         return EditorMetrics(box: box, pad: pad, style: style, top: (box.bottom - tp.height - 1).rounded(), height: tp.height)
     }
 
-    fileprivate func _textWidth(_ e: CellEdit, _ upTo: Int, _ style: GridTextStyle) -> Double {
-        upTo <= 0 ? 0 : texts.painter(String(e.text[0 ..< min(upTo, e.text.count)]), style).width
+    /// How far the first `upTo` characters of an edit reach: in a rich cell each run is measured in its own font, as the
+    /// editor draws it (a click, a knob or the edit menu measured the whole text in the cell's font and, with mixed
+    /// sizes, landed a character or more away from what was drawn).
+    func _textWidth(_ e: CellEdit, _ upTo: Int, _ style: GridTextStyle) -> Double {
+        guard upTo > 0 else { return 0 }
+        let upTo = min(upTo, e.text.count)
+        var e = e
+        e.syncFormats()
+        guard let runs = e.runs() else { return texts.painter(String(e.text[0 ..< upTo]), style).width }
+        let st = controller.style(at: e.cell)
+        var x = 0.0, at = 0
+        for r in runs {
+            let rs = _textStyle(r.applied(to: st), color: nil, ink: Color(0xFF000000))
+            let n = r.text.count
+            if at + n >= upTo { return x + texts.painter(String(r.text.prefix(upTo - at)), rs).width }
+            x += texts.painter(r.text, rs).width; at += n
+        }
+        return x
     }
 
     /// The character boundary nearest `x` (grid coordinates).
