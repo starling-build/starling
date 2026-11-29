@@ -114,6 +114,24 @@ final class WordSmartArtTests: XCTestCase {
         XCTAssertEqual(host.smartArtLayout, SmartArtCatalog.layouts[0], "and Change Layout")
     }
 
+    func testAClickOnTheDiagramFindsTheNodeDrawnThere() throws {
+        let c = RichDocumentController(document: RichDocument(paragraphs: [RichParagraph(text: "")]))
+        XCTAssertTrue(WordSmartArt.insert(SmartArtCatalog.layouts[0], into: c))
+        let i = try XCTUnwrap(c.selectedImageIndex)
+        let image = try XCTUnwrap(c.document.paragraphs[i].image)
+        let ids = try XCTUnwrap(WordSmartArt.diagram(at: i, in: c.document)).model.outline.map(\.id)
+        // A click anywhere over the diagram: every node's box is under some point of it.
+        var found = Set<String>()
+        for x in stride(from: 4.0, to: image.width, by: 8) {
+            for y in stride(from: 4.0, to: image.height, by: 8) {
+                if let n = WordSmartArt.node(at: Offset(x, y), index: i, in: c.document) { found.insert(n) }
+            }
+        }
+        XCTAssertEqual(found, Set(ids), "every node is under some point")
+        XCTAssertNil(WordSmartArt.node(at: Offset(-5, -5), index: i, in: c.document), "outside the diagram")
+        XCTAssertNil(WordSmartArt.node(at: Offset(10, 10), index: i + 1, in: c.document), "not a diagram")
+    }
+
     /// The Insert > SmartArt lab: new diagrams saved here, for Word to open and print (WORD_SMARTART_LAB_OUT).
     func testWriteInsertSmartArtLab() throws {
         guard let out = ProcessInfo.processInfo.environment["WORD_SMARTART_LAB_OUT"] else { throw XCTSkip("no WORD_SMARTART_LAB_OUT") }
