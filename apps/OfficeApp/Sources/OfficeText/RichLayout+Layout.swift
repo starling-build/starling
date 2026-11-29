@@ -182,6 +182,7 @@ extension RichLayout {
     /// built (the costly part) are kept: for a second pass over the same
     /// document with a few paragraphs changed (PAGEREF numbers).
     public func invalidatePlacement() {
+        _sliceLeft = nil
         _tablesDirty = true
         _dirty = nil
         _firstDirty = 0
@@ -192,6 +193,7 @@ extension RichLayout {
     }
 
     public func invalidateAll() {
+        _sliceLeft = nil
         _cellMins.removeAll()
         for i in _painters.indices {
             _painters[i]?.dispose()
@@ -207,6 +209,7 @@ extension RichLayout {
 
     /// Apply the controller's change log, keeping every untouched painter.
     public func apply(_ changes: [RichChange], paragraphCount: Int) {
+        _sliceLeft = nil
         for change in changes {
             switch change {
             case .all:
@@ -388,6 +391,24 @@ extension RichLayout {
         BigStack.run { self._ensureLaidOut(document) }
     }
 
+    /// How much of the document has its lines (0 to 1): an opening's progress.
+    public var laidOutFraction: Double {
+        _painters.isEmpty ? 0 : Double(_painters.reduce(0) { $0 + ($1 == nil ? 0 : 1) }) / Double(_painters.count)
+    }
+
+    /// A pass that may stop part-way: it lays out paragraphs until `deadline` (an uptime in nanoseconds; at least one
+    /// each call, so calls make progress) and returns false when some are left for the next call, true when the
+    /// layout is complete. Opening a long document this way keeps the window answering between calls (bug65649 took
+    /// 15 s of paragraph layout in one piece). The finished layout is the one a single pass makes: the paragraphs
+    /// are laid out in the same order, and placement and pagination run once, after the last of them.
+    public func ensureLaidOut(_ document: RichDocument, until deadline: UInt64) -> Bool {
+        _sliceUntil = deadline
+        _sliceStopped = false
+        defer { _sliceUntil = nil }
+        BigStack.run { self._ensureLaidOut(document) }
+        return !_sliceStopped
+    }
+
     private func _ensureLaidOut(_ document: RichDocument) {
         _shapesLeaveCell = Set(document.tableStyles.filter { $0.value.shapesLeaveCell }.map { $0.key })
         let t0 = Self._perf ? DispatchTime.now().uptimeNanoseconds : 0
@@ -411,8 +432,11 @@ extension RichLayout {
         let sectionsKey = _SectionsKey(setup: pageSetup, margins: document.marginSettingsXML,
                                        columns: document.columnsXML, count: document.paragraphs.count)
         // (Nor does a pass whose changed paragraphs neither carry a section break nor did: typing in body text.)
+        // (Nor a slice that resumes where the last one stopped: what is left is not a change.)
+        let resumed = _sliceLeft != nil && _dirty == _sliceLeft && _sectionsKey == sectionsKey
         var sectionsStale = _dirty == nil || _sectionsKey != sectionsKey
-        if !sectionsStale, let dirty = _dirty, _sectionBreaksFor == document.paragraphs.count {
+        if resumed { sectionsStale = false }
+        else if !sectionsStale, let dirty = _dirty, _sectionBreaksFor == document.paragraphs.count {
             let n = document.paragraphs.count
             sectionsStale = dirty.contains { $0 >= n - 1 || _sectionAt.contains($0) || document.paragraphs[$0].style.sectionPage != nil }
         } else { sectionsStale = true }
@@ -442,9 +466,10 @@ extension RichLayout {
             toLayout = _painters.indices.filter { _painters[$0] == nil }
         }
         _dirty = []
+        _sliceLeft = nil
         // A paragraph whose list membership or cell changed since its last
         // layout invalidates the passes that depend on the whole document.
-        for i in toLayout {
+        for i in toLayout where !resumed {
             let st = document.paragraphs[i].style
             let sig = ListSig(kind: st.list, level: st.listLevel, id: st.listId)
             if sig != _listSig[i] { _listValid = false; _listSig[i] = sig }
@@ -462,7 +487,15 @@ extension RichLayout {
         }
         mark("lists+tables")
         var changed = false
-        for i in toLayoutNow where _painters[i] == nil {
+        for (n, i) in toLayoutNow.enumerated() where _painters[i] == nil {
+            if changed, let until = _sliceUntil, DispatchTime.now().uptimeNanoseconds >= until {
+                // Out of time: the rest are left dirty for the next pass, which lays them out and places everything.
+                let rest = toLayoutNow[n...].filter { _painters[$0] == nil }
+                if _dirty != nil, _dirty!.isEmpty { _dirty = rest; _sliceLeft = rest }
+                else if _dirty != nil { _dirty!.append(contentsOf: rest) }
+                _sliceStopped = true
+                return
+            }
             _layoutParagraph(i, document.paragraphs[i], document)
             changed = true
         }

@@ -2679,6 +2679,14 @@ final class DocxTests: XCTestCase {
         XCTAssertTrue(again.contains("w:ascii=\"Liberation Serif\""), again)
     }
 
+    func testTheDeclaredFontsAreEveryAsciiAndHAnsiName() {
+        let xml = "<w:rFonts w:ascii=\"Arial\" w:hAnsi=\"Times New Roman\"/><w:rFonts w:ascii=\"\" w:hAnsi=\"Ｍ明朝\"/>"
+            + "<w:rFonts w:eastAsia=\"SimSun\" w:ascii=\"Arial\"/><w:rFonts w:hAnsi=\"Cut"
+        XCTAssertEqual(DocxFormat._declaredFonts(Data(xml.utf8)), ["Arial", "Times New Roman", "Ｍ明朝"])
+        XCTAssertEqual(DocxFormat._declaredFonts(Data([0x77, 0xFF, 0xFE])), [])
+        XCTAssertEqual(DocxFormat._declaredFonts(nil), [])
+    }
+
     func testLandscapeWithoutOrientStaysWithout() throws {
         // 60329: landscape dimensions and no w:orient. Word prints that onto
         // portrait paper, clipped; adding the attribute printed ours whole,

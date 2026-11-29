@@ -218,6 +218,11 @@ public final class RichEditableState: State<StatefulWidget> {
 
     // Caret blink.
     private var _caretVisible = true
+    /// The document's first layout is still running, a slice a frame (see `_syncLayoutSliced`): the page shows
+    /// "Opening…" until it is complete. Public for tests and the host's open timing.
+    public private(set) var opening = true
+    /// The controller's `loads` this editor has seen: a newer one (a file opened into the same editor) opens again.
+    private var _seenLoads = 0
     private var _blinkGeneration = 0
 
     // Mouse.
@@ -399,6 +404,7 @@ public final class RichEditableState: State<StatefulWidget> {
     public override func initState() {
         super.initState()
         _controller = _w.controller
+        _seenLoads = _controller.loads
         if let node = _w.focusNode {
             _focus = node
         } else {
@@ -478,6 +484,8 @@ public final class RichEditableState: State<StatefulWidget> {
                 _textInput = RichTextInputConnection(controller: _controller)
                 if wasAttached { _textInput?.attach() }
             }
+            opening = true
+            _seenLoads = _controller.loads
         } else if old.theme !== _w.theme {
             _layout = RichLayout(theme: _w.theme, paragraphCount: _shownDocument.paragraphs.count)
             _layout.onNeedsRepaint = { [weak self] in self?._repaint.notifyListeners() }
@@ -500,6 +508,9 @@ public final class RichEditableState: State<StatefulWidget> {
     // MARK: Controller → layout
 
     private func _onControllerChanged() {
+        // (While opening, the next slice takes the change: a full pass here would undo the slicing.)
+        if _controller.loads != _seenLoads { _seenLoads = _controller.loads; opening = true }
+        if opening { _repaint.notifyListeners(); _textInput?.sync(); return }
         let t0 = Self._perf ? DispatchTime.now().uptimeNanoseconds : 0
         _syncLayout()
         if Self._perf { _lastLayoutMicros = Int((DispatchTime.now().uptimeNanoseconds - t0) / 1000) }
@@ -809,6 +820,47 @@ public final class RichEditableState: State<StatefulWidget> {
         // the caret behind and showed the blank paper under it — seen
         // 2026-10-13 with two one-page documents.)
         _ensureCaretVisible()
+    }
+
+    /// The first layout, in slices of about 40 ms, one a frame, so the window answers while a long document opens
+    /// (bug65649's paragraphs took 15 s in one piece, and the iPad showed the previous document all that time).
+    /// True once complete; until then the next frame is asked for here.
+    private func _syncLayoutSliced() -> Bool {
+        let changes = _controller.drainChanges()
+        if !changes.isEmpty { _layout.apply(changes, paragraphCount: _shownDocument.paragraphs.count) }
+        guard _layout.width > 0 else { return true }
+        if _layout.ensureLaidOut(_shownDocument, until: DispatchTime.now().uptimeNanoseconds + 40_000_000) {
+            opening = false
+            // What a change would have done, held back while opening: the caret into view.
+            _ensureCaretVisible()
+            return true
+        }
+        DispatchQueue.main.async { [weak self] in self?._repaint.notifyListeners() }
+        return false
+    }
+
+    /// The page while the first layout runs: blank paper the width of the first page and how far the layout is.
+    private func _paintOpening(_ canvas: any Canvas, _ size: Size) {
+        if let bg = _w.backgroundColor {
+            let paint = Paint()
+            paint.color = bg
+            paint.style = .fill
+            canvas.drawRect(Rect.fromLTWH(0, 0, size.width, size.height), paint)
+        }
+        let px = _layout.theme.pixelsPerPoint * _layout.scale
+        let setup = _w.pageSetup
+        let pageW = min(size.width, setup.map { $0.width * px } ?? size.width)
+        let pageH = setup.map { $0.height * px } ?? size.height
+        let left = ((size.width - pageW) / 2).rounded()
+        let paper = Paint()
+        paper.color = _w.pageColor
+        paper.style = .fill
+        canvas.drawRect(Rect.fromLTWH(left, _w.padding.top, pageW, pageH), paper)
+        let percent = Int((_layout.laidOutFraction * 100).rounded(.down))
+        let tp = TextPainter(text: TextSpan(text: "Opening… \(percent)%", style: TextStyle(color: Color(0xFF6B6B6B), fontSize: 12 * px)),
+                             textDirection: .ltr)
+        tp.layout(minWidth: 0, maxWidth: pageW)
+        tp.paint(canvas, Offset(left + (pageW - tp.width) / 2, _w.padding.top + min(pageH, size.height) / 3))
     }
 
     private func _syncLayoutIfNeeded() {
@@ -2326,6 +2378,10 @@ public final class RichEditableState: State<StatefulWidget> {
             _layout.width = contentWidth
         }
         _layout.hiddenFrameID = _w.hiddenFrameID
+        if opening, !_syncLayoutSliced() {
+            _paintOpening(canvas, size)
+            return
+        }
         _syncLayout()
         _clampScroll()
         if shrank { _ensureCaretVisible() }

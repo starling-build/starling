@@ -69,6 +69,40 @@ final class IncrementalTableLayoutTests: XCTestCase {
         }
     }
 
+    /// Opening lays a document out in slices, a frame each (the window answers between them); the slices together make
+    /// the layout one pass makes. A deadline already past lays out one paragraph a call, the most slices there can be.
+    func testALayoutInSlicesIsTheLayoutInOnePass() {
+        let was = RichTextTheme.wordWindowsPages
+        RichTextTheme.wordWindowsPages = true
+        defer { RichTextTheme.wordWindowsPages = was }
+        let doc = document()
+        let whole = layout(doc)
+        let sliced = RichLayout(theme: theme(), paragraphCount: doc.paragraphs.count)
+        sliced.width = 450 * sliced.theme.pixelsPerPoint
+        sliced.pageSetup = .letter
+        var calls = 0
+        while !sliced.ensureLaidOut(doc, until: 0) {
+            calls += 1
+            XCTAssertLessThan(sliced.laidOutFraction, 1)
+            if calls > doc.paragraphs.count { return XCTFail("the slices never finish") }
+        }
+        XCTAssertEqual(calls, doc.paragraphs.count - 1, "one paragraph a call")
+        XCTAssertEqual(sliced.laidOutFraction, 1)
+        XCTAssertEqual(sliced.lineDump(doc), whole.lineDump(doc))
+        assertSamePlaces(sliced, whole, doc, "sliced")
+        // A change between slices is taken by the next one.
+        var edited = doc
+        let again = RichLayout(theme: theme(), paragraphCount: doc.paragraphs.count)
+        again.width = 450 * again.theme.pixelsPerPoint
+        again.pageSetup = .letter
+        XCTAssertFalse(again.ensureLaidOut(edited, until: 0))
+        edited.paragraphs[0].insert("Typed while opening. ", at: 0)
+        edited.paragraphs[150].insert("Typed further down, in a cell or the body. ", at: 0)
+        again.apply([.changed(0), .changed(150)], paragraphCount: edited.paragraphs.count)
+        while !again.ensureLaidOut(edited, until: DispatchTime.now().uptimeNanoseconds + 1_000_000) {}
+        XCTAssertEqual(again.lineDump(edited), layout(edited).lineDump(edited))
+    }
+
     func testEditingACellUnderMergedCellsPlacesEverythingAsAFreshLayout() {
         let was = RichTextTheme.wordWindowsPages
         RichTextTheme.wordWindowsPages = true
