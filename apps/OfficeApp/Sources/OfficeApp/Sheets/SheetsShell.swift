@@ -81,6 +81,7 @@ final class SheetsShellState: State<StatefulWidget> {
     private var _formatTab = 0
     /// Home → Fill Color (true) or Font Color (false) → More Colors… is open.
     private var _moreColorsFill: Bool?
+    private var _moreShapeColor: Bool?    // Shape Fill (false) / Shape Outline (true) → More Colors…
     private var _lineColorOpen = false
     private var _cellsDialog: Bool? = nil          // Insert (true) or Delete (false) cells
     private var _sizeDialog: SizeKind? = nil
@@ -629,6 +630,8 @@ final class SheetsShellState: State<StatefulWidget> {
             _openFormatCells(tab: tab)
         case .moreColors(let fill):
             setState { _moreColorsFill = fill }
+        case .moreShapeColor(let line):
+            setState { _moreShapeColor = line }
         case .moreLineColor:
             setState { _lineColorOpen = true }
         case .useName(let name):
@@ -1383,7 +1386,8 @@ final class SheetsShellState: State<StatefulWidget> {
             }),
             Ribbon(session: session, tab: (_tab == .slicer && wb.selectedSlicer == nil) || (_tab == .pivotAnalyze && wb.pivotIndex(at: wb.active) == nil)
                 || (_tab == .pivotDesign && wb.activePivot == nil)
-                || (_tab == .sparkline && wb.sparklineAt(wb.active) == nil) ? .home : _tab, collapsed: _ribbonCollapsed,
+                || (_tab == .sparkline && wb.sparklineAt(wb.active) == nil)
+                || (_tab == .shapeFormat && !wb.shapeFormatSelected) ? .home : _tab, collapsed: _ribbonCollapsed,
                    onTab: { [weak self] t in self?.setState { self?._tab = t } },
                    onCollapse: { [weak self] in self?.setState { self?._ribbonCollapsed.toggle() } }),
         ]
@@ -1770,6 +1774,16 @@ final class SheetsShellState: State<StatefulWidget> {
                     self?.setState { self?._moreColorsFill = nil }; self?._grid?.focus.requestFocus()
                 },
                 onCancel: { [weak self] in self?.setState { self?._moreColorsFill = nil }; self?._grid?.focus.requestFocus() })))
+        }
+        if let line = _moreShapeColor, let i = wb.selectedDrawing, wb.shapeFormattable(i), case .shape(let s) = wb.sheet.drawings[i].kind {
+            let now = (line ? s.line : s.fill).map { UInt32($0.value & 0xFF_FFFF) }
+            layers.append(Positioned(left: 0, top: 0, right: 0, bottom: 0, child: CustomColorDialog(
+                initial: now ?? (line ? 0 : 0xFFFFFF),
+                onOK: { [weak self] rgb in
+                    self?.wb.setShapePaint(i, line: line, Color(0xFF00_0000 | Int64(rgb)))
+                    self?.setState { self?._moreShapeColor = nil }; self?._grid?.focus.requestFocus()
+                },
+                onCancel: { [weak self] in self?.setState { self?._moreShapeColor = nil }; self?._grid?.focus.requestFocus() })))
         }
         if _lineColorOpen {
             layers.append(Positioned(left: 0, top: 0, right: 0, bottom: 0, child: CustomColorDialog(

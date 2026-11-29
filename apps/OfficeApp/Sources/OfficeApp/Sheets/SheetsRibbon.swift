@@ -57,6 +57,7 @@ enum SheetCommand {
     case nameManager               // Formulas → Name Manager
     case formatCells(tab: Int)     // Home → Borders → More Borders… (the Format Cells dialog on a tab)
     case moreColors(fill: Bool)    // Home → Fill Color / Font Color → More Colors… (a colour by hex or RGB)
+    case moreShapeColor(line: Bool) // Shape Format → Shape Fill / Shape Outline → More Colors…
     case moreLineColor             // Home → Borders → Line Color → More Colors… (the border pen's colour)
     case createNames               // Formulas → Create from Selection
     case useName(String)           // Formulas → Use in Formula: the name into the formula being typed
@@ -85,6 +86,7 @@ extension Ribbon {
         case .pivotAnalyze: return _pivotAnalyzeGroups(wb, fluent)
         case .sparkline: return _sparklineGroups(wb, fluent)
         case .pivotDesign: return _pivotDesignGroups(wb, fluent)
+        case .shapeFormat: return _shapeFormatGroups(wb, fluent)
         default: return nil
         }
     }
@@ -472,6 +474,27 @@ extension Ribbon {
             })
         }
         return Chrome.group("Illustrations", fluent, items)
+    }
+
+    /// The Shape Format tab, while a shape is selected: Shape Fill and Shape Outline (the shared colour picker; a theme pick is
+    /// saved as the theme colour). A line has only its outline.
+    private func _shapeFormatGroups(_ wb: WorkbookController, _ fluent: FluentThemeData) -> [Widget] {
+        guard let i = wb.selectedDrawing, wb.shapeFormattable(i), case .shape(let s) = wb.sheet.drawings[i].kind else { return [] }
+        let theme = Array((wb.book.themeColors.count >= 10 ? wb.book.themeColors : ColorMath.officeTheme).prefix(10))
+        func menu(_ icon: IconData, _ tip: String, line: Bool) -> Widget {
+            Chrome.menuButton(icon, nil, tip, fluent, items: [
+                ColorGridMenuItem(theme: theme, recent: [], noneLabel: line ? "No Outline" : "No Fill", onChoose: { choice in
+                    guard let rgb = choice.resolved(theme: theme) else { wb.setShapePaint(i, line: line, nil); return }
+                    var slot: (slot: Int, lumMod: Int, lumOff: Int)?
+                    if case .theme(let k, let mod, let off) = choice { slot = (k, mod, off) }
+                    wb.setShapePaint(i, line: line, Color(0xFF00_0000 | Int64(rgb)), theme: slot)
+                }, onMore: { wb.onCommand?(.moreShapeColor(line: line)) }),
+            ])
+        }
+        var items: [Widget] = []
+        if !SheetShape.lineGeometries.contains(s.geometry) { items.append(menu(FluentSystemIcons.paintBrush, "Shape Fill", line: false)) }
+        items.append(menu(FluentSystemIcons.edit, "Shape Outline", line: true))
+        return [Chrome.group("Shape Styles", fluent, items)]
     }
 
     private func _sparklinesGroup(_ wb: WorkbookController, _ fluent: FluentThemeData) -> Widget {
