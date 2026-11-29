@@ -1,5 +1,5 @@
 import XCTest
-import OfficeText
+@testable import OfficeText
 @testable import OfficeApp
 import Flutter
 
@@ -94,5 +94,61 @@ final class IncrementalTableLayoutTests: XCTestCase {
         l.apply([.changed(j)], paragraphCount: doc.paragraphs.count)
         l.ensureLaidOut(doc)
         assertSamePlaces(l, layout(doc), doc, "a grown body paragraph")
+    }
+
+    /// The section walk is skipped while the edited paragraphs neither carry a section break nor did; a break put on
+    /// or taken off a paragraph, or the paragraphs it ends, must still move what follows as a fresh layout does.
+    func testSectionBreaksPutOnAndTakenOffPlaceEverythingAsAFreshLayout() {
+        var doc = document()
+        var short = PageSetup.letter
+        short.height = 400
+        func breakAt(_ i: Int) { doc.paragraphs[i].style.sectionPage = short; doc.paragraphs[i].style.sectionBreaksPage = true }
+        breakAt(20)
+        let l = layout(doc)
+        assertSamePlaces(l, layout(doc), doc, "the first layout")
+        doc.paragraphs[10] = RichParagraph(text: String(repeating: "body words ", count: 30))
+        l.apply([.changed(10)], paragraphCount: doc.paragraphs.count)
+        l.ensureLaidOut(doc)
+        assertSamePlaces(l, layout(doc), doc, "a body edit above the break")
+        breakAt(45)
+        l.apply([.changed(45)], paragraphCount: doc.paragraphs.count)
+        l.ensureLaidOut(doc)
+        assertSamePlaces(l, layout(doc), doc, "a break put on")
+        doc.paragraphs[20].style.sectionPage = nil
+        doc.paragraphs[20].style.sectionBreaksPage = false
+        l.apply([.changed(20)], paragraphCount: doc.paragraphs.count)
+        l.ensureLaidOut(doc)
+        assertSamePlaces(l, layout(doc), doc, "a break taken off")
+    }
+
+    /// The status bar's counts, kept per paragraph, are the document's own after every kind of edit.
+    func testKeptCountsAreTheDocumentsAfterEdits() {
+        var doc = document()
+        let counts = RichTextCounts()
+        func check(_ what: String) {
+            let c = counts.counts(doc)
+            XCTAssertEqual(c.words, doc.wordCount, what)
+            XCTAssertEqual(c.characters, doc.characterCount, what)
+        }
+        check("first")
+        doc.paragraphs[3].text += " two more"
+        check("typed")
+        doc.paragraphs.insert(RichParagraph(text: "一二三 and four"), at: 7)
+        check("inserted")
+        doc.paragraphs.remove(at: 2)
+        check("removed")
+        doc.paragraphs[5].text = ""
+        check("emptied")
+    }
+
+    /// The byte search finds what `firstRange(of:)` finds, in a substring too, past non-ASCII text.
+    func testTheByteSearchIsFirstRange() {
+        let xml = "<w:tcBorders>é<w:top w:val=\"single\" w:sz=\"4\"/><w:bottom w:val=\"nil\"/></w:tcBorders>"
+        for pattern in ["<w:top ", "<w:bottom ", "w:sz=\"", "\"", "<w:left ", "é<"] {
+            XCTAssertEqual(RichLayout._bytesFind(xml[...], pattern), xml.firstRange(of: pattern), pattern)
+        }
+        let tail = xml[xml.firstRange(of: "/>")!.upperBound...]
+        XCTAssertEqual(RichLayout._bytesFind(tail, "w:val=\""), tail.firstRange(of: "w:val=\""))
+        XCTAssertEqual(RichLayout._cellSide(xml, "top")?.style, "single")
     }
 }

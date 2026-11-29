@@ -524,6 +524,8 @@ final class OfficeSession {
     var onPasteSpecial: (() -> Void)?
     var onStatus: ((String) -> Void)?   // transient status-bar message
 
+    private let _counts = RichTextCounts()
+
     func summarize() -> ToolbarSummary {
         let c = controller
         var s = ToolbarSummary()
@@ -564,8 +566,7 @@ final class OfficeSession {
         s.canUndo = c.canUndo
         s.canRedo = c.canRedo
         s.hasSelection = c.hasSelection
-        s.words = c.document.wordCount
-        s.characters = c.document.characterCount
+        (s.words, s.characters) = _counts.counts(c.document)
         // (In a nested table's cells, the document's count as Word shows it, with the table's words as they stand now.)
         if let h = nestedTableHost, h.index < h.main.document.paragraphs.count, let was = h.main.document.paragraphs[h.index].nestedTableParagraphs {
             let old = RichDocument(paragraphs: was)

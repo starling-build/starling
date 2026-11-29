@@ -2281,6 +2281,8 @@ public final class RichLayout {
     var _paintCaret: RichPosition? = nil
 
     var _tableFirstParagraph: [String: Int] = [:]
+    /// Each table's paragraphs, in order (set with `_tableFirstParagraph`).
+    var _tableParagraphs: [String: [Int]] = [:]
     /// The widest line a table's first-column cells state on their own
     /// left (points), by table: see `_edgeShift`.
     var _tableOwnLeft: [String: (style: String, width: Double)] = [:]
@@ -2337,6 +2339,11 @@ public final class RichLayout {
         var count: Int
     }
     var _sectionsKey: _SectionsKey? = nil
+    /// The paragraphs that carried a section break at the last section walk, and (outside tables, before the last
+    /// paragraph) the ones that end a section, in order; `_sectionBreaksFor` is the paragraph count they were read for.
+    var _sectionAt = Set<Int>()
+    var _sectionBreaks: [Int] = []
+    var _sectionBreaksFor = -1
     /// Paragraph `i` stands in a vertical (tbRl) section.
     @inline(never) func _verticalBody(_ i: Int) -> Bool {
         let s = i < _sectionOf.count ? _sectionOf[i] : _sectionSetups.count

@@ -12,6 +12,9 @@ extension RichLayout {
     func _pageBordersXML(_ p: Int, _ document: RichDocument) -> String? {
         guard theme.wordRules, p >= 0, p < _pageSection.count else { return document.pageBordersXML }
         let section = _pageSection[p]
+        if _sectionBreaksFor == document.paragraphs.count {
+            return section < _sectionBreaks.count ? PageBorders.ofSection(document.paragraphs[_sectionBreaks[section]].style.sectionXML, document) : document.pageBordersXML
+        }
         var n = 0
         for (i, para) in document.paragraphs.enumerated() where para.cell == nil {
             guard para.style.sectionPage != nil, i < document.paragraphs.count - 1 else { continue }

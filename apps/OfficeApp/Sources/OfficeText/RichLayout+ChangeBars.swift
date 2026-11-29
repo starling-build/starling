@@ -10,7 +10,9 @@ extension RichLayout {
         // (Word draws them in All and Simple Markup; No Markup and Original show the text alone.)
         guard theme.markup == .all || theme.markup == .simple else { return [] }
         let n = min(count, document.paragraphs.count)
-        for i in 0 ..< n {
+        // (Only the paragraphs on the pages in view can put a bar in view: typing in a long document draws these
+        // on every key, and walking every paragraph's selection rects cost more than the rest of the paint.)
+        for i in _changeBarCandidates(n, visible: visible) {
             let p = document.paragraphs[i]
             var ranges: [Range<Int>] = []
             if p.style.markRevision != nil || p.style.propertyChange != nil {
@@ -34,6 +36,29 @@ extension RichLayout {
             }
         }
         return spans
+    }
+
+    /// The paragraphs with a piece on a page that meets `visible` (paged), or whose blocks meet it (one long sheet).
+    func _changeBarCandidates(_ n: Int, visible: Rect) -> Range<Int> {
+        guard n > 0 else { return 0 ..< 0 }
+        if isPaged {
+            guard !_pages.isEmpty else { return 0 ..< n }
+            let first = page(atCanvasY: visible.top), last = page(atCanvasY: visible.bottom)
+            var lo = Int.max, hi = Int.min
+            if first <= last {
+                for p in first ... last {
+                    for column in 0 ..< _columns {
+                        let slot = p * _columns + column
+                        guard _pages.indices.contains(slot) else { continue }
+                        for piece in _pages[slot] { lo = min(lo, piece.paragraph); hi = max(hi, piece.paragraph) }
+                    }
+                }
+            }
+            guard lo <= hi else { return 0 ..< 0 }
+            return max(0, lo) ..< min(n, hi + 1)
+        }
+        let r = paragraphs(intersecting: visible.top, visible.bottom)
+        return min(n, r.lowerBound) ..< min(n, r.upperBound)
     }
 
     private func _changeBar(beside line: Rect) -> Rect {
