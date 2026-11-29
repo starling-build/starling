@@ -1072,6 +1072,7 @@ enum Xlsx {
                 var m = MadePivotParts(sheet: i, spec: spec, src: src, location: p.ref, style: p.style ?? "PivotStyleLight16",
                                        table: freshPart("xl/pivotTables", "pivotTable"), cache: freshPart("xl/pivotCache", "pivotCacheDefinition"),
                                        records: freshPart("xl/pivotCache", "pivotCacheRecords"), cacheId: nextCacheId, workbookRel: "")
+                m.styleInfo = p.styleInfo
                 var reusedId = false
                 if let old = p.path, let oldCache = p.cachePath {
                     droppedPivotParts.insert(old); droppedPivotParts.insert(_relsPath(old))

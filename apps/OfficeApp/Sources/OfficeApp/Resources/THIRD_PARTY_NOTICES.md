@@ -86,6 +86,14 @@ Full text: fonts/TeXGyre-LICENSE.txt.
 Copyright (c) 1995-2024 Jean-loup Gailly and Mark Adler. zlib License.
 The compression behind the .docx container.
 
+## Built-in table and pivot styles (ECMA-376, via Apache POI)
+The built-in table and pivot styles (Sheets/PresetTableStyles.swift) are
+converted from presetTableStyles.xml, published in ECMA-376 Part 1 for
+implementers, in the copy Apache POI 5.2.5 ships. Apache License 2.0.
+Apache POI. Copyright 2003-2023 The Apache Software Foundation.
+This product includes software developed at The Apache Software
+Foundation (https://www.apache.org/).
+
 ## Flutter engine, Skia, HarfBuzz, ICU, FreeType and the rest of the engine
 The rendering engine Writer runs on is the Flutter engine (BSD 3-Clause)
 with its bundled third-party components, each under its own licence.

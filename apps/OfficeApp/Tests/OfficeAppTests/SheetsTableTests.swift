@@ -125,11 +125,37 @@ extension SheetsTableTests {
         XCTAssertEqual(head?.fill, 0x4472C4)
         XCTAssertEqual(head?.color, 0xFFFFFF)
         XCTAssertEqual(head?.bold, true)
-        XCTAssertEqual(TableStyles.look(t, CellAddress("C3")!, theme: theme)?.fill, CFEvaluator._mix(0x4472C4, 0xFFFFFF, 0.8))
+        XCTAssertEqual(TableStyles.look(t, CellAddress("C3")!, theme: theme)?.fill, Xlsx._tinted(0x4472C4, 0.79998))   // accent1 at the style's 0.8 tint
         XCTAssertNil(TableStyles.look(t, CellAddress("C4")!, theme: theme)?.fill)      // the plain stripe
         XCTAssertNil(TableStyles.look(t, CellAddress("E4")!, theme: theme))            // outside
         t.style = nil
         XCTAssertNil(TableStyles.look(t, CellAddress("C2")!, theme: theme))
+    }
+
+    /// The styles come from ECMA-376's presetTableStyles: all 144, each
+    /// with a header row, and the parts its gallery shows.
+    func testPresetStylesAreAllThere() {
+        let all = PresetTableStyles.all
+        XCTAssertEqual(all.count, 144)
+        XCTAssertEqual(all.keys.filter { $0.hasPrefix("PivotStyle") }.count, 84)
+        XCTAssertEqual(all.values.filter { $0["headerRow"] == nil }.count, 0)
+        let theme = Xlsx._themeColors(nil)
+        var t = SheetTable(path: "", ref: CellRange("B2:D6")!, columnIds: [1, 2, 3], headerRow: true)
+        t.totalsRow = true
+        // Medium 2: thin lines in accent1 at 0.4 round and between the rows, a double line over the totals.
+        t.style = "TableStyleMedium2"
+        let body = TableStyles.look(t, CellAddress("B4")!, theme: theme)
+        XCTAssertEqual(body?.left, Xlsx._tinted(0x4472C4, 0.39998))
+        XCTAssertEqual(body?.bottom, Xlsx._tinted(0x4472C4, 0.39998))
+        XCTAssertNil(body?.right)                                  // no lines between columns
+        XCTAssertNil(body?.color)                                  // automatic text, not the theme's dark colour
+        let total = TableStyles.look(t, CellAddress("C6")!, theme: theme)
+        XCTAssertEqual(total?.bold, true)
+        XCTAssertEqual(total?.top, 0x4472C4)
+        // Dark 1: white text on the dark colour's shades.
+        t.style = "TableStyleDark1"
+        XCTAssertEqual(TableStyles.look(t, CellAddress("C3")!, theme: theme)?.color, 0xFFFFFF)
+        XCTAssertEqual(TableStyles.look(t, CellAddress("C2")!, theme: theme)?.fill, 0x000000)
     }
 }
 

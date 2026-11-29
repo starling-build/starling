@@ -84,6 +84,7 @@ extension Ribbon {
         case .slicer: return _slicerGroups(wb, fluent)
         case .pivotAnalyze: return _pivotAnalyzeGroups(wb, fluent)
         case .sparkline: return _sparklineGroups(wb, fluent)
+        case .pivotDesign: return _pivotDesignGroups(wb, fluent)
         default: return nil
         }
     }
@@ -607,6 +608,76 @@ extension Ribbon {
                 Chrome.small(FluentSystemIcons.zoomOut, "Shorter", fluent) { wb.setSlicerSize(name, width: f.width, height: f.height - 9) },
             ])]),
         ]
+    }
+
+    /// PivotTable Design, as Excel's: Layout (Subtotals, Grand Totals, Report Layout, Blank Rows), PivotTable Style Options and
+    /// PivotTable Styles. A pivot from a file that cannot be laid out here keeps its layout and takes only a new style.
+    private func _pivotDesignGroups(_ wb: WorkbookController, _ fluent: FluentThemeData) -> [Widget] {
+        guard let k = wb.activePivot else { return [] }
+        let ws = wb.sheet, p = ws.pivots[k], spec = wb.editableSpec(ws, k)
+        func lay(_ edit: @escaping (inout PivotSpec) -> Void) -> (() -> Void)? {
+            guard spec != nil else { return nil }
+            return {
+                if let problem = wb.setPivotLayout(sheet: ws, pivot: k, edit) { wb.onCommand?(.status(problem.message)) }
+            }
+        }
+        func item(_ title: String, _ on: Bool, _ edit: @escaping (inout PivotSpec) -> Void) -> MenuFlyoutItemBase {
+            MenuFlyoutItem(text: Text(on ? "\(title) ✓" : title), onPressed: on ? nil : lay(edit))
+        }
+        let layout = Chrome.group("Layout", fluent, [
+            Chrome.menuButton(FluentSystemIcons.table, "Subtotals", "Show or hide subtotals", fluent, items: [
+                item("Do Not Show Subtotals", spec?.subtotals == PivotSubtotals.none) { $0.subtotals = .none },
+                item("Show all Subtotals at Bottom of Group", spec?.subtotals == .bottom) { $0.subtotals = .bottom },
+                item("Show all Subtotals at Top of Group", spec?.subtotals == .top) { $0.subtotals = .top },
+            ], enabled: spec != nil),
+            Chrome.menuButton(FluentSystemIcons.table, "Grand Totals", "Show or hide grand totals", fluent, items: [
+                item("Off for Rows and Columns", spec.map { !$0.grandTotalRow && !$0.grandTotalColumn } ?? false) { $0.grandTotalRow = false; $0.grandTotalColumn = false },
+                item("On for Rows and Columns", spec.map { $0.grandTotalRow && $0.grandTotalColumn } ?? false) { $0.grandTotalRow = true; $0.grandTotalColumn = true },
+                // (Excel's "for Rows" is the total of each row: the Grand Total column.)
+                item("On for Rows Only", spec.map { !$0.grandTotalRow && $0.grandTotalColumn } ?? false) { $0.grandTotalRow = false; $0.grandTotalColumn = true },
+                item("On for Columns Only", spec.map { $0.grandTotalRow && !$0.grandTotalColumn } ?? false) { $0.grandTotalRow = true; $0.grandTotalColumn = false },
+            ], enabled: spec != nil),
+            Chrome.menuButton(FluentSystemIcons.table, "Report Layout", "Lay the report out in compact, outline or tabular form", fluent, items: [
+                item("Show in Compact Form", spec?.form == .compact) { $0.form = .compact },
+                item("Show in Outline Form", spec?.form == .outline) { $0.form = .outline },
+                item("Show in Tabular Form", spec?.form == .tabular) { $0.form = .tabular },
+            ], enabled: spec != nil),
+            Chrome.menuButton(FluentSystemIcons.table, "Blank Rows", "Insert or remove a blank line after each item", fluent, items: [
+                item("Insert Blank Line after Each Item", spec?.blankRows == true) { $0.blankRows = true },
+                item("Remove Blank Line after Each Item", spec?.blankRows == false) { $0.blankRows = false },
+            ], enabled: spec != nil),
+        ])
+        func option(_ title: String, _ on: Bool, _ set: @escaping (inout SheetPivot, Bool) -> Void) -> Widget {
+            Chrome.textToggle(title, on, fluent) { wb.setPivotStyle(sheet: ws, pivot: k) { set(&$0, !on) } }
+        }
+        let options = Chrome.group("PivotTable Style Options", fluent, [
+            Chrome.rows([
+                option("Row Headers", p.rowHeaders) { $0.rowHeaders = $1 },
+                option("Column Headers", p.colHeaders) { $0.colHeaders = $1 },
+            ]),
+            Chrome.rows([
+                option("Banded Rows", p.rowStripes) { $0.rowStripes = $1 },
+                option("Banded Columns", p.colStripes) { $0.colStripes = $1 },
+            ]),
+        ])
+        // PivotTable Styles: Excel's built-in 85 (None, then Light 1-28, Medium 1-28, Dark 1-28), a submenu each, swatched in the theme.
+        let theme = wb.book.themeColors
+        func styleItem(_ name: String?, _ title: String) -> MenuFlyoutItemBase {
+            MenuFlyoutItem(text: Text(name == p.style ? "\(title) ✓" : title),
+                           leading: SizedBox(width: 14, height: 14, child: DecoratedBox(decoration: BoxDecoration(
+                               color: Color(0xFF00_0000 | Int(name.map { PivotStyles.swatch($0, theme: theme) } ?? 0xFFFFFF)),
+                               border: Border.all(color: fluent.resources.controlStrokeColorDefault, width: 1)))),
+                           onPressed: { wb.setPivotStyle(sheet: ws, pivot: k) { $0.style = name } })
+        }
+        var styleItems: [MenuFlyoutItemBase] = [styleItem(nil, "None")]
+        for family in ["Light", "Medium", "Dark"] {
+            let names = PivotStyles.builtIn(family)
+            styleItems.append(MenuFlyoutSubItem(text: Text(family), items: names.map { styleItem($0, family + " " + String($0.dropFirst(("PivotStyle" + family).count))) }))
+        }
+        let styles = Chrome.group("PivotTable Styles", fluent, [
+            Chrome.menuButton(FluentSystemIcons.table, "PivotTable Styles", "Choose a PivotTable style", fluent, items: styleItems),
+        ])
+        return [layout, options, styles]
     }
 
     private func _protectGroup(_ wb: WorkbookController, _ fluent: FluentThemeData) -> Widget {

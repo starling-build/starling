@@ -251,7 +251,19 @@ struct SheetPivot: Equatable, Sendable {
     var style: String?
     /// Rows heading a group of an outer field's items, set on a line of
     /// their own (outline and compact form).
-    var subheadingRows: Set<Int> = []
+    var subheadingRows: [Int: Int] = [:]
+    /// Subtotal lines after an outer field's items (row to the depth of its field), and the columns of row labels.
+    var subtotalRows: [Int: Int] = [:]
+    var labelColumns = 1
+    /// Columns at the right that hold grand totals (one per value field, when there are column fields).
+    var grandTotalColumns = 0
+    /// The style options (`pivotTableStyleInfo`): row and column headers, banded rows and columns.
+    var rowHeaders = true
+    var colHeaders = true
+    var rowStripes = false
+    var colStripes = false
+    /// Set when the style or its options were changed here: a save writes them into the file's own pivot part.
+    var styleEdited = false
     /// The parts, so a save can follow what moved: the pivot table part, its cache definition, the cache's source
     /// (`'Sheet 1'!A1:D20`, as a formula would write it) and the two as the file had them.
     var path: String? = nil
@@ -293,6 +305,11 @@ enum PivotsXML {
             // above, and fewer items than fields (tabular form puts the
             // first inner item beside it).
             p.path = path; p.originalRef = ref
+            if let info = root.child("pivotTableStyleInfo") {
+                p.rowHeaders = info["showRowHeaders"] != "0"; p.colHeaders = info["showColHeaders"] != "0"
+                p.rowStripes = info["showRowStripes"] == "1"; p.colStripes = info["showColStripes"] == "1"
+            }
+            p.grandTotalColumns = root.child("colItems")?.kids("i").filter { $0["t"] == "grand" }.count ?? 0
             let cacheRoot = SheetDrawingsXML._relTargets(parts, of: path).values.sorted().first(where: { $0.containsSubstring("pivotCacheDefinition") })
                 .flatMap { c in Xlsx._part(parts, c).flatMap { XNode.parse($0) }.map { (c, $0) } }
             p.fileSpec = spec(root, formats: formats, labels: { f in
@@ -313,10 +330,15 @@ enum PivotsXML {
                 p.source = Formula.quoteSheet(sheet) + "!" + r
                 p.originalSource = p.source
             }
-            for (j, i) in (root.child("rowItems")?.kids("i") ?? []).enumerated()
-            where fields >= 2 && i["t"] == nil && (Int(i["r"] ?? "0") ?? 0) == 0 && i.kids("x").count < fields {
-                p.subheadingRows.insert(ref.top + p.headerRows + j)
+            // The row lines: an outer item on a line of its own (fewer items than row fields), a subtotal, the grand total.
+            let lines = root.child("rowItems")?.kids("i") ?? []
+            for (j, i) in lines.enumerated() {
+                let depth = (Int(i["r"] ?? "0") ?? 0) + i.kids("x").count - 1
+                if i["t"] == nil, depth < fields - 1 { p.subheadingRows[ref.top + p.headerRows + j] = depth }
+                if i["t"] == "default" { p.subtotalRows[ref.top + p.headerRows + j] = depth }
             }
+            if !lines.isEmpty { p.grandTotalRow = lines.last?["t"] == "grand" }
+            p.labelColumns = max(1, Int(loc["firstDataCol"] ?? "1") ?? 1)
             return p
         }
     }
@@ -327,12 +349,23 @@ extension PivotsXML {
     /// `labels` gives a field's shared items as shown, for the items the file hides.
     static func spec(_ root: XNode, formats: [Int: String] = [:], labels: (Int) -> [String]? = { _ in nil }) -> PivotSpec? {
         func idx(_ n: XNode?, _ tag: String, _ attr: String) -> [Int] { (n?.kids(tag) ?? []).compactMap { Int($0[attr] ?? "") } }
-        if root["compact"] == "0" || root["outline"] == "0" || root["rowGrandTotals"] == "0" || root["colGrandTotals"] == "0"
-            || root["dataOnRows"] == "1" { return nil }
+        if root["dataOnRows"] == "1" { return nil }
+        // The report form: compact, outline (compact off) or tabular (outline off too), which every field on an axis must follow.
+        let form: PivotForm = root["compact"] != "0" ? .compact : root["outline"] == "1" ? .outline : .tabular
         let fields = root.child("pivotFields")?.kids("pivotField") ?? []
+        let rowsAt = idx(root.child("rowFields"), "field", "x").filter { $0 >= 0 }
+        let colsAt = idx(root.child("colFields"), "field", "x").filter { $0 >= 0 }
         var hidden: [Int: Set<String>] = [:]
+        var subtotal = Set<Bool>(), top = Set<Bool>(), blank = Set<Bool>()
         for (k, f) in fields.enumerated() {
-            if f["compact"] == "0" || f["outline"] == "0" || f["defaultSubtotal"] == "0" || f["sortType"] != nil && f["sortType"] != "manual"
+            if rowsAt.contains(k) || colsAt.contains(k) {
+                let fc = f["compact"] != "0", fo = f["outline"] != "0"
+                if (form == .compact) != fc || (form == .tabular) == fo { return nil }
+                subtotal.insert(f["defaultSubtotal"] != "0")
+                // (Only an outer row field's own settings show.)
+                if rowsAt.dropLast().contains(k) { top.insert(f["subtotalTop"] != "0"); blank.insert(f["insertBlankRow"] == "1") }
+            }
+            if f["sortType"] != nil && f["sortType"] != "manual"
                 || f.child("fieldGroup") != nil || f["calculatedField"] == "1" { return nil }
             for i in f.child("items")?.kids("item") ?? [] where i["sd"] == "0" || i["f"] == "1" { return nil }
             // Items hidden (by a slicer, or the field's own list): by label, as the pivot here filters.
@@ -341,8 +374,7 @@ extension PivotsXML {
                 hidden[k, default: []].insert(ls[x])
             }
         }
-        let rows = idx(root.child("rowFields"), "field", "x").filter { $0 >= 0 }
-        let cols = idx(root.child("colFields"), "field", "x").filter { $0 >= 0 }
+        let rows = rowsAt, cols = colsAt
         var data: [PivotDataField] = []
         for d in root.child("dataFields")?.kids("dataField") ?? [] {
             guard let f = Int(d["fld"] ?? ""), d["showDataAs"] == nil || d["showDataAs"] == "normal", d["baseField"] == nil || d["baseField"] == "0" else { return nil }
@@ -367,6 +399,12 @@ extension PivotsXML {
         if rows.isEmpty || data.isEmpty { return nil }
         var out = PivotSpec(name: root["name"] ?? "PivotTable1", rows: rows, cols: cols, data: data, filters: filters, origin: CellAddress(row: 0, col: 0))
         out.hidden = hidden
+        if subtotal.count > 1 || top.count > 1 || blank.count > 1 { return nil }
+        out.form = form
+        out.subtotals = subtotal.first == false ? .none : top.first == false || form == .tabular ? .bottom : .top
+        out.blankRows = blank.first == true
+        out.grandTotalRow = root["rowGrandTotals"] != "0"
+        out.grandTotalColumn = root["colGrandTotals"] != "0"
         return out
     }
 
@@ -452,6 +490,20 @@ extension PivotsXML {
         return String(xml[..<k.upperBound]) + Xlsx._esc(value) + String(xml[q.lowerBound...])
     }
 
+    /// A pivot part with its `pivotTableStyleInfo` replaced by `info` (or added where the schema puts it: before `extLst`).
+    static func withStyleInfo(_ xml: String, _ info: String) -> String {
+        if let a = xml.findRange(of: "<pivotTableStyleInfo"), let e = xml.findRange(of: ">", in: a.upperBound ..< xml.endIndex) {
+            var end = e.upperBound
+            if xml[xml.index(before: e.lowerBound)] != "/", let c = xml.findRange(of: "</pivotTableStyleInfo>", in: end ..< xml.endIndex) { end = c.upperBound }
+            return String(xml[..<a.lowerBound]) + info + String(xml[end...])
+        }
+        // (After the last of the elements that come before it; a field's own extLst may come earlier.)
+        let before = ["</pivotFields>", "</rowFields>", "</rowItems>", "</colFields>", "</colItems>", "</pageFields>",
+                      "</dataFields>", "</formats>", "</conditionalFormats>", "</chartFormats>", "</pivotHierarchies>"]
+        guard let at = before.compactMap({ xml.findRange(of: $0)?.upperBound }).max() else { return xml }
+        return String(xml[..<at]) + info + String(xml[at...])
+    }
+
     /// The pivot parts a save must change because the sheet's cells moved or its source sheet was renamed:
     /// nothing for a pivot whose source and place are as the file had them (those parts stay byte for byte).
     static func patched(sheets: [Worksheet], parts: [String: Data]) -> [String: Data] {
@@ -461,6 +513,9 @@ extension PivotsXML {
                 if let path = p.path, let ref = p.ref as CellRange?, let was = p.originalRef, ref != was,
                    let d = out[path] ?? parts[path], var x = Optional(String(decoding: d, as: UTF8.self)),
                    let y = setAttr(x, tag: "location", "ref", ref.a1) { x = y; out[path] = Data(x.utf8) }
+                if p.styleEdited, let path = p.path, let d = out[path] ?? parts[path] {
+                    out[path] = Data(withStyleInfo(String(decoding: d, as: UTF8.self), p.styleInfo).utf8)
+                }
                 if p.refreshedHere, let cp = p.cachePath, let d = out[cp] ?? parts[cp] {
                     var x = String(decoding: d, as: UTF8.self)
                     if x.findRange(of: "refreshOnLoad=") == nil, let a = x.findRange(of: "<pivotCacheDefinition"),
@@ -482,30 +537,71 @@ extension PivotsXML {
     }
 }
 
-/// Excel's built-in pivot styles, so far the family most files use.
+/// Excel's built-in pivot styles (PresetTableStyles), by the parts of a
+/// pivot each element formats.
 enum PivotStyles {
+    /// The built-in pivot styles of one family ("Light", "Medium", "Dark"), by number.
+    static func builtIn(_ family: String) -> [String] {
+        let prefix = "PivotStyle" + family
+        return PresetTableStyles.all.keys.compactMap { k -> (Int, String)? in
+            guard k.hasPrefix(prefix), let n = Int(k.dropFirst(prefix.count)) else { return nil }
+            return (n, k)
+        }.sorted { $0.0 < $1.0 }.map { $0.1 }
+    }
+
+    /// A gallery swatch for a style: its header's fill, else the whole table's, else its header rule, else white.
+    static func swatch(_ name: String, theme: [UInt32]) -> UInt32 {
+        guard let parts = PresetTableStyles.all[name] else { return 0xFFFFFF }
+        let head = parts["headerRow"], whole = parts["wholeTable"]
+        if let c = head?.fill ?? whole?.fill ?? head?.rules["b"].flatMap({ $0?.0 }) ?? whole?.rules["t"].flatMap({ $0?.0 }) {
+            return PresetTableStyles.resolve(c, theme: theme)
+        }
+        return 0xFFFFFF
+    }
+
     static func look(_ p: SheetPivot, _ a: CellAddress, theme: [UInt32]) -> TableCellLook? {
-        guard p.ref.contains(a), let name = p.style, name.hasPrefix("PivotStyleLight"),
-              let n = Int(name.dropFirst("PivotStyleLight".count)), (15 ... 21).contains(n) else { return nil }
-        let k = (n - 1) % 7
-        let base: UInt32 = k == 0 ? (theme.count > 1 ? theme[1] : 0) : (theme.count > k + 3 ? theme[k + 3] : 0x4472C4)
-        // (Tinted in HSL, as Excel tints a theme colour: 4472C4 at 0.8 is
-        // its D9E1F2, where mixing toward white made DAE3F3.)
-        func tint(_ f: Double) -> UInt32 { Xlsx._tinted(base, f) }
-        // Light 15-21: the headings and the grand total filled at a fifth
-        // of the colour and bold, a rule at two fifths between them and
-        // the rows (lo-forum-mso-de-104083's Light 16 in Excel's print:
-        // DDEBF7 and 9BC2E6 over accent 5B9BD5).
-        var x = TableCellLook()
-        let header = a.row < p.ref.top + p.headerRows
-        let total = p.grandTotalRow && a.row == p.ref.bottom && !header
-        if header || total { x.fill = tint(0.8); x.bold = true }
-        if header && a.row == p.ref.top + p.headerRows - 1 { x.bottom = tint(0.4) }
-        if total { x.top = tint(0.4) }
-        // (Each heading of an outer group bold and ruled off from its
-        // items: lo-pivottable_outline_mode's "1" and "2".)
-        if p.subheadingRows.contains(a.row) { x.bold = true; x.bottom = tint(0.4) }
-        return x
+        guard p.ref.contains(a), let name = p.style, let parts = PresetTableStyles.all[name] else { return nil }
+        return PresetTableStyles.look(parts, regions(p, a), a, theme: theme)
+    }
+
+    /// The elements that hold a cell, each with the range it spans, in the
+    /// order Excel's Modify PivotTable Style dialog lists them (a later one
+    /// wins where two set the same thing).
+    static func regions(_ p: SheetPivot, _ a: CellAddress) -> [(String, CellRange)] {
+        let r = p.ref
+        let headBottom = r.top + p.headerRows - 1
+        let header = a.row <= headBottom
+        let totalRow = p.grandTotalRow && a.row == r.bottom && !header
+        let totalCols = p.grandTotalColumns > 0 ? r.right - p.grandTotalColumns + 1 ... r.right : nil
+        let body = CellRange(top: headBottom + 1, left: r.left, bottom: r.bottom - (p.grandTotalRow ? 1 : 0), right: r.right)
+        func row(_ y: Int) -> CellRange { CellRange(top: y, left: r.left, bottom: y, right: r.right) }
+        var out: [(String, CellRange)] = [("wholeTable", r)]
+        if p.colStripes && a.col >= r.left + max(1, p.labelColumns) && !header && !totalRow && !(totalCols?.contains(a.col) ?? false) {
+            out.append(((a.col - r.left - max(1, p.labelColumns)) % 2 == 0 ? "firstColumnStripe" : "secondColumnStripe",
+                        CellRange(top: body.top, left: a.col, bottom: body.bottom, right: a.col)))
+        }
+        if p.rowStripes && !header && !totalRow {
+            out.append(((a.row - body.top) % 2 == 0 ? "firstRowStripe" : "secondRowStripe", row(a.row)))
+        }
+        let labels = r.left ... r.left + max(1, p.labelColumns) - 1
+        if p.rowHeaders && labels.contains(a.col) && !header && !totalRow {
+            out.append(("firstColumn", CellRange(top: body.top, left: r.left, bottom: body.bottom, right: labels.upperBound)))
+        }
+        if p.colHeaders && header { out.append(("headerRow", CellRange(top: r.top, left: r.left, bottom: headBottom, right: r.right))) }
+        if p.colHeaders && p.rowHeaders && a.row == headBottom && a.col == r.left {
+            out.append(("firstHeaderCell", CellRange(top: a.row, left: a.col, bottom: a.row, right: a.col)))
+        }
+        // (An outer item's own line in compact form, its subtotal at the
+        // top: ruled off from its items, not boxed as a subtotal row, in
+        // Excel's print of lo-pivottable_outline_mode.)
+        let levels = ["first", "second", "third"]
+        if p.rowHeaders, !header, let d = p.subheadingRows[a.row] { out.append((levels[min(d, 2)] + "RowSubheading", row(a.row))) }
+        if !header, let d = p.subtotalRows[a.row] { out.append((levels[min(d, 2)] + "SubtotalRow", row(a.row))) }
+        if let g = totalCols, g.contains(a.col) {
+            out.append(("lastColumn", CellRange(top: r.top, left: g.lowerBound, bottom: r.bottom, right: r.right)))
+        }
+        if totalRow { out.append(("totalRow", row(r.bottom))) }
+        return out
     }
 }
 
@@ -520,101 +616,32 @@ struct TableCellLook: Equatable {
     var left: UInt32? = nil
     var right: UInt32? = nil
     var sides: UInt32? { get { left } set { left = newValue; right = newValue } }
+    /// Each line's weight by side (t b l r): 2 medium, 3 thick, 4 double; thin where absent.
+    var weights: [Character: Int] = [:]
 }
 
-/// Excel's built-in table styles, by family: each family repeats one
-/// pattern over the theme's dark colour (1st) and six accents (2nd–7th).
-/// An approximation of presetTableStyles — the header, stripes and lines
-/// that make a table read as one, not every rule of every style.
+/// Excel's built-in table styles (PresetTableStyles), and the ones a file
+/// defines, laid over a cell part by part.
 enum TableStyles {
     static func look(_ t: SheetTable, _ a: CellAddress, theme: [UInt32], book: Workbook? = nil) -> TableCellLook? {
         guard t.ref.contains(a), let name = t.style else { return nil }
         if let parts = book?.tableStyles[name], let book { return custom(t, a, parts: parts, dxfs: book.dxfs) }
-        guard name.hasPrefix("TableStyle") else { return nil }
-        let rest = name.dropFirst("TableStyle".count)
-        let family = rest.prefix { $0.isLetter }
-        guard let n = Int(rest.dropFirst(family.count)), n >= 1 else { return nil }
-        let k = (n - 1) % 7                    // 0: the dark colour; 1–6: accent1–6
-        let group = (n - 1) / 7                // which pattern in the family
-        let base: UInt32 = k == 0 ? (theme.count > 1 ? theme[1] : 0) : (theme.count > k + 3 ? theme[k + 3] : 0x4472C4)
-        func tint(_ f: Double) -> UInt32 { CFEvaluator._mix(base, 0xFFFFFF, f) }
-        func shade(_ f: Double) -> UInt32 { CFEvaluator._mix(base, 0x000000, f) }
-        let white: UInt32 = 0xFFFFFF
-        let header = t.headerRow && a.row == t.ref.top
-        let totals = t.totalsRow && a.row == t.ref.bottom
-        let dataRow = a.row - t.ref.top - (t.headerRow ? 1 : 0)
-        let dataCol = a.col - t.ref.left
-        let stripe = (t.rowStripes && dataRow % 2 == 0) || (t.columnStripes && dataCol % 2 == 0)
-        let edgeCol = (t.firstColumn && a.col == t.ref.left) || (t.lastColumn && a.col == t.ref.right)
-        var x = TableCellLook()
-        switch (family, group) {
-        case ("Light", 0):                     // Light 1–7: lines above and below, light stripes
-            if header { x.bold = true; x.bottom = base }
-            else if !totals && stripe { x.fill = tint(0.8) }
-            if a.row == t.ref.top || totals { x.top = base }
-            if a.row == t.ref.bottom { x.bottom = base }
-            if k > 0 { x.color = shade(0.25) }
-        case ("Light", 1):                     // Light 8–14: a filled header, an outline
-            if header { x.fill = base; x.color = white; x.bold = true }
-            if a.row == t.ref.bottom { x.bottom = base }
-            if a.col == t.ref.left { x.left = base }
-            if a.col == t.ref.right { x.right = base }
-            if !header && stripe { x.bottom = base }
-        case ("Light", _):                     // Light 15–21: a grid
-            if header { x.bold = true }
-            else if stripe { x.fill = tint(0.8) }
-            x.bottom = base; x.top = base; x.sides = base
-        case ("Medium", 0):                    // Medium 1–7: filled header, light stripes, thin lines
-            if header { x.fill = base; x.color = white; x.bold = true }
-            else if !totals && stripe { x.fill = tint(0.8) }
-            if !header { x.bottom = tint(0.4) }
-            if totals { x.top = base; x.bold = true }
-            // An outline in the lines' tint, the header inside it, as the
-            // file-defined copies of Medium 2 spell it out (lo-Book1_custom;
-            // lo-tdf131380's right edge in Excel's print).
-            if a.col == t.ref.left { x.left = tint(0.4) }
-            if a.col == t.ref.right { x.right = tint(0.4) }
-            if a.row == t.ref.top { x.top = tint(0.4) }
-        case ("Medium", 1):                    // Medium 8–14: two-tone stripes, white lines
-            if header { x.fill = base; x.color = white; x.bold = true }
-            else { x.fill = stripe ? tint(0.6) : tint(0.8) }
-            x.bottom = white; x.sides = white
-        case ("Medium", 2):                    // Medium 15–21: dark header over a light grid
-            if header { x.fill = theme.count > 1 ? theme[1] : 0; x.color = white; x.bold = true }
-            else if stripe { x.fill = 0xD9D9D9 }
-            x.bottom = 0x000000
-        case ("Medium", _):                    // Medium 22–28: tinted body, a grid
-            if header { x.bold = true; x.fill = tint(0.8) } else { x.fill = stripe ? tint(0.6) : tint(0.8) }
-            x.bottom = tint(0.4); x.sides = tint(0.4)
-        case ("Dark", 0):                      // Dark 1–7: shaded body, white text
-            if header { x.fill = 0x000000; x.color = white; x.bold = true; x.bottom = white }
-            else { x.fill = stripe ? shade(0.25) : base; x.color = white }
-        case ("Dark", _):                      // Dark 8–11: light body, dark header
-            if header { x.fill = 0x000000; x.color = white; x.bold = true }
-            else { x.fill = stripe ? tint(0.6) : tint(0.8) }
-        default:
-            return nil
-        }
-        if edgeCol && !header { x.bold = true }
-        if totals { x.bold = true; x.top = x.top ?? base }
-        return x
+        guard name.hasPrefix("TableStyle"), let parts = PresetTableStyles.all[name] else { return nil }
+        return PresetTableStyles.look(parts, regions(t, a), a, theme: theme)
     }
 
-    /// A style the file defines: each part's differential format laid over
-    /// the last, in Excel's order — the whole table, column stripes, row
-    /// stripes, last and first columns, header and totals rows — its fill,
-    /// font and the rules at that part's edges and between its cells
-    /// (lo-Book1_custom's green stripes and blue header, printed plain).
-    static func custom(_ t: SheetTable, _ a: CellAddress, parts: [String: Int], dxfs: [DxfStyle]) -> TableCellLook {
+    /// The parts that hold a cell, each with the range it spans, in Excel's
+    /// order: the whole table, column stripes, row stripes, last and first
+    /// columns, header and totals rows (a later part wins).
+    static func regions(_ t: SheetTable, _ a: CellAddress) -> [(String, CellRange)] {
         let r = t.ref
         let header = t.headerRow && a.row == r.top
         let totals = t.totalsRow && a.row == r.bottom
         let body = CellRange(top: r.top + (t.headerRow ? 1 : 0), left: r.left, bottom: r.bottom - (t.totalsRow ? 1 : 0), right: r.right)
         let inBody = !header && !totals
         let dataRow = a.row - body.top, dataCol = a.col - r.left
-        // The parts that hold the cell, each with the range it spans.
         var regions: [(String, CellRange)] = [("wholeTable", r)]
-        if t.columnStripes {
+        if t.columnStripes && inBody {
             regions.append((dataCol % 2 == 0 ? "firstColumnStripe" : "secondColumnStripe",
                             CellRange(top: body.top, left: a.col, bottom: body.bottom, right: a.col)))
         }
@@ -626,8 +653,16 @@ enum TableStyles {
         if t.firstColumn && a.col == r.left { regions.append(("firstColumn", CellRange(top: r.top, left: r.left, bottom: r.bottom, right: r.left))) }
         if header { regions.append(("headerRow", CellRange(top: r.top, left: r.left, bottom: r.top, right: r.right))) }
         if totals { regions.append(("totalRow", CellRange(top: r.bottom, left: r.left, bottom: r.bottom, right: r.right))) }
+        return regions
+    }
+
+    /// A style the file defines: each part's differential format laid over
+    /// the last — its fill, font and the rules at that part's edges and
+    /// between its cells (lo-Book1_custom's green stripes and blue header,
+    /// printed plain).
+    static func custom(_ t: SheetTable, _ a: CellAddress, parts: [String: Int], dxfs: [DxfStyle]) -> TableCellLook {
         var x = TableCellLook()
-        for (type, g) in regions {
+        for (type, g) in regions(t, a) {
             guard let d = parts[type], d >= 0, d < dxfs.count else { continue }
             let s = dxfs[d]
             if let f = s.fill { x.fill = f }

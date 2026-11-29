@@ -44,14 +44,19 @@ extension WorkbookController {
         }
         let lay = PivotCalc.layout(spec, src)
         let r = a.row - ref.top, c = a.col - ref.left
-        if c == 0 {
+        if c < lay.labelCols {
+            // A label column: its own field in outline and tabular form; in compact form the line's deepest field.
             let line = r - lay.firstDataRow
-            guard lay.rowLines.indices.contains(line) else { return nil }
-            return .axis(spec.rows[lay.rowLines[line].depth])
+            guard lay.rowItems.indices.contains(line) else { return nil }
+            let it = lay.rowItems[line]
+            guard it.t != "grand", it.t != "blank" else { return nil }
+            let depth = lay.labelCols > 1 ? c : it.r + it.x.count - 1
+            return spec.rows.indices.contains(depth) ? .axis(spec.rows[depth]) : nil
         }
         let v = spec.data.count
         guard v > 0, r >= 0 else { return nil }
-        let i = spec.cols.isEmpty ? c - 1 : (c - 1) % v
+        let d = c - lay.labelCols
+        let i = spec.cols.isEmpty ? d : d % v
         return spec.data.indices.contains(i) ? .value(i) : nil
     }
 
