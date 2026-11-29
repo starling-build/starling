@@ -1809,7 +1809,7 @@ private final class _ShowPainter: CustomPainter {
         }
         // A fixed scatter, the same every run: when each cell or bar of a dissolve comes in.
         func order(_ i: Int) -> Double {
-            var x = UInt32(truncatingIfNeeded: i &* 2654435761 &+ 0x9E3779B9)
+            var x = UInt32(truncatingIfNeeded: i) &* 2654435761 &+ 0x9E3779B9  // in UInt32: the same bits as Int64 math, and wasm32 Int cannot hold the literals
             x ^= x >> 15; x = x &* 2246822519; x ^= x >> 13
             return Double(x % 10000) / 10000
         }

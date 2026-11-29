@@ -5,9 +5,9 @@
 // keyboard rises (only its bottom inset grows), so the app's own area is kept above it here, and each editor, finding
 // its view shorter, scrolls its caret back into sight: Word's page, a Slides text box (the slide keeps its size and pans), a Sheets cell.
 
-import Dispatch
 import Flutter
 import FlutterSwiftBridge
+import Foundation
 
 enum OfficeKeyboard {
     /// Fires (on the main queue) after any change to the window's metrics, the keyboard's inset among them.
