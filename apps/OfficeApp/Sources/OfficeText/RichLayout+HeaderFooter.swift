@@ -197,8 +197,10 @@ extension RichLayout {
               let inside = _textBox(image, document) else { return stated }
         let fitted = inside.height + _px(box.insetTop + box.insetBottom)
         // (It grows as well as shrinks: Word's print of a typed spAutoFit box, lab textbox-autofit, and of one that takes its
-        // text's width (`wrap="none"`): lab wobwarp's 51 pt box of 36 pt Calibri prints 66.6 pt tall, as its 102 pt one does.)
-        guard fitted > 0, abs(fitted - stated) > 0.01 else { return stated }
+        // text's width (`wrap="none"`): lab wobwarp's 51 pt box of 36 pt Calibri prints 66.6 pt tall, as its 102 pt one does.
+        // A drop cap's box only shrinks: Word sets it `w:lines` lines tall, and the letter's own height reaches past that;
+        // lo 851721897101226f's and e6dce9d6fbaa479a's text beside their drop caps comes back to the margin where Word's does.)
+        guard fitted > 0, fitted < stated - 0.01 || (fitted > stated + 0.01 && !image.isDropCap) else { return stated }
         RuleTrace.hit("word-header-autofit-box-wraps-the-body-at-its-text-height")
         return fitted
     }
