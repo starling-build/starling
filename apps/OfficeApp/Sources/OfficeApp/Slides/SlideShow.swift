@@ -319,7 +319,7 @@ final class SlideShowState: State<StatefulWidget>, TickerProvider {
     }
 
     private func _touchControls(_ context: any BuildContext) -> Widget {
-        let fluent = FluentTheme.of(context)
+        let fluent = FluentTheme.maybeOf(context) ?? OfficeAppearance.theme(.light)
         func gap() -> Widget { SizedBox(width: 8, height: nil, child: nil) }
         func pill(_ text: String, _ action: @escaping () -> Void) -> Widget {
             SizedBox(key: ValueKey("show-bar-\(text)"), width: nil, height: 44,
@@ -351,7 +351,7 @@ final class SlideShowState: State<StatefulWidget>, TickerProvider {
     /// The button a finger always has (bottom left, 44 points): it raises the controls, or puts them away. It names the
     /// tool in hand, so a finger that armed the pen sees how to put it down.
     private func _touchHandle(_ context: any BuildContext) -> Widget {
-        let fluent = FluentTheme.of(context)
+        let fluent = FluentTheme.maybeOf(context) ?? OfficeAppearance.theme(.light)
         let name: String? = switch _tool {
         case .arrow: nil
         case .laser: "Laser"
@@ -361,7 +361,7 @@ final class SlideShowState: State<StatefulWidget>, TickerProvider {
         }
         let label = Text(name.map { "\u{2022}\u{2022}\u{2022}  \($0)" } ?? "\u{2022}\u{2022}\u{2022}",
                          style: TextStyle(color: fluent.resources.textFillColorPrimary, fontSize: 15))
-        return Positioned(left: 16, top: nil, right: nil, bottom: 16, child: Tooltip(message: "Show controls", child: Semantics(
+        return Positioned(left: 16, top: nil, right: nil, bottom: 16, child: Semantics(
             label: "Show controls", button: true, child: GestureDetector(
             onTap: { [weak self] in
                 guard let self else { return }
@@ -371,7 +371,7 @@ final class SlideShowState: State<StatefulWidget>, TickerProvider {
                 child: DecoratedBox(decoration: BoxDecoration(color: OfficeAppearance.surface(fluent).withValues(alpha: 0.8),
                                                               border: Border.all(color: fluent.resources.controlStrokeColorDefault, width: 1),
                                                               borderRadius: BorderRadius.circular(22)),
-                    child: Padding(padding: EdgeInsets(left: 12, top: 0, right: 12, bottom: 0), child: Center(widthFactor: 1, child: label))))))))
+                    child: Padding(padding: EdgeInsets(left: 12, top: 0, right: 12, bottom: 0), child: Center(widthFactor: 1, child: label)))))))
     }
 
     /// "Zoom": pressed, the next click zooms in there; while zoomed it reads "Zoom Out" and shows the whole slide again.
