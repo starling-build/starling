@@ -82,25 +82,25 @@ extension _StyledFrame {
         } else if ea, closes, RichLayout.closesUp(ch, following, centred: document.marksCentred)
                     // (A middle dot after a closing mark closes it up too, in kana text at compat 15 on a grid: lab
                     // `jis4051`, Word for Windows, sets "」・" with the 」 at its half like "」。".)
-                    || (following == "\u{30FB}" && RichLayout._closingBracketMarks.contains(ch) && RichTextTheme.wordWindowsPages && theme.wordRules
+                    || (following.isScalar("\u{30FB}") && RichLayout._closingBracketMarks.contains(ch) && RichTextTheme.wordWindowsPages && theme.wordRules
                         && (document.compatibilityMode ?? 12) >= 15 && document.lineGridPitch != nil
                         && (document.hasKana || document.eastAsiaLanguage?.hasPrefix("ja") == true))
                     // (And a middle dot before an OPENING mark sits at its half, in a Japanese document on a line grid:
                     // xb jpn-z23002680-771abc's "・『フランク" sets ・ 5.3 pt at 10.56 (『 at +0.5 em), so its line holds
                     // "年代" where ours broke after "年"; xd a91d8fed (compat 14), f42177d2 and jpn 1e9281 agree; a
                     // Pandoc file with no grid (4e6465) keeps the whole em.)
-                    || (ch == "\u{30FB}" && RichLayout._openingMarks.contains(following) && RichTextTheme.wordWindowsPages && theme.wordRules
+                    || (ch.isScalar("\u{30FB}") && RichLayout._openingMarks.contains(following) && RichTextTheme.wordWindowsPages && theme.wordRules
                         && document.lineGridPitch != nil && (document.hasKana || document.eastAsiaLanguage?.hasPrefix("ja") == true))
                     // (The quote's own run says whether it is full-width, where the mark
                     // ends its run: zh-3ab8a2fb's "，" unhinted before a "“" hinted East
                     // Asian closes up, 7.13 in Word's print, and its line takes "机".)
-                    || (fullQuotes && !narrowQuotes && (following == "\u{201C}" || following == "\u{2018}") && RichLayout._closingMarks.contains(ch)
+                    || (fullQuotes && !narrowQuotes && (following.isScalar("\u{201C}") || following.isScalar("\u{2018}")) && RichLayout._closingMarks.contains(ch)
                         && RichLayout.isEastAsian(following, hinted: after < text.endIndex ? hinted : runHinted(atOffset: base + text.utf16.count)))
                     // (And before a full-width closing quote, mid-line with room as well: lab `sqp`
                     // (Word for Windows, zh-424775e4's p5 line, SimSun 12, kerned) sets "。”" 6 + 12 in
                     // modes 12 and 15 and under doNotCompress alike, and takes "机，" 6pt sooner than ours
                     // did with the "。" a whole em; the "。" not centred, as a closing bracket's.)
-                    || (fullQuotes && !narrowQuotes && (following == "\u{201D}" || following == "\u{2019}") && RichLayout._closingMarks.contains(ch)
+                    || (fullQuotes && !narrowQuotes && (following.isScalar("\u{201D}") || following.isScalar("\u{2019}")) && RichLayout._closingMarks.contains(ch)
                         && !(document.marksCentred && "，。、；：！？".contains(ch))
                         && RichLayout.isEastAsian(following, hinted: after < text.endIndex ? hinted : runHinted(atOffset: base + text.utf16.count)))
                     // (Not a face's own narrow quote, which has no
@@ -108,9 +108,9 @@ extension _StyledFrame {
                     // "黑名单”。" keeps its 5.52pt "”" before the "。" in
                     // Word's print; ours took half an em off it, all of
                     // it, and the line took a "省" Word wraps.)
-                    || (fullQuotes && !narrowQuotes && (ch == "\u{201D}" || ch == "\u{2019}") && RichLayout.isEastAsian(ch, hinted: hinted)
+                    || (fullQuotes && !narrowQuotes && (ch.isScalar("\u{201D}") || ch.isScalar("\u{2019}")) && RichLayout.isEastAsian(ch, hinted: hinted)
                         && (RichLayout._closingMarks.contains(following) || RichLayout._openingMarks.contains(following)
-                            || ((following == "\u{201C}" || following == "\u{2018}") && RichLayout.isEastAsian(following, hinted: hinted)))) {
+                            || ((following.isScalar("\u{201C}") || following.isScalar("\u{2018}")) && RichLayout.isEastAsian(following, hinted: hinted)))) {
             // (A closing mark before a full-width opening quote
             // gives its half as before any opening mark: zh-15728c84's
             // "微信、“12345”" sets "、" 5pt wide at 10pt in Word's print.)
