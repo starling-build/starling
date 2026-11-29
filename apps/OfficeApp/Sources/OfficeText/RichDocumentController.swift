@@ -2682,6 +2682,11 @@ public final class RichDocumentController: ChangeNotifier {
         }
     }
 
+    /// Review > Language (W-CH-5): the selection's language (nil: the style's), and whether spelling passes over it.
+    public func setLanguage(_ language: String?, noProof: Bool) {
+        applyCharStyle { s in s.language = language; s.noProof = noProof }
+    }
+
     /// Whether `u` is a letter of a script Word sets from the complex-script slot: Hebrew, Arabic, Syriac,
     /// Thaana, N'Ko, the Indic scripts, Thai, Lao, Tibetan, Myanmar, Khmer, and the Hebrew and Arabic
     /// presentation forms.

@@ -278,6 +278,11 @@ public struct CharStyle: Hashable, Codable, Sendable {
     /// Word's run-level right-to-left flag (w:rtl), which decides how
     /// neutral characters and digits sit in a right-to-left paragraph.
     public var rightToLeft = false
+    /// The text's language (W-CH-5): Word's `w:lang w:val`, a BCP 47 tag such as "fr-FR"; nil inherits. Spelling checks
+    /// the run in it.
+    public var language: String? = nil
+    /// Review > Language's "Do not check spelling or grammar" (`w:noProof`): spelling passes over the run.
+    public var noProof = false
     /// Kerning from this size up, in points (Word's w:kern); nil for none.
     public var kerningFrom: Double? = nil
     /// Word's character scale (`w:w`): the letters set this much

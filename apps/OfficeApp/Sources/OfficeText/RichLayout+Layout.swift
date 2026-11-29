@@ -26,9 +26,9 @@ extension RichLayout {
         while !queue.isEmpty {
             let i = queue.removeFirst()
             guard i < document.paragraphs.count else { continue }
-            let text = document.paragraphs[i].text
-            if _spellCache[text] != nil { continue }
-            _spellCache[text] = checker.misspelledRanges(in: text)
+            let key = _spellKey(document.paragraphs[i])
+            if _spellCache[key] != nil { continue }
+            _spellCache[key] = _misspellings(document.paragraphs[i], checker)
             checked = true
             if Date().timeIntervalSince(start) * 1000 > budget { break }
         }
@@ -36,10 +36,45 @@ extension RichLayout {
         return checked
     }
 
+    /// Whether any run of `p` states a language or Do not check (W-CH-5): such a paragraph is checked run by run.
+    private func _spellByRun(_ p: RichParagraph) -> Bool { p.runs.contains { $0.style.language != nil || $0.style.noProof } }
+
+    /// What a paragraph's spelling is cached under: its text, and where its runs' languages and Do not check fall.
+    func _spellKey(_ p: RichParagraph) -> String {
+        guard _spellByRun(p) else { return p.text }
+        var key = p.text + "\u{0}"
+        var at = 0
+        for r in p.runs { key += "\(at)\(r.style.noProof ? "-" : ":" + (r.style.language ?? ""));"; at += r.length }
+        return key
+    }
+
+    /// The paragraph's misspelled words: each run's text checked in its own language, none in a run marked Do not check.
+    func _misspellings(_ p: RichParagraph, _ checker: RichSpellChecker) -> [Range<Int>] {
+        guard _spellByRun(p) else { return checker.misspelledRanges(in: p.text) }
+        var languages: [String?] = []
+        var spans: [(language: String?, range: Range<Int>)] = []
+        var skip: [Range<Int>] = []
+        var at = 0
+        for r in p.runs {
+            let range = at ..< at + r.length
+            at += r.length
+            if r.style.noProof { skip.append(range); continue }
+            if !languages.contains(r.style.language) { languages.append(r.style.language) }
+            spans.append((r.style.language, range))
+        }
+        var out: [Range<Int>] = []
+        for language in languages {
+            let mine = spans.filter { $0.language == language }.map(\.range)
+            for m in checker.misspelledRanges(in: p.text, language: language)
+            where mine.contains(where: { $0.contains(m.lowerBound) }) && !skip.contains(where: { $0.overlaps(m) }) { out.append(m) }
+        }
+        return out.sorted { $0.lowerBound < $1.lowerBound }
+    }
+
     /// The misspelled range at `pos`, if that paragraph has been checked (a field code shown by Alt+F9 is never one).
     public func misspelling(at pos: RichPosition, _ document: RichDocument) -> Range<Int>? {
         guard pos.paragraph < document.paragraphs.count,
-              let ranges = _spellCache[document.paragraphs[pos.paragraph].text] else { return nil }
+              let ranges = _spellCache[_spellKey(document.paragraphs[pos.paragraph])] else { return nil }
         return document.paragraphs[pos.paragraph].outsideFieldCodes(ranges).first { $0.lowerBound <= pos.offset && pos.offset <= $0.upperBound }
     }
 
@@ -48,7 +83,7 @@ extension RichLayout {
         if checker.version != _spellVersion { _spellCache = [:]; _spellVersion = checker.version }
         let para = document.paragraphs[i]
         guard !para.isImage, !para.text.isEmpty else { return }
-        guard let ranges = _spellCache[para.text] else {
+        guard let ranges = _spellCache[_spellKey(para)] else {
             if !pendingSpellChecks.contains(i) { pendingSpellChecks.append(i) }
             return
         }

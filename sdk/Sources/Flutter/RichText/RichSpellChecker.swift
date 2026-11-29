@@ -5,6 +5,8 @@
 public protocol RichSpellChecker: AnyObject {
     /// The misspelled ranges of `text`, in UTF-16 offsets, ascending.
     func misspelledRanges(in text: String) -> [Range<Int>]
+    /// The misspelled ranges of `text` read as `language` (a BCP 47 tag such as "fr-FR"; nil: the checker's own).
+    func misspelledRanges(in text: String, language: String?) -> [Range<Int>]
     /// Corrections for one word, best first.
     func suggestions(for word: String) -> [String]
     /// Stop flagging `word` for this document.
@@ -13,4 +15,9 @@ public protocol RichSpellChecker: AnyObject {
     func learn(_ word: String)
     /// Changes whenever `ignore` or `learn` did, so cached results are dropped.
     var version: Int { get }
+}
+
+extension RichSpellChecker {
+    /// A checker with one language checks every text in it.
+    public func misspelledRanges(in text: String, language: String?) -> [Range<Int>] { misspelledRanges(in: text) }
 }

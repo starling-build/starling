@@ -484,6 +484,8 @@ final class OfficeSession {
     /// Opens the Set Numbering Value prompt.
     var onNumberingValueDialog: (() -> Void)?
     var onDateTimeDialog: (() -> Void)?
+    /// Review > Language (W-CH-5): the selection's proofing language and Do not check spelling.
+    var onLanguageDialog: (() -> Void)?
     /// Opens Insert → Quick Parts → Field.
     var onFieldDialog: (() -> Void)?
     /// W-FD-3: Insert > Bookmark, Insert > Cross-reference, References > Insert Caption.

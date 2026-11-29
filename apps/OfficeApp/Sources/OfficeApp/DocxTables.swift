@@ -165,9 +165,26 @@ extension DocxFormat {
         for e in _rPrElements(extras) where !have.contains(e.name) { parts.append((rank(e.name), seq, String(decoding: eb[e.range], as: UTF8.self))); seq += 1 }
         return parts.sorted { ($0.rank, $0.seq) < ($1.rank, $1.seq) }.map(\.xml).joined()
     }
+    /// A run's `w:lang`: its language as `w:val`, beside the East Asian and bidi tags the file's own `w:lang` gave. Nil when none is left.
+    static func _langXML(_ s: CharStyle) -> String? {
+        var attrs: [(String, String)] = []
+        if let v = s.language, !v.isEmpty { attrs.append(("w:val", v)) }
+        if let file = _keptRunProperties(s.keptXML)["w:lang"],
+           let node = XNode.parse(Data(file.replacingAll("w:", with: "").utf8)) {
+            for k in ["eastAsia", "bidi"] { if let v = node[k] { attrs.append(("w:" + k, v)) } }
+        }
+        guard !attrs.isEmpty else { return nil }
+        return "<w:lang" + attrs.map { " \($0.0)=\"\(_esc($0.1))\"" }.joined() + "/>"
+    }
+
     static func _rPrXML(_ s: CharStyle, fileFonts: Set<String> = [], changeId: Int? = nil) -> String {
         if changeId == nil, let original = s.originalRPr { return original }
-        if let extras = s.origExtras {
+        if var extras = s.origExtras {
+            // (The language and Do not check are fields: the file's copies must not bring back what the user changed.)
+            if extras.containsSubstring("<w:lang") || extras.containsSubstring("<w:noProof") {
+                extras = _rPrElements(extras).filter { $0.name != "w:lang" && $0.name != "w:noProof" }
+                    .map { String(decoding: Array(extras.utf8)[$0.range], as: UTF8.self) }.joined()
+            }
             var plain = s; plain.origExtras = nil
             return _mergeRPr(_rPrXML(plain, fileFonts: fileFonts, changeId: changeId), extras)
         }
@@ -187,6 +204,7 @@ extension DocxFormat {
     } else if s.off.contains(.underline) { rPr += "<w:u w:val=\"none\"/>" }
     if s.strikethrough { rPr += s.doubleStrike ? "<w:dstrike/>" : "<w:strike/>" } else { rPr += off("strike", .strikethrough) }
     if let em = s.emphasis { rPr += "<w:em w:val=\"\(em)\"/>" }
+    if s.noProof { rPr += "<w:noProof/>" }
     if let color = s.color {
         let hex = _hex(color)
         let theme = s.colorTheme.flatMap { $0.hasPrefix(hex) ? String($0.dropFirst(hex.count)) : nil } ?? ""
@@ -215,7 +233,14 @@ extension DocxFormat {
         rPr += "<w:rPrChange w:id=\"\(id)\" w:author=\"\(_esc(fc.author.isEmpty ? "Author" : fc.author))\"\(fc.date.isEmpty ? "" : " w:date=\"\(_esc(fc.date))\"")>\(fc.oldRPrXML)</w:rPrChange>"
     }
     if s.rightToLeft { rPr += "<w:rtl/>" }
-    if var kept = s.keptXML {
+    // The language is a field (Review > Language); the file's w:lang keeps its East Asian and bidi tags beside it.
+    let langXML = _langXML(s)
+    if var kept = s.keptXML, !kept.isEmpty || langXML != nil {
+        if kept.containsSubstring("<w:lang") {
+            var parts = _keptRunProperties(kept)
+            parts["w:lang"] = langXML
+            kept = parts.keys.sorted { (_rPrOrder[$0] ?? 1_000, $0) < (_rPrOrder[$1] ?? 1_000, $1) }.map { parts[$0]! }.joined()
+        } else if let langXML { kept += langXML }
         // The scale and raise are fields now (the Font dialog sets them), so the
         // copy kept from the file must not say them a second time or out of date.
         if kept.containsSubstring("<w:w ") || kept.containsSubstring("<w:position ") {
@@ -223,7 +248,7 @@ extension DocxFormat {
             kept = parts.keys.sorted().map { parts[$0]! }.joined()
         }
         rPr += kept
-    }
+    } else if let langXML { rPr += langXML }
         return rPr
     }
 
@@ -1187,11 +1212,13 @@ extension DocxFormat {
                     }
                 }
             case "w:rtl": cs.rightToLeft = !_isOff(child)
+            case "w:noProof": cs.noProof = !_isOff(child)
             case "w:kern": if let v = Double(child["w:val"] ?? "") { cs.kerningFrom = v / 2 }
             // (`w:cs`, the run's text taken as complex script, kept for
             // the layout too: see `RichLayout`'s wide spaces.)
             case "w:w", "w:position", "w:bdr", "w:lang", "w:em", "w:fitText", "w:snapToGrid", "w:eastAsianLayout", "w:cs":
                 if child.name == "w:position", let v = Self.halfPointsOrMeasure(child["w:val"] ?? "") { cs.raised = v }
+                if child.name == "w:lang" { cs.language = child["w:val"].flatMap { $0.isEmpty ? nil : $0 } }
                 // (The character scale, for the layout too.)
                 if child.name == "w:w", let v = Double((child["w:val"] ?? "").replacingAll("%", with: "")), v > 0 {
                     // (100 is a scale too: it undoes the style's. zh-90e0cea8's
