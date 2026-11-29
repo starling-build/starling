@@ -200,7 +200,7 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
     private var _ime: TextInputConnection? = nil
     /// The input method's marked text in the editor, underlined.
     private var _composing: Range<Int>? = nil
-    private let _repaint = ChangeNotifier()
+    let _repaint = ChangeNotifier()
     private var _painter: _GridPainter! = nil
     private weak var _box: RenderBox?
     private(set) var size = Size.zero
@@ -267,6 +267,9 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
     private var _firstDown: (local: Offset, global: Offset)? = nil
     private var _twoTap: (at: Double, local: Offset, global: Offset, distance: Double)? = nil
     private var _lastClick: (cell: CellAddress, at: Double)? = nil
+    /// X-OB-1: the shape typed in, and the last press on a shape (two within 0.4 s type in it).
+    var _shapeEdit: SheetShapeEdit? = nil
+    var _lastShapeClick: (index: Int, at: Double)? = nil
     /// The noted cell under the pointer: its note shows beside it.
     private var _hoverNote: CellAddress? = nil
     /// The last press on a header border (column or row, and which), for
@@ -282,6 +285,8 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
 
     private enum _Drag {
         case cells
+        /// Insert → Shapes / Text Box: the frame being drawn, corner to corner (local points).
+        case newShape(start: Offset, now: Offset)
         /// A split bar (1 vertical, 2 horizontal, 3 both where they cross) being moved.
         case splitBar(which: Int)
         /// A finger in the open cell editor: where it landed (a character index),
@@ -1033,9 +1038,23 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
                 Offset(r.right, r.bottom), Offset(cx, r.bottom), Offset(r.left, r.bottom), Offset(r.left, cy)]
     }
 
+    /// A local point as sheet points (its cell's corner and the offset into it).
+    private func _sheetPoint(_ p: Offset) -> (x: Double, y: Double) {
+        let col = self.col(atLocal: p.dx), row = self.row(atLocal: p.dy)
+        return controller.sheet.point(SheetMarker(col: col, colOff: max(0, (p.dx - colX(col)) / scale),
+                                                  row: row, rowOff: max(0, (p.dy - rowY(row)) / scale)))
+    }
+
     /// The selected drawing's frame and handles.
     private func _paintDrawingSelection(_ canvas: any Canvas, accent: Color) {
         let ws = controller.sheet
+        if case .newShape(let a, let b)? = _drag {
+            let p = Paint()
+            p.style = .stroke
+            p.strokeWidth = 1
+            p.color = accent
+            canvas.drawRect(Rect.fromLTRB(min(a.dx, b.dx), min(a.dy, b.dy), max(a.dx, b.dx), max(a.dy, b.dy)), p)
+        }
         guard !printing, let i = controller.selectedDrawing, ws.drawings.indices.contains(i) else { return }
         let r = drawingRect(ws.drawings[i].anchor)
         let p = Paint()
@@ -1145,7 +1164,8 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
         guard isLine ? max(r.width, r.height) > 1 : r.width > 1 && r.height > 1 else { return }
         switch d.kind {
         case .other, .slicer: return
-        case .shape(let shape):
+        case .shape(var shape):
+            if typingIn(d) { shape.paragraphs = [] }   // (the editor draws it)
             shape.paint(canvas, in: shape.unturned(r), pxPerPt: scale, font: OfficeFonts.drawn(theme.bodyFont),
                         lineHeight: SheetPrintMetrics.lineEm(family: theme.bodyFont))
         case .picture(let path, let data):
@@ -1818,6 +1838,11 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
     private func _key(_ k: KeyData) -> Bool {
         if _chords.track(k) { return false }
         guard k.type != .up else { return false }
+        // A shape just opened for typing: the keys typed before its editor takes the keyboard are its.
+        if let e = _shapeEdit {
+            if let t = _chords.typedText(k), !_chords.primary, !_chords.control { e.text.insertText(t); return true }
+            if KeyChordTracker.named(k.logical) == .escape { commitShapeEdit(); return true }
+        }
         // While an input method composes, every key is its: Enter commits
         // the candidate, Escape cancels, arrows move inside the marked
         // text, Backspace shortens it.
@@ -2028,7 +2053,13 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
             case .delete, .backspace: _ = d; c.deleteSelectedDrawings(); return true
             case .escape: c.select(c.active); return true
             case .left, .right, .up, .down: c.select(c.active)
-            default: if _chords.typedText(k) != nil { return true }
+            // Enter or F2 types in a shape; so does typing, from the end of its text.
+            case .enter, .function(2): if beginShapeEdit(d) { return true }
+            default:
+                if let t = _chords.typedText(k) {
+                    if !_chords.primary, !_chords.control { beginShapeEdit(d, typing: t) }
+                    return true
+                }
             }
         }
         switch named {
@@ -2073,6 +2104,7 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
             // Escape lets go of the copied cells first, as Excel's does.
             if c.painterSource != nil { c.cancelFormatPainter(); return true }
             if c.borderDrawMode != nil { c.borderDrawMode = nil; return true }
+            if c.pendingShape != nil { c.pendingShape = nil; if case .newShape? = _drag { _drag = nil }; _repaint.notifyListeners(); return true }
             if marquee != nil { marquee = nil; _repaint.notifyListeners(); return true }
             return _w.onShortcut("\u{1B}", _chords)  // the shell closes its find bar
         default:
@@ -2234,6 +2266,8 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
     }
 
     private func _down(_ e: PointerEvent) {
+        // (A press reaching the cells is outside the shape typed in: its text is done.)
+        commitShapeEdit()
         focus.requestFocus()
         _pendingDrawingTap = nil
         _pendingDrawingPick = false
@@ -2270,6 +2304,11 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
         if e.kind == .touch, e.buttons & kSecondaryMouseButton == 0, _touchEditDown(p) { return }
         if e.buttons & kSecondaryMouseButton != 0 {
             _secondaryDown(global: e.position, at: p)
+            return
+        }
+        if c.pendingShape != nil, p.dx >= headerWidth, p.dy >= headerHeight {
+            commitEdit()
+            _drag = .newShape(start: p, now: p)
             return
         }
         // The outline gutters: level buttons and +/− boxes.
@@ -2365,6 +2404,13 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
         // Pictures and charts sit over the cells: they take the press first.
         if let hit = _drawingHit(p) {
             commitEdit()
+            // A second press on a shape within 0.4 s types in it (detected by hand: onDoubleTap kills taps on DRM).
+            let now = Date().timeIntervalSince1970
+            if hit.handle == nil, !_chords.shift, let last = _lastShapeClick, last.index == hit.index, now - last.at < 0.4 {
+                _lastShapeClick = nil
+                if beginShapeEdit(hit.index) { _drag = nil; return }
+            }
+            _lastShapeClick = (hit.index, now)
             // A slicer's buttons filter; its caption and frame select and move it like any drawing.
             if hit.handle == nil, !_chords.shift, _pressSlicer(c.sheet.drawings[hit.index], at: p) { return }
             // Picking several: Shift-click, or Select Multiple's tap. A mouse toggles on the press; a finger on one that is not
@@ -2724,6 +2770,9 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
             let row = self.row(atLocal: p.dy)
             c.select(range: CellRange(top: min(anchor, row), left: 0, bottom: max(anchor, row), right: CellAddress.maxCols - 1),
                      active: c.active, keepingOthers: true)
+        case .newShape(let start, _):
+            _drag = .newShape(start: start, now: p)
+            _repaint.notifyListeners()
         case .drawing(let index, let handle, let f, _, let start):
             let dx = (p.dx - start.dx) / scale, dy = (p.dy - start.dy) / scale
             var x = f.x, y = f.y, r = f.x + f.width, b = f.y + f.height
@@ -2840,6 +2889,19 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
             if moved || before == ed.caret { _showEditMenu() }
         }
         if case .editHandle? = _drag { _showEditMenu() }
+        if case .newShape(let start, let now)? = _drag, let (preset, textBox) = controller.pendingShape {
+            let a = _sheetPoint(start), b = _sheetPoint(now)
+            var x = min(a.x, b.x), y = min(a.y, b.y), w = abs(b.x - a.x), h = abs(b.y - a.y)
+            if w < 4 && h < 4 {
+                // A tap: Excel's default size, at the tap.
+                (x, y) = (a.x, a.y)
+                (w, h) = textBox ? (144, 36) : (72, 72)
+            }
+            controller.insertShape(preset, textBox: textBox, x: x, y: y, width: w, height: h)
+            _drag = nil
+            _repaint.notifyListeners()
+            return
+        }
         if case .drawing(let index, _, _, let old, _)? = _drag {
             let ws = controller.sheet
             if ws.drawings.indices.contains(index) {
@@ -3129,7 +3191,7 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
             self.size = s
             if shrank { self.reveal(self.controller.active) }
             self._repaint.notifyListeners()
-        }, onBox: { [weak self] box in self?._box = box }, child: Listener(
+        }, onBox: { [weak self] box in self?._box = box }, child: Stack(children: [Positioned(left: 0, top: 0, right: 0, bottom: 0, child: Listener(
             onPointerDown: { [weak self] e in self?._down(e) },
             onPointerMove: { [weak self] e in self?._move(e) },
             onPointerUp: { [weak self] e in self?._up(e) },
@@ -3150,7 +3212,10 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
                     frame: { [unowned self] r in self.rect(r) })
                 self._a11y = (key, w)
                 return w
-            }, child: ClipRect(child: CustomPaint(painter: _painter, child: SizedBox(expand: ()))))))
+            }, child: ClipRect(child: CustomPaint(painter: _painter, child: SizedBox(expand: ())))))),
+            // A shape typed in: the editor over its text box (X-OB-1).
+            AnimatedBuilder(animation: _repaint, builder: { [unowned self] _, _ in self.shapeEditor() }, child: nil),
+        ]))
     }
 
     private var _a11y: (key: String, widget: Widget)? = nil

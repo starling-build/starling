@@ -346,6 +346,8 @@ final class WorkbookController: ChangeNotifier {
     /// Where a run of Tabs began: Enter then goes to the next row in that
     /// column, as typing a table row by row in Excel does.
     private var _tabStart: Int? = nil
+    /// Insert → Shapes / Text Box chosen: the next drag on the grid draws it (Escape forgets it).
+    var pendingShape: (preset: String, textBox: Bool)? = nil
     /// The picture or chart selected (an index into the sheet's drawings),
     /// instead of cells. Any cell selection clears it.
     var selectedDrawing: Int? = nil {
