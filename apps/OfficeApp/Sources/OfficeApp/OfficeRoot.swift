@@ -46,6 +46,8 @@ private final class _OfficeRootState: State<StatefulWidget> {
         let root = widget as! OfficeRoot
         // The system's text size, contrast and bold settings reach the chrome through the theme.
         SystemDisplay.onChange = { [weak self] in self?.setState {} }
+        // The on-screen keyboard rising or falling (KeyboardRoom keeps the app above it).
+        OfficeKeyboard.hook()
         _kind = root.initialKind
         _path = root.initialPath
         // A host that owns the file browser (the iPad's) hands the window a
@@ -142,7 +144,7 @@ private final class _OfficeRootState: State<StatefulWidget> {
         }
         // A touch anywhere in this window makes its editor's buttons the native bar's (windows share one bar).
         let scene = officeScene
-        let touched = Listener(onPointerDown: { _ in scene.activate() }, behavior: .translucent, child: home)
+        let touched = Listener(onPointerDown: { _ in scene.activate() }, behavior: .translucent, child: KeyboardRoom(child: home))
         // The key is on the app, not on `home`: FluentApp reads `home`
         // once, into its first route, so a new home under the same app is
         // never shown.

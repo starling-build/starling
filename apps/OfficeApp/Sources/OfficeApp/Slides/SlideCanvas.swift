@@ -88,6 +88,12 @@ final class SlideCanvasState: State<StatefulWidget> {
     private var _ox = 0.0
     private var _oy = 0.0
     private var _px = 0.0
+    /// The on-screen keyboard rose while a text box was being typed in (the canvas got shorter): the scale the slide
+    /// had then, kept while it is up (refitting to the room left would shrink the slide to a thumbnail), and the
+    /// slide is panned to keep the caret in sight (U-TOUCH-4).
+    private var _keyboardHold: Double? = nil
+    /// Where the caret of the box being typed in last was, in slide points: the keyboard rising pans to it.
+    private var _caretOnSlide: Rect? = nil
 
     private enum Drag {
         case move(start: Offset, frames: [(SlideShape, Rect)], shape: SlideShape, wasSelected: Bool, moved: Bool)
@@ -141,14 +147,18 @@ final class SlideCanvasState: State<StatefulWidget> {
     /// Device pixels per point at the current fit.
     private func _pxPerPt(_ slide: Size) -> Double {
         let margin = 32.0
-        guard _area.width > margin * 2, _area.height > margin * 2 else { return 0 }
+        // (A room too small to fit a slide in still shows one at a size already chosen: the keyboard leaves a landscape
+        // iPad's slide a strip about 50 pt tall.)
+        guard _area.width > margin * 2, _area.height > margin * 2 else {
+            return _area.width > 0 && _area.height > 0 ? (deck.viewScale ?? _keyboardHold ?? 0) : 0
+        }
         let fit = min((_area.width - margin * 2) / slide.width, (_area.height - margin * 2) / slide.height)
         if abs(deck.viewFitScale - fit) > 0.0005 {
             deck.viewFitScale = fit
             // The status bar shows the percent; tell it once this frame is done.
             FrameCallbackScheduler.shared.addPostFrameCallback { [weak self] _ in self?.deck.notifyViewChanged() }
         }
-        return deck.viewScale ?? fit
+        return deck.viewScale ?? _keyboardHold ?? fit
     }
 
     /// A window position as a point on the slide.
@@ -239,7 +249,18 @@ final class SlideCanvasState: State<StatefulWidget> {
         }
         return SizeReporter(onSize: { [weak self] size in
             guard let self, self.mounted, size != self._area else { return }
-            self.setState { self._area = size }
+            self.setState {
+                if size.height < self._area.height - 0.5, self._w.active != nil, self._keyboardHold == nil, self._px > 0 {
+                    self._keyboardHold = self.deck.viewScale ?? self._px
+                    // (The editor does not repaint for the room shrinking, so nothing else would tell us where it is.)
+                    DispatchQueue.main.async { [weak self] in self?._keepCaretAboveKeyboard() }
+                } else if size.height > self._area.height + 0.5, self._keyboardHold != nil {
+                    // The keyboard fell: a slide that was fitted fits again.
+                    self._keyboardHold = nil
+                    if self.deck.viewScale == nil { DispatchQueue.main.async { [weak self] in self?.deck.setTouchView(scale: nil, pan: .zero) } }
+                }
+                self._area = size
+            }
         // (Clipped to the stage: a shape dragged past the slide's top
         // edge was painted over the ribbon — seen on screen 2026-10-13.)
         }, onBox: { [weak self] box in self?._box = box }, child: SlidesAccessibility.wrap(Listener(
@@ -412,6 +433,12 @@ final class SlideCanvasState: State<StatefulWidget> {
                 controller: controller, theme: theme, padding: pad,
                 focusNode: focusNode(for: shape), autofocus: false,
                 backgroundColor: nil, zoom: px * shape.fontScale / theme.pixelsPerPoint,
+                onCaretRect: editing ? { [weak self] r in
+                    // (In the box's own coordinates; the box sits at its frame on the slide. Its turn is left out.)
+                    guard let self, let r, px > 0 else { return }
+                    self._caretOnSlide = Rect.fromLTWH(shape.frame.left + r.left / px, shape.frame.top + r.top / px, r.width / px, r.height / px)
+                    self._keepCaretAboveKeyboard()
+                } : nil,
                 onShortcut: _w.onShortcut,
                 onCellEdge: shape.kind == .table && deck.tableTool != .none
                     ? { [weak deck, weak shape] _, row, column, side in if let deck, let shape { deck.penTouch(shape, row: row, column: column, side: side) } } : nil,
@@ -795,6 +822,30 @@ final class SlideCanvasState: State<StatefulWidget> {
         let m = _w.modifiers()
         return DeckController.drawnEnds(preset, from: a, to: b, keepProportions: m.contains(.shift),
                                         fromCentre: m.contains(.control))
+    }
+
+    /// With the on-screen keyboard up, pan the slide so the caret (canvas coordinates) stays in the room above it.
+    private func _keepCaretAboveKeyboard() {
+        guard _keyboardHold != nil, _w.active != nil, let c = _caretOnSlide, _area.height > 0, _px > 0 else { return }
+        let margin = 16.0
+        // Where the slide sits for the room as it is now (as build places it; _oy may still be the last frame's).
+        let h = (deck.slideSize.height * _px).rounded()
+        let panY = max(0, (h - _area.height) / 2 + 32)
+        let pan = deck.viewPan
+        let py = max(-panY, min(panY, pan.dy))
+        let oy = ((_area.height - h) / 2 + py).rounded()
+        let caret = Rect.fromLTWH(0, oy + c.top * _px, c.width * _px, c.height * _px)
+        var dy = 0.0
+        if caret.bottom > _area.height - margin { dy = _area.height - margin - caret.bottom }
+        else if caret.top < margin { dy = margin - caret.top }
+        guard abs(dy) > 0.5 else { return }
+        let to = Offset(pan.dx, max(-panY, min(panY, py + dy)))
+        guard to != pan else { return }
+        // (Called from the editor's paint: the pan is the next frame's.)
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self._keyboardHold != nil else { return }
+            self.deck.setTouchView(scale: self.deck.viewScale, pan: to)
+        }
     }
 
     // MARK: Two fingers: twist, pinch, pan
