@@ -71,6 +71,49 @@ final class KeyboardCoverTests: XCTestCase {
         XCTAssertEqual(deck.viewPan, .zero, "the keyboard gone, the slide fits again")
     }
 
+    /// U-TOUCH-6 (iPad 147b): with the keyboard up the zoom box read "0%", and the Select/Paste menu stayed where the
+    /// caret was before the slide panned, over the notes.
+    func testASlidesEditMenuFollowsTheCaretAndTheZoomKeepsItsPercent() throws {
+        var menu: Rect?
+        OfficeScene.main.editMenuRequested = { x, y, w, h, _, _ in menu = Rect.fromLTWH(x, y, w, h) }
+        OfficeScene.main.editMenuDismissed = { menu = nil }
+        defer { OfficeScene.main.editMenuRequested = nil; OfficeScene.main.editMenuDismissed = nil }
+        let ui = app(SlidesShell(initialPath: nil, startBlank: true, onSwitch: { _, _ in }))
+        let deck = try XCTUnwrap(ui.state(SlidesShellState.self)?.session.deck)
+        let tb = deck.addTextBox(text: "Typed near the bottom", at: Rect.fromLTWH(200, deck.slideSize.height - 60, 300, 30))
+        settle(ui)
+        let canvas = try XCTUnwrap(ui.state(SlideCanvasState.self))
+        let centre = canvas.screenPoint(tb.frame.center)
+        ui.tap(at: centre); settle(ui)
+        ui.tap(at: centre); ui.tap(at: centre); settle(ui)   // a second tap in place: the word, and the menu
+        let shown = try XCTUnwrap(menu, "the double tap shows the edit menu")
+        XCTAssertGreaterThan(shown.top, Self.keyboardTop)
+        let percent = deck.viewPercent
+        XCTAssertGreaterThan(percent, 0)
+        raise(ui)
+        XCTAssertEqual(deck.viewPercent, percent, "the zoom box keeps the size drawn, not 0%")
+        let moved = try XCTUnwrap(menu, "the menu stays up")
+        let box = canvas.screenPoint(tb.frame.center)
+        XCTAssertLessThan(moved.bottom, Self.keyboardTop, "the menu rose with the slide")
+        XCTAssertLessThan(abs(moved.center.dy - box.dy), 30, "the menu is by the text, not where it was")
+    }
+
+    /// The iPad in landscape: the keyboard leaves the slide a strip a little taller than its margins, whose own fit is
+    /// a few percent. The zoom box shows the size drawn (held from before the keyboard), not that.
+    func testASlidesZoomKeepsItsPercentInAThinStrip() throws {
+        let ui = app(SlidesShell(initialPath: nil, startBlank: true, onSwitch: { _, _ in }))
+        let deck = try XCTUnwrap(ui.state(SlidesShellState.self)?.session.deck)
+        let tb = deck.addTextBox(text: "Typed", at: Rect.fromLTWH(200, 200, 300, 30))
+        settle(ui)
+        let canvas = try XCTUnwrap(ui.state(SlideCanvasState.self))
+        let area = try XCTUnwrap(ui.elements().first { $0.widget is SlideCanvas }?.findRenderObject() as? RenderBox)
+        ui.tap(at: canvas.screenPoint(tb.frame.center)); settle(ui)
+        let percent = deck.viewPercent
+        OfficeKeyboard.coverForTesting = area.size.height - 80; settle(ui)   // the canvas gives up what it covers
+        XCTAssertEqual(area.size.height, 80, accuracy: 1, "the strip the keyboard leaves")
+        XCTAssertEqual(deck.viewPercent, percent)
+    }
+
     func testASheetsCellScrollsAboveTheKeyboard() throws {
         let ui = app(SheetsShell(initialPath: nil, onSwitch: { _, _ in }))
         let grid = try XCTUnwrap(ui.state(SheetGridState.self))
