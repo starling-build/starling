@@ -211,8 +211,9 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
     private var _editMenuUp = false
     private var _editPress = 0
     private var _drag: _Drag? = nil
-    /// A finger has touched the grid: the fill handle is drawn as a knob a finger can take.
-    private var _touchSeen = false
+    /// A finger has touched the grid (or the device is touch-first): the fill handle is drawn as a knob a finger can
+    /// take, and the drawing handles reach a finger's width.
+    private var _touchSeen = SystemDisplay.current.touchFirst
     /// A finger went down on a drawing that was not selected: the drawing a tap on release would select (a drag
     /// scrolls instead).
     private var _pendingDrawingTap: Int?

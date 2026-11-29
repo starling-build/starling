@@ -23,7 +23,8 @@ enum WikiAppearance {
             title: text(30, bold: true), subtitle: text(22, bold: true),
             bodyStrong: text(15, bold: true), body: text(), caption: text(13, color: muted)),
             fontFamily: "Carlito", accentColor: accent, scaffoldBackgroundColor: paper,
-            menuColor: white, selectionColor: selection)
+            menuColor: white, selectionColor: selection,
+            minimumTouchTarget: SystemDisplay.current.touchFirst ? DisplaySettings.touchTarget : 0)
     }
     static func button(primary: Bool = false) -> ButtonStyle {
         ButtonStyle(

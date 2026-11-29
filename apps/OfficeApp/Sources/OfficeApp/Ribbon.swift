@@ -144,7 +144,8 @@ final class Ribbon: StatelessWidget {
         if session.headerFooterOpen, session.kind == .document { items.append(_tab(.headerFooter, fluent)) }
         if session.deck?.inMasterView ?? false { items.insert(_tab(.slideMaster, fluent), at: 1) }
         return ColoredBox(color: OfficeAppearance.surface(fluent),
-            child: SizedBox(width: nil, height: OfficeAppearance.rowHeight(44), child: SingleChildScrollView(scrollDirection: .horizontal,
+            // Touch-first: the tabs themselves are a finger tall under the strip's top inset.
+            child: SizedBox(width: nil, height: OfficeAppearance.rowHeight(44) + (fluent.isTouch ? 5 : 0), child: SingleChildScrollView(scrollDirection: .horizontal,
                 child: Padding(padding: EdgeInsets(left: 12, top: 5, right: 12, bottom: 0),
                     child: Row(crossAxisAlignment: .end, children: items)))))
     }

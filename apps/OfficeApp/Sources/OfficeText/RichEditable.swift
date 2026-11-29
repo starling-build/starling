@@ -246,6 +246,9 @@ public final class RichEditableState: State<StatefulWidget> {
     // Touch selection: a long press selects the word under the finger, a double
     // tap does too, and a selection shows a handle at each end to drag.
     private var _touchMode = false
+    /// A picture's sizing handles are drawn and hit at a finger's size on a touch-first device (an iPad) whatever
+    /// last touched them, and anywhere once a finger has.
+    private var _fingerHandles: Bool { _touchMode || SystemDisplay.current.touchFirst }
     private var _selHandle: (fixed: RichPosition?, grabDY: Double, moved: Bool)? = nil
     /// A knob under the caret to drag it, after a finger placed it.
     private var _caretHandleShown = false
@@ -1168,7 +1171,7 @@ public final class RichEditableState: State<StatefulWidget> {
     private func _handleHit(_ p: Offset, _ rect: Rect) -> Int? {
         // A finger's reach is wider than a pointer's, kept to a quarter of the picture's short side so that
         // neighbouring handles (half that apart) never share it.
-        let reach = _touchMode ? max(Self.handleSize, min(22, min(rect.width, rect.height) / 4)) : Self.handleSize
+        let reach = _fingerHandles ? max(Self.handleSize, min(22, min(rect.width, rect.height) / 4)) : Self.handleSize
         for (k, c) in Self._handles(rect).enumerated() where abs(p.dx - c.dx) <= reach && abs(p.dy - c.dy) <= reach {
             return k
         }
@@ -2328,7 +2331,7 @@ public final class RichEditableState: State<StatefulWidget> {
             fill.style = .fill
             fill.color = Color(0xFFFFFFFF)
             // A finger's handles are drawn bigger too (the hit area is already up to 44 pt wide, see _handleHit).
-            let size = _touchMode ? Self.touchHandleSize : Self.handleSize
+            let size = _fingerHandles ? Self.touchHandleSize : Self.handleSize
             let half = size / 2
             for c in Self._handles(r) {
                 let h = Rect.fromLTWH(c.dx - half, c.dy - half, size, size)

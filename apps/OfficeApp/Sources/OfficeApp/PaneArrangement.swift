@@ -23,14 +23,8 @@ enum PaneArrangement {
         narrow ? .bottomSheet : touch ? .slideOver : .docked
     }
 
-    /// Whether this build is one a finger drives.
-    static var isTouchDevice: Bool {
-        #if os(iOS)
-        true
-        #else
-        false
-        #endif
-    }
+    /// Whether the device is one a finger drives (DisplaySettings.touchFirst).
+    static var isTouchDevice: Bool { SystemDisplay.current.touchFirst }
 
     /// `document` is the work area as laid out without the panes; `docked` are the panes that sit beside it (in order,
     /// already built); `newest` is the pane that becomes a sheet or a slide-over, if any.

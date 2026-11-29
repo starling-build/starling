@@ -105,8 +105,8 @@ final class WatermarkDialogState: State<StatefulWidget> {
                 Wrap(spacing: 4, runSpacing: 4, children: WordWatermark.presets.map { p in
                     toggle("wm-preset-\(p)", p, text.text == p) { self.text.text = p } }),
                 Chrome.vgap(8),
-                row("Font:", [Wrap(spacing: 4, runSpacing: 4, children: Self.fonts.map { f in
-                    toggle("wm-font-\(f)", f, mark.font == f) { self.mark.font = f } })]),
+                row("Font:", [Expanded(child: Wrap(spacing: 4, runSpacing: 4, children: Self.fonts.map { f in
+                    toggle("wm-font-\(f)", f, mark.font == f) { self.mark.font = f } }))]),
                 Chrome.vgap(8),
                 row("Size:", [Expanded(child: Wrap(spacing: 4, runSpacing: 4, children: Self.sizes.map { s in
                     toggle("wm-size-\(s.map { String(Int($0)) } ?? "auto")", s.map { String(Int($0)) } ?? "Auto", mark.size == s) { self.mark.size = s } }))]),

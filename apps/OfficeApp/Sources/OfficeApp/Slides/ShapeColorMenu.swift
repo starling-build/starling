@@ -54,9 +54,9 @@ final class ColorGridMenuItem: MenuFlyoutItemBase {
         guard let onEyedropper else { return picker }
         return Column(mainAxisSize: .min, crossAxisAlignment: .stretch) {
             picker
-            GestureDetector(onTap: { close(); onEyedropper() }, child: Padding(
+            GestureDetector(onTap: { close(); onEyedropper() }, behavior: .opaque, child: Chrome.touchSized(FluentTheme.of(context), alignment: Alignment.centerLeft, Padding(
                 padding: EdgeInsets(left: 12, top: 6, right: 12, bottom: 6),
-                child: Text("Eyedropper", key: ValueKey("shape-eyedropper"))))
+                child: Text("Eyedropper", key: ValueKey("shape-eyedropper")))))
         }
     }
 }

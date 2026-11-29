@@ -164,12 +164,23 @@ final class UnitSpinnerState: State<StatefulWidget> {
             Tooltip(message: tip, child: GestureDetector(onTap: { [weak self] in self?.bump(up) }, behavior: .opaque,
                 child: SizedBox(width: 22, height: 15, child: Center(child: Text(glyph)))))
         }
+        // Under touch the arrows become a − and + pair beside the field, each a finger's size, as the iPad's own
+        // steppers are; stacked 15 pt arrows cannot be hit reliably with a finger.
+        let touch = FluentTheme.of(context).minimumTouchTarget
+        let arrows: Widget = touch > 0
+            ? Row(mainAxisSize: .min, children: [
+                Tooltip(message: "Decrease", child: GestureDetector(onTap: { [weak self] in self?.bump(false) }, behavior: .opaque,
+                    child: SizedBox(width: touch, height: touch, child: Center(child: Text("−"))))),
+                Tooltip(message: "Increase", child: GestureDetector(onTap: { [weak self] in self?.bump(true) }, behavior: .opaque,
+                    child: SizedBox(width: touch, height: touch, child: Center(child: Text("+"))))),
+            ])
+            : Column(mainAxisSize: .min, children: [button("▲", "Increase", true), button("▼", "Decrease", false)])
         return Row(mainAxisSize: .min, children: [
             SizedBox(width: _w.width, height: Chrome.fieldHeight, child: FluentTextBox(
                 controller: _text,
                 onSubmitted: { [weak self] _ in self?.commit() },
                 onFocusChanged: { [weak self] focused in if !focused { self?.commit() } })),
-            Column(mainAxisSize: .min, children: [button("▲", "Increase", true), button("▼", "Decrease", false)]),
+            arrows,
         ])
     }
 }

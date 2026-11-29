@@ -2003,7 +2003,7 @@ final class OfficeShellState: State<StatefulWidget> {
     /// The comment card is a white paper card in the margin whatever the app theme: its buttons and text boxes take a light
     /// theme (with the app's accent) so labels are dark on white, not the dark theme's pale text on a white card (job 71).
     static func commentCardTheme(_ fluent: FluentThemeData) -> FluentThemeData {
-        FluentThemeData(brightness: .light, accentColor: fluent.accentColor)
+        FluentThemeData(brightness: .light, accentColor: fluent.accentColor, minimumTouchTarget: fluent.minimumTouchTarget)
     }
 
     private func _commentCard(_ id: String, _ fluent: FluentThemeData) -> Widget {
