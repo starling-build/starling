@@ -364,13 +364,14 @@ final class OfficeShellState: State<StatefulWidget> {
             if c.isInLine(at: i, inline: inline) || wrap != nil {
                 context.append(.init(id: "ctx-pic-wrap", title: "Wrap Text", symbol: "text.below.photo", children: wraps) {})
             }
+            let isPicture = session.isPicture(at: i, inline: inline)
             if isShape {
                 context.append(OfficeHost.colorButton(id: "ctx-shape-fill", title: "Shape Fill", symbol: "paintpalette", none: "No Fill") { [weak c] color in _ = c?.setShapeFill(at: i, inline: inline, color) })
                 context.append(OfficeHost.colorButton(id: "ctx-shape-outline", title: "Shape Outline", symbol: "square.dashed", none: "No Outline") { [weak c] color in _ = c?.setShapeOutline(at: i, inline: inline, color) })
-            } else {
+            } else if isPicture {
                 context.append(.init(id: "ctx-pic-crop", title: "Crop", symbol: "crop") { [weak session] in session?.onPictureDialog?(.crop) })
             }
-            context += [
+            if isPicture { context += [
                 .init(id: "ctx-pic-fit", title: "Fit Picture to Width", symbol: "arrow.left.and.right") { [weak c, weak session] in
                     guard let c, let session else { return }
                     let w = session.pageSetup.columnWidth
@@ -379,6 +380,8 @@ final class OfficeShellState: State<StatefulWidget> {
                 },
                 .init(id: "ctx-pic-lock", title: c.pictureAspectLock ? "Unlock Aspect Ratio" : "Lock Aspect Ratio",
                       symbol: c.pictureAspectLock ? "lock" : "lock.open") { [weak session] in session?.onToggleAspectLock?() },
+            ] }
+            context += [
                 .init(id: "ctx-pic-del", title: isShape ? "Delete Shape" : "Delete Picture", symbol: "trash") { [weak c] in c?.deleteForward() },
             ]
         }
@@ -1873,12 +1876,15 @@ final class OfficeShellState: State<StatefulWidget> {
             }
             sep()
         }
-        let has = c.hasSelection
+        // A selected object (a picture, shape, text box, chart, WordArt or SmartArt, in its own paragraph or in a line of text).
+        let hit = c.selectedInlineImage
+        let pic: (index: Int, inline: String?)? = c.selectedImageIndex.map { ($0, nil) } ?? hit.map { ($0.paragraph, $0.id) }
+        let has = c.hasSelection || c.selectedImageIndex != nil
         if takesText { item("Cut", enabled: has) { if let d = c.cutSelectionData() { Clipboard.setData(d) } } }
         item("Copy", enabled: has) { if let d = c.copySelectionData() { Clipboard.setData(d) } }
         if takesText {
             item("Paste") { [weak self] in self?._paste(plain: false) }
-            if formats {
+            if formats, pic == nil {
                 item("Paste: Merge Formatting") { [weak self] in self?._paste(mode: .mergeFormatting) }
                 item("Paste: Keep Text Only") { [weak self] in self?._paste(mode: .textOnly) }
                 item("Paste: Picture") { [weak self] in self?._paste(mode: .picture) }
@@ -1891,20 +1897,19 @@ final class OfficeShellState: State<StatefulWidget> {
             menu.miniButton(FluentSystemIcons.textUnderline, "Underline", on: c.selectionAll { $0.underline }) { c.toggleUnderline() }
             if c.currentLink == nil { item("Link…") { [weak self] in self?._openLink() } }
         }
-        // A selected object (a picture, shape, text box, chart, WordArt or SmartArt, in its own paragraph or in a line of text):
-        // its edit command, Wrap Text and its place in the stack, as Word's right-click menu, and what a long press opens.
-        let hit = c.selectedInlineImage
-        let pic: (index: Int, inline: String?)? = c.selectedImageIndex.map { ($0, nil) } ?? hit.map { ($0.paragraph, $0.id) }
+        // The selected object's edit command, Wrap Text and its place in the stack, as Word's right-click menu, and what a
+        // long press opens. Sizing to the picture's own pixels is for a picture only, not a shape, chart or diagram.
         if formats, let (i, inline) = pic, i < c.document.paragraphs.count,
            let image = inline.map({ c.document.paragraphs[i].inlineImages[$0] }) ?? c.document.paragraphs[i].image {
             sep()
+            let isPicture = session.isPicture(at: i, inline: inline)
             if inline == nil, session.wordSmartArt != nil {
                 item("Show Text Pane") { [weak self] in self?.setState { self?._smartArtPane = true } }
             } else if inline == nil, session.wordChart != nil {
                 item("Edit Data") { [weak self] in self?.session.onChartData?(true) }
             } else if c.textBoxText(at: i, inline: inline) != nil {
                 item("Edit Text") { [weak self] in self?.session.onPictureDialog?(.boxText) }
-            } else if session.imageTab(at: i, inline: inline) != .shapeFormat, !image.data.isEmpty {
+            } else if isPicture {
                 item("Change Picture…") { [weak self] in self?.session.onChangePicture?() }
             }
             let wrap = c.pictureWrap(at: i, inline: inline)
@@ -1929,7 +1934,7 @@ final class OfficeShellState: State<StatefulWidget> {
                     MenuFlyoutItem(text: Text("Send Backward"), onPressed: { _ = c.arrangePicture(at: i, inline: inline, .backward) }),
                 ])
             }
-            if inline == nil {
+            if inline == nil, isPicture {
                 sep()
                 item("Fit Picture to Width") { [weak self] in
                     guard let self else { return }
@@ -1940,7 +1945,9 @@ final class OfficeShellState: State<StatefulWidget> {
                     if let nw = image.naturalWidth, let nh = image.naturalHeight { c.setImageSize(at: i, width: nw, height: nh) }
                 }
             }
-            item(c.pictureAspectLock ? "Unlock Aspect Ratio" : "Lock Aspect Ratio") { [weak self] in self?.session.onToggleAspectLock?() }
+            if isPicture {
+                item(c.pictureAspectLock ? "Unlock Aspect Ratio" : "Lock Aspect Ratio") { [weak self] in self?.session.onToggleAspectLock?() }
+            }
             item("Delete") { c.deleteForward() }
         }
         if formats, c.isInCell {
@@ -2425,11 +2432,11 @@ final class OfficeShellState: State<StatefulWidget> {
             ? KeyboardRegion(name: "pane", child: RestrictEditingPane(controller: session.controller,
                                                                       onClose: { [session] in session.onToggleRestrictEditing?() }))
             : nil
-        // The chart's data, while a chart is selected.
-        var chartPane: Widget? = nil
+        // The selected object's pane: the chart's data, or a SmartArt's Text pane.
+        var objectPane: Widget? = nil
         if _chartData, let (image, _) = session.wordChart {
             let c = session.controller
-            chartPane = ChartDataPane(key: ValueKey("word chart data \(image.id)"),
+            objectPane = ChartDataPane(key: ValueKey("word chart data \(image.id)"),
                                       chart: { WriterCharts.chart(image.id) },
                                       set: { chart, cell in
                                           WordChartEdit.set(chart, of: image, in: c, label: "Edit Data",
@@ -2439,16 +2446,18 @@ final class OfficeShellState: State<StatefulWidget> {
                                       onFieldFocus: { [weak self] on in
                                           self?.session.fieldUndo = on ? { [weak c] redo in redo ? c?.redo() : c?.undo() } : nil
                                       })
-            sidePanes.append(chartPane!)
+            sidePanes.append(objectPane!)
         }
         // The selected SmartArt's Text pane, while one is selected (W-OB-6), on Slides' pane.
+        // (Docked at the right edge as the chart's data is: the two never show at once, one object being selected.)
         if _smartArtPane, let host = session.wordSmartArt {
-            sidePanes.append(SmartArtTextPane(host: host, focus: _smartArtFocus,
-                                              onClose: { [weak self] in self?.setState { self?._smartArtPane = false } }))
+            objectPane = SmartArtTextPane(host: host, focus: _smartArtFocus,
+                                         onClose: { [weak self] in self?.setState { self?._smartArtPane = false } })
+            sidePanes.append(objectPane!)
         }
         // Each side pane is a stop of its own for F6, between the page and the status bar, as in Word.
         sidePanes = sidePanes.map { KeyboardRegion(name: "pane", child: $0) }
-        chartPane = chartPane.map { KeyboardRegion(name: "pane", child: $0) }
+        objectPane = objectPane.map { KeyboardRegion(name: "pane", child: $0) }
         if let selectionPane { sidePanes.append(selectionPane) }
         if _narrow, let pane = sidePanes.last {
             // A side pane beside the page would leave a narrow window (Split View) no page: the newest is a sheet along
@@ -2462,8 +2471,8 @@ final class OfficeShellState: State<StatefulWidget> {
         } else {
             if session.showNavigation, let nav = sidePanes.first { area.append(nav) }
             area.append(Expanded(child: Column(crossAxisAlignment: .stretch, children: pages)))
-            if let chartPane {
-                area.append(chartPane)
+            if let objectPane {
+                area.append(objectPane)
                 if let selectionPane { area.append(selectionPane) }
                 column.append(Expanded(child: Row(crossAxisAlignment: .stretch, children: area)))
             } else if session.showStyles, let styles = sidePanes.dropLast(selectionPane == nil ? 0 : 1).last {
