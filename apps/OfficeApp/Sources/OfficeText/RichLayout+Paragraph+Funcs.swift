@@ -327,6 +327,10 @@ extension _ParaFrame {
                         // last stating sz4, the row after them stands 0.5 taller in
                         // Word's print — a restart cell's own bottom, said by its
                         // first part, is `rule` above.)
+                        // (The rows looked at in place first: copying every merged cell's CellRef for every
+                        // paragraph of its table was 2% of laying out bug65649.)
+                        guard let dRow = document.paragraphs[k].cell?.row, dRow < c.row,
+                              let dSpan = document.paragraphs[k].cell?.rowSpan, dRow + dSpan - 1 >= c.row - 1 else { continue }
                         guard let d = document.paragraphs[k].cell, d.row < c.row,
                               d.row + d.rowSpan - 1 >= c.row || (theme.wordRules && RichTextTheme.wordWindowsPages && d.row + d.rowSpan - 1 == c.row - 1 && d.row < c.row - 1) else { continue }
                         let part = c.row - 1 - d.row

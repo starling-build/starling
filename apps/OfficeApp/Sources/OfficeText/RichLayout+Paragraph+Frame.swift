@@ -10,6 +10,7 @@ import Foundation
 
 final class _ParaFrame {
     unowned let rl: RichLayout
+    let _theme: RichTextTheme   // (held: see _StyledFrame.theme)
     let i: Int
     let document: RichDocument
     var p: RichParagraph
@@ -171,7 +172,7 @@ final class _ParaFrame {
     var onlyFloats: Bool { get { _onlyFloats_.unsafelyUnwrapped } set { _onlyFloats_ = newValue } _modify { yield &_onlyFloats_! } }
 
     init(_ rl: RichLayout, _ i: Int, _ p: RichParagraph, _ document: RichDocument) {
-        self.rl = rl; self.i = i; self.p = p; self.document = document
+        self.rl = rl; self._theme = rl.theme; self.i = i; self.p = p; self.document = document
     }
 
     func go() {
@@ -347,6 +348,6 @@ extension _ParaFrame {
     var leftHandPage: Bool { get { rl.leftHandPage } set { rl.leftHandPage = newValue } _modify { yield &rl.leftHandPage } }
     func listLabel(_ a0: Int, _ a1: RichDocument) -> String? { rl.listLabel(a0, a1) }
     var scale: Double { get { rl.scale } set { rl.scale = newValue } _modify { yield &rl.scale } }
-    var theme: RichTextTheme { get { rl.theme } }
+    var theme: RichTextTheme { get { _theme } }
 // FWD-END
 }
