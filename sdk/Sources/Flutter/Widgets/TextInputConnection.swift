@@ -184,15 +184,17 @@ public enum TextInputChannel {
     /// autocorrect, suggestions and sentence capitalisation apply (as in Pages).
     /// Everywhere else, and for fields and cells, they stay off: the macOS plugin
     /// has nothing to correct with, and a cell or a filename is not prose.
-    public static func config(multiline: Bool, prose: Bool = false) -> [String: Any] {
+    /// `number`: the field is for a number, so a touch keyboard opens on its numbers and punctuation (with the letters a
+    /// key away, and its return key kept), as Excel's does on a number cell.
+    public static func config(multiline: Bool, prose: Bool = false, number: Bool = false) -> [String: Any] {
         #if os(iOS)
         let assist = prose
         #else
         let assist = false
         #endif
         return [
-            "inputType": ["name": multiline ? "TextInputType.multiline" : "TextInputType.text",
-                          "signed": null, "decimal": null],
+            "inputType": number && !multiline ? ["name": "TextInputType.number", "signed": true, "decimal": true]
+                       : ["name": multiline ? "TextInputType.multiline" : "TextInputType.text", "signed": null, "decimal": null],
             "inputAction": multiline ? "TextInputAction.newline" : "TextInputAction.done",
             "readOnly": false,
             "obscureText": false,
@@ -253,8 +255,22 @@ public final class TextInputConnection {
     public func attach(multiline: Bool = false) {
         guard TextInputChannel.available, !_attached else { return }
         _attached = true
+        _multiline = multiline
         TextInputChannel.listen(owner: self, client: _clientId) { [weak self] data in self?._handle(data) }
-        TextInputChannel.send("TextInput.setClient", [_clientId, TextInputChannel.config(multiline: multiline)])
+        TextInputChannel.send("TextInput.setClient", [_clientId, TextInputChannel.config(multiline: multiline, number: _number)])
+        sync(force: true)
+        TextInputChannel.send("TextInput.show", nil)
+    }
+
+    private var _multiline = false
+    private var _number = false
+    /// Whether the field now takes a number (a sheet's cursor moved onto a number cell): an attached connection tells
+    /// the plugin, and a keyboard on screen changes to the new kind.
+    public func setNumber(_ number: Bool) {
+        guard number != _number else { return }
+        _number = number
+        guard _attached else { return }
+        TextInputChannel.send("TextInput.setClient", [_clientId, TextInputChannel.config(multiline: _multiline, number: number)])
         sync(force: true)
         TextInputChannel.send("TextInput.show", nil)
     }
