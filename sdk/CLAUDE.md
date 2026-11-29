@@ -81,6 +81,18 @@ counter four million IDs up (`font_collection_bridge.cc`); any new host that
 links the bridge as its own library inherits that. If glyphs of one font
 appear in another at one size only, this is where to look first.
 
+**The same dylib has its own flow, so the engine's raster cache must stay
+off on Apple.** The bridge builds the layer tree with its own copy of the
+layer and raster-cache code. Handed the engine's raster cache at preroll, that
+copy rasterized into the engine's GrDirectContext with its own Skia: its draw
+ops sat in the engine's flush, and the engine freed a string the bridge's
+Skia had made ("pointer being freed was not allocated", in the Metal
+pipeline builder; every few prints from Save as PDF on the Mac). Engine
+d6c1ad7f57 turns the raster cache off for the Swift shell on Mac and iOS
+(and stops the bridge exporting operator new/delete). Measured cost on the
+Mac: none (typing, scrolling, a pictures deck all within noise). The way to
+have the cache back is one copy of flow, not turning it on again.
+
 ## Widget composition: use the trailing-closure result builders
 
 `Sources/Flutter/Widgets/ResultBuilders.swift` gives every common container a
