@@ -193,6 +193,14 @@ final class SlideShowState: State<StatefulWidget>, TickerProvider {
         // Started from the ribbon by keyboard, the ring is still on the button: the show takes the keyboard.
         KeyboardTraversal.shared.release()
         _focus.requestFocus()
+        // iPad: a hardware keyboard's keys reach the app only through a responder the host must claim; with no text
+        // field in the show nothing claimed it, and G, the arrows and Esc never arrived. Again once a text box's
+        // keyboard has gone (it goes a beat after focus leaves it).
+        SoftKeyboard.claimHardwareKeys()
+        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(200)) { [weak self] in
+            guard let self, self.mounted else { return }
+            SoftKeyboard.claimHardwareKeys()
+        }
         if _w.presenter || _w.rehearse { _tickClock() }
         if !_w.presenter { _hideCursorSoon() }
     }
@@ -355,14 +363,19 @@ final class SlideShowState: State<StatefulWidget>, TickerProvider {
 
     /// The controls a finger raises by holding (Back, End Show, Next), put away again after a few seconds or by a touch elsewhere.
     /// `fromHold`: raised by the finger that is still down, whose lifting must not also count as a tap.
+    /// How long the controls stay up untouched (seconds); tests shorten it.
+    nonisolated(unsafe) static var controlsHideDelay = 5.0
+
     private func _showControls(fromHold: Bool) {
         guard !_w.landing, !_w.presenter else { return }
         if fromHold { _controlsOpenedByThisTouch = true }
         setState { _controlsShown = true }
         _controlsGeneration += 1
         let gen = _controlsGeneration
-        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
-            guard let self, self.mounted, self._controlsGeneration == gen else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.controlsHideDelay) { [weak self] in
+            // With a tool in hand the bar stays until put away (the corner button, or a touch with the arrow): it is
+            // how the tool is changed, and a bar gone under a late tap made that tap a step.
+            guard let self, self.mounted, self._controlsGeneration == gen, self._tool == .arrow else { return }
             self.setState { self._controlsShown = false }
         }
     }
@@ -1375,6 +1388,7 @@ final class SlideShowState: State<StatefulWidget>, TickerProvider {
 
     private func _onDown(_ e: PointerDownEvent) {
         self._focus.requestFocus()
+        SoftKeyboard.claimHardwareKeys()
         if e.kind == .touch, !self._sawTouch { self.setState { self._sawTouch = true } }
         if self._askingInk { return }
         let local = self._local(e.position)

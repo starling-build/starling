@@ -36,7 +36,8 @@ public enum UIKitSoftKeyboard {
         SoftKeyboard.handler = SoftKeyboard.Handler(
             show: { fluikit_keyboard_show() },
             hide: { fluikit_keyboard_hide() },
-            isVisible: { fluikit_keyboard_visible() }
+            isVisible: { fluikit_keyboard_visible() },
+            claimHardwareKeys: { fluikit_keyboard_claim_hardware() }
         )
     }
 

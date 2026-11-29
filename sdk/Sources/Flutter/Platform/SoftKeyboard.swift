@@ -29,15 +29,21 @@ public enum SoftKeyboard {
         public let show: () -> Void
         public let hide: () -> Void
         public let isVisible: () -> Bool
+        /// Routes a hardware keyboard's keys to the app with no text field
+        /// focused (iOS: nothing reaches the engine unless a responder in its
+        /// view is first). nil where keys always arrive.
+        public let claimHardwareKeys: (() -> Void)?
 
         public init(
             show: @escaping () -> Void,
             hide: @escaping () -> Void,
-            isVisible: @escaping () -> Bool
+            isVisible: @escaping () -> Bool,
+            claimHardwareKeys: (() -> Void)? = nil
         ) {
             self.show = show
             self.hide = hide
             self.isVisible = isVisible
+            self.claimHardwareKeys = claimHardwareKeys
         }
     }
 
@@ -53,6 +59,10 @@ public enum SoftKeyboard {
     }
 
     public static func hide() { handler?.hide() }
+
+    /// A screen that reads keys but has no text field (a slide show) asks for
+    /// the hardware keyboard's keys: a no-op where they always arrive.
+    public static func claimHardwareKeys() { handler?.claimHardwareKeys?() }
 
     /// Focus is moving. `FocusManager` calls this between telling the old
     /// owner and the new one: a text field gaining focus asks to `show`,
