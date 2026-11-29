@@ -2872,6 +2872,7 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
 
     /// One note: a pale yellow box to the right of its cell `r`, author first.
     private func _paintNoteBox(_ canvas: any Canvas, _ note: SheetNote, _ r: Rect) {
+        if let t = note.thread, t.top != nil { _paintCommentCard(canvas, t, r); return }
         let width = 200 * zoom, pad = 6 * zoom
         let body = GridTextStyle(family: OfficeFonts.drawn("Segoe UI"), size: 12 * zoom, color: Int64(0xFF00_0000))
         var head = body
@@ -2914,6 +2915,89 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
         var y = box.top + pad
         if let author { _put(author, Offset(box.left + pad, y), canvas); y += author.height }
         _put(tp, Offset(box.left + pad, y), canvas)
+    }
+
+    /// A threaded comment: a white card to the right of its cell `r`, each comment under its person (a round badge with
+    /// their initials, the name in bold, when it was written), the replies below the first. A resolved thread says so.
+    private func _paintCommentCard(_ canvas: any Canvas, _ t: SheetThread, _ r: Rect) {
+        let width = 248 * zoom, pad = 10 * zoom, badge = 24 * zoom, gap = 8 * zoom
+        let ink = Int64(0xFF24_2424), grey = Int64(0xFF61_6161)
+        let body = GridTextStyle(family: OfficeFonts.drawn("Segoe UI"), size: 12 * zoom, color: ink)
+        var name = body
+        name.bold = true
+        let small = GridTextStyle(family: OfficeFonts.drawn("Segoe UI"), size: 10 * zoom, color: grey)
+        var initialsStyle = small
+        initialsStyle.bold = true
+        initialsStyle.color = Int64(0xFFFF_FFFF)
+        let textWidth = width - pad * 2, nameWidth = textWidth - badge - gap
+        struct Entry { let who: String; let name: TextPainter; let when: TextPainter?; let text: TextPainter; let badge: TextPainter; let colour: Int64 }
+        let entries: [Entry] = t.comments.map { c in
+            let who = controller.personName(c.personId)
+            let shown = who.isEmpty ? "Unknown" : who
+            return Entry(who: shown,
+                         name: texts.painter(shown, name, maxWidth: nameWidth),
+                         when: Self.commentWhen(c.dT).map { texts.painter($0, small, maxWidth: nameWidth) },
+                         text: texts.painter(c.text.trimmingWhitespace(), body, maxWidth: textWidth),
+                         badge: texts.painter(SlideComments.initials(shown), initialsStyle, maxWidth: badge),
+                         colour: Self.badgeColour(c.personId.isEmpty ? shown : c.personId))
+        }
+        let resolved = t.resolved ? texts.painter("Resolved", small, maxWidth: textWidth) : nil
+        func headHeight(_ e: Entry) -> Double { max(badge, e.name.height + (e.when?.height ?? 0)) }
+        var height = pad * 2 + (resolved.map { $0.height + gap } ?? 0)
+        for (i, e) in entries.enumerated() { height += headHeight(e) + 4 * zoom + e.text.height + (i > 0 ? gap * 2 + 1 : 0) }
+        var box = Rect.fromLTWH(r.right + 8 * zoom, r.top, width, height)
+        if box.right > size.width { box = Rect.fromLTWH(max(headerWidth, r.left - 8 * zoom - width), r.top, width, height) }
+        if box.bottom > size.height { box = box.translate(0, size.height - box.bottom) }
+        let radius = Radius(circular: 4 * zoom)
+        let p = Paint()
+        p.style = .fill
+        p.color = Color(Int64(0x1F00_0000))
+        canvas.drawRRect(RRect(fromRectAndRadius: box.translate(0, 2 * zoom), radius), p)
+        p.color = Color(Int64(0xFFFF_FFFF))
+        canvas.drawRRect(RRect(fromRectAndRadius: box, radius), p)
+        p.style = .stroke
+        p.strokeWidth = 1
+        p.color = Color(Int64(0xFFD1_D1D1))
+        canvas.drawRRect(RRect(fromRectAndRadius: box.deflate(0.5), radius), p)
+        var y = box.top + pad
+        let x = box.left + pad
+        if let resolved { _put(resolved, Offset(x, y), canvas); y += resolved.height + gap }
+        for (i, e) in entries.enumerated() {
+            if i > 0 {
+                y += gap
+                p.style = .stroke
+                p.color = Color(Int64(0xFFE0_E0E0))
+                canvas.drawLine(Offset(x, y + 0.5), Offset(box.right - pad, y + 0.5), p)
+                y += 1 + gap
+            }
+            p.style = .fill
+            p.color = Color(e.colour)
+            canvas.drawCircle(Offset(x + badge / 2, y + badge / 2), badge / 2, p)
+            _put(e.badge, Offset((x + (badge - e.badge.width) / 2).rounded(), (y + (badge - e.badge.height) / 2).rounded()), canvas)
+            let hh = headHeight(e)
+            var ny = y + (hh - e.name.height - (e.when?.height ?? 0)) / 2
+            _put(e.name, Offset(x + badge + gap, ny), canvas)
+            ny += e.name.height
+            if let when = e.when { _put(when, Offset(x + badge + gap, ny), canvas) }
+            y += hh + 4 * zoom
+            _put(e.text, Offset(x, y), canvas)
+            y += e.text.height
+        }
+    }
+
+    /// When a comment was written, as the card shows it: `2020-04-06 13:40` from Excel's `2020-04-06T13:40:03.06`.
+    static func commentWhen(_ dT: String) -> String? {
+        let parts = dT.split(separator: "T", maxSplits: 1)
+        guard parts.count == 2, parts[0].count == 10 else { return nil }
+        return String(parts[0]) + " " + String(parts[1].prefix(5))
+    }
+
+    /// A person's badge colour: one of a few, the same for the same person every time (not Swift's per-process hash).
+    static func badgeColour(_ key: String) -> Int64 {
+        let palette: [Int64] = [0xFF8A_3FC7, 0xFF0F_6CBD, 0xFF10_7C10, 0xFFC5_0F1F, 0xFFCA_5010, 0xFF00_7A7A, 0xFF5C_2E91, 0xFF98_6F0B]
+        var h: UInt32 = 2166136261
+        for b in key.utf8 { h = (h ^ UInt32(b)) &* 16777619 }
+        return palette[Int(h % UInt32(palette.count))]
     }
 
     /// Circle Invalid Data: a red ellipse round every cell that breaks its rule.
@@ -3639,14 +3723,15 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
                 _paintCell(canvas, a, cell, in: rect(a), spill: true, ws: ws, book: book, ink: colors.ink, cf: cf, under: mono ? nil : under)
             }
         } }
-        // Notes: a red triangle in the cell's top-right corner.
+        // Notes and comments: a triangle in the cell's top-right corner.
         if !ws.notes.isEmpty && !printing {
             let tri = Paint()
             tri.style = .fill
-            tri.color = Color(0xFFD00000)
             let rows = Set(rs), cols = Set(cs)
             for n in ws.notes {
                 guard let a = n.at, rows.contains(a.row), cols.contains(a.col) else { continue }
+                // A threaded comment's mark is purple, a note's red, so the two read apart at a glance.
+                tri.color = Color(n.thread?.top != nil ? Int64(0xFF8A_3FC7) : Int64(0xFFD0_0000))
                 let r = merges.first { $0.topLeft == a }.map { rect($0) } ?? rect(a)
                 let k = 5 * zoom
                 let path = Path()
