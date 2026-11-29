@@ -153,6 +153,11 @@ final class OfficeSession {
         let p = controller.document.paragraphs[i]
         return p.cell != nil && p.keptTable != nil && p.image?.textBox != nil
     }
+    /// The SmartArt the selection holds in a Word document: what its Text pane and SmartArt Design act on.
+    var wordSmartArt: WordSmartArtHost? {
+        kind == .document && WordSmartArt.selected(in: controller) != nil ? _wordSmartArt : nil
+    }
+    private lazy var _wordSmartArt = WordSmartArtHost { [unowned self] in self.controller }
     /// The chart the selection holds in a Word document, where it can be edited (Chart Design).
     var wordChart: (image: ImageAttachment, chart: Chart)? {
         guard kind == .document,

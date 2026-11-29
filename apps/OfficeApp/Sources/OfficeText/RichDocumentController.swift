@@ -1063,7 +1063,9 @@ public final class RichDocumentController: ChangeNotifier {
     /// a chart's data is one step, as typing is.
     /// `types` are the new parts' content types (`keptPartTypes`), kept outside the history: a type names no part
     /// once an undo takes the part away, and the writer writes types only for the parts there are.
-    public func setKeptParts(_ parts: [(String, Data?)], label: String, coalesce key: String? = nil, types: [String: String] = [:]) {
+    /// `also` runs inside the same step (a diagram redrawn from the parts it just set), coalesced or not.
+    public func setKeptParts(_ parts: [(String, Data?)], label: String, coalesce key: String? = nil, types: [String: String] = [:],
+                             also: (() -> Void)? = nil) {
         guard !readOnly else { return }
         for (name, t) in types.sorted(by: { $0.key < $1.key }) where document.keptPartTypes[name] != t { document.keptPartTypes[name] = t }
         let changed = parts.filter { document.keptParts[$0.0] != $0.1 }
@@ -1072,6 +1074,7 @@ public final class RichDocumentController: ChangeNotifier {
             _inEdit = true
             _redo.removeAll()
             for (name, data) in changed { perform(.setKeptPart(name, old: document.keptParts[name], new: data)) }
+            also?()
             _inEdit = false
             revision += 1
             _partsCoalesce = (key, revision)
@@ -1080,6 +1083,7 @@ public final class RichDocumentController: ChangeNotifier {
         }
         edit {
             for (name, data) in changed { perform(.setKeptPart(name, old: document.keptParts[name], new: data)) }
+            also?()
         }
         _undo[_undo.count - 1].label = label
         _partsCoalesce = key.map { ($0, revision) }

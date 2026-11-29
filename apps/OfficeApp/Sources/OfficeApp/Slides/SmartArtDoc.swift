@@ -577,16 +577,6 @@ extension SmartArtDoc {
         let relsXML = head + "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">"
             + rels.map { "<Relationship Id=\"\($0.0)\" Type=\"\(rt)\($0.1)\" Target=\"\(Pptx.relative($0.2, from: slide))\"/>" }.joined()
             + "</Relationships>"
-        // The data: the document point naming the definitions, then three empty top-level nodes.
-        let empty = "<dgm:t><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr lang=\"en-US\"/></a:p></dgm:t>"
-        let start = head + "<dgm:dataModel xmlns:dgm=\"http://schemas.openxmlformats.org/drawingml/2006/diagram\" \(ns)>"
-            + "<dgm:ptLst><dgm:pt modelId=\"{00000000-0000-4000-A000-000000000001}\" type=\"doc\">"
-            + "<dgm:prSet loTypeId=\"\(layout.uniqueId)\" loCatId=\"\(layout.category)\" qsTypeId=\"\(style.uniqueId)\" "
-            + "qsCatId=\"simple\" csTypeId=\"\(colors.uniqueId)\" csCatId=\"\(colors.category)\"/><dgm:spPr/>\(empty)</dgm:pt></dgm:ptLst>"
-            + "<dgm:cxnLst/><dgm:bg/><dgm:whole/></dgm:dataModel>"
-        let model = SmartArtData(start)!
-        let ids = (0..<3).map { _ in model.addNode() }
-        model.apply(ids.map { SmartArtLine(id: $0, depth: 0, text: [""]) })
         let parts = [
             slide: head + "<p:sld xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" \(ns)>"
                 + "<p:cSld><p:spTree/></p:cSld></p:sld>",
@@ -600,8 +590,26 @@ extension SmartArtDoc {
             + "<a:graphic><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/diagram\">"
             + "<dgm:relIds xmlns:dgm=\"http://schemas.openxmlformats.org/drawingml/2006/diagram\" r:dm=\"rId1\" r:lo=\"rId2\" r:qs=\"rId3\" r:cs=\"rId4\"/>"
             + "</a:graphicData></a:graphic></p:graphicFrame>"
-        return (xml, SmartArtDoc(slidePart: slide, dataPart: data, drawingPart: nil, data: model.xml, drawing: nil,
+        return (xml, SmartArtDoc(slidePart: slide, dataPart: data, drawingPart: nil, data: newData(layout, colors: colors, style: style), drawing: nil,
                                  edited: true, hits: [], parts: parts))
+    }
+
+    /// A new diagram's data part: the document point naming the definitions, then three empty top-level nodes.
+    /// Format-neutral: Slides and Word (`WordSmartArt`) both start a diagram from it.
+    static func newData(_ layout: SmartArtCatalog.Layout, colors: SmartArtCatalog.Colors, style: SmartArtCatalog.Style) -> String {
+        let empty = "<dgm:t><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr lang=\"en-US\"/></a:p></dgm:t>"
+        let start = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
+            + "<dgm:dataModel xmlns:dgm=\"http://schemas.openxmlformats.org/drawingml/2006/diagram\" "
+            + "xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" "
+            + "xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" >"
+            + "<dgm:ptLst><dgm:pt modelId=\"{00000000-0000-4000-A000-000000000001}\" type=\"doc\">"
+            + "<dgm:prSet loTypeId=\"\(layout.uniqueId)\" loCatId=\"\(layout.category)\" qsTypeId=\"\(style.uniqueId)\" "
+            + "qsCatId=\"simple\" csTypeId=\"\(colors.uniqueId)\" csCatId=\"\(colors.category)\"/><dgm:spPr/>\(empty)</dgm:pt></dgm:ptLst>"
+            + "<dgm:cxnLst/><dgm:bg/><dgm:whole/></dgm:dataModel>"
+        guard let model = SmartArtData(start) else { return start }
+        let ids = (0..<3).map { _ in model.addNode() }
+        model.apply(ids.map { SmartArtLine(id: $0, depth: 0, text: [""]) })
+        return model.xml
     }
 
     /// The content type of a diagram part, by its root element.

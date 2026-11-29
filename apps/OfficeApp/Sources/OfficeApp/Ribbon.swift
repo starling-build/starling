@@ -135,7 +135,7 @@ final class Ribbon: StatelessWidget {
         if slideTable || session.summary.inCell { items.append(_tab(.tableDesign, fluent)) }
         if session.summary.inCell { items.append(_tab(.tableLayout, fluent)) }
         if session.deck?.selectedChart != nil || session.wordChart != nil { items.append(_tab(.chartDesign, fluent)) }
-        if session.deck?.selectedSmartArt != nil { items.append(_tab(.smartArtDesign, fluent)) }
+        if session.deck?.selectedSmartArt != nil || session.wordSmartArt != nil { items.append(_tab(.smartArtDesign, fluent)) }
         if session.deck?.selectedPlayback != nil { items.append(_tab(.playback, fluent)) }
         if session.workbook?.selectedSlicer != nil { items.append(_tab(.slicer, fluent)) }
         if let wb = session.workbook, wb.pivotIndex(at: wb.active) != nil { items.append(_tab(.pivotAnalyze, fluent)) }
@@ -232,7 +232,10 @@ final class Ribbon: StatelessWidget {
                                      delete: { c.deleteForward() },
                                      styles: WordChartEdit.styles(of: image, chart: chart, in: c))
         case .headerFooter: return session.headerFooterOpen ? _headerFooter(fluent) : []
-        case .transitions, .slideShow, .chartDesign, .slideMaster, .animations, .formulas, .data, .smartArtDesign, .slicer, .pivotAnalyze, .pivotDesign, .sparkline, .playback: return []
+        case .smartArtDesign:
+            guard let host = session.wordSmartArt else { return [] }
+            return _smartArtDesign(host, fluent)
+        case .transitions, .slideShow, .slideMaster, .animations, .formulas, .data, .slicer, .pivotAnalyze, .pivotDesign, .sparkline, .playback: return []
         }
     }
 
@@ -768,6 +771,12 @@ final class Ribbon: StatelessWidget {
                             TextBoxInsert.wordArtStyles.indices.map { k in (TextBoxInsert.wordArtStyles[k].name, { [session] in
                                 if let art = TextBoxInsert.makeWordArt(style: k, number: TextBoxInsert.nextShapeNumber(in: c.document)) { c.insertImage(art) }
                                 else { session.onStatus?("Could not insert WordArt") }
+                            }) }),
+                // SmartArt: a new diagram of three empty nodes in line at the caret, laid out from the chosen layout.
+                Chrome.menu(Text("SmartArt"), Icon(FluentSystemIcons.shapes, size: Chrome.iconSize,
+                                                   color: fluent.resources.textFillColorPrimary), fluent,
+                            SmartArtCatalog.layouts.map { layout in (layout.name, { [session] in
+                                if !WordSmartArt.insert(layout, into: c) { session.onStatus?("Could not insert SmartArt") }
                             }) }),
                 // A chart of Word's sample data at the caret, its data opened beside it as Word opens its sheet.
                 Chrome.menu(Text("Chart"), Icon(FluentSystemIcons.chartColumn, size: Chrome.iconSize,

@@ -170,6 +170,8 @@ final class OfficeShellState: State<StatefulWidget> {
     private var _narrow = false
     /// The selected chart's data pane (Chart Design > Edit Data) is open.
     private var _chartData = false
+    /// The selected SmartArt's Text pane (SmartArt Design > Text Pane) is open.
+    private var _smartArtPane = false
     private static let narrowBelow = 600.0
     private var _autosaveGeneration = 0
     #if !os(WASI)
@@ -415,6 +417,7 @@ final class OfficeShellState: State<StatefulWidget> {
             // Chart Design > Edit Data opens the chart's data beside the page; a chart part set by an edit, an undo or a
             // redo is read again, so the chart draws what its part now says.
             session.onChartData = { [weak self] show in self?.setState { self?._chartData = show } }
+            session.onSmartArtTextPane = { [weak self] in self?.setState { self?._smartArtPane.toggle() } }
             session.controller.onKeptPartChange = { [weak self] path, data in
                 guard let self else { return }
                 WordChartEdit.partChanged(path, data, in: self.session.controller.document)
@@ -2384,6 +2387,11 @@ final class OfficeShellState: State<StatefulWidget> {
                                           self?.session.fieldUndo = on ? { [weak c] redo in redo ? c?.redo() : c?.undo() } : nil
                                       })
             sidePanes.append(chartPane!)
+        }
+        // The selected SmartArt's Text pane, while one is selected (W-OB-6), on Slides' pane.
+        if _smartArtPane, let host = session.wordSmartArt {
+            sidePanes.append(SmartArtTextPane(host: host, focus: nil,
+                                              onClose: { [weak self] in self?.setState { self?._smartArtPane = false } }))
         }
         // Each side pane is a stop of its own for F6, between the page and the status bar, as in Word.
         sidePanes = sidePanes.map { KeyboardRegion(name: "pane", child: $0) }
