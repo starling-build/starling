@@ -2807,7 +2807,10 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
         _painter.fluent = FluentTheme.of(context)
         return SizeReporter(onSize: { [weak self] s in
             guard let self, self.mounted, s != self.size else { return }
+            // The grid got shorter while a cell is typed in (the iPad's on-screen keyboard rose): keep the cell in sight.
+            let shrank = s.height < self.size.height - 0.5 && self.isEditing
             self.size = s
+            if shrank { self.reveal(self.controller.active) }
             self._repaint.notifyListeners()
         }, onBox: { [weak self] box in self?._box = box }, child: Listener(
             onPointerDown: { [weak self] e in self?._down(e) },

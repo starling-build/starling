@@ -2144,6 +2144,8 @@ public final class RichEditableState: State<StatefulWidget> {
                 _lastLayoutMicros = 0
             }
         }
+        // The view got shorter while typing (the iPad's on-screen keyboard rose): keep the caret in sight.
+        let shrank = size.height < _viewport.height - 0.5 && _focus.hasFocus && !_controller.readOnly
         _viewport = size
         let pad = _w.padding
         let contentWidth: Double
@@ -2160,6 +2162,7 @@ public final class RichEditableState: State<StatefulWidget> {
         _layout.hiddenFrameID = _w.hiddenFrameID
         _syncLayout()
         _clampScroll()
+        if shrank { _ensureCaretVisible() }
         let canvasW = _layout.canvasSize.width
         // (Word's markup area: with comments to show, the pages move left to leave their balloons a strip.)
         let threads = _w.pageSetup != nil && _layout.theme.markup == .all && _layout.theme.showComments

@@ -43,6 +43,7 @@ final class ContextMenuBuilder {
     /// What the on-screen keyboard (and the bar of buttons over it, 44 pt, a UIKit view the inset does not count) covers of
     /// the window's bottom, in points: a long menu must end above it. Nothing with a hardware keyboard or on the desktop.
     static func keyboardCover(_ context: BuildContext) -> Double {
+        if let c = OfficeKeyboard.coverForTesting { return c }
         var node: RenderObject? = context.findRenderObject()
         var view: FlutterView?
         while let n = node { if let root = n as? RenderView { view = root.flutterView; break }; node = n.parent }
