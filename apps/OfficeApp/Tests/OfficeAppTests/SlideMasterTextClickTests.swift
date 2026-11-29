@@ -94,6 +94,44 @@ final class SlideMasterTextClickTests: XCTestCase {
         return (ui, session, deck)
     }
 
+    private func _undoChord(_ ui: WidgetTester) {
+        let main: Int64 = KeyModifiers.primary == .meta ? 0xFFE7 : 0xFFE3
+        func send(_ l: Int64, _ t: KeyEventType) {
+            FocusManager.instance.dispatchKeyData(KeyData(timeStamp: 0, type: t, physical: 0, logical: l, character: nil, synthesized: false))
+        }
+        send(main, .down); send(0x7A, .down); send(0x7A, .up); send(main, .up)
+        for _ in 0 ..< 3 { ui.pump(); RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+    }
+
+    /// iPad: a hardware ⌘Z in Master view undoes the last edit there, a shape edit and a text edit alike.
+    func testIPadUndoChordInMasterView() throws {
+        SystemDisplay.update(DisplaySettings(touchFirst: true))
+        defer { SystemDisplay.resetForTesting() }
+        let (ui, session, deck) = try _masterShell(Size(1024, 800))
+        defer { ui.dispose() }
+        let title = try XCTUnwrap(deck.currentSlide.shapes.first { $0.phType == "title" || $0.phType == "ctrTitle" })
+        let was = title.frame
+        deck.selectShapes([title])
+        deck.nudgeSelection(dx: 10, dy: 0)
+        ui.pump()
+        XCTAssertNotEqual(title.frame, was)
+        _undoChord(ui)
+        XCTAssertEqual(deck.currentSlide.shapes.first { $0.id == title.id }?.frame, was, "⌘Z undid the move")
+        // In the title's text: tap to select, tap again to edit, a font from the ribbon, ⌘Z.
+        let canvas = try XCTUnwrap(ui.state(SlideCanvasState.self))
+        let at = canvas.screenPoint(title.frame.center)
+        for _ in 0 ..< 2 { ui.click(at: at); for _ in 0 ..< 3 { ui.pump(); RunLoop.main.run(until: Date().addingTimeInterval(0.05)) } }
+        let c = session.controller
+        c.insertText("Click to edit Master title style")
+        c.selectAll()
+        let before = c.document
+        c.setFontFamily("Georgia")
+        ui.pump()
+        XCTAssertNotEqual(c.document, before)
+        _undoChord(ui)
+        XCTAssertEqual(deck.currentSlide.shapes.first { $0.id == title.id }?.text?.document, before, "⌘Z undid the font")
+    }
+
     /// Rename on the Slide Master tab names a layout, as PowerPoint's box does.
     func testRenameLayoutSaysLayoutName() throws {
         let (ui, session, deck) = try _masterShell(Size(1280, 800))
@@ -115,4 +153,33 @@ final class SlideMasterTextClickTests: XCTestCase {
         XCTAssertTrue(ui.ribbonReaches("Colors", width: 1024))
         XCTAssertTrue(ui.ribbonReaches("Fonts", width: 1024))
     }
+    /// iPad: entered from the ribbon, ⌘Z undoes a move in Master view, and after Close Master View with a
+    /// change made the undo arrow is live (it stayed grey: the restored history came after the last notice).
+    func testIPadUndoArrowAfterCloseMasterView() throws {
+        SystemDisplay.update(DisplaySettings(touchFirst: true))
+        defer { SystemDisplay.resetForTesting() }
+        let ui = WidgetTester(FluentApp(theme: OfficeAppearance.theme(.light),
+                                        home: SlidesShell(initialPath: nil, startBlank: true, onSwitch: { _, _ in }),
+                                        title: "Test"), size: Size(1024, 800))
+        defer { ui.dispose() }
+        func settle() { for _ in 0 ..< 3 { ui.pump(); RunLoop.main.run(until: Date().addingTimeInterval(0.05)) } }
+        settle()
+        let session = try XCTUnwrap(ui.state(SlidesShellState.self)).session
+        let deck = try XCTUnwrap(session.deck)
+        ui.tap(text: "View"); settle()
+        ui.tap(text: "Slide Master"); settle()
+        XCTAssertTrue(deck.inMasterView)
+        XCTAssertFalse(session.summary.canUndo, "nothing to undo on entering")
+        func title() throws -> SlideShape { try XCTUnwrap(deck.currentSlide.shapes.first { $0.phType == "title" }) }
+        let was = try title().frame
+        deck.selectShapes([try title()]); deck.nudgeSelection(dx: 10, dy: 0); settle()
+        _undoChord(ui)
+        XCTAssertEqual(try title().frame, was, "⌘Z undid the move")
+        deck.selectShapes([try title()]); deck.nudgeSelection(dx: 10, dy: 0); settle()
+        session.onMasterView?(false); settle()
+        XCTAssertFalse(deck.inMasterView)
+        XCTAssertTrue(deck.canUndo)
+        XCTAssertTrue(session.summary.canUndo, "the undo arrow is live after Close Master View")
+    }
+
 }
