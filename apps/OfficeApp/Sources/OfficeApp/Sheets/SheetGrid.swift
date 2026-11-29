@@ -200,7 +200,7 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
     private var _ime: TextInputConnection? = nil
     /// The input method's marked text in the editor, underlined.
     private var _composing: Range<Int>? = nil
-    private let _repaint = ChangeNotifier()
+    let _repaint = ChangeNotifier()
     private var _painter: _GridPainter! = nil
     private weak var _box: RenderBox?
     private(set) var size = Size.zero
@@ -267,6 +267,9 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
     private var _firstDown: (local: Offset, global: Offset)? = nil
     private var _twoTap: (at: Double, local: Offset, global: Offset, distance: Double)? = nil
     private var _lastClick: (cell: CellAddress, at: Double)? = nil
+    /// X-OB-1: the shape typed in, and the last press on a shape (two within 0.4 s type in it).
+    var _shapeEdit: SheetShapeEdit? = nil
+    var _lastShapeClick: (index: Int, at: Double)? = nil
     /// The noted cell under the pointer: its note shows beside it.
     private var _hoverNote: CellAddress? = nil
     /// The last press on a header border (column or row, and which), for
@@ -1161,7 +1164,8 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
         guard isLine ? max(r.width, r.height) > 1 : r.width > 1 && r.height > 1 else { return }
         switch d.kind {
         case .other, .slicer: return
-        case .shape(let shape):
+        case .shape(var shape):
+            if typingIn(d) { shape.paragraphs = [] }   // (the editor draws it)
             shape.paint(canvas, in: shape.unturned(r), pxPerPt: scale, font: OfficeFonts.drawn(theme.bodyFont),
                         lineHeight: SheetPrintMetrics.lineEm(family: theme.bodyFont))
         case .picture(let path, let data):
@@ -1834,6 +1838,11 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
     private func _key(_ k: KeyData) -> Bool {
         if _chords.track(k) { return false }
         guard k.type != .up else { return false }
+        // A shape just opened for typing: the keys typed before its editor takes the keyboard are its.
+        if let e = _shapeEdit {
+            if let t = _chords.typedText(k), !_chords.primary, !_chords.control { e.text.insertText(t); return true }
+            if KeyChordTracker.named(k.logical) == .escape { commitShapeEdit(); return true }
+        }
         // While an input method composes, every key is its: Enter commits
         // the candidate, Escape cancels, arrows move inside the marked
         // text, Backspace shortens it.
@@ -2044,7 +2053,13 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
             case .delete, .backspace: _ = d; c.deleteSelectedDrawings(); return true
             case .escape: c.select(c.active); return true
             case .left, .right, .up, .down: c.select(c.active)
-            default: if _chords.typedText(k) != nil { return true }
+            // Enter or F2 types in a shape; so does typing, from the end of its text.
+            case .enter, .function(2): if beginShapeEdit(d) { return true }
+            default:
+                if let t = _chords.typedText(k) {
+                    if !_chords.primary, !_chords.control { beginShapeEdit(d, typing: t) }
+                    return true
+                }
             }
         }
         switch named {
@@ -2251,6 +2266,8 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
     }
 
     private func _down(_ e: PointerEvent) {
+        // (A press reaching the cells is outside the shape typed in: its text is done.)
+        commitShapeEdit()
         focus.requestFocus()
         _pendingDrawingTap = nil
         _pendingDrawingPick = false
@@ -2387,6 +2404,13 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
         // Pictures and charts sit over the cells: they take the press first.
         if let hit = _drawingHit(p) {
             commitEdit()
+            // A second press on a shape within 0.4 s types in it (detected by hand: onDoubleTap kills taps on DRM).
+            let now = Date().timeIntervalSince1970
+            if hit.handle == nil, !_chords.shift, let last = _lastShapeClick, last.index == hit.index, now - last.at < 0.4 {
+                _lastShapeClick = nil
+                if beginShapeEdit(hit.index) { _drag = nil; return }
+            }
+            _lastShapeClick = (hit.index, now)
             // A slicer's buttons filter; its caption and frame select and move it like any drawing.
             if hit.handle == nil, !_chords.shift, _pressSlicer(c.sheet.drawings[hit.index], at: p) { return }
             // Picking several: Shift-click, or Select Multiple's tap. A mouse toggles on the press; a finger on one that is not
@@ -3167,7 +3191,7 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
             self.size = s
             if shrank { self.reveal(self.controller.active) }
             self._repaint.notifyListeners()
-        }, onBox: { [weak self] box in self?._box = box }, child: Listener(
+        }, onBox: { [weak self] box in self?._box = box }, child: Stack(children: [Positioned(left: 0, top: 0, right: 0, bottom: 0, child: Listener(
             onPointerDown: { [weak self] e in self?._down(e) },
             onPointerMove: { [weak self] e in self?._move(e) },
             onPointerUp: { [weak self] e in self?._up(e) },
@@ -3188,7 +3212,10 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
                     frame: { [unowned self] r in self.rect(r) })
                 self._a11y = (key, w)
                 return w
-            }, child: ClipRect(child: CustomPaint(painter: _painter, child: SizedBox(expand: ()))))))
+            }, child: ClipRect(child: CustomPaint(painter: _painter, child: SizedBox(expand: ())))))),
+            // A shape typed in: the editor over its text box (X-OB-1).
+            AnimatedBuilder(animation: _repaint, builder: { [unowned self] _, _ in self.shapeEditor() }, child: nil),
+        ]))
     }
 
     private var _a11y: (key: String, widget: Widget)? = nil

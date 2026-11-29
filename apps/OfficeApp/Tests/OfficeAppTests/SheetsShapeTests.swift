@@ -94,6 +94,60 @@ final class SheetsShapeTests: XCTestCase {
         XCTAssertEqual(c.sheet.drawings.count, 2)
     }
 
+    func testTypingInANewTextBoxSavesTheText() throws {
+        let c = WorkbookController()
+        c.load(Workbook(sheets: [Worksheet(name: "S")]))
+        XCTAssertTrue(c.insertShape("rect", textBox: true, x: 100, y: 50, width: 144, height: 36))
+        let old = try XCTUnwrap(c.shapeText(0))
+        XCTAssertEqual(old.paragraphs.map(\.text), [""])
+        var bold = CharStyle.plain; bold.bold = true
+        let new = RichDocument(paragraphs: [
+            RichParagraph(text: "Total sales", runs: [Run(length: 6, style: .plain), Run(length: 5, style: bold)], style: .body),
+            RichParagraph(text: "Q4", runs: [Run(length: 2, style: .plain)], style: .body),
+        ])
+        XCTAssertTrue(c.setShapeText(0, old: old, new: new))
+        guard case .shape(let box) = c.sheet.drawings[0].kind else { return XCTFail("not a shape") }
+        XCTAssertEqual(box.paragraphs.map { $0.runs.map(\.text).joined() }, ["Total sales", "Q4"])
+        XCTAssertEqual(box.paragraphs[0].runs.map(\.bold), [false, true])
+        // The text box keeps its theme colours: nothing in the file names a colour of its own.
+        let raw = try XCTUnwrap(c.sheet.drawings[0].raw)
+        XCTAssertFalse(raw.containsSubstring("srgbClr"))
+        XCTAssertTrue(raw.containsSubstring("schemeClr val=\"lt1\""))
+
+        let back = WorkbookController(); back.load(try Xlsx.read(try Xlsx.write(c.book)))
+        XCTAssertEqual(back.shapeText(0)?.paragraphs.map(\.text), ["Total sales", "Q4"])
+        c.undo()
+        XCTAssertEqual(c.shapeText(0)?.paragraphs.map(\.text), [""])
+    }
+
+    func testEditingShapeTextKeepsTheRunsLook() throws {
+        let xml = """
+        <xdr:twoCellAnchor \(ns)><xdr:from><xdr:col>1</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>1</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from>
+        <xdr:to><xdr:col>4</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>5</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to>
+        <xdr:sp macro="" textlink=""><xdr:nvSpPr><xdr:cNvPr id="2" name="Rectangle 1"/><xdr:cNvSpPr/></xdr:nvSpPr>
+        <xdr:spPr><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr>
+        <xdr:txBody><a:bodyPr/><a:lstStyle/><a:p><a:pPr algn="ctr"/><a:r><a:rPr lang="en-US" sz="1400" b="1"><a:solidFill><a:schemeClr val="accent2"/></a:solidFill></a:rPr><a:t>Hello</a:t></a:r></a:p></xdr:txBody>
+        </xdr:sp><xdr:clientData/></xdr:twoCellAnchor>
+        """
+        let c = WorkbookController()
+        c.load(Workbook(sheets: [Worksheet(name: "S")]))
+        let anchor = c.sheet.anchor(x: 50, y: 20, width: 150, height: 60)
+        let root = try XCTUnwrap(XNode.parse(Data(xml.utf8)))
+        let sp = try XCTUnwrap(root.children.first { $0.name == "xdr:sp" })
+        c.sheet.drawings.append(SheetDrawing(name: "Rectangle 1", anchor: anchor, kind: .shape(SheetShape.read(sp, colors: c.shapeColors)), raw: xml, rawAnchor: anchor))
+        let old = try XCTUnwrap(c.shapeText(0))
+        XCTAssertEqual(old.paragraphs[0].text, "Hello")
+        XCTAssertEqual(old.paragraphs[0].style.alignment, .center)
+        XCTAssertEqual(old.paragraphs[0].runs.first?.style.bold, true)
+        var new = old
+        new.paragraphs[0] = RichParagraph(text: "Hello world", runs: [Run(length: 11, style: old.paragraphs[0].runs[0].style)], style: old.paragraphs[0].style)
+        XCTAssertTrue(c.setShapeText(0, old: old, new: new))
+        let raw = try XCTUnwrap(c.sheet.drawings[0].raw)
+        XCTAssertTrue(raw.containsSubstring("<a:t>Hello world</a:t>"))
+        XCTAssertTrue(raw.containsSubstring("schemeClr val=\"accent2\""))  // the run's theme colour kept
+        XCTAssertTrue(raw.containsSubstring("algn=\"ctr\""))
+    }
+
     func testGroupPlacesChildrenByItsChildSpace() throws {
         // A group 2in by 1in whose child space runs 1000…3000 by 500…1500:
         // a child at (1000,500) 1000×500 fills the group's left half.
