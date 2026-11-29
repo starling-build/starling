@@ -340,6 +340,7 @@ static NSString* FlUIKitApplyControl(NSString* text) {
 @end
 
 static FlUIKitHardKeyView* g_hard_view = NULL;
+static FlUIKitKeyInputView* g_key_view = NULL;
 
 // Who is first responder now: the nil-targeted action lands on it.
 static UIResponder* g_found_responder = nil;
@@ -376,6 +377,23 @@ static void FlUIKitClaimHardwareKeys(void) {
   });
 }
 
+// Takes the responder for hardware keys NOW, from whoever holds it, unless the
+// on-screen keyboard is up (a text field wants it then). For a screen that reads
+// keys and has no text field, such as the slide show: the automatic claim above
+// gives way to any holder, and on the iPad something outside the Flutter view's
+// chain could hold it, so keys never arrived (#3560's iPad check).
+static void FlUIKitForceHardwareKeys(void) {
+  if (g_hard_view == NULL || g_hard_view.window == nil || g_hard_view.isFirstResponder) {
+    return;
+  }
+  UIResponder* holder = FlUIKitCurrentFirstResponder();
+  if (holder != nil && holder == (UIResponder*)g_key_view) {
+    return;
+  }
+  BOOL took = [g_hard_view becomeFirstResponder];
+  NSLog(@"[fluikit] hardware keys: claimed=%d (was %@)", took, holder == nil ? @"nobody" : NSStringFromClass([holder class]));
+}
+
 @implementation FlUIKitHardKeyView
 
 - (BOOL)canBecomeFirstResponder {
@@ -393,7 +411,10 @@ static void FlUIKitClaimHardwareKeys(void) {
 
 // MARK: - C entry points
 
-static FlUIKitKeyInputView* g_key_view = NULL;
+
+void fluikit_keyboard_claim_hardware(void) {
+  FlUIKitForceHardwareKeys();
+}
 
 void fluikit_keyboard_attach(void* flutter_view) {
   if (g_key_view != NULL || flutter_view == NULL) {
@@ -423,7 +444,10 @@ void fluikit_keyboard_hide(void) {
   if (g_key_view != NULL) {
     [g_key_view resignFirstResponder];
   }
-  FlUIKitClaimHardwareKeys();
+  // Ours just gave it up: take it back for hardware keys, whoever else is about.
+  dispatch_async(dispatch_get_main_queue(), ^{
+    FlUIKitForceHardwareKeys();
+  });
 }
 
 bool fluikit_keyboard_visible(void) {

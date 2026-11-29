@@ -148,4 +148,37 @@ final class SlideShowTouchTests: XCTestCase {
         ui.tap(at: Offset(blue.dx, blue.dy - 18), kind: .touch); ui.pump()
         XCTAssertEqual(state._penColor, ShowInkStroke.penColors[1].color)
     }
+
+    /// iPad check of #3560: a hardware keyboard's G, arrows and Esc never reached the show, because on iOS keys arrive
+    /// only through a responder the host must claim and nothing claimed it when the show started. The show now asks.
+    func testTheShowClaimsTheHardwareKeyboardWhenItStartsAndOnATouch() throws {
+        var claims = 0
+        let saved = SoftKeyboard.handler
+        SoftKeyboard.handler = SoftKeyboard.Handler(show: {}, hide: {}, isVisible: { false }, claimHardwareKeys: { claims += 1 })
+        defer { SoftKeyboard.handler = saved }
+        let (ui, _) = try show()
+        XCTAssertGreaterThanOrEqual(claims, 1, "starting the show claims the keys")
+        let before = claims
+        ui.tap(at: Offset(50, 50), kind: .touch)
+        XCTAssertGreaterThan(claims, before, "and a touch on it claims them again (a text box's keyboard may have taken them)")
+    }
+
+    /// With a tool in hand the bar stays up: it is how the tool is changed, and a bar that went away under a late tap
+    /// turned that tap into a step. With the arrow it still goes after a while.
+    func testTheBarStaysUpWhileAToolIsInHand() throws {
+        let saved = SlideShowState.controlsHideDelay
+        SlideShowState.controlsHideDelay = 0.2
+        defer { SlideShowState.controlsHideDelay = saved }
+        let (ui, state) = try show()
+        ui.tap(at: Offset(50, 50), kind: .touch)
+        ui.tap(at: try XCTUnwrap(ui.centre(id: "show-controls")), kind: .touch); ui.pump()
+        ui.tap(at: try XCTUnwrap(ui.centre(id: "show-bar-Pen")), kind: .touch); ui.pump()
+        XCTAssertEqual(state._tool, .pen)
+        RunLoop.current.run(until: Date().addingTimeInterval(0.5)); ui.pump()
+        XCTAssertTrue(state._controlsShown, "the pen in hand keeps the bar up")
+        ui.tap(at: try XCTUnwrap(ui.centre(id: "show-bar-Pen")), kind: .touch); ui.pump()
+        XCTAssertEqual(state._tool, .arrow)
+        RunLoop.current.run(until: Date().addingTimeInterval(0.5)); ui.pump()
+        XCTAssertFalse(state._controlsShown, "with the arrow the bar goes after a while")
+    }
 }
