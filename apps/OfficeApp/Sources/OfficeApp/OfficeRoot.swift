@@ -61,6 +61,15 @@ private final class _OfficeRootState: State<StatefulWidget> {
             guard let self, self.mounted else { return }
             // One document, one window: a file another window has open is shown by bringing that window forward.
             if let other = OfficeScene.holding(path, besides: self.officeScene) { other.focusWindow(); return }
+            // The file this window already shows or is reading, handed again (the iPad hands it as the editor starts
+            // to slide in and again once it is on screen): only a frame, which the first handing may not have had.
+            if (self.widget as! OfficeRoot).hostHandsFiles, path == self._path { PlatformDispatcher.instance.scheduleFrame(); return }
+            // An editor waiting for its first file reads it in place (OfficeShell: its ribbon stays as it is).
+            if self._kind == .document, self.officeScene.openInPlace?(path) == true {
+                self.officeScene.openInPlace = nil
+                self._path = path
+                return
+            }
             self.setState {
                 self._kind = DocumentKind.kind(forPath: path)
                 self._returnToHome = false

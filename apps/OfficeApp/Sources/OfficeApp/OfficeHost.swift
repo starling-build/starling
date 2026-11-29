@@ -99,6 +99,10 @@ final class OfficeScene {
     /// document at `path`, whatever its kind.
     var openPath: ((String) -> Void)?
 
+    /// Set by an editor waiting for the host's file (the iPad's, before its first): reads a Word file at `path` in
+    /// itself, keeping its window and ribbon, and answers true; false where it does not (not waiting, another kind).
+    var openInPlace: ((String) -> Bool)?
+
     /// The host's own "put a copy somewhere" panel (the iPad's document
     /// picker, which can reach iCloud Drive and other apps' folders the way an
     /// in-app file list over the sandbox cannot). `name` is the suggested file
