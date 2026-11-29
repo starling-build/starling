@@ -68,9 +68,9 @@ final class PicturePick: NSObject, PHPickerViewControllerDelegate, UIDocumentPic
         }
     }
 
-    /// A picture dragged in from another app: the same copy-and-convert as a pick.
-    func receive(_ provider: NSItemProvider) {
-        provider.loadFileRepresentation(forTypeIdentifier: UTType.image.identifier) { [weak self] url, _ in
+    /// A picture (or clip) dragged in from another app: the same copy-and-convert as a pick.
+    func receive(_ provider: NSItemProvider, type: UTType = .image) {
+        provider.loadFileRepresentation(forTypeIdentifier: type.identifier) { [weak self] url, _ in
             guard let self, let url else { self?.end(nil); return }
             self.end(self.take(url, name: url.lastPathComponent))
         }
@@ -129,13 +129,22 @@ final class PicturePick: NSObject, PHPickerViewControllerDelegate, UIDocumentPic
 }
 
 /// A picture dropped on the editor (from Photos, Files, Safari, any app that drags an image, in Split View or
-/// Slide Over beside this one): copied to a temporary file and handed to `onPicture`.
+/// Slide Over beside this one): copied to a temporary file and handed to `onPicture`. A video or sound clip goes to
+/// `onMedia` the same way, while `takesMedia` says the open editor plays them (Slides).
 final class PictureDropDelegate: NSObject, UIDropInteractionDelegate {
     private let onPicture: (String) -> Void
-    init(onPicture: @escaping (String) -> Void) { self.onPicture = onPicture }
+    private let takesMedia: () -> Bool
+    private let onMedia: (String) -> Void
+    private static let mediaTypes: [UTType] = [.movie, .audio]
+    init(onPicture: @escaping (String) -> Void, takesMedia: @escaping () -> Bool = { false }, onMedia: @escaping (String) -> Void = { _ in }) {
+        self.onPicture = onPicture
+        self.takesMedia = takesMedia
+        self.onMedia = onMedia
+    }
 
     func dropInteraction(_ interaction: UIDropInteraction, canHandle session: UIDropSession) -> Bool {
         session.hasItemsConforming(toTypeIdentifiers: [UTType.image.identifier])
+            || (takesMedia() && session.hasItemsConforming(toTypeIdentifiers: Self.mediaTypes.map(\.identifier)))
     }
 
     func dropInteraction(_ interaction: UIDropInteraction, sessionDidUpdate session: UIDropSession) -> UIDropProposal {
@@ -143,8 +152,16 @@ final class PictureDropDelegate: NSObject, UIDropInteractionDelegate {
     }
 
     func dropInteraction(_ interaction: UIDropInteraction, performDrop session: UIDropSession) {
-        guard let item = session.items.first(where: { $0.itemProvider.hasItemConformingToTypeIdentifier(UTType.image.identifier) }) else { return }
-        PicturePick(finish: { [onPicture] path in if let path { onPicture(path) } }).receive(item.itemProvider)
+        if let item = session.items.first(where: { $0.itemProvider.hasItemConformingToTypeIdentifier(UTType.image.identifier) }) {
+            PicturePick(finish: { [onPicture] path in if let path { onPicture(path) } }).receive(item.itemProvider)
+            return
+        }
+        guard takesMedia() else { return }
+        for item in session.items {
+            guard let type = Self.mediaTypes.first(where: { item.itemProvider.hasItemConformingToTypeIdentifier($0.identifier) }) else { continue }
+            PicturePick(media: Self.mediaTypes, finish: { [onMedia] path in if let path { onMedia(path) } }).receive(item.itemProvider, type: type)
+            return
+        }
     }
 }
 

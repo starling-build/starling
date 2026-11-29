@@ -1007,6 +1007,8 @@ func connectNativeHooks(_ scene: OfficeScene, viewId: Int) {
         return true
     }
     OfficeNativeShell.onPictureDrop = { path, id in OfficeScene.byView[id]?.pictureDropped?(path) }
+    OfficeNativeShell.takesMediaDrop = { id in OfficeScene.byView[id]?.mediaDropped != nil }
+    OfficeNativeShell.onMediaDrop = { path, id in OfficeScene.byView[id]?.mediaDropped?(path) }
     scene.pictureRequested = { done in
         // OFFICE_PICK_PICTURE=path: a script's stand-in for the system pickers, which no in-app driver can tap
         // (Slides reads it itself, on every platform; this one serves the other apps on iOS).
