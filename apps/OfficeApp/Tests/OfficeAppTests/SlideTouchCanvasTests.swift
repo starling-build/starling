@@ -7,11 +7,15 @@ import OfficeText
 /// The Slides canvas by finger (iPad): one finger moves and draws, two fingers turn the selected shape,
 /// pinch the view or pan it.
 final class SlideTouchCanvasTests: XCTestCase {
-    private func canvas(_ deck: DeckController) throws -> (WidgetTester, SlideCanvasState) {
+    // An iPad: touch-first from the start, so handles have their finger reach before the first touch.
+    override func setUp() { super.setUp(); SystemDisplay.update(DisplaySettings(touchFirst: true)) }
+    override func tearDown() { SystemDisplay.resetForTesting(); super.tearDown() }
+
+    private func canvas(_ deck: DeckController, onEdit: @escaping (SlideShape?) -> Void = { _ in }) throws -> (WidgetTester, SlideCanvasState) {
         // The canvas is rebuilt on every deck change, as the shell does (the view zoom is the deck's).
         let cache = SlideTextCache()
         let c = AnimatedBuilder(animation: deck, builder: { _, _ in
-            SlideCanvas(deck: deck, cache: cache, active: nil, onEdit: { _ in },
+            SlideCanvas(deck: deck, cache: cache, active: nil, onEdit: onEdit,
                         onShortcut: { _, _ in false }, modifiers: { [] }, spellChecker: nil)
         })
         let ui = WidgetTester(FluentApp(theme: OfficeAppearance.theme(.light), home: c, title: "Test"))
@@ -139,5 +143,39 @@ final class SlideTouchCanvasTests: XCTestCase {
         XCTAssertNil(deck.viewScale, "a twist does not zoom")
         deck.undo()
         XCTAssertEqual(a.rotation, 0, accuracy: 0.01, "the twist is one undo step")
+    }
+
+    func testAFingerOnTheCornerHandleResizesTheShape() throws {
+        let deck = DeckController()
+        let a = shape(deck, Rect.fromLTWH(300, 200, 200, 120))
+        deck.selectShapes([a])
+        let (ui, state) = try canvas(deck)
+        // The fingertip lands a little outside the drawn bottom-right handle, inside its 44 pt reach.
+        let corner = state.screenPoint(Offset(500, 320))
+        ui.drag(from: Offset(corner.dx + 12, corner.dy + 12), to: Offset(corner.dx + 72, corner.dy + 52), kind: .touch)
+        XCTAssertEqual(a.frame.left, 300, accuracy: 0.01, "the opposite corner stays")
+        XCTAssertGreaterThan(a.frame.width, 220)
+        XCTAssertGreaterThan(a.frame.height, 130)
+    }
+
+    func testAFingerDrawsALine() throws {
+        let deck = DeckController()
+        let n = deck.currentSlide.shapes.count
+        deck.beginInsert(.line)
+        let (ui, state) = try canvas(deck)
+        ui.drag(from: state.screenPoint(Offset(120, 420)), to: state.screenPoint(Offset(420, 480)), steps: 6, kind: .touch)
+        XCTAssertEqual(deck.currentSlide.shapes.count, n + 1)
+        let s = try XCTUnwrap(deck.currentSlide.shapes.last)
+        XCTAssertEqual(s.preset, .line)
+        XCTAssertEqual(abs(s.frame.width), 300, accuracy: 7)
+    }
+
+    func testTappingAPlaceholderByFingerStartsTyping() throws {
+        let deck = DeckController()
+        let ph = try XCTUnwrap(deck.currentSlide.shapes.first { $0.text != nil })
+        var edited: SlideShape? = nil
+        let (ui, state) = try canvas(deck) { edited = $0 }
+        ui.tap(at: state.screenPoint(ph.frame.center), kind: .touch)
+        XCTAssertTrue(edited === ph, "the keyboard comes up in the tapped placeholder")
     }
 }
