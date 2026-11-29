@@ -109,7 +109,9 @@ case "$NAME" in
   *) DEFAULT_DISPLAY_NAME="Starling $NAME" ;;
 esac
 DISPLAY_NAME="${STARLING_APP_DISPLAY_NAME:-$DEFAULT_DISPLAY_NAME}"
-VER="${STARLING_APP_VERSION:-0.1.0}"
+# Office takes its version from build/office-version, the one place a release sets it.
+DEFAULT_VER=0.1.0; [ "$NAME" = OfficeApp ] && DEFAULT_VER="$(tr -d '[:space:]' < "$REPO/build/office-version")"
+VER="${STARLING_APP_VERSION:-$DEFAULT_VER}"
 OUT="$REPO/.stage-macos/$DISPLAY_NAME.app"
 C="$OUT/Contents"
 rm -rf "$OUT"
