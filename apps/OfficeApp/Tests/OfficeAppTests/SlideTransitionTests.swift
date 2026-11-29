@@ -21,9 +21,9 @@ final class SlideTransitionTests: XCTestCase {
         (.cut, { $0.throughBlack = true }, "<p:cut thruBlk=\"1\"/>"),
         (.cut, { _ in }, "<p:cut/>"),
         (.dissolve, { _ in }, "<p:dissolve/>"),
-        (.randomBars, { $0.vertical = false }, "<p:randomBar dir=\"horz\"/>"),
+        (.randomBars, { $0.vertical = false }, "<p:randomBar dir=\"horz\"/></p:transition></mc:Fallback>"),
         (.blinds, { $0.vertical = true }, "<p:blinds dir=\"vert\"/>"),
-        (.checkerboard, { $0.vertical = false }, "<p:checker dir=\"horz\"/>"),
+        (.checkerboard, { $0.vertical = false }, "p14:dur=\"1250\"><p:checker/>"),
         (.comb, { $0.vertical = true }, "<p:comb dir=\"vert\"/>"),
         (.strips, { $0.corner = .rightDown }, "<p:strips dir=\"rd\"/>"),
         (.shape, { $0.outline = .diamond }, "<p:diamond/>"),
@@ -56,9 +56,11 @@ final class SlideTransitionTests: XCTestCase {
         deck.setTransition(.randomBars)
         XCTAssertTrue(deck.currentSlide.transition.vertical)
         XCTAssertTrue(SlideTransition(kind: .randomBars).name == "Random Bars")
+        // Left out, the direction is horizontal and the speed fast (PowerPoint's own choice, test/lab/transitions).
         let read = PptxReader._transition(MiniXML.parse(Array(
             "<p:sld><p:transition><p:randomBar/></p:transition></p:sld>".utf8))!)
-        XCTAssertTrue(read.vertical)
+        XCTAssertFalse(read.vertical)
+        XCTAssertEqual(read.duration, 0.5)
     }
 
     func testSoundRoundTrips() throws {
@@ -125,13 +127,11 @@ final class SlideTransitionTests: XCTestCase {
         XCTAssertTrue(deck.slides.allSatisfy { $0.transition.kind == .wheel && $0.transition.sound?.name == "a.wav" })
     }
 
-    /// For the PowerPoint check: one slide per new kind and option, and the sounds, saved to STARLING_TRANSITION_OUT.
-    func testSaveTransitionLabDeck() throws {
-        guard let out = ProcessInfo.processInfo.environment["STARLING_TRANSITION_OUT"] else { throw XCTSkip("no output path") }
+    /// The lab deck: one slide per case, then a looping sound and Stop Previous Sound.
+    static func labDeck(_ wav: Data) -> (DeckController, [String]) {
         let deck = DeckController()
         var notes: [String] = []
-        let wav = try Data(contentsOf: URL(fileURLWithPath: out).deletingLastPathComponent().appendingPathComponent("chime.wav"))
-        for (i, (kind, set, element)) in Self.cases.enumerated() {
+        for (i, (kind, set, element)) in cases.enumerated() {
             if i > 0 { deck.addSlide(.titleOnly) }
             deck.setTransition(kind, duration: 1.25)
             deck.editTransition(set)
@@ -140,11 +140,40 @@ final class SlideTransitionTests: XCTestCase {
         deck.addSlide(.titleOnly)
         deck.setTransition(.fade)
         deck.editTransition(effect: false) { $0.sound = ActionSound(name: "chime.wav", data: wav); $0.loopSound = true }
-        notes.append("slide \(Self.cases.count + 1): fade, sound chime.wav, loop until next sound")
+        notes.append("slide \(cases.count + 1): fade, sound chime.wav, loop until next sound")
         deck.addSlide(.titleOnly)
         deck.setTransition(.dissolve)
         deck.editTransition(effect: false) { $0.stopSound = true }
-        notes.append("slide \(Self.cases.count + 2): dissolve, stop previous sound")
+        notes.append("slide \(cases.count + 2): dissolve, stop previous sound")
+        return (deck, notes)
+    }
+
+    static let lab = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../../test/lab/transitions").standardized
+
+    /// Each slide's transition, namespaces and relationship ids taken out.
+    static func transitionXML(_ slide: String) -> String {
+        guard let a = slide.range(of: "<mc:AlternateContent"), let b = slide.range(of: "</mc:AlternateContent>") else { return "" }
+        return String(slide[a.lowerBound ..< b.upperBound])
+            .replacingOccurrences(of: #" xmlns(:\w+)?="[^"]*""#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: #"r:embed="\w+""#, with: "r:embed", options: .regularExpression)
+    }
+
+    /// PowerPoint's own save of the lab deck (test/lab/transitions/word-win): ours writes each slide's transition
+    /// as it does, the choice without the defaults and the fallback with them.
+    func testWritesAsPowerPointDoes() throws {
+        guard let wav = try? Data(contentsOf: Self.lab.appendingPathComponent("chime.wav")),
+              let theirs = try? Data(contentsOf: Self.lab.appendingPathComponent("word-win/transitions.pptx")) else { throw XCTSkip("lab not restored") }
+        let ours = try Pptx.write(Self.labDeck(wav).0)
+        for n in 1 ... Self.cases.count + 2 {
+            XCTAssertEqual(Self.transitionXML(try Self.slideXML(ours, n)), Self.transitionXML(try Self.slideXML(theirs, n)), "slide \(n)")
+        }
+    }
+
+    /// For the PowerPoint check: the lab deck saved to STARLING_TRANSITION_OUT, chime.wav beside it.
+    func testSaveTransitionLabDeck() throws {
+        guard let out = ProcessInfo.processInfo.environment["STARLING_TRANSITION_OUT"] else { throw XCTSkip("no output path") }
+        let wav = try Data(contentsOf: URL(fileURLWithPath: out).deletingLastPathComponent().appendingPathComponent("chime.wav"))
+        let (deck, notes) = Self.labDeck(wav)
         try Pptx.write(deck).write(to: URL(fileURLWithPath: out))
         try notes.joined(separator: "\n").write(toFile: out + ".txt", atomically: true, encoding: .utf8)
     }
