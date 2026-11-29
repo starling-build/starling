@@ -165,10 +165,16 @@ extension WorkbookController {
               let range = Self._txBodyRange(raw), let body = Self._patchedBody(raw, old: old, new: new) else { return false }
         var next = raw
         next.replaceSubrange(range, with: body)
+        return _setShapeRaw(index, next)
+    }
+
+    /// Drawing `index`'s anchor XML replaced by `next` (one undo step), its shape read again from it.
+    func _setShapeRaw(_ index: Int, _ next: String) -> Bool {
+        let ws = sheet
         let wrapped = "<r xmlns:xdr=\"http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing\" "
             + "xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\">\(next)</r>"
         guard let root = XNode.parse(Data(wrapped.utf8)), let anchor = root.children.first,
-              let sp = anchor.children.first(where: { $0.name.hasSuffix(":sp") }) else { return false }
+              let sp = anchor.children.first(where: { $0.name.hasSuffix(":sp") || $0.name.hasSuffix(":cxnSp") }) else { return false }
         let shape = SheetShape.read(sp, colors: shapeColors)
         structural {
             ws.drawings[index].raw = next

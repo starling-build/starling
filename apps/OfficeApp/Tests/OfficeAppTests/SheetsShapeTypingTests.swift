@@ -79,4 +79,23 @@ final class SheetsShapeTypingTests: XCTestCase {
         XCTAssertNil(grid._shapeEdit)
         XCTAssertEqual(wb.sheet.drawings.count, 1)
     }
+
+    func testShapeFormatTabColoursTheShape() throws {
+        let (ui, wb, _) = try open()
+        XCTAssertFalse(ui.texts().contains("Shape Format"))
+        XCTAssertTrue(wb.insertShape("rect", x: 100, y: 50, width: 120, height: 80))
+        ui.pump()
+        XCTAssertTrue(ui.tap(text: "Shape Format"))
+        ui.pump()
+        XCTAssertTrue(ui.tap(tip: "Shape Fill"))
+        ui.pump()
+        XCTAssertTrue(ui.tap(text: "No Fill"))
+        ui.pump()
+        guard case .shape(let s) = wb.sheet.drawings[0].kind else { return XCTFail("not a shape") }
+        XCTAssertNil(s.fill)
+        // A press on the cells leaves the shape: the tab goes with it.
+        wb.select(CellAddress("A1")!); wb.selectedDrawing = nil; wb._notify(selectionOnly: true)
+        ui.pump()
+        XCTAssertFalse(ui.texts().contains("Shape Format"))
+    }
 }

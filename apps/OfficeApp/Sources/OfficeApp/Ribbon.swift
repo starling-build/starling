@@ -141,6 +141,7 @@ final class Ribbon: StatelessWidget {
         if let wb = session.workbook, wb.pivotIndex(at: wb.active) != nil { items.append(_tab(.pivotAnalyze, fluent)) }
         if session.workbook?.activePivot != nil { items.append(_tab(.pivotDesign, fluent)) }
         if let wb = session.workbook, wb.sparklineAt(wb.active) != nil { items.append(_tab(.sparkline, fluent)) }
+        if session.workbook?.shapeFormatSelected ?? false { items.append(_tab(.shapeFormat, fluent)) }
         if session.headerFooterOpen, session.kind == .document { items.append(_tab(.headerFooter, fluent)) }
         if session.deck?.inMasterView ?? false { items.insert(_tab(.slideMaster, fluent), at: 1) }
         return ColoredBox(color: OfficeAppearance.surface(fluent),
