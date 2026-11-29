@@ -112,12 +112,14 @@ extension Ribbon {
         }
         return [
             Chrome.group("Edit Master", fluent, [
+                Chrome.big(FluentSystemIcons.documentAdd, "Insert Slide Master", fluent) { deck.insertSlideMaster() },
                 Chrome.big(FluentSystemIcons.onePage, "Insert Layout", fluent) { deck.insertLayout() },
                 Chrome.rows([
                     Chrome.small(FluentSystemIcons.textT, "Rename", fluent) { [session] in session.onLayoutName?() },
                     Chrome.small(FluentSystemIcons.copy, "Duplicate", fluent) { deck.duplicateLayout() },
                     Chrome.small(FluentSystemIcons.delete, "Delete", fluent) { deck.deleteLayout() },
                 ]),
+                Chrome.small(FluentSystemIcons.pin, "Preserve", fluent, checked: deck.masterPreserved) { deck.setMasterPreserve(!deck.masterPreserved) },
             ]),
             Chrome.group("Master Layout", fluent, [
                 Chrome.menuButton(FluentSystemIcons.document, "Insert Placeholder", "Insert Placeholder", fluent, items: [

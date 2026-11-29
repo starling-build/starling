@@ -680,4 +680,54 @@ final class SlideMasterViewTests: XCTestCase {
         XCTAssertFalse(layouts.isEmpty)
         for k in layouts { XCTAssertEqual(boxes(pa, k), boxes(pb, k), k) }
     }
+
+    // Insert Slide Master: a second master with its own theme part and layouts, listed in the presentation and
+    // preserved, as PowerPoint writes it; slides keep their own master.
+    func testInsertSlideMaster() throws {
+        let d = try _deck()
+        let slidesBefore = d.slides.count
+        try d.enterMasterView()
+        let pages = d.slides.count
+        d.insertSlideMaster()
+        XCTAssertEqual(d.slides.count, pages + 7)
+        XCTAssertEqual(d.masterPage?.kind, .master)
+        XCTAssertTrue(d.masterPreserved)
+        try d.closeMasterView()
+        XCTAssertEqual(d.slides.count, slidesBefore)
+        let (_, p) = try _reopen(d)
+        _checkXML(p)
+        let masters = p.parts.keys.filter { $0.hasPrefix("ppt/slideMasters/slideMaster") && $0.hasSuffix(".xml") }.sorted()
+        XCTAssertEqual(masters.count, 2)
+        let pres = String(decoding: p.parts["ppt/presentation.xml"] ?? Data(), as: UTF8.self)
+        XCTAssertEqual(pres.components(separatedBy: "<p:sldMasterId ").count - 1, 2)
+        guard let m2 = masters.last, let x = p.xml(m2) else { return XCTFail("no second master") }
+        XCTAssertEqual(x["preserve"], "1")
+        let rels = p.rels(m2)
+        let layouts = rels.filter { $0.kind == "slideLayout" }.map(\.target)
+        XCTAssertEqual(layouts.count, 6)
+        XCTAssertEqual(x.first("p:sldLayoutIdLst")?.all("p:sldLayoutId").count, 6)
+        let theme = rels.first { $0.kind == "theme" }?.target ?? ""
+        XCTAssertNotNil(p.parts[theme])
+        XCTAssertNotEqual(theme, p.rels(masters[0]).first { $0.kind == "theme" }?.target)
+        // Each new layout names the new master and its own kind.
+        XCTAssertEqual(layouts.compactMap { p.xml($0)?["type"] }, ["title", "obj", "secHead", "twoObj", "titleOnly", "blank"])
+        for l in layouts { XCTAssertEqual(p.rels(l).first { $0.kind == "slideMaster" }?.target, m2) }
+        // Read back into Master view: two masters, the new one named and with its layouts.
+        try d.enterMasterView()
+        XCTAssertEqual(d.slides.filter { $0.masterRole?.kind == .master }.map { $0.masterRole!.name }.last, "Custom Design")
+        XCTAssertEqual(d.slides.filter { $0.masterRole?.kind == .layout }.count, pages - 1 + 6)
+    }
+
+    func testPreserveToggle() throws {
+        let d = try _deck()
+        try d.enterMasterView()
+        XCTAssertFalse(d.masterPreserved)
+        d.setMasterPreserve(true)
+        try d.closeMasterView()
+        let (_, p) = try _reopen(d)
+        let m = p.parts.keys.first { $0.hasPrefix("ppt/slideMasters/slideMaster") && $0.hasSuffix(".xml") }!
+        XCTAssertEqual(p.xml(m)?["preserve"], "1")
+        try d.enterMasterView()
+        XCTAssertTrue(d.masterPreserved)
+    }
 }
