@@ -690,6 +690,13 @@ extension DocxFormat {
             // and fitted envelope. Read its styles through the same Word
             // reader, but leave the body's notes and field state alone.
             var drawingWordArt: [ObjectIdentifier: WriterGroups.DrawingWordArt] = [:]
+            // (A lone warped box with a line or fill of its own is painted by the shape painter too, its line with it: lab wobwarp's
+            // WordArt boxes, outlined grey, printed their warped text in Word and plain text here.)
+            if !notes.inTextBox, att.outline != nil, node.descendant("wpg:wgp") == nil, let lone = node.descendant("wps:wsp"),
+               let warp = WriterGroups.textWarp(lone),
+               !(Self.wordOnWindows && warp.preset == "textSlantDown" && lone.first("wps:spPr")?.first("a:xfrm")?["rot"] != nil) {
+                att.outline = nil
+            }
             if !notes.inTextBox, node.descendant("wpg:wgp") != nil || att.outline == nil {
                 let saved = (notes.seenFootnotes, notes.seenEndnotes, notes.openComments, notes.pendingBookmarks, notes.pendingBookmarkMarkers, notes.fields,
                              notes.seenComments, notes.fieldShown)

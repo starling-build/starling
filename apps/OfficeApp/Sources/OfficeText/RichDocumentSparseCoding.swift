@@ -244,7 +244,7 @@ extension CharStyle {
         case eastAsiaFontFamily
         case hAnsiFontFamily
         case fontHint
-        case shadow, textLine, noFill
+        case shadow, textLine, noFill, textGradient, reflection
         case keptXML
         case comments
         case field
@@ -290,6 +290,8 @@ extension CharStyle {
         shadow = try c.decodeIfPresent(CharShadow.self, forKey: .shadow) ?? d.shadow
         textLine = try c.decodeIfPresent(CharOutline.self, forKey: .textLine) ?? d.textLine
         noFill = try c.decodeIfPresent(Bool.self, forKey: .noFill) ?? d.noFill
+        textGradient = try c.decodeIfPresent(CharGradient.self, forKey: .textGradient) ?? d.textGradient
+        reflection = try c.decodeIfPresent(CharReflection.self, forKey: .reflection) ?? d.reflection
         keptXML = try c.decodeIfPresent(String.self, forKey: .keptXML) ?? d.keptXML
         comments = try c.decodeIfPresent([String].self, forKey: .comments) ?? d.comments
         field = try c.decodeIfPresent(String.self, forKey: .field) ?? d.field
@@ -340,6 +342,8 @@ extension CharStyle {
         if shadow != d.shadow, let v = shadow { try c.encode(v, forKey: .shadow) }
         if textLine != d.textLine, let v = textLine { try c.encode(v, forKey: .textLine) }
         if noFill != d.noFill { try c.encode(noFill, forKey: .noFill) }
+        if textGradient != d.textGradient, let v = textGradient { try c.encode(v, forKey: .textGradient) }
+        if reflection != d.reflection, let v = reflection { try c.encode(v, forKey: .reflection) }
         if keptXML != d.keptXML, let v = keptXML { try c.encode(v, forKey: .keptXML) }
         if comments != d.comments { try c.encode(comments, forKey: .comments) }
         if field != d.field, let v = field { try c.encode(v, forKey: .field) }

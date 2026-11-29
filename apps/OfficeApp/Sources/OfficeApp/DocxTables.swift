@@ -1136,11 +1136,20 @@ extension DocxFormat {
                 if let c = child.children.first(where: { $0.name == "w14:srgbClr" || $0.name == "w14:schemeClr" }), let rgb = _w14Color(c) {
                     let alpha = c.first("w14:alpha").flatMap { Double($0["w14:val"] ?? "") }.map { $0 / 100000 } ?? 1
                     let dist = (Double(child["w14:dist"] ?? "") ?? 0) / 12700, dir = (Double(child["w14:dir"] ?? "") ?? 0) / 60000 * Double.pi / 180
-                    cs.shadow = CharShadow(color: Color(argb: Int((alpha * 255).rounded()), rgb.0, rgb.1, rgb.2),
+                    // (w14:alpha is a transparency here too, as on a glow: Word's print of lab wobart's WordArt styles 1-3, 60000,
+                    // is a light grey halo, darkest pixel about 160 of 255, not the 60% black it read as.)
+                    cs.shadow = CharShadow(color: Color(argb: Int(((1 - alpha) * 255).rounded()), rgb.0, rgb.1, rgb.2),
                                            dx: dist * cos(dir), dy: dist * sin(dir), blur: (Double(child["w14:blurRad"] ?? "") ?? 0) / 12700)
                     // (A shadow scaled to nothing both ways, `sx` and `sy` 0, is no shadow: dx2 fa1598ff's headings carry one and Word's
                     // print keeps their lines at the face's own height.)
                     if child["w14:sx"] == "0", child["w14:sy"] == "0" { cs.shadow?.scale = 0 }
+                }
+            case "w14:reflection":
+                // (stA/endA are opacities and stPos/endPos fractions, in thousandths of a percent; dist and blurRad EMU.)
+                func pct(_ k: String, _ d: Double) -> Double { (Double(child[k] ?? "") ?? d) / 100000 }
+                if pct("w14:stA", 100000) > 0 {
+                    cs.reflection = CharReflection(startAlpha: pct("w14:stA", 100000), endAlpha: pct("w14:endA", 0), endPos: pct("w14:endPos", 100000),
+                                                   dist: (Double(child["w14:dist"] ?? "") ?? 0) / 12700, blur: (Double(child["w14:blurRad"] ?? "") ?? 0) / 12700)
                 }
             case "w14:textOutline":
                 if let w = Double(child["w14:w"] ?? ""), w > 0,
@@ -1170,6 +1179,11 @@ extension DocxFormat {
                         func mix(_ x: Int, _ y: Int) -> Int { Int((Double(x) + (Double(y) - Double(x)) * t).rounded()) }
                         cs.color = Color(argb: 0xFF, mix(a.1.0, b.1.0), mix(a.1.1, b.1.1), mix(a.1.2, b.1.2))
                         cs.off.remove(.autoColor)
+                    }
+                    // (The gradient itself, painted over that colour: linear only, `w14:lin w14:ang` in 60000ths of a degree.)
+                    if stops.count > 1, g.first("w14:path") == nil {
+                        cs.textGradient = CharGradient(positions: stops.map { $0.0 }, colors: stops.map { Color(argb: 0xFF, $0.1.0, $0.1.1, $0.1.2) },
+                                                       angle: (Double(g.first("w14:lin")?["w14:ang"] ?? "") ?? 0) / 60000)
                     }
                 }
             case "w:rtl": cs.rightToLeft = !_isOff(child)

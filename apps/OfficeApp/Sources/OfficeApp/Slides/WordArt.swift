@@ -231,7 +231,15 @@ enum WordArt {
             // The looks hold while they still cover the paragraph they were read with.
             let units = Array(p.text.utf16)
             var looks = keepLooks ? shape.runLooks[pi] : []
-            if looks.reduce(0, { $0 + $1.length }) != units.count { looks = [] }
+            if looks.reduce(0, { $0 + $1.length }) != units.count {
+                // (Typing changed the paragraph: one look the whole shape shares, length aside, still holds for all of its text.)
+                var same: RunLook? = nil, uniform = true
+                for l in shape.runLooks.joined() {
+                    var k = l; k.length = 0
+                    if same == nil { same = k } else if same != k { uniform = false; break }
+                }
+                if uniform, var k = same { k.length = units.count; looks = [k] } else { looks = [] }
+            }
             func look(at offset: Int) -> RunLook? {
                 var end = 0
                 for l in looks { end += l.length; if offset < end { return l.isPlain ? nil : l } }
@@ -311,6 +319,37 @@ enum WordArt {
                 canvas.saveLayer(area.inflate(sh.blur * px * 2 + (abs(sh.dx) + abs(sh.dy)) * px + 4), layer)
                 _paint(lines, warp, area, canvas, pxPerPt: px, cache: cache, shadow: shadow, frontless: true)
                 canvas.restore()
+            }
+            if let rf = shape.reflection, rf.onText, shape.textSpin == 0 {
+                // A reflection on the runs: the bent word mirrored about the foot of its ink, faded down from it
+                // (PowerPoint's print of lab wordart-slides' arched style: one flat mirror under the whole arch).
+                let bag = PathBag()
+                _paint(lines, warp, area, canvas, pxPerPt: px, cache: cache, shadow: nil, collect: bag)
+                let ink = bag.path.getBounds()
+                if bag.count > 0, ink.height > 0 {
+                    RuleTrace.hit("slide-wordart-reflection-is-the-bent-word-flipped")
+                    let foot = ink.bottom, h = ink.height, top = foot + rf.dist * px
+                    let mirror = Rect.fromLTRB(ink.left - 40 * px, top - 2, ink.right + 40 * px, top + h * abs(rf.scaleY) + 40 * px)
+                    let layer = Paint()
+                    if rf.blur > 0 { layer.imageFilter = ImageFilterFactory.blur(sigmaX: rf.blur * px / 2, sigmaY: rf.blur * px / 2) }
+                    canvas.saveLayer(mirror, layer)
+                    canvas.save()
+                    canvas.clipRect(mirror)
+                    canvas.translate(0, 2 * foot + rf.dist * px)
+                    canvas.scale(1, -1)
+                    _paint(lines, warp, area, canvas, pxPerPt: px, cache: cache, shadow: nil)
+                    canvas.restore()
+                    let mask = Paint()
+                    mask.blendMode = .dstIn
+                    canvas.saveLayer(mirror, mask)
+                    let fade = Paint()
+                    let y0 = top + rf.startPos * h, y1 = top + rf.endPos * h
+                    fade.shader = Gradient(linear: Offset(0, y0), to: Offset(0, max(y1, y0 + 0.01)),
+                                           colors: [Color(0xFF000000).withOpacity(rf.startAlpha), Color(0xFF000000).withOpacity(rf.endAlpha)], colorStops: [0, 1])
+                    canvas.drawRect(mirror, fade)
+                    canvas.restore()
+                    canvas.restore()
+                }
             }
             _paint(lines, warp, area, canvas, pxPerPt: px, cache: cache, shadow: nil)
             return true

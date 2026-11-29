@@ -1313,13 +1313,24 @@ enum WriterGroups {
                         let end = min(units.count, offset + run.length)
                         let text = String(decoding: units[offset ..< end], as: UTF16.self)
                         offset = end
+                        // (The run's text effects, as a slide run's look: its outline, no fill, and gradient fill, so warped text
+                        // draws them as the straight text does.)
+                        var look = RunLook()
+                        look.noFill = run.style.noFill
+                        if let line = run.style.textLine { look.outline = line.color; look.outlineWidth = line.width }
+                        if let g = run.style.textGradient, !run.style.noFill {
+                            var fill = SlideFill()
+                            fill.stops = zip(g.positions, g.colors).map { SlideFill.GradientStop(position: $0.0, color: $0.1) }
+                            fill.angle = g.angle
+                            look.fill = fill
+                        }
                         for ch in text {
                             let eastAsian = ch.unicodeScalars.contains {
                                 (0x2E80 ... 0x9FFF).contains($0.value) || (0xF900 ... 0xFAFF).contains($0.value) || (0xFF00 ... 0xFFEF).contains($0.value)
                             }
                             let style = theme.textStyle(for: run.style, in: paragraph.style, named: named, normal: normal,
                                                         scale: 1, eastAsian: eastAsian)
-                            runs.append((String(ch), style, nil))
+                            runs.append((String(ch), style, look.isPlain ? nil : look))
                         }
                     }
                     return runs
