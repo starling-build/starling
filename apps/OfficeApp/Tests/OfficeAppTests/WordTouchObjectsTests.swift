@@ -68,4 +68,35 @@ final class WordTouchObjectsTests: XCTestCase {
         XCTAssertEqual(opened, 1)
         XCTAssertNotEqual(c.document.paragraphs.first { $0.image?.float != nil }?.image?.float, before, "the drag moved it")
     }
+
+    /// The rotate knob above a selected floating shape: dragged a quarter round its centre, the shape turns 90°, one undo step.
+    private func turnByKnob(touch: Bool) throws {
+        if touch { SystemDisplay.update(DisplaySettings(touchFirst: true)) }
+        defer { SystemDisplay.resetForTesting() }
+        let (ui, c, state, i) = try page { _ in }
+        defer { ui.dispose() }
+        c.selectImage(at: i)
+        settle(ui)
+        let r = try XCTUnwrap(state.imageRectOnScreen(i))
+        let box = try XCTUnwrap(ui.elements().first { $0.widget is RichEditable }?.findRenderObject() as? RenderBox)
+        let knob = Offset(r.center.dx, r.top - (touch ? DisplaySettings.touchTarget : 22))
+        let reach = r.center.dy - knob.dy
+        // A quarter turn clockwise: from straight above the centre to straight right of it.
+        let to = Offset(r.center.dx + reach, r.center.dy)
+        ui.drag(from: box.localToGlobal(knob), to: box.localToGlobal(to), steps: 8, kind: touch ? .touch : .mouse)
+        settle(ui)
+        XCTAssertEqual(c.objectRotation(at: i), 90, accuracy: 1, "turned a quarter clockwise")
+        let turned = try XCTUnwrap(c.document.paragraphs[i].image)
+        XCTAssertNotNil(turned.float, "still floating, where it was")
+        XCTAssertTrue(turned.sourceXML?.containsSubstring("<a:xfrm rot=\"5400000\"") == true, "its markup turned")
+        let saved = try DocxFormat.read(try DocxFormat.write(c.document, pageSetup: .letter)).document
+        let k = try XCTUnwrap(saved.paragraphs.firstIndex { $0.image?.float != nil })
+        XCTAssertEqual(RichDocumentController(document: saved).objectRotation(at: k), 90, accuracy: 1, "saved with its turn")
+        XCTAssertEqual(saved.paragraphs[k].image?.width ?? 0, turned.width, accuracy: 0.5, "its size kept")
+        c.undo()
+        XCTAssertEqual(c.objectRotation(at: i), 0, "one undo step")
+    }
+
+    func testAFingerTurnsAShapeByItsRotateKnob() throws { try turnByKnob(touch: true) }
+    func testAMouseTurnsAShapeByItsRotateKnob() throws { try turnByKnob(touch: false) }
 }
