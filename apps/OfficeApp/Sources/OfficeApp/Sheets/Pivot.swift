@@ -73,6 +73,8 @@ struct PivotSpec: Equatable, Sendable {
     var grandTotalRow = true
     var grandTotalColumn = true
     var blankRows = false
+    /// Report Layout > Repeat All Item Labels: in outline and tabular form every line shows its outer items, not only the first.
+    var repeatLabels = false
     /// No field on any axis and no values: an empty pivot, as Clear All leaves it.
     var isEmpty: Bool { rows.isEmpty && cols.isEmpty && data.isEmpty && filters.isEmpty }
 }
@@ -443,7 +445,9 @@ enum PivotCalc {
             switch l.kind {
             case .item, .heading:
                 row[at] = .text(label(l.path))
-                if form == .tabular {
+                if form != .compact, spec.repeatLabels, l.kind == .item {
+                    for j in 0 ..< d { row[j] = .text(label(Array(l.path.prefix(j + 1)))) }
+                } else if form == .tabular {
                     for j in 0 ..< d where shown.count <= j || shown[j] != l.path[j] { row[j] = .text(label(Array(l.path.prefix(j + 1)))) }
                 }
                 shown = l.path
@@ -640,10 +644,13 @@ enum PivotWriter {
                 if spec.blankRows { a += " insertBlankRow=\"1\"" }
                 if spec.subtotals == .bottom && spec.form != .tabular { a += " subtotalTop=\"0\"" }
             }
+            // (Repeat All Item Labels: Excel 2010's fillDownLabels on each outer row field.)
+            let fill = spec.repeatLabels && spec.rows.dropLast().contains(f)
+                ? "<extLst><ext uri=\"{2946ED86-A175-432a-8AC1-64E0C546D7DE}\" xmlns:x14=\"http://schemas.microsoft.com/office/spreadsheetml/2009/9/main\"><x14:pivotField fillDownLabels=\"1\"/></ext></extLst>" : ""
             if let its = lay.items[f] {
                 let h = spec.hidden[f] ?? []
-                s += "<pivotField\(a)><items count=\"\(its.count + (total ? 1 : 0))\">" + its.indices.map { h.contains(its[$0].shown) ? "<item h=\"1\" x=\"\($0)\"/>" : "<item x=\"\($0)\"/>" }.joined() + (total ? "<item t=\"default\"/>" : "") + "</items></pivotField>"
-            } else { s += "<pivotField\(a)/>" }
+                s += "<pivotField\(a)><items count=\"\(its.count + (total ? 1 : 0))\">" + its.indices.map { h.contains(its[$0].shown) ? "<item h=\"1\" x=\"\($0)\"/>" : "<item x=\"\($0)\"/>" }.joined() + (total ? "<item t=\"default\"/>" : "") + "</items>" + fill + "</pivotField>"
+            } else { s += fill.isEmpty ? "<pivotField\(a)/>" : "<pivotField\(a)>" + fill + "</pivotField>" }
         }
         s += "</pivotFields>"
         // (An empty pivot, as Excel writes one after Clear All: its fields and its style, nothing else; rowFields, rowItems and

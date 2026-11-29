@@ -644,6 +644,8 @@ extension Ribbon {
                 item("Show in Compact Form", spec?.form == .compact) { $0.form = .compact },
                 item("Show in Outline Form", spec?.form == .outline) { $0.form = .outline },
                 item("Show in Tabular Form", spec?.form == .tabular) { $0.form = .tabular },
+                item("Repeat All Item Labels", spec?.repeatLabels == true) { $0.repeatLabels = true },
+                item("Do Not Repeat Item Labels", spec?.repeatLabels == false) { $0.repeatLabels = false },
             ], enabled: spec != nil),
             Chrome.menuButton(FluentSystemIcons.table, "Blank Rows", "Insert or remove a blank line after each item", fluent, items: [
                 item("Insert Blank Line after Each Item", spec?.blankRows == true) { $0.blankRows = true },

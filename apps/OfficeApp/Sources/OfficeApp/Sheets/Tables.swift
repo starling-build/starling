@@ -359,14 +359,16 @@ extension PivotsXML {
         let rowsAt = idx(root.child("rowFields"), "field", "x").filter { $0 >= 0 }
         let colsAt = idx(root.child("colFields"), "field", "x").filter { $0 >= 0 }
         var hidden: [Int: Set<String>] = [:]
-        var subtotal = Set<Bool>(), top = Set<Bool>(), blank = Set<Bool>()
+        var subtotal = Set<Bool>(), top = Set<Bool>(), blank = Set<Bool>(), fill = Set<Bool>()
         for (k, f) in fields.enumerated() {
             if rowsAt.contains(k) || colsAt.contains(k) {
                 let fc = f["compact"] != "0", fo = f["outline"] != "0"
                 if (form == .compact) != fc || (form == .tabular) == fo { return nil }
                 subtotal.insert(f["defaultSubtotal"] != "0")
                 // (Only an outer row field's own settings show.)
-                if rowsAt.dropLast().contains(k) { top.insert(f["subtotalTop"] != "0"); blank.insert(f["insertBlankRow"] == "1") }
+                if rowsAt.dropLast().contains(k) { top.insert(f["subtotalTop"] != "0"); blank.insert(f["insertBlankRow"] == "1")
+                    fill.insert((f.child("extLst")?.kids("ext") ?? []).contains { $0.child("pivotField")?["fillDownLabels"] == "1" })
+                }
             }
             if f["sortType"] != nil && f["sortType"] != "manual"
                 || f.child("fieldGroup") != nil || f["calculatedField"] == "1" { return nil }
@@ -402,10 +404,11 @@ extension PivotsXML {
         if rows.isEmpty || data.isEmpty { return nil }
         var out = PivotSpec(name: root["name"] ?? "PivotTable1", rows: rows, cols: cols, data: data, filters: filters, origin: CellAddress(row: 0, col: 0))
         out.hidden = hidden
-        if subtotal.count > 1 || top.count > 1 || blank.count > 1 { return nil }
+        if subtotal.count > 1 || top.count > 1 || blank.count > 1 || fill.count > 1 { return nil }
         out.form = form
         out.subtotals = subtotal.first == false ? .none : top.first == false || form == .tabular ? .bottom : .top
         out.blankRows = blank.first == true
+        out.repeatLabels = fill.first == true
         out.grandTotalRow = root["rowGrandTotals"] != "0"
         out.grandTotalColumn = root["colGrandTotals"] != "0"
         return out

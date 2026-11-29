@@ -30,6 +30,25 @@ final class SheetsPivotStyleTests: XCTestCase {
         XCTAssertEqual(p.subheadingRows, [1: 0, 4: 0, 6: 0])        // East, North, West on lines of their own
     }
 
+    func testRepeatAllItemLabels() {
+        let wc = pivot()
+        XCTAssertNil(wc.setPivotLayout(sheet: wc.sheet, pivot: 0) { $0.form = .tabular; $0.repeatLabels = true })
+        func text(_ a: String) -> String? { wc.sheet.cells[CellAddress(a)!].map { NumberFormat.display($0.value, "General", width: 255).text } }
+        XCTAssertEqual(text("F2"), "East"); XCTAssertEqual(text("G2"), "Ink")
+        XCTAssertEqual(text("F3"), "East"); XCTAssertEqual(text("G3"), "Pen")    // repeated, not left blank
+        XCTAssertEqual(text("F4"), "East Total")
+        XCTAssertNil(wc.setPivotLayout(sheet: wc.sheet, pivot: 0) { $0.form = .outline })
+        XCTAssertEqual(text("F2"), "East"); XCTAssertNil(text("G2"))              // the heading line stays as it was
+        XCTAssertEqual(text("F3"), "East"); XCTAssertEqual(text("G3"), "Ink")
+        // The file: fillDownLabels on the outer row field, read back the same.
+        let p = wc.sheet.pivots[0], src = PivotSource.read(p.source!, book: wc.book)!
+        let xml = PivotWriter.table(p.made!, src, PivotCalc.layout(p.made!, src), cacheId: 1, style: "PivotStyleLight16")
+        XCTAssertTrue(xml.containsSubstring("<x14:pivotField fillDownLabels=\"1\"/>"))
+        XCTAssertEqual(PivotsXML.spec(XNode.parse(Data(xml.utf8))!)?.repeatLabels, true)
+        XCTAssertNil(wc.setPivotLayout(sheet: wc.sheet, pivot: 0) { $0.repeatLabels = false })
+        XCTAssertNil(text("F3"))
+    }
+
     func testLight16() {
         let wc = pivot()
         let head = look(wc, "F1")
