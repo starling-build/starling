@@ -76,6 +76,22 @@ final class SheetsTouchResizeTests: XCTestCase {
         XCTAssertEqual(grid.rows.size(2), h + 30, accuracy: 1.5)
         XCTAssertEqual(grid.rows.size(3), below, accuracy: 0.001)
     }
+
+    /// A finger held on a selected row's header, where the border's reach covers it all, opens the rows' menu
+    /// and leaves the row's height alone (iPad, 2026-11-29: no menu came).
+    func testAHoldOnASelectedRowHeaderOpensItsMenu() throws {
+        let (ui, wb, grid, box) = try shell()
+        wb.select(range: CellRange(top: 2, left: 0, bottom: 2, right: CellAddress.maxCols - 1), active: CellAddress("A3")!)
+        ui.pump()
+        let h = grid.rows.size(2)
+        XCTAssertFalse(ui.has(text: "Unhide"))
+        let p = box.localToGlobal(Offset(grid.headerWidth / 2, grid.rowY(2) + h - 3))
+        ui.drag(from: p, to: p, steps: 0, kind: .touch,
+                whileHeld: { RunLoop.main.run(until: Date().addingTimeInterval(0.8)) })
+        ui.pump()
+        XCTAssertTrue(ui.has(text: "Unhide"), "the rows' menu is up")
+        XCTAssertEqual(grid.rows.size(2), h, accuracy: 0.001)
+    }
 }
 
 // A finger stretches a selection by its corner grips; the bottom-right one fills only after Drag to Fill.

@@ -1635,6 +1635,14 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
                 // The first character typed opens the cell, replacing it,
                 // as it does from the key path.
                 if newValue.text.isEmpty { return }
+                // The text a done just committed, coming back from the platform: its stale copy, not typing. It would
+                // reopen a cell with it and hide the committed text (iPad, 2026-11-29).
+                if let echo = _doneEcho, echo.text == newValue.text, Date().timeIntervalSince1970 - echo.at < 0.5 {
+                    _imeTrace("dropped the echo of \(newValue.text.count) characters")
+                    return
+                }
+                _doneEcho = nil
+                _imeTrace("opens an edit at \(controller.active)")
                 beginEdit(replace: "")
                 guard edit != nil else { _ime?.sync(force: true); return }
             }
@@ -1658,14 +1666,37 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
     func textInputPerformAction(_ action: String) {
         guard action == "TextInputAction.done" || action == "TextInputAction.newline" else { return }
         _composing = nil
+        let committed = edit.map { String($0.text) }
+        _imeTrace("\(action) at \(controller.active), editing \(edit.map { "\($0.cell)" } ?? "nothing")")
         let enter: Int64 = 0x1_0000_000D
         if _keyUnchorded(KeyData(timeStamp: 0, type: .down, physical: enter, logical: enter, character: nil, synthesized: true)) {
-            _ime?.sync(force: true)
-            // A frame for the committed cell now: nothing else asks for one when the keyboard stays as it is (a text
-            // cell to a text cell), and the cell stayed blank until the next tap (iPad, 2026-11-29).
-            PlatformDispatcher.instance.scheduleFrame()
+            if let committed, !committed.isEmpty { _doneEcho = (committed, Date().timeIntervalSince1970) }
+            // A new session, as a number cell's change of keyboard makes: the keyboard's copy of the committed text
+            // goes, and with it the late message that reopened the cell and drew it blank (a text cell to a text
+            // cell kept the session; iPad, 2026-11-29).
+            _ime?.restart()
+            _imeTrace("committed; now at \(controller.active), editing \(edit.map { "\($0.cell)" } ?? "nothing")")
+            _repaint.notifyListeners()
+            DispatchQueue.main.async { [weak self] in
+                self?._repaint.notifyListeners()
+                PlatformDispatcher.instance.scheduleFrame()
+            }
         }
     }
+
+    /// The text a done committed and when, while the platform may still send its stale copy back.
+    private var _doneEcho: (text: String, at: Double)? = nil
+
+    /// The keyboard's messages to the grid, on stderr with OFFICE_HOST_LOG set (native only).
+    private func _imeTrace(_ s: @autoclosure () -> String) {
+        #if !os(WASI)
+        guard SheetGridState._imeLog else { return }
+        fputs("[sheets-ime] \(Date().timeIntervalSince1970) \(s())\n", stderr)
+        #endif
+    }
+    #if !os(WASI)
+    private static let _imeLog = ProcessInfo.processInfo.environment["OFFICE_HOST_LOG"] != nil
+    #endif
 
     /// Insert Symbol: into the cell being edited, or into the active cell (opened for editing at its end).
     func insertSymbol(_ s: String) {
@@ -2275,6 +2306,7 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
                 commitEdit()
                 if _isBorderDoubleClick(.cols, target) { autofit(.cols, target); return }
                 _drag = .resizeColumn(col: target, startX: p.dx, startWidth: cols.size(target))
+                if e.kind == .touch { _armHeaderHold(e.position, p, selection: c.selection) }
                 return
             }
             commitEdit()
@@ -2300,6 +2332,7 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
                 commitEdit()
                 if _isBorderDoubleClick(.rows, border) { autofit(.rows, border); return }
                 _drag = .resizeRow(row: border, startY: p.dy, startHeight: rows.size(border))
+                if e.kind == .touch { _armHeaderHold(e.position, p, selection: c.selection) }
                 return
             }
             commitEdit()
@@ -2479,13 +2512,22 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
                       : r.left == 0 && r.right == CellAddress.maxCols - 1 && (r.top...r.bottom).contains(index)
     }
     /// A finger held in place on a row or column header opens the header's menu, as a right click on it does. A finger that
-    /// has dragged (the selection moved on) or lifted (`_longGen` changed) is not holding.
+    /// has dragged (the selection moved on, or the border it took has moved) or lifted (`_longGen` changed) is not holding.
+    /// On a selected header the border's reach can cover the whole header, so a finger held still on a border counts too
+    /// (iPad, 2026-11-29: a long press on a selected row's header showed no menu).
     private func _armHeaderHold(_ global: Offset, _ p: Offset, selection: CellRange) {
         let generation = _longGen
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
             guard let self, generation == self._longGen, self.controller.selection == selection else { return }
             switch self._drag {
             case .columns?, .rows?: break
+            // A finger wobbles: a border moved less than a few points was held, and goes back where it was.
+            case .resizeColumn(let col, _, let w)?:
+                guard abs(self.cols.size(col) - w) <= 4 else { return }
+                if self.cols.size(col) != w { self.controller.sheet.colWidths[col] = w / self.scale }
+            case .resizeRow(let row, _, let h)?:
+                guard abs(self.rows.size(row) - h) <= 4 else { return }
+                if self.rows.size(row) != h { self.controller.sheet.rowHeights[row] = h / self.scale }
             default: return
             }
             self._drag = nil
