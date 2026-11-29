@@ -291,6 +291,14 @@ enum WriterCharts {
         }
         RichDocumentController.reviewer = { (DocProperties.userName(), DocProperties.stamp()) }
         RichDocumentController.runPropertiesXML = { DocxFormat._rPrXML($0) }
+        if RichDocumentController.shapeReader == nil {
+            RichDocumentController.shapeReader = { image, xml, parts in
+                guard var redrawn = TextBoxInsert.read(xml, rels: image.sourceRels, parts: parts, { $0.float != nil }) else { return nil }
+                redrawn.sourceXML = xml
+                redrawn.sourceRels = image.sourceRels
+                return redrawn
+            }
+        }
         if RichDocumentController.groupChildEditor == nil {
             RichDocumentController.groupChildEditor = { image, child, change, parts in ShapeGroups.editChild(image, child: child, change, parts: parts) }
         }

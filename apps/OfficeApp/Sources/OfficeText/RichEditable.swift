@@ -232,6 +232,9 @@ public final class RichEditableState: State<StatefulWidget> {
     /// where it started, the picture's size then, and the live size.
     private var _handleDrag: (index: Int, handle: Int, start: Offset, size: Size, inline: String?)? = nil
     private var _dragSize: Size? = nil
+    /// The rotate knob's drag: the object, its centre on screen, the pointer's angle at the press and the turn it had.
+    private var _rotateDrag: (index: Int, center: Offset, startAngle: Double, base: Double)? = nil
+    private var _dragTurn: Double? = nil
     /// A floating picture dragged by its body: which one, where the press was, and the live offset.
     private var _lastBoxRect: Rect?
     private var _lastContentHeight = -1.0
@@ -1229,18 +1232,60 @@ public final class RichEditableState: State<StatefulWidget> {
          Offset(r.right, r.bottom), Offset(r.center.dx, r.bottom), Offset(r.left, r.bottom), Offset(r.left, r.center.dy)]
     }
 
+    /// The selected floating object's rotate knob, above its top edge as in Word: further up for a finger, so its reach
+    /// stays clear of the top-middle size handle's. Nil for an object in line with the text (it turns by quarters only)
+    /// and for a group's picked child.
+    private func _rotateKnob() -> (center: Offset, index: Int, rect: Rect)? {
+        guard !_controller.readOnly, let box = _selectedImageBox(), box.inline == nil, _controller.groupChild == nil,
+              _controller.document.paragraphs.indices.contains(box.index),
+              let image = _controller.document.paragraphs[box.index].image, image.float != nil,
+              // (A chart's or diagram's frame has no rotate handle in Word.)
+              !(image.sourceXML.map { $0.containsSubstring("drawingml/2006/chart") || $0.containsSubstring("drawingml/2006/diagram") } ?? false)
+        else { return nil }
+        return (Offset(box.rect.center.dx, box.rect.top - (_fingerHandles ? Self.touchKnobLift : Self.knobLift)), box.index, box.rect)
+    }
+
+    private func _rotateKnobHit(_ p: Offset) -> (center: Offset, index: Int, rect: Rect)? {
+        guard let knob = _rotateKnob() else { return nil }
+        let reach = _fingerHandles ? DisplaySettings.touchTarget / 2 : Self.handleSize
+        return abs(p.dx - knob.center.dx) <= reach && abs(p.dy - knob.center.dy) <= reach ? knob : nil
+    }
+
+    private func _beginRotate(_ knob: (center: Offset, index: Int, rect: Rect), _ p: Offset) {
+        let c = knob.rect.center
+        _rotateDrag = (knob.index, c, atan2(p.dy - c.dy, p.dx - c.dx), _controller.objectRotation(at: knob.index))
+        _dragTurn = _rotateDrag?.base
+        _dragging = false
+    }
+
+    /// The knob's turn for the pointer at `p`: the angle swept about the centre, in whole degrees (Shift: steps of 15, as Word).
+    private func _turn(_ drag: (index: Int, center: Offset, startAngle: Double, base: Double), _ p: Offset) -> Double {
+        let swept = (atan2(p.dy - drag.center.dy, p.dx - drag.center.dx) - drag.startAngle) * 180 / Double.pi
+        var t = (drag.base + swept).truncatingRemainder(dividingBy: 360)
+        if t < 0 { t += 360 }
+        t = _chords.shift ? (t / 15).rounded() * 15 : t.rounded()
+        return t >= 360 ? t - 360 : t
+    }
+
+    static let knobLift = 22.0
+    static let touchKnobLift = DisplaySettings.touchTarget
+
     private func _handleHit(_ p: Offset, _ rect: Rect) -> Int? {
-        // A finger's reach is wider than a pointer's, kept to a quarter of the picture's short side so that
-        // neighbouring handles (half that apart) never share it.
-        let reach = _fingerHandles ? max(Self.handleSize, min(22, min(rect.width, rect.height) / 4)) : Self.handleSize
+        // A finger's hit box is the shared touch target (44 pt, as Slides' handles), kept to half the picture's short
+        // side so that neighbouring handles (half that apart) never share it and a small picture stays movable.
+        let reach = _fingerHandles ? max(Self.handleSize, min(DisplaySettings.touchTarget, min(rect.width, rect.height) / 2) / 2) : Self.handleSize
         for (k, c) in Self._handles(rect).enumerated() where abs(p.dx - c.dx) <= reach && abs(p.dy - c.dy) <= reach {
             return k
         }
         return nil
     }
 
+    /// `_hoverHandle`'s value over the rotate knob.
+    static let rotateHandle = 8
+
     private static func _cursor(forHandle k: Int) -> MouseCursor {
         switch k {
+        case rotateHandle: return SystemMouseCursors.grab
         case 0, 4: return SystemMouseCursors.resizeUpLeftDownRight
         case 2, 6: return SystemMouseCursors.resizeUpRightDownLeft
         case 1, 5: return SystemMouseCursors.resizeUpDown
@@ -1408,7 +1453,9 @@ public final class RichEditableState: State<StatefulWidget> {
         }
         var handle: Int? = nil
         var overImage = false
-        if let box = _selectedImageBox() {
+        if _rotateKnobHit(event.localPosition) != nil {
+            handle = Self.rotateHandle
+        } else if let box = _selectedImageBox() {
             handle = _handleHit(event.localPosition, box.rect)
             overImage = handle == nil && box.rect.contains(event.localPosition)
         }
@@ -1436,7 +1483,7 @@ public final class RichEditableState: State<StatefulWidget> {
         _fingers[event.pointer] = nil
         if _fingers.isEmpty { _twoFingerActive = false }
         _twoFinger = nil
-        let hadDrop = _dropPosition != nil || _columnDragWidths != nil || _rowDragHeight != nil || _dragSize != nil
+        let hadDrop = _dropPosition != nil || _columnDragWidths != nil || _rowDragHeight != nil || _dragSize != nil || _dragTurn != nil
         _dragging = false
         _touchScroll = nil
         _selHandle = nil
@@ -1449,6 +1496,8 @@ public final class RichEditableState: State<StatefulWidget> {
         _dropPosition = nil
         _handleDrag = nil
         _dragSize = nil
+        _rotateDrag = nil
+        _dragTurn = nil
         _moveDrag = nil
         _moveDelta = nil
         _tableDrag = nil
@@ -1541,6 +1590,12 @@ public final class RichEditableState: State<StatefulWidget> {
                 _dragging = false
                 return
             }
+            if let knob = _rotateKnobHit(event.localPosition) {
+                // The rotate knob: the finger turns the object about its centre.
+                _beginRotate(knob, event.localPosition)
+                _touchScroll = nil
+                return
+            }
             if let box = _selectedImageBox(), let k = _handleHit(event.localPosition, box.rect) {
                 // A selected picture's size handle: the finger resizes it, as a mouse does.
                 _handleDrag = (box.index, k, event.localPosition, box.rect.size, box.inline)
@@ -1619,6 +1674,10 @@ public final class RichEditableState: State<StatefulWidget> {
             return
         }
 
+        if event.buttons & 1 != 0, let knob = _rotateKnobHit(event.localPosition) {
+            _beginRotate(knob, event.localPosition)
+            return
+        }
         if let box = _selectedImageBox(group: true), _handleHit(event.localPosition, _selectedImageBox()?.rect ?? box.rect) == nil, box.rect.contains(event.localPosition),
            (_controller.pictureWrap(at: box.index, inline: box.inline) != nil || _controller.isInText(at: box.index, inline: box.inline)) {
             // The body of a selected floating picture: pressed and dragged, it moves.
@@ -1850,6 +1909,11 @@ public final class RichEditableState: State<StatefulWidget> {
             // The row's bottom border follows the pointer; a guide line shows where it will land. Never under 6 pt.
             let pt = _layout.theme.pixelsPerPoint * _layout.scale
             _rowDragHeight = max(6, drag.height + event.localPosition.dy / pt - drag.startY)
+            _repaint.notifyListeners()
+            return
+        }
+        if let drag = _rotateDrag {
+            _dragTurn = _turn(drag, event.localPosition)
             _repaint.notifyListeners()
             return
         }
@@ -2141,6 +2205,14 @@ public final class RichEditableState: State<StatefulWidget> {
             _repaint.notifyListeners()
             return
         }
+        if let drag = _rotateDrag {
+            let turn = _dragTurn ?? drag.base
+            _rotateDrag = nil
+            _dragTurn = nil
+            _controller.setRotation(at: drag.index, degrees: turn)
+            _repaint.notifyListeners()
+            return
+        }
         if let drag = _handleDrag, let size = _dragSize {
             _handleDrag = nil
             _dragSize = nil
@@ -2417,6 +2489,32 @@ public final class RichEditableState: State<StatefulWidget> {
                 canvas.drawRect(h, line)
             }
         }
+        if focused, let knob = _rotateKnob() {
+            // The rotate knob on its stalk; while it is dragged, the object's outline at the new turn.
+            let line = Paint()
+            line.style = .stroke
+            line.strokeWidth = 1
+            line.color = _layout.theme.selectionColor.withOpacity(1)
+            canvas.drawLine(Offset(knob.center.dx, knob.rect.top), knob.center, line)
+            let fill = Paint()
+            fill.style = .fill
+            fill.color = Color(0xFFFFFFFF)
+            let radius = (_fingerHandles ? Self.touchHandleSize : Self.handleSize) * 0.65
+            canvas.drawCircle(knob.center, radius, fill)
+            canvas.drawCircle(knob.center, radius, line)
+            if let turn = _dragTurn, let drag = _rotateDrag {
+                let a = (turn - drag.base) * Double.pi / 180, c = knob.rect.center
+                let corners = [Offset(knob.rect.left, knob.rect.top), Offset(knob.rect.right, knob.rect.top),
+                               Offset(knob.rect.right, knob.rect.bottom), Offset(knob.rect.left, knob.rect.bottom)].map { p in
+                    Offset(c.dx + (p.dx - c.dx) * cos(a) - (p.dy - c.dy) * sin(a), c.dy + (p.dx - c.dx) * sin(a) + (p.dy - c.dy) * cos(a))
+                }
+                let outline = Path()
+                outline.moveTo(corners[0].dx, corners[0].dy)
+                for p in corners.dropFirst() { outline.lineTo(p.dx, p.dy) }
+                outline.close()
+                canvas.drawPath(outline, line)
+            }
+        }
 
         // The child picked inside a selected group: its own outline.
         if focused, let box = _selectedImageBox(group: true), let k = _controller.groupChild, let boxes = _controller.groupChildBoxes(at: box.index), boxes.indices.contains(k) {
@@ -2579,6 +2677,7 @@ public final class RichEditableState: State<StatefulWidget> {
         // its handles.
         let cursor: MouseCursor
         if _textDrag?.active == true { cursor = _chords.alt ? SystemMouseCursors.copy : SystemMouseCursors.grabbing }
+        else if _rotateDrag != nil { cursor = SystemMouseCursors.grabbing }
         else if let k = _hoverHandle ?? _handleDrag?.handle { cursor = Self._cursor(forHandle: k) }
         else if _hoverColumnBorder || _columnDrag != nil { cursor = SystemMouseCursors.resizeColumn }
         else if _hoverRowBorder || _rowDrag != nil { cursor = SystemMouseCursors.resizeRow }

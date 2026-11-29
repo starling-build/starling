@@ -1636,6 +1636,78 @@ public final class RichDocumentController: ChangeNotifier {
         return true
     }
 
+    /// Turn the floating object at `index` to `degrees` clockwise about its centre (its rotate handle), one undo step.
+    /// Its size stays the unturned one. An object in line with the text turns by quarters only (`rotatePicture`): false.
+    @discardableResult
+    public func setRotation(at index: Int, degrees: Double) -> Bool {
+        guard index < document.paragraphs.count, let old = document.paragraphs[index].image, old.float != nil else { return false }
+        let d = degrees.truncatingRemainder(dividingBy: 360)
+        let turn = d < 0 ? d + 360 : d
+        guard abs(turn - objectRotation(at: index)) > 0.001 else { return false }
+        // A shape, text box or group is drawn from its markup: the turn goes there, and the object is read afresh from it.
+        if let xml = old.sourceXML, Self._isDrawnShape(xml) {
+            guard let turned = Self.drawingWithTurn(xml, turn), let reader = Self.shapeReader,
+                  var new = reader(old, turned, document.keptParts) else { return false }
+            new.width = old.width
+            new.height = old.height
+            new.float = old.float
+            edit { perform(.setImage(index, old: old, new: new)) }
+            return true
+        }
+        var new = old
+        new.rotation = turn
+        edit { perform(.setImage(index, old: old, new: new)) }
+        return true
+    }
+
+    /// Reads a shape, text box or group afresh from changed markup (`xml`), with its relationships and the document's kept
+    /// parts; nil when it reads as nothing. Set by the app (the file reader lives there).
+    public nonisolated(unsafe) static var shapeReader: ((ImageAttachment, String, [String: Data]) -> ImageAttachment?)? = nil
+
+    /// The turn of the floating object at `index` in degrees clockwise: a picture's own, a shape's or group's from its markup.
+    public func objectRotation(at index: Int) -> Double {
+        guard index < document.paragraphs.count, let image = document.paragraphs[index].image else { return 0 }
+        guard let xml = image.sourceXML, Self._isDrawnShape(xml), let r = Self._turnedXfrm(xml) else { return image.rotation }
+        let tag = String(xml[r])
+        guard let a = tag.rangeOfSubstring(" rot=\"", in: tag.startIndex ..< tag.endIndex),
+              let e = tag.rangeOfSubstring("\"", in: a.upperBound ..< tag.endIndex),
+              let rot = Double(tag[a.upperBound ..< e.lowerBound]) else { return 0 }
+        let d = (rot / 60000).truncatingRemainder(dividingBy: 360)
+        return d < 0 ? d + 360 : d
+    }
+
+    /// Whether `xml` is a drawn shape, text box or group (DrawingML `wps`/`wpg`), not a picture, chart or diagram frame.
+    static func _isDrawnShape(_ xml: String) -> Bool {
+        (xml.containsSubstring("<wps:spPr") || xml.containsSubstring("<wpg:grpSpPr")) && !xml.containsSubstring("<pic:spPr")
+            && !xml.containsSubstring("drawingml/2006/chart") && !xml.containsSubstring("drawingml/2006/diagram")
+    }
+
+    /// The opening tag (without its `>`) of the object's own `a:xfrm`: the first under the shape's or group's properties.
+    static func _turnedXfrm(_ xml: String) -> Range<String.Index>? {
+        let whole = xml.startIndex ..< xml.endIndex
+        let owners = ["<wps:spPr", "<wpg:grpSpPr"].compactMap { xml.rangeOfSubstring($0, in: whole) }
+        guard let owner = owners.min(by: { $0.lowerBound < $1.lowerBound }),
+              let open = xml.rangeOfSubstring("<a:xfrm", in: owner.upperBound ..< xml.endIndex),
+              let close = xml.rangeOfSubstring(">", in: open.upperBound ..< xml.endIndex) else { return nil }
+        return open.lowerBound ..< close.lowerBound
+    }
+
+    /// A shape's or group's markup `xml` turned to `degrees` clockwise (`rot` dropped for none); nil when it has no `a:xfrm`.
+    public static func drawingWithTurn(_ xml: String, _ degrees: Double) -> String? {
+        guard let r = _turnedXfrm(xml) else { return nil }
+        var tag = String(xml[r])
+        let selfClosing = tag.hasSuffix("/")
+        if selfClosing { tag.removeLast() }
+        if let a = tag.rangeOfSubstring(" rot=\"", in: tag.startIndex ..< tag.endIndex),
+           let e = tag.rangeOfSubstring("\"", in: a.upperBound ..< tag.endIndex) {
+            tag.removeSubrange(a.lowerBound ..< e.upperBound)
+        }
+        let turned = Int(((degrees.truncatingRemainder(dividingBy: 360) + 360).truncatingRemainder(dividingBy: 360) * 60000).rounded())
+        if turned != 0 { tag += " rot=\"\(turned)\"" }
+        if selfClosing { tag += "/" }
+        return String(xml[xml.startIndex ..< r.lowerBound]) + tag + String(xml[r.upperBound...])
+    }
+
     /// Swap the pixels of the picture at `index` (or its inline picture `id`) for `data`, one undo step. The picture keeps its
     /// width and its alternative text; its height follows the new picture's shape so nothing is stretched. The old
     /// picture's own markup (crop, effects) is dropped, as a replacement starts afresh. A floating picture is not replaced
