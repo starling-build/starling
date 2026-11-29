@@ -1521,13 +1521,14 @@ final class OfficeShellState: State<StatefulWidget> {
 
     private func _insertPicture(_ path: String) {
         setState { _backstage = nil }
-        guard let data = FileManager.default.contents(atPath: path) else {
+        guard let data0 = FileManager.default.contents(atPath: path) else {
             _replaceTarget = nil
             _flash("Could not read \(path.lastPathComponent)")
             return
         }
         Task { @MainActor [weak self] in
             guard let self else { return }
+            let (data, name) = await PictureOrientation.upright(data0, name: path.lastPathComponent)
             do {
                 let codec = try await instantiateImageCodec([UInt8](data))
                 let frame = try await codec.getNextFrame()
@@ -1536,7 +1537,7 @@ final class OfficeShellState: State<StatefulWidget> {
                 frame.image.dispose()
                 if let t = self._replaceTarget {
                     self._replaceTarget = nil
-                    if self.controller.replacePicture(at: t.index, inline: t.inline, with: data, name: path.lastPathComponent,
+                    if self.controller.replacePicture(at: t.index, inline: t.inline, with: data, name: name,
                                                       naturalWidth: px * 0.75, naturalHeight: py * 0.75) {
                         self._flash("Changed to \(path.lastPathComponent)")
                     } else { self._flash("This picture cannot be changed") }
@@ -1546,7 +1547,7 @@ final class OfficeShellState: State<StatefulWidget> {
                 var w = px * 0.75, h = py * 0.75
                 if w > maxW { h *= maxW / w; w = maxW }
                 self.controller.insertImage(ImageAttachment(data: data, width: w, height: h,
-                                                            name: path.lastPathComponent,
+                                                            name: name,
                                                             naturalWidth: px * 0.75, naturalHeight: py * 0.75))
                 self._flash("Inserted \(path.lastPathComponent)")
             } catch {

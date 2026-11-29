@@ -487,9 +487,10 @@ final class SheetsShellState: State<StatefulWidget> {
         _placePicture(path.lastPathComponent, data: data)
     }
 
-    private func _placePicture(_ name: String, data: Data) {
+    private func _placePicture(_ name0: String, data data0: Data) {
         Task { @MainActor [weak self] in
             guard let self else { return }
+            let (data, name) = await PictureOrientation.upright(data0, name: name0)
             do {
                 let codec = try await instantiateImageCodec([UInt8](data))
                 let frame = try await codec.getNextFrame()

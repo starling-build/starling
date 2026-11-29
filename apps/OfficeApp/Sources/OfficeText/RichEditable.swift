@@ -422,6 +422,7 @@ public final class RichEditableState: State<StatefulWidget> {
         }
         _layout = RichLayout(theme: _w.theme, paragraphCount: _shownDocument.paragraphs.count)
         _controller.rowHeightProbe = { [weak self] i in self?._rowHeightPoints(i) }
+        _controller.cellWidthProbe = { [weak self] i in self?._cellWidthPoints(i) }
         _controller.pictureSpotProbe = { [weak self] i, id in self?._pictureSpot(i, id) }
         _controller.pictureCornerProbe = { [weak self] i, id in self?._pictureCorner(i, id) }
         _layout.scale = _w.zoom
@@ -451,6 +452,11 @@ public final class RichEditableState: State<StatefulWidget> {
 
     /// A row's laid-out height in points: the layout's is in pixels at the zoom (Slides' Table Size read 29 for a 30 pt
     /// row on a slide drawn at 98.5%, and grew the table too little).
+    private func _cellWidthPoints(_ i: Int) -> Double? {
+        guard let layout = _layout, i < layout._cells.count, let c = layout._cells[i] else { return nil }
+        return max(0, c.colWidth - c.pad.left - c.pad.right) / (layout.theme.pixelsPerPoint * layout.scale)
+    }
+
     private func _rowHeightPoints(_ i: Int) -> Double? {
         guard let layout = _layout, let h = layout.rowRect(i)?.height else { return nil }
         return h / (layout.theme.pixelsPerPoint * layout.scale)
@@ -465,6 +471,7 @@ public final class RichEditableState: State<StatefulWidget> {
             _controller = _w.controller
             _controller.addListener({ [weak self] in self?._onControllerChanged() }, owner: self)
             _controller.rowHeightProbe = { [weak self] i in self?._rowHeightPoints(i) }
+            _controller.cellWidthProbe = { [weak self] i in self?._cellWidthPoints(i) }
             _controller.pictureSpotProbe = { [weak self] i, id in self?._pictureSpot(i, id) }
             _controller.pictureCornerProbe = { [weak self] i, id in self?._pictureCorner(i, id) }
             _layout = RichLayout(theme: _w.theme, paragraphCount: _shownDocument.paragraphs.count)

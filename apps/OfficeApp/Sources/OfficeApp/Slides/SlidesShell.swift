@@ -1586,7 +1586,7 @@ final class SlidesShellState: State<StatefulWidget> {
         _insertPicture(path, data: data)
     }
 
-    private func _insertPicture(_ path: String, data: Data) {
+    private func _insertPicture(_ path: String, data data0: Data) {
         setState { _backstage = nil }
         let forBackground = _pictureForBackground
         let forShapeFill = _pictureForShapeFill, forChange = _pictureForChange
@@ -1594,6 +1594,7 @@ final class SlidesShellState: State<StatefulWidget> {
         _pictureForChange = false
         Task { @MainActor [weak self] in
             guard let self else { return }
+            let (data, name) = await PictureOrientation.upright(data0, name: path.lastPathComponent)
             do {
                 let codec = try await instantiateImageCodec([UInt8](data))
                 let frame = try await codec.getNextFrame()
@@ -1601,7 +1602,7 @@ final class SlidesShellState: State<StatefulWidget> {
                 // Pixels read as 96 per inch, the convention pictures use.
                 let w = Double(frame.image.width) * 0.75, h = Double(frame.image.height) * 0.75
                 frame.image.dispose()
-                let image = ImageAttachment(data: data, width: w, height: h, name: path.lastPathComponent,
+                let image = ImageAttachment(data: data, width: w, height: h, name: name,
                                             naturalWidth: w, naturalHeight: h)
                 self._endEditing()
                 if forChange {

@@ -1796,11 +1796,17 @@ public final class RichDocumentController: ChangeNotifier {
     /// Insert a picture as a paragraph of its own at the caret; the text
     /// after the caret continues below it.
     public func insertImage(_ image: ImageAttachment) {
-        let image = _onTopOfTheStack(image)
+        let image0 = _onTopOfTheStack(image)
         edit {
             if hasSelection { _deleteSelectionOps() }
             let pos = selection.focus
             let para = document.paragraphs[pos.paragraph]
+            // In a table cell a picture in line is scaled down to the cell's width, as Word does.
+            var image = image0
+            if para.cell != nil, image.float == nil, let room = cellWidthProbe?(pos.paragraph), room > 1, image.width > room {
+                image.height *= room / image.width
+                image.width = room
+            }
             // The picture goes in the table cell the caret is in.
             func picture(_ style: RichParagraphStyle? = nil) -> RichParagraph {
                 var p = style.map { RichParagraph(image: image, style: $0) } ?? RichParagraph(image: image)
@@ -3706,6 +3712,9 @@ public final class RichDocumentController: ChangeNotifier {
 
     /// Set by the editor: the laid-out height, in points, of the row a cell paragraph is in.
     public var rowHeightProbe: ((Int) -> Double?)?
+    /// Set by the editor: how wide, in points, the text of the table cell paragraph `index` is in can run (the cell
+    /// less its margins); nil out of a table or before it is laid out.
+    public var cellWidthProbe: ((Int) -> Double?)?
     /// Where the floating picture at paragraph `index` (or its inline picture `id`) is drawn: its top and its paragraph's
     /// top, in points from the top of its page. Set by the editor that lays it out.
     public var pictureSpotProbe: ((Int, String?) -> (Double, Double)?)?
