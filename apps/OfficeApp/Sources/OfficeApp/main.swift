@@ -1045,6 +1045,7 @@ if initialPath == nil && siteArg == nil && wikiBase == nil {
     OfficeNativeShell.makeBlank = { OfficeHost.writeBlank(kind: $0, to: $1) }
     connectNativeHooks(OfficeScene.main, viewId: 0)
     hostPrintPDF = { path in DispatchQueue.main.async { OfficeNativeShell.printPDF(path) } }
+    SlidesPdf.hostRasterize = { OfficeNativeShell.rasterizePDF($0, width: $1, height: $2) }
     // A window the system makes beyond the first (Stage Manager, Open in New Window): a scene of its own with its
     // own tree, shown in the engine view the host has given it.
     OfficeNativeShell.sceneConnected = { viewId in
