@@ -37,6 +37,15 @@ final class XNode {
 
     subscript(_ attr: String) -> String? { attrs[attr] }
 
+    /// A copy of the whole tree, sharing no node with this one.
+    func deepCopy() -> XNode {
+        let n = XNode(name: name, attrs: attrs)
+        n.text = text
+        n.mirroredFrom = mirroredFrom?.deepCopy()
+        n.children = children.map { $0.deepCopy() }
+        return n
+    }
+
     func first(_ name: String) -> XNode? { children.first { $0.name == name } }
 
     /// Depth-first search by name.
@@ -52,7 +61,13 @@ final class XNode {
     /// default; xb fas-z22832287 and its embedded Vazirmatn) is read the same as an unprefixed one.
     func relationships() -> [XNode] { children.filter { $0.name == "Relationship" || $0.name.hasSuffix(":Relationship") } }
     /// Every descendant by name, depth first.
-    func descendants(_ name: String) -> [XNode] { children.flatMap { ($0.name == name ? [$0] : []) + $0.descendants(name) } }
+    /// (Into one array: joining a new array at every level was about 7% of reading bug65649.)
+    func descendants(_ name: String) -> [XNode] {
+        var found: [XNode] = []
+        func walk(_ n: XNode) { for c in n.children { if c.name == name { found.append(c) }; walk(c) } }
+        walk(self)
+        return found
+    }
 
     /// The tree with each name in a namespace of `prefixes` (by URI) under
     /// that prefix, whatever the file called it; the rest as they were.
