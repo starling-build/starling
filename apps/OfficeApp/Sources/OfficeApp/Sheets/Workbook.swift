@@ -184,6 +184,28 @@ struct RichRun: Hashable, Sendable {
 }
 
 extension RichRun {
+    /// Per-character fonts matched to an edit from `old` to `new`: the characters kept before and after the change keep
+    /// theirs, and those typed take the font of the character before them (the first one's, at the start), as Excel's editor does.
+    static func remap(_ f: [RichRun], from old: [Character], to new: [Character]) -> [RichRun] {
+        var p = 0
+        while p < old.count, p < new.count, old[p] == new[p] { p += 1 }
+        var s = 0
+        while s < old.count - p, s < new.count - p, old[old.count - 1 - s] == new[new.count - 1 - s] { s += 1 }
+        let typed = p > 0 ? f[p - 1] : (f.first ?? RichRun(text: ""))
+        return Array(f[..<p]) + Array(repeating: typed, count: new.count - p - s) + Array(f[(old.count - s)...])
+    }
+
+    /// The runs per-character fonts make of `text`: characters of one font together; nil when it is all in the cell's own font.
+    static func runs(of text: [Character], _ f: [RichRun]) -> [RichRun]? {
+        guard f.count == text.count, !text.isEmpty else { return nil }
+        var out: [RichRun] = []
+        for (ch, fm) in zip(text, f) {
+            if let last = out.last, last.format == fm { out[out.count - 1].text.append(ch) } else { var r = fm; r.text = String(ch); out.append(r) }
+        }
+        if out.count == 1, out[0].format == RichRun(text: "") { return nil }
+        return out
+    }
+
     /// A cell's style with this run's font laid over it.
     func applied(to st: CellStyle) -> CellStyle {
         var s = st
@@ -220,6 +242,35 @@ struct RichText: Hashable, Sendable {
     var text: String
     var runs: [RichRun]?
     var xml: String?
+    /// Its reading guides (`rPh`, Japanese furigana): each over the text's UTF-16 range `sb ..< eb`, with the file's own XML inside.
+    var guides: [Guide] = []
+    /// How its guides show (`phoneticPr`: their font and kana), as the file wrote it.
+    var phoneticPr: String? = nil
+    struct Guide: Hashable, Sendable { var sb: Int; var eb: Int; var inner: String }
+
+    /// The string after its text is edited to `new`: the runs (`given` by the editor, else matched to the edit as the editor
+    /// does) and the reading guides over text the edit left alone, those after it moved by the change in length; a guide whose
+    /// base the edit touched goes, as there is no reading for the new text. Nil when nothing rich is left, or for a formula.
+    func edited(to new: String, runs given: [RichRun]?? = nil) -> RichText? {
+        if new.first == "=" { return nil }
+        if new == text, given == nil { return self }
+        var r = RichText(text: new, runs: nil, xml: nil, guides: [], phoneticPr: phoneticPr)
+        if let g = given { r.runs = g } else if let old = runs {
+            let f = old.flatMap { Array(repeating: $0.format, count: $0.text.count) }
+            if f.count == text.count { r.runs = RichRun.runs(of: Array(new), RichRun.remap(f, from: Array(text), to: Array(new))) }
+        }
+        let a = Array(text.utf16), b = Array(new.utf16)
+        var p = 0
+        while p < a.count, p < b.count, a[p] == b[p] { p += 1 }
+        var s = 0
+        while s < a.count - p, s < b.count - p, a[a.count - 1 - s] == b[b.count - 1 - s] { s += 1 }
+        let d = b.count - a.count
+        for g in guides {
+            if g.eb <= p { r.guides.append(g) }
+            else if g.sb >= a.count - s { r.guides.append(Guide(sb: g.sb + d, eb: g.eb + d, inner: g.inner)) }
+        }
+        return r.runs == nil && r.guides.isEmpty ? nil : r
+    }
 }
 
 /// The fields a cell rarely has, read only by save, the formula bar and a few editing paths: kept apart so copying a Cell (every read of

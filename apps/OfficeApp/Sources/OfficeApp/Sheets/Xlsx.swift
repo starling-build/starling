@@ -88,7 +88,15 @@ enum Xlsx {
                         run.rPr = r.child("rPr").flatMap { raw == nil ? nil : _nodeXML($0) }
                         return run
                     }
-                    sstRich[sst.count] = RichText(text: text, runs: rr, xml: raw)
+                    var rt = RichText(text: text, runs: rr, xml: raw)
+                    if raw != nil {
+                        rt.guides = si.kids("rPh").compactMap { g in
+                            guard let sb = g["sb"].flatMap({ Int($0) }), let eb = g["eb"].flatMap({ Int($0) }), sb <= eb, let inner = _siXML(g) else { return nil }
+                            return RichText.Guide(sb: sb, eb: eb, inner: inner)
+                        }
+                        rt.phoneticPr = si.child("phoneticPr").flatMap(_nodeXML)
+                    }
+                    sstRich[sst.count] = rt
                 }
                 sst.append(text)
             }
@@ -1913,8 +1921,13 @@ enum Xlsx {
     /// its font is as read and one written in Excel's order (b i strike u vertAlign sz color rFont) where it was changed.
     static func _richSI(_ r: RichText) -> String? {
         if let x = r.xml { return x }
-        guard let runs = r.runs, !runs.isEmpty, runs.map(\.text).joined() == r.text else { return nil }
+        let runs = r.runs.flatMap { $0.isEmpty || $0.map(\.text).joined() != r.text ? nil : $0 } ?? []
+        if runs.isEmpty && r.guides.isEmpty { return nil }
         var out = ""
+        if runs.isEmpty {
+            let space = r.text.first == " " || r.text.last == " " || r.text.containsSubstring("\n") ? " xml:space=\"preserve\"" : ""
+            out = "<t\(space)>\(_esc(r.text))</t>"
+        }
         for run in runs {
             out += "<r>"
             if let pr = run.rPr { out += pr } else {
@@ -1936,6 +1949,9 @@ enum Xlsx {
             let space = t.first == " " || t.last == " " || t.containsSubstring("\n") ? " xml:space=\"preserve\"" : ""
             out += "<t\(space)>\(_esc(t))</t></r>"
         }
+        // (Then the reading guides and their properties, as Excel writes them: rPh*, phoneticPr.)
+        for g in r.guides { out += "<rPh sb=\"\(g.sb)\" eb=\"\(g.eb)\">\(g.inner)</rPh>" }
+        if let p = r.phoneticPr { out += p }
         return out
     }
 

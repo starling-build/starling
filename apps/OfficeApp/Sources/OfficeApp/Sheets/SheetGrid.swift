@@ -85,6 +85,8 @@ struct CellEdit {
     var caret: Int
     /// Typing replaced the cell: the arrows commit and move on.
     var enterMode: Bool
+    /// Typing replaced the cell: what it held, runs and reading guides, goes.
+    var replaced = false
     /// The other end of a selection that runs from here to the caret (nil: none).
     var anchor: Int? = nil
 
@@ -105,25 +107,14 @@ struct CellEdit {
     /// typed take the font of the character before them (the first one's, at the start), as Excel's editor does.
     mutating func syncFormats() {
         guard let f = formats, formatsText != text else { return }
-        let old = formatsText
-        var p = 0
-        while p < old.count, p < text.count, old[p] == text[p] { p += 1 }
-        var s = 0
-        while s < old.count - p, s < text.count - p, old[old.count - 1 - s] == text[text.count - 1 - s] { s += 1 }
-        let typed = p > 0 ? f[p - 1] : (f.first ?? RichRun(text: ""))
-        formats = Array(f[..<p]) + Array(repeating: typed, count: text.count - p - s) + Array(f[(old.count - s)...])
+        formats = RichRun.remap(f, from: formatsText, to: text)
         formatsText = text
     }
 
     /// The runs `formats` makes of `text`: characters of one font together; nil when it is all in the cell's own font.
     func runs() -> [RichRun]? {
-        guard let f = formats, f.count == text.count, formatsText == text, !text.isEmpty, text.first != "=" else { return nil }
-        var out: [RichRun] = []
-        for (ch, fm) in zip(text, f) {
-            if let last = out.last, last.format == fm { out[out.count - 1].text.append(ch) } else { var r = fm; r.text = String(ch); out.append(r) }
-        }
-        if out.count == 1, out[0].format == RichRun(text: "") { return nil }
-        return out
+        guard let f = formats, formatsText == text, text.first != "=" else { return nil }
+        return RichRun.runs(of: text, f)
     }
 
     /// Removes the selection and puts the caret where it was; false if none.
@@ -1437,6 +1428,7 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
         }
         let text = replace ?? controller.input(a)
         var e = CellEdit(cell: a, text: Array(text), caret: text.count, enterMode: replace != nil)
+        e.replaced = replace != nil
         // A rich string opens with its runs' fonts (typing over the cell starts it plain).
         if replace == nil, let rich = controller.sheet.cells[a]?.richText, rich.text == text, let runs = rich.runs {
             let f = runs.flatMap { Array(repeating: $0.format, count: $0.text.count) }
@@ -1507,7 +1499,10 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
         var e = e
         e.syncFormats()
         let runs = String(e.text) == text ? e.runs() : nil
-        let rich = runs.map { RichText(text: text, runs: $0, xml: nil) }
+        // (An edit keeps the reading guides over the text it left alone; with no editor fonts, the runs are matched to the edit.)
+        let given: [RichRun]?? = e.formats != nil && String(e.text) == text ? .some(runs) : nil
+        let old = e.replaced ? nil : controller.sheet.cells[e.cell]?.richText
+        let rich = old.map { $0.edited(to: text, runs: given) } ?? runs.map { RichText(text: text, runs: $0, xml: nil) }
         let was = controller.sheet.cells[e.cell]?.richText?.runs?.flatMap { Array(repeating: $0.format, count: $0.text.count) }
         // (Unchanged, a rich string keeps the file's own XML.)
         if text != controller.input(e.cell) || e.formats != was {
