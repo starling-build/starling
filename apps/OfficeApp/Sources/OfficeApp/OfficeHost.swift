@@ -155,15 +155,18 @@ final class OfficeScene {
         // The items live in UIKit's menu objects, which can outlast the window: they hold the controller weakly, or a
         // closed window's whole document stays in memory.
         var items: [EditMenuItem] = leading
+        // (Under Restrict Editing only what the selection allows: in a protected form, Cut and Paste in a field, no
+        // formatting.)
+        let takesText = c.selectionTakesText
         if c.hasSelection {
-            if !c.readOnly {
+            if takesText {
                 items.append(.init(title: "Cut", symbol: "scissors") { [weak c] in if let d = c?.cutSelectionData() { Clipboard.setData(d) } })
             }
             items.append(.init(title: "Copy", symbol: "doc.on.doc") { [weak c] in if let d = c?.copySelectionData() { Clipboard.setData(d) } })
         } else if !c.readOnly {
             items.append(.init(title: "Select", symbol: "character.cursor.ibeam") { [weak c] in if let c { c.selectWord(at: c.caret) } })
         }
-        if !c.readOnly {
+        if takesText {
             items.append(.init(title: "Paste", symbol: "doc.on.clipboard") { [weak c] in
                 Clipboard.getData(Clipboard.kAll) { data in
                     guard let data, !data.isEmpty else { return }
@@ -171,7 +174,7 @@ final class OfficeScene {
                 }
             })
         }
-        if c.hasSelection, !c.readOnly {
+        if c.hasSelection, c.selectionTakesFormatting {
             // The commands a selection is most often for: with a hardware keyboard there is no keyboard bar to hold them.
             items.append(.init(title: "Bold", symbol: "bold") { [weak c] in c?.toggleBold() })
             items.append(.init(title: "Italic", symbol: "italic") { [weak c] in c?.toggleItalic() })

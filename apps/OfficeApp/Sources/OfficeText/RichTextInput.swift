@@ -179,6 +179,16 @@ public final class RichTextInputConnection {
         if prefix + suffix < old.count || prefix + suffix < new.count {
             let piece = String(decoding: new[prefix ..< new.count - suffix], as: UTF16.self)
             _controller.replaceText(in: p, prefix ..< old.count - suffix, with: piece)
+            // The editor may take the key differently from the plugin's plain splice: typing in a protected form's
+            // blank text field replaces the blank, a placeholder goes, a locked spot takes nothing. Its own text and
+            // caret stand then, and the plugin is told them, or the next key lands after the blank (iPad, 2026-11-29).
+            let now = p < _controller.document.paragraphs.count ? _controller.document.paragraphs[p].text : ""
+            if now != text {
+                _controller.composingRange = nil
+                _applying = false
+                sync(force: true)
+                return
+            }
         }
         let length = new.count
         base = min(length, max(0, base))

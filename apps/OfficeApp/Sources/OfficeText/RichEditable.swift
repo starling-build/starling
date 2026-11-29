@@ -1433,6 +1433,13 @@ public final class RichEditableState: State<StatefulWidget> {
             _edgeDragging = true
             return
         }
+        // Insert > Shapes: the drag draws the shape, by mouse or by finger (a finger otherwise scrolls).
+        if _controller.pendingShape != nil, !_controller.readOnly, event.kind == .touch || event.buttons & 1 != 0, _layout.width > 0 {
+            _focus.requestFocus()
+            _shapeDraw = (event.localPosition, event.localPosition)
+            _dragging = false
+            return
+        }
         if event.kind == .touch {
             _momentumGeneration += 1   // a glide in progress stops under it
             _touchMenu(false)
@@ -1500,12 +1507,6 @@ public final class RichEditableState: State<StatefulWidget> {
         if event.buttons & kSecondaryButton != 0 {
             // The event's position is already the view's: the menu goes there.
             _openContextMenu(local: event.localPosition, global: event.position)
-            return
-        }
-        if _controller.pendingShape != nil, !_controller.readOnly, event.buttons & 1 != 0, _layout.width > 0 {
-            _focus.requestFocus()
-            _shapeDraw = (event.localPosition, event.localPosition)
-            _dragging = false
             return
         }
         // ⌘-click follows a link while editing, as Word does; reading, a
@@ -1663,6 +1664,10 @@ public final class RichEditableState: State<StatefulWidget> {
             return
         }
         if _edgeDragging, _w.onCellEdge != nil { _edgeToolAlong(event.localPosition); return }
+        if _shapeDraw != nil {
+            _shapeDraw?.now = event.localPosition
+            return
+        }
         if event.kind == .touch, _twoFingerActive {
             // Two fingers are down: a tap only while neither travels.
             if let start = _fingers[event.pointer]?.local,
@@ -1745,10 +1750,6 @@ public final class RichEditableState: State<StatefulWidget> {
             _columnDragWidths = w
             _layout.previewColumns(drag.table, w, _shownDocument)
             _repaint.notifyListeners()
-            return
-        }
-        if _shapeDraw != nil {
-            _shapeDraw?.now = event.localPosition
             return
         }
         if let drag = _tableDrag {
