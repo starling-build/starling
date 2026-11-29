@@ -136,7 +136,7 @@ struct SheetDrawing: Equatable {
 }
 
 enum SheetDrawingsXML {
-    private static let emuPerPt = 12700.0
+    static let emuPerPt = 12700.0
 
     /// The drawings on one sheet (its `drawing` relationship's part), and
     /// that part's path and root tag.

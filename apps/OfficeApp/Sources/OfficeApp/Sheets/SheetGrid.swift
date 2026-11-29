@@ -282,6 +282,8 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
 
     private enum _Drag {
         case cells
+        /// Insert → Shapes / Text Box: the frame being drawn, corner to corner (local points).
+        case newShape(start: Offset, now: Offset)
         /// A split bar (1 vertical, 2 horizontal, 3 both where they cross) being moved.
         case splitBar(which: Int)
         /// A finger in the open cell editor: where it landed (a character index),
@@ -1033,9 +1035,23 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
                 Offset(r.right, r.bottom), Offset(cx, r.bottom), Offset(r.left, r.bottom), Offset(r.left, cy)]
     }
 
+    /// A local point as sheet points (its cell's corner and the offset into it).
+    private func _sheetPoint(_ p: Offset) -> (x: Double, y: Double) {
+        let col = self.col(atLocal: p.dx), row = self.row(atLocal: p.dy)
+        return controller.sheet.point(SheetMarker(col: col, colOff: max(0, (p.dx - colX(col)) / scale),
+                                                  row: row, rowOff: max(0, (p.dy - rowY(row)) / scale)))
+    }
+
     /// The selected drawing's frame and handles.
     private func _paintDrawingSelection(_ canvas: any Canvas, accent: Color) {
         let ws = controller.sheet
+        if case .newShape(let a, let b)? = _drag {
+            let p = Paint()
+            p.style = .stroke
+            p.strokeWidth = 1
+            p.color = accent
+            canvas.drawRect(Rect.fromLTRB(min(a.dx, b.dx), min(a.dy, b.dy), max(a.dx, b.dx), max(a.dy, b.dy)), p)
+        }
         guard !printing, let i = controller.selectedDrawing, ws.drawings.indices.contains(i) else { return }
         let r = drawingRect(ws.drawings[i].anchor)
         let p = Paint()
@@ -2073,6 +2089,7 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
             // Escape lets go of the copied cells first, as Excel's does.
             if c.painterSource != nil { c.cancelFormatPainter(); return true }
             if c.borderDrawMode != nil { c.borderDrawMode = nil; return true }
+            if c.pendingShape != nil { c.pendingShape = nil; if case .newShape? = _drag { _drag = nil }; _repaint.notifyListeners(); return true }
             if marquee != nil { marquee = nil; _repaint.notifyListeners(); return true }
             return _w.onShortcut("\u{1B}", _chords)  // the shell closes its find bar
         default:
@@ -2270,6 +2287,11 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
         if e.kind == .touch, e.buttons & kSecondaryMouseButton == 0, _touchEditDown(p) { return }
         if e.buttons & kSecondaryMouseButton != 0 {
             _secondaryDown(global: e.position, at: p)
+            return
+        }
+        if c.pendingShape != nil, p.dx >= headerWidth, p.dy >= headerHeight {
+            commitEdit()
+            _drag = .newShape(start: p, now: p)
             return
         }
         // The outline gutters: level buttons and +/− boxes.
@@ -2724,6 +2746,9 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
             let row = self.row(atLocal: p.dy)
             c.select(range: CellRange(top: min(anchor, row), left: 0, bottom: max(anchor, row), right: CellAddress.maxCols - 1),
                      active: c.active, keepingOthers: true)
+        case .newShape(let start, _):
+            _drag = .newShape(start: start, now: p)
+            _repaint.notifyListeners()
         case .drawing(let index, let handle, let f, _, let start):
             let dx = (p.dx - start.dx) / scale, dy = (p.dy - start.dy) / scale
             var x = f.x, y = f.y, r = f.x + f.width, b = f.y + f.height
@@ -2840,6 +2865,19 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
             if moved || before == ed.caret { _showEditMenu() }
         }
         if case .editHandle? = _drag { _showEditMenu() }
+        if case .newShape(let start, let now)? = _drag, let (preset, textBox) = controller.pendingShape {
+            let a = _sheetPoint(start), b = _sheetPoint(now)
+            var x = min(a.x, b.x), y = min(a.y, b.y), w = abs(b.x - a.x), h = abs(b.y - a.y)
+            if w < 4 && h < 4 {
+                // A tap: Excel's default size, at the tap.
+                (x, y) = (a.x, a.y)
+                (w, h) = textBox ? (144, 36) : (72, 72)
+            }
+            controller.insertShape(preset, textBox: textBox, x: x, y: y, width: w, height: h)
+            _drag = nil
+            _repaint.notifyListeners()
+            return
+        }
         if case .drawing(let index, _, _, let old, _)? = _drag {
             let ws = controller.sheet
             if ws.drawings.indices.contains(index) {

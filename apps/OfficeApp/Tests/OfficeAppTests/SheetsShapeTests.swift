@@ -60,6 +60,40 @@ final class SheetsShapeTests: XCTestCase {
         }
     }
 
+    /// Insert → Shapes and Text Box: the shape lands where it was drawn, selected, in the theme's colours,
+    /// one undo step, and is saved as a shape the next read finds again.
+    func testInsertShapeAndTextBox() throws {
+        let c = WorkbookController()
+        c.load(Workbook(sheets: [Worksheet(name: "S")]))
+        c.pendingShape = ("ellipse", false)
+        XCTAssertTrue(c.insertShape("ellipse", x: 100, y: 50, width: 80, height: 40))
+        XCTAssertNil(c.pendingShape)
+        XCTAssertTrue(c.insertShape("rect", textBox: true, x: 300, y: 50, width: 144, height: 36))
+        XCTAssertTrue(c.insertShape("straightConnector1", x: 10, y: 200, width: 100, height: 0))
+        XCTAssertEqual(c.sheet.drawings.count, 3)
+        XCTAssertEqual(c.selectedDrawing, 2)
+        guard case .shape(let oval) = c.sheet.drawings[0].kind, case .shape(let box) = c.sheet.drawings[1].kind else { return XCTFail("not shapes") }
+        XCTAssertEqual(oval.geometry, "ellipse")
+        XCTAssertNotNil(oval.fill)                       // accent 1
+        XCTAssertEqual(box.fill, Color(0xFFFFFFFF))      // a text box: white
+        let f = c.sheet.frame(c.sheet.drawings[0].anchor)
+        XCTAssertEqual(f.x, 100, accuracy: 0.5); XCTAssertEqual(f.y, 50, accuracy: 0.5)
+        XCTAssertEqual(f.width, 80, accuracy: 0.5); XCTAssertEqual(f.height, 40, accuracy: 0.5)
+        // Ids unique in the part.
+        let ids = c.sheet.drawings.compactMap { $0.raw.map(WorkbookController._maxShapeId) }
+        XCTAssertEqual(Set(ids).count, 3)
+
+        let back = WorkbookController(); back.load(try Xlsx.read(try Xlsx.write(c.book)))
+        XCTAssertEqual(back.sheet.drawings.map { d -> String in
+            if case .shape(let s) = d.kind { return s.geometry }; return "?" }, ["ellipse", "rect", "straightConnector1"])
+        XCTAssertEqual(back.sheet.drawings.map(\.name), ["Oval 1", "TextBox 2", "Straight Connector 3"])
+        let g = back.sheet.frame(back.sheet.drawings[0].anchor)
+        XCTAssertEqual(g.x, 100, accuracy: 0.5); XCTAssertEqual(g.width, 80, accuracy: 0.5)
+
+        c.undo()
+        XCTAssertEqual(c.sheet.drawings.count, 2)
+    }
+
     func testGroupPlacesChildrenByItsChildSpace() throws {
         // A group 2in by 1in whose child space runs 1000…3000 by 500…1500:
         // a child at (1000,500) 1000×500 fills the group's left half.
