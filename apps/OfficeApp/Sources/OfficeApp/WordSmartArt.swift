@@ -10,6 +10,7 @@
 import Foundation
 import OfficeText
 import Flutter
+import FlutterSwiftBridge
 
 enum WordSmartArt {
     static let relBase = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/"
@@ -147,6 +148,35 @@ enum WordSmartArt {
         // diagram out afresh.)
         let changed: [(String, Data?)] = [(path, Data(model.xml.utf8)), (part, Data(xml.utf8))]
         return redraw(c, at: index, image, path, changed, label: label)
+    }
+
+    /// The node drawn under `point` (in points from the diagram's top left) in the diagram at paragraph `index`: the
+    /// smallest node shape holding it, as Slides picks one (`SmartArtDoc.hits`). Read from Word's cached drawing, or from
+    /// the diagram laid out afresh where it has none, the shapes the page shows either way.
+    static func node(at point: Offset, index: Int, in document: RichDocument) -> String? {
+        guard let (image, _, model) = diagram(at: index, in: document) else { return nil }
+        func part(_ path: String?) -> XNode? { path.flatMap { document.keptParts[$0] }.flatMap(XNode.parse) }
+        var tree: XNode? = nil
+        if let drawing = part(drawingPart(image, model.xml))?.descendant("dsp:spTree") {
+            func renamed(_ n: XNode) -> XNode {
+                let c = XNode(name: n.name.hasPrefix("dsp:") ? "p:" + n.name.dropFirst(4) : n.name, attrs: n.attrs)
+                c.text = n.text
+                c.children = n.children.map(renamed)
+                return c
+            }
+            tree = renamed(drawing)
+        } else if let ids = image.sourceXML.flatMap({ XNode.parse(Data($0.utf8)) })?.descendant("dgm:relIds") {
+            func rel(_ key: String) -> XNode? {
+                part(ids[key].flatMap { k in image.sourceRels.first { $0.id == k && !$0.external } }.map { DocxFormat._resolvePath("word", $0.target) })
+            }
+            if let data = XNode.parse(Data(model.xml.utf8)), let layout = rel("r:lo") {
+                tree = DiagramLayout.render(data: data, layout: layout, colors: rel("r:cs"), style: rel("r:qs"),
+                                            frame: Rect.fromLTWH(0, 0, image.width, image.height), word: true)
+            }
+        }
+        guard let tree else { return nil }
+        return SmartArtDoc.hits(tree, model).filter { $0.rect.contains(point) }
+            .min { $0.rect.width * $0.rect.height < $1.rect.width * $1.rect.height }?.point
     }
 
     /// The selected diagram, for the Text pane and the SmartArt Design tab: its paragraph's index.

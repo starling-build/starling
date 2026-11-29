@@ -1523,6 +1523,11 @@ public final class RichDocumentController: ChangeNotifier {
     /// frame and handles only, as Word does (no caret beside it).
     public var showsCaret: Bool { selection.isCollapsed && selectedImageIndex == nil }
 
+    /// A click or tap that stays put on the picture paragraph already selected: its index and the point in the picture's
+    /// own points from its top left. The host takes it (true) where the object has parts of its own to click into, as a
+    /// SmartArt's nodes are; false leaves the click to the editor.
+    public var onSelectedObjectClick: ((Int, Offset) -> Bool)? = nil
+
     /// Put the caret on picture paragraph `index`, which selects it.
     public func selectImage(at index: Int) {
         guard index < document.paragraphs.count, document.paragraphs[index].isImage else { return }

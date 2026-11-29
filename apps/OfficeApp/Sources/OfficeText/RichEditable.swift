@@ -2057,6 +2057,14 @@ public final class RichEditableState: State<StatefulWidget> {
             let box = _selectedImageBox(group: true)
             _moveDelta = nil
             let childRect = _controller.groupChild != nil ? _selectedImageBox()?.rect : nil
+            if d.dx == 0, d.dy == 0, drag.inline == nil, childRect == nil, let box, let click = _controller.onSelectedObjectClick {
+                // A click or tap that stays put on the selected object: the host may take it into a part of it (a SmartArt node).
+                let pt = _layout.theme.pixelsPerPoint * _layout.scale
+                if click(drag.index, Offset((drag.start.dx - box.rect.left) / pt, (drag.start.dy - box.rect.top) / pt)) {
+                    _repaint.notifyListeners()
+                    return
+                }
+            }
             if d.dx == 0, d.dy == 0, drag.inline == nil, let cr = childRect, cr.contains(drag.start), let enter = _w.onTextBoxEnter,
                _controller.groupChildTextDocument() != nil {
                 enter(drag.index, nil, cr)   // a second click on the picked child types into it

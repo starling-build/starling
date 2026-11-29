@@ -172,6 +172,9 @@ final class OfficeShellState: State<StatefulWidget> {
     private var _chartData = false
     /// The selected SmartArt's Text pane (SmartArt Design > Text Pane) is open.
     private var _smartArtPane = false
+    /// The node a click on the diagram put the Text pane's typing in ("id#n", so a second click on it takes the focus again).
+    private var _smartArtFocus: String? = nil
+    private var _smartArtClicks = 0
     private static let narrowBelow = 600.0
     private var _autosaveGeneration = 0
     #if !os(WASI)
@@ -418,6 +421,15 @@ final class OfficeShellState: State<StatefulWidget> {
             // redo is read again, so the chart draws what its part now says.
             session.onChartData = { [weak self] show in self?.setState { self?._chartData = show } }
             session.onSmartArtTextPane = { [weak self] in self?.setState { self?._smartArtPane.toggle() } }
+            // A click or tap on a node of the selected SmartArt types in that node, as in Slides: the Text pane opens on it.
+            session.controller.onSelectedObjectClick = { [weak self] index, point in
+                guard let self, let host = self.session.wordSmartArt,
+                      let node = WordSmartArt.node(at: point, index: index, in: self.session.controller.document) else { return false }
+                host.smartArtNode = node
+                self._smartArtClicks += 1
+                self.setState { self._smartArtPane = true; self._smartArtFocus = node + "#\(self._smartArtClicks)" }
+                return true
+            }
             session.controller.onKeptPartChange = { [weak self] path, data in
                 guard let self else { return }
                 WordChartEdit.partChanged(path, data, in: self.session.controller.document)
@@ -2392,7 +2404,7 @@ final class OfficeShellState: State<StatefulWidget> {
         }
         // The selected SmartArt's Text pane, while one is selected (W-OB-6), on Slides' pane.
         if _smartArtPane, let host = session.wordSmartArt {
-            sidePanes.append(SmartArtTextPane(host: host, focus: nil,
+            sidePanes.append(SmartArtTextPane(host: host, focus: _smartArtFocus,
                                               onClose: { [weak self] in self?.setState { self?._smartArtPane = false } }))
         }
         // Each side pane is a stop of its own for F6, between the page and the status bar, as in Word.
