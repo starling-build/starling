@@ -67,6 +67,15 @@ enum SlidesPdf {
         }
     }
 
+    /// The notes on paper: the notes pane's face and size, in the document's text colour, never the UI's
+    /// (a dark theme draws the pane's text near-white, which on paper vanishes).
+    static func paperTheme(_ ui: RichTextTheme, _ theme: DeckTheme) -> RichTextTheme {
+        let t = RichTextTheme(fontFamily: ui.fontFamily, fontSize: ui.fontSize, textColor: theme.text, caretColor: theme.text,
+                              linkColor: theme.hlink, headingColor: nil)
+        t.fontFamilyResolver = ui.fontFamilyResolver
+        return t
+    }
+
     /// The notes master's slide image and body frames, from the deck's notes master when it has them, or
     /// the 7.5 x 10 in page's defaults (the master this app writes).
     static func notesFrames(_ deck: DeckController) -> (image: Rect, body: Rect) {
@@ -138,14 +147,25 @@ enum SlidesPdf {
     /// File > Export as pictures: every slide (hidden ones too, as PowerPoint exports them) as SlideN.PNG or
     /// SlideN.JPG, each handed to `save` (name and bytes), at 220 pixels an inch (a 13.333 in slide is 2933 x 1650). Returns how many
     /// were written.
+    ///
+    /// Where the host has `rasterize`, each slide is drawn from its PDF page instead: under Impeller (iPadOS) a
+    /// recorded picture's pixels cannot be read back, and the export wrote nothing.
     @MainActor
     static func writePictures(_ deck: DeckController, cache: SlideTextCache, jpeg: Bool,
+                              rasterize: ((Data, Int, Int) -> [UInt8]?)? = hostRasterize,
                               save: (String, Data) -> Bool) async -> Int {
         await cache.preload(pictures(of: deck.slides))
         let size = deck.slideSize
         let (w, h) = pictureSize(size)
         var written = 0
         for (i, slide) in deck.slides.enumerated() {
+            if let rasterize {
+                guard let px = await pagePixels(deck, cache: cache, slide: i + 1, rasterize: rasterize, width: w, height: h),
+                      px.count >= w * h * 4 else { continue }
+                let data = jpeg ? JpegEncoder.encode(px, width: w, height: h, quality: 90) : MediaPoster.encode(px, width: w, height: h)
+                if save("Slide\(i + 1)." + (jpeg ? "JPG" : "PNG"), data) { written += 1 }
+                continue
+            }
             let recorder = NativePictureRecorder()
             let canvas = NativeCanvas(recorder: recorder, cullRect: Rect.fromLTWH(0, 0, Double(w), Double(h)))
             let painter = SlidePainter(slide: slide, theme: deck.theme, slideSize: size, revision: deck.revision, cache: cache,
@@ -160,6 +180,25 @@ enum SlidesPdf {
             if save("Slide\(i + 1)." + (jpeg ? "JPG" : "PNG"), data) { written += 1 }
         }
         return written
+    }
+
+    /// The host's PDF rasteriser: a one-page PDF and a size in pixels, giving straight RGBA (iOS sets it).
+    nonisolated(unsafe) static var hostRasterize: ((Data, Int, Int) -> [UInt8]?)? = nil
+
+    /// Slide `n` (1-based) as a page of the printed slides, drawn by `rasterize`.
+    @MainActor
+    static func pagePixels(_ deck: DeckController, cache: SlideTextCache, slide n: Int,
+                           rasterize: (Data, Int, Int) -> [UInt8]?, width: Int, height: Int) async -> [UInt8]? {
+        #if os(WASI)
+        let path = "/print/slide-picture.pdf"
+        #else
+        let path = NSTemporaryDirectory() + "slide-picture-\(ProcessInfo.processInfo.processIdentifier).pdf"
+        #endif
+        defer { try? FileManager.default.removeItem(atPath: path) }
+        var pdf: Data? = nil
+        guard await write(deck, cache: cache, to: path, title: "", slides: [n], hidden: true, deliver: { pdf = $0 }),
+              let pdf else { return nil }
+        return rasterize(pdf, width, height)
     }
 
     /// A slide's picture size in pixels: 220 an inch, rounded.
@@ -218,8 +257,9 @@ enum SlidesPdf {
                                  frames.image.top + (frames.image.height - size.height * k) / 2)
                 draw(slide, canvas, scale: k)
                 canvas.restore()
-                if let theme = notesTheme, !slide.notes.document.paragraphs.allSatisfy({ $0.text.isEmpty }) {
-                    let box = SlideShape(id: 1, name: "Notes", kind: .textBox, frame: frames.body, text: slide.notes, textTheme: theme)
+                if let ui = notesTheme, !slide.notes.document.paragraphs.allSatisfy({ $0.text.isEmpty }) {
+                    let box = SlideShape(id: 1, name: "Notes", kind: .textBox, frame: frames.body, text: slide.notes,
+                                         textTheme: paperTheme(ui, deck.theme))
                     SlidePainter.paintShape(box, canvas, pxPerPt: 1, cache: cache, theme: deck.theme, text: true, placeholders: false)
                 }
                 pages.append(PdfDocument.Page(picture: recorder.endRecording(), width: pw, height: ph))

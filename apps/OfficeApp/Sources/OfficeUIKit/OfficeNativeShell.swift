@@ -161,6 +161,27 @@ public enum OfficeNativeShell {
         }
     }
 
+    /// A PDF's first page drawn to `width` x `height` pixels on white, as straight RGBA (top row first): the
+    /// picture export's pixels where the engine cannot read a picture back (Impeller).
+    public static func rasterizePDF(_ data: Data, width: Int, height: Int) -> [UInt8]? {
+        guard width > 0, height > 0, let provider = CGDataProvider(data: data as CFData),
+              let document = CGPDFDocument(provider), let page = document.page(at: 1) else { return nil }
+        var px = [UInt8](repeating: 255, count: width * height * 4)
+        let drawn: Bool = px.withUnsafeMutableBytes { buffer in
+            guard let context = CGContext(data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8,
+                                          bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            let box = page.getBoxRect(.mediaBox)
+            context.interpolationQuality = .high
+            context.scaleBy(x: CGFloat(width) / box.width, y: CGFloat(height) / box.height)
+            context.translateBy(x: -box.minX, y: -box.minY)
+            context.drawPDFPage(page)
+            return true
+        }
+        // Opaque on white, so premultiplied and straight agree.
+        return drawn ? px : nil
+    }
+
     /// Whether the window showing `viewId` has a native browser.
     public static func hasShell(_ viewId: Int) -> Bool { shells[viewId] != nil }
 

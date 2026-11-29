@@ -202,4 +202,49 @@ final class SlidesHooksTests: XCTestCase {
         let text = String(decoding: FileManager.default.contents(atPath: path) ?? Data(), as: UTF8.self)
         XCTAssertTrue(text.contains("/MediaBox [0 0.52 680.4 454]"), "page box as written: \(text.components(separatedBy: "/MediaBox").dropFirst().first?.prefix(30) ?? "none")")
     }
+
+    /// A host that draws PDFs (iPadOS, where a picture's pixels cannot be read back under Impeller) gets each
+    /// slide, hidden ones too, as a one-page PDF of the picture's size, and its pixels are what is saved.
+    func testPicturesFromTheHostsPages() async throws {
+        let (_, state) = await MainActor.run { shell() }
+        let deck = await MainActor.run { () -> DeckController in
+            let d = state.session.deck!
+            d.addSlide(); d.addSlide()
+            d.toggleHidden(1)
+            return d
+        }
+        let (w, h) = SlidesPdf.pictureSize(deck.slideSize)
+        var pdfs: [String] = []
+        let rasterize: (Data, Int, Int) -> [UInt8]? = { pdf, pw, ph in
+            XCTAssertEqual([pw, ph], [w, h])
+            pdfs.append(String(decoding: pdf, as: UTF8.self))
+            return [UInt8](repeating: 200, count: pw * ph * 4)
+        }
+        var names: [String] = []
+        let n = await SlidesPdf.writePictures(deck, cache: SlideTextCache(), jpeg: true, rasterize: rasterize) { name, bytes in
+            names.append(name)
+            return bytes.starts(with: [0xFF, 0xD8])
+        }
+        XCTAssertEqual(n, 3)
+        XCTAssertEqual(names, ["Slide1.JPG", "Slide2.JPG", "Slide3.JPG"])
+        XCTAssertEqual(pdfs.map { $0.hasPrefix("%PDF") && $0.components(separatedBy: "/Type /Page\n").count == 2 }, [true, true, true])
+        // A host that cannot draw the page: nothing written for it, not a blank picture.
+        let none = await SlidesPdf.writePictures(deck, cache: SlideTextCache(), jpeg: false, rasterize: { _, _, _ in nil }) { _, _ in true }
+        XCTAssertEqual(none, 0)
+    }
+
+    /// Notes print in the document's text colour, whatever the UI's theme: a dark UI draws the notes pane's
+    /// text near-white, which on paper could not be read.
+    func testNotesPrintInTheDocumentsColour() {
+        let ui = RichTextTheme(fontFamily: "Calibri", fontSize: 12, textColor: Color(0xFFF0F0F0), headingColor: nil)
+        ui.fontFamilyResolver = { $0 + "!" }
+        var theme = DeckTheme()
+        theme.text = Color(0xFF203040)
+        let paper = SlidesPdf.paperTheme(ui, theme)
+        XCTAssertEqual(paper.textColor, Color(0xFF203040))
+        XCTAssertEqual(paper.fontFamily, "Calibri")
+        XCTAssertEqual(paper.fontSize, 12)
+        XCTAssertEqual(paper.fontFamilyResolver?("A"), "A!")
+        XCTAssertEqual(ui.textColor, Color(0xFFF0F0F0))     // the pane's own theme left as it was
+    }
 }
