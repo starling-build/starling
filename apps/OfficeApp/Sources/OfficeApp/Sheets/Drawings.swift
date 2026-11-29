@@ -989,7 +989,11 @@ extension WorkbookController {
         // Down to a page-friendly size, keeping the shape (Excel fits a big picture to the window).
         let k = min(1, 480 / width, 360 / height)
         var n = 1
-        while ws.drawings.contains(where: { if case .picture(let p, _) = $0.kind { return p == "xl/media/starling-image\(n).\(ext)" }; return false }) { n += 1 }
+        // Free in the whole workbook: the media folder is the book's, not the sheet's,
+        // and a name two sheets share would save one picture over the other.
+        let taken = Set(book.sheets.flatMap { $0.drawings.compactMap { d -> String? in
+            if case .picture(let p, _) = d.kind { return p }; return nil } })
+        while taken.contains("xl/media/starling-image\(n).\(ext)") { n += 1 }
         let path = "xl/media/starling-image\(n).\(ext)"
         let corner = ws.point(SheetMarker(col: active.col, colOff: 0, row: active.row, rowOff: 0))
         let anchor = ws.anchor(x: corner.x, y: corner.y, width: width * k, height: height * k)

@@ -1244,6 +1244,7 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
     func _metafile(_ key: String, _ data: Data) -> Metafile? {
         guard Metafile.isMetafile(data) else { return nil }
         _ = _imagesOfThisBook()
+        _forgetIfChanged(key, data)
         if let known = _metafiles[key] { return known }
         Metafile.textFollowsRecordAdvances = true
         defer { Metafile.textFollowsRecordAdvances = false }
@@ -1263,15 +1264,32 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
         let book = ObjectIdentifier(controller.book)
         if _imagesBook != book {
             for image in _images.values { image.dispose() }
-            _images.removeAll(); _decoding.removeAll(); _metafiles.removeAll()
+            _images.removeAll(); _decoding.removeAll(); _metafiles.removeAll(); _imageData.removeAll()
             _imagesBook = book
         }
         return book
     }
 
+    /// The bytes each cached part was decoded from. A part name is not a
+    /// picture's identity within one workbook either: insert a picture,
+    /// undo, insert another, and the second takes the freed name.
+    private var _imageData: [String: Data] = [:]
+
+    /// Drops what is cached under `key` when it was decoded from other bytes.
+    private func _forgetIfChanged(_ key: String, _ data: Data) {
+        if let known = _imageData[key], known == data { return }
+        if _imageData[key] != nil {
+            _images.removeValue(forKey: key)?.dispose()
+            _metafiles.removeValue(forKey: key)
+            _decoding.remove(key)
+        }
+        _imageData[key] = data
+    }
+
     /// A picture, decoded once; nil (and a repaint later) while it decodes.
     func _image(_ key: String, _ data: Data) -> Image? {
         let book = _imagesOfThisBook()
+        _forgetIfChanged(key, data)
         if let image = _images[key] { return image }
         guard !_decoding.contains(key) else { return nil }
         _decoding.insert(key)
@@ -1282,7 +1300,8 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
                 decoded = (try? await codec.getNextFrame())?.image
                 codec.dispose()
             }
-            guard let self, self.mounted || self._headless != nil, self._imagesBook == book else { decoded?.dispose(); return }
+            guard let self, self.mounted || self._headless != nil, self._imagesBook == book,
+                  self._imageData[key] == data else { decoded?.dispose(); return }
             self._decoding.remove(key)
             if let decoded {
                 if self._images[key] == nil { self._images[key] = decoded } else { decoded.dispose() }
@@ -1298,6 +1317,7 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
         // (The cache is this workbook's from here on: left unclaimed, the
         // first page painted would empty it of what was decoded for it.)
         _ = _imagesOfThisBook()
+        _forgetIfChanged(key, data)
         guard _images[key] == nil else { return }
         var decoded: Image? = nil
         if let codec = try? await instantiateImageCodec([UInt8](data)) {
@@ -1305,6 +1325,7 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
             codec.dispose()
         }
         guard let decoded else { return }
+        guard _imageData[key] == data else { decoded.dispose(); return }
         if _images[key] == nil { _images[key] = decoded } else { decoded.dispose() }
     }
 
