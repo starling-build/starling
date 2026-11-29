@@ -209,6 +209,7 @@ enum PptxTextPatch {
         x.lineHeightIsMinimum = o.lineHeightIsMinimum; x.lineSpacingUnstated = o.lineSpacingUnstated
         x.spaceBefore = o.spaceBefore; x.spaceAfter = o.spaceAfter
         x.spaceBeforeAuto = o.spaceBeforeAuto; x.spaceAfterAuto = o.spaceAfterAuto
+        x.indentRight = o.indentRight; x.tabStops = o.tabStops
         // (A list's marL and indent hold the list's own indent too, which the shape knows and this does not.)
         if lists || (o.list == nil && n.list == nil) { x.indentLeft = o.indentLeft; x.firstLineIndent = o.firstLineIndent }
         if lists {
@@ -273,6 +274,20 @@ enum PptxTextPatch {
         }
         if o.spaceBefore != n.spaceBefore { setSpacing(pPr, "a:spcBef", points: n.spaceBefore) }
         if o.spaceAfter != n.spaceAfter { setSpacing(pPr, "a:spcAft", points: n.spaceAfter) }
+        if o.indentRight != n.indentRight { pPr.attrs["marR"] = String(Int((n.indentRight * Pptx.emu).rounded())) }
+        if o.tabStops != n.tabStops {
+            // PowerPoint's four kinds; a stop's leader is Word's and has no place here.
+            pPr.children.removeAll { $0.name == "a:tabLst" }
+            if !n.tabStops.isEmpty {
+                let list = XNode(name: "a:tabLst", attrs: [:])
+                list.children = n.tabStops.map { s in
+                    let algn: String
+                    switch s.alignment { case .center: algn = "ctr"; case .right: algn = "r"; case .decimal: algn = "dec"; case .left: algn = "l" }
+                    return XNode(name: "a:tab", attrs: ["pos": String(Int((s.position * Pptx.emu).rounded())), "algn": algn])
+                }
+                insert(list, into: pPr, before: ["a:defRPr", "a:extLst"])
+            }
+        }
         return true
     }
 
@@ -283,7 +298,7 @@ enum PptxTextPatch {
         var x = c
         x.bold = o.bold; x.italic = o.italic; x.underline = o.underline; x.strikethrough = o.strikethrough
         x.fontSize = o.fontSize; x.color = o.color; x.fontFamily = o.fontFamily; x.highlight = o.highlight
-        x.script = o.script; x.caps = o.caps; x.smallCaps = o.smallCaps
+        x.script = o.script; x.caps = o.caps; x.smallCaps = o.smallCaps; x.letterSpacing = o.letterSpacing
         x.link = o.link; x.linkTip = o.linkTip; x.hoverLink = o.hoverLink; x.hoverLinkTip = o.hoverLinkTip
         return x
     }
@@ -366,6 +381,12 @@ enum PptxTextPatch {
             case .subscript: rPr.attrs["baseline"] = "-25000"
             case .normal: rPr.attrs["baseline"] = "0"
             }
+        }
+        // Character spacing moves by what the edit moved it: the model's own also holds what the reader added for the face.
+        if o.letterSpacing != w.letterSpacing {
+            let was = rPr.attrs["spc"].flatMap(Double.init) ?? 0
+            let spc = Int((was + ((w.letterSpacing ?? 0) - (o.letterSpacing ?? 0)) * 100).rounded())
+            rPr.attrs["spc"] = spc == 0 ? nil : String(spc)
         }
         if o.fontSize != w.fontSize {
             if let z = w.fontSize { rPr.attrs["sz"] = String(Int((z * 100).rounded())) } else { rPr.attrs["sz"] = nil }

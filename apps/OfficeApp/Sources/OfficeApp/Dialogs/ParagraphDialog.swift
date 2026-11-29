@@ -127,16 +127,35 @@ struct ParagraphDialogValues: Equatable {
         if noHyphens == base.noHyphens { f.noHyphenation = nil }
         return f
     }
+
+    /// Only what was changed since `base` (Slides: a selection of many paragraphs keeps each one's own spacing, indents
+    /// and tabs where the dialog left them).
+    func changes(since base: ParagraphDialogValues) -> RichDocumentController.ParagraphFormat {
+        var f = format(since: base)
+        if alignment == base.alignment { f.alignment = nil }
+        if left == base.left { f.indentLeft = nil }
+        if right == base.right { f.indentRight = nil }
+        if special == base.special && by == base.by { f.firstLineIndent = nil }
+        if before == base.before { f.spaceBefore = nil }
+        if after == base.after { f.spaceAfter = nil }
+        if line == base.line && multiple == base.multiple && points == base.points { f.lineRule = nil }
+        if tabs == base.tabs { f.tabStops = nil }
+        if contextual == base.contextual { f.contextualSpacing = nil }
+        return f
+    }
 }
 
 final class ParagraphDialog: StatefulWidget {
     let initial: RichParagraphStyle
     let unit: LengthUnit
+    /// PowerPoint's dialog, for shape text: one page, no right indent, "At least" or Word's bar and leaders; spacing in
+    /// points; OK sets only what was changed, so each selected paragraph keeps the rest of its own.
+    let slides: Bool
     let onOK: (RichDocumentController.ParagraphFormat) -> Void
     let onCancel: () -> Void
-    init(initial: RichParagraphStyle, unit: LengthUnit = .inch,
+    init(initial: RichParagraphStyle, unit: LengthUnit = .inch, slides: Bool = false,
          onOK: @escaping (RichDocumentController.ParagraphFormat) -> Void, onCancel: @escaping () -> Void) {
-        self.initial = initial; self.unit = unit; self.onOK = onOK; self.onCancel = onCancel
+        self.initial = initial; self.unit = unit; self.slides = slides; self.onOK = onOK; self.onCancel = onCancel
         super.init()
     }
     override func createState() -> State<StatefulWidget> { ParagraphDialogState() }
@@ -189,8 +208,8 @@ final class ParagraphDialogState: State<StatefulWidget> {
             Padding(padding: EdgeInsets(left: 0, top: 0, right: 0, bottom: 8), child: Column(crossAxisAlignment: .start, children: [Text("Tab stops")] + list)),
             row("Position", [PKeyed("tb-pos", UnitSpinner(points: _tabPos, unit: unit, min: 0, max: 1584, width: 90) { [weak self] n in
                 self?.setState { self?._tabPos = n } })]),
-            row("Alignment", TabKind.allCases.map { k in choice("tb-kind-\(k.id)", k.title, _tabKind == k) { [weak self] in self?.setState { self?._tabKind = k } } }),
-            row("Leader", TabLeader.allCases.map { l in choice("tb-leader-\(l.id)", l.title, _tabLeader == l) { [weak self] in self?.setState { self?._tabLeader = l } } }),
+            row("Alignment", TabKind.allCases.filter { !_w.slides || $0 != .bar }.map { k in choice("tb-kind-\(k.id)", k.title, _tabKind == k) { [weak self] in self?.setState { self?._tabKind = k } } }),
+            _w.slides ? Chrome.gap(0) : row("Leader", TabLeader.allCases.map { l in choice("tb-leader-\(l.id)", l.title, _tabLeader == l) { [weak self] in self?.setState { self?._tabLeader = l } } }),
             row("", [
                 choice("tb-set", "Set", false) { [weak self] in
                     guard let self else { return }
@@ -217,11 +236,12 @@ final class ParagraphDialogState: State<StatefulWidget> {
         func choice(_ id: String, _ label: String, _ on: Bool, _ action: @escaping () -> Void) -> Widget {
             keyed(id, Chrome.textToggle(label, on, fluent, action: action))
         }
-        func spin(_ id: String, _ label: String, _ pts: Double, max: Double = 1584, min: Double = 0,
+        let slides = _w.slides
+        func spin(_ id: String, _ label: String, _ pts: Double, max: Double = 1584, min: Double = 0, in own: LengthUnit? = nil,
                   _ set: @escaping (Double) -> Void) -> Widget {
             Padding(padding: EdgeInsets(left: 0, top: 0, right: 12, bottom: 8), child: Column(crossAxisAlignment: .start, children: [
                 Text(label), Chrome.vgap(2),
-                keyed(id, UnitSpinner(points: pts, unit: unit, min: min, max: max, width: 90) { [weak self] n in
+                keyed(id, UnitSpinner(points: pts, unit: own ?? unit, min: min, max: max, width: 90) { [weak self] n in
                     self?.setState { set(n) } }),
             ]))
         }
@@ -235,10 +255,11 @@ final class ParagraphDialogState: State<StatefulWidget> {
         let lines: [(String, String, ParagraphLineKind)] = [
             ("pa-line-single", "Single", .single), ("pa-line-1.5", "1.5 lines", .oneHalf), ("pa-line-double", "Double", .double),
             ("pa-line-multiple", "Multiple", .multiple), ("pa-line-atleast", "At least", .atLeast), ("pa-line-exactly", "Exactly", .exactly)]
+            .filter { !slides || $0.2 != .atLeast }
         func indents() -> Widget {
         var lineRows: [Widget] = [
             row("Line spacing", lines.prefix(3).map { id, t, k in choice(id, t, v.line == k) { [weak self] in self?.setState { self?.v.line = k } } }),
-            row("", lines.suffix(3).map { id, t, k in choice(id, t, v.line == k) { [weak self] in self?.setState { self?.v.line = k } } }),
+            row("", lines.suffix(slides ? 2 : 3).map { id, t, k in choice(id, t, v.line == k) { [weak self] in self?.setState { self?.v.line = k } } }),
         ]
         if v.line == .multiple && !ghost {
             lineRows.append(row("Multiple of", [SizedBox(width: 90, height: Chrome.fieldHeight, child: keyed("pa-multiple", FluentTextBox(
@@ -253,9 +274,10 @@ final class ParagraphDialogState: State<StatefulWidget> {
             pages(),
             row("Alignment", aligns.map { id, t, a in choice(id, t, v.alignment == a) { [weak self] in self?.setState { self?.v.alignment = a } } }),
             Row(children: [
-                spin("pa-left", "Left indent", v.left) { [weak self] n in self?.v.left = n },
+                spin("pa-left", slides ? "Before text" : "Left indent", v.left) { [weak self] n in self?.v.left = n },
+            ] + (slides ? [] : [
                 spin("pa-right", "Right indent", v.right) { [weak self] n in self?.v.right = n },
-            ]),
+            ])),
             row("Special", [
                 choice("pa-special-none", "None", v.special == .none) { [weak self] in self?.setState { self?.v.special = .none } },
                 choice("pa-special-first", "First line", v.special == .firstLine) { [weak self] in
@@ -265,10 +287,10 @@ final class ParagraphDialogState: State<StatefulWidget> {
             ]),
             v.special == .none && !ghost ? Chrome.gap(0) : spin("pa-by", "By", v.by) { [weak self] n in self?.v.by = n },
             Row(children: [
-                spin("pa-before", "Space before", v.before) { [weak self] n in self?.v.before = n },
-                spin("pa-after", "Space after", v.after) { [weak self] n in self?.v.after = n },
+                spin("pa-before", slides ? "Before" : "Space before", v.before, in: slides ? .pt : nil) { [weak self] n in self?.v.before = n },
+                spin("pa-after", slides ? "After" : "Space after", v.after, in: slides ? .pt : nil) { [weak self] n in self?.v.after = n },
             ]),
-            Padding(padding: EdgeInsets(left: 0, top: 0, right: 0, bottom: 8), child: keyed("pa-contextual", Checkbox(
+            slides ? Chrome.gap(0) : Padding(padding: EdgeInsets(left: 0, top: 0, right: 0, bottom: 8), child: keyed("pa-contextual", Checkbox(
                 checked: v.contextual, onChanged: { [weak self] c in self?.setState { self?.v.contextual = c ?? false } },
                 content: Text("Don't add space between paragraphs of the same style", style: fluent.typography.body)))),
         ] + lineRows + [
@@ -282,7 +304,7 @@ final class ParagraphDialogState: State<StatefulWidget> {
                 } })]),
         ])
         }
-        func pages() -> Widget { Padding(padding: EdgeInsets(left: 0, top: 0, right: 0, bottom: 12), child: Row(children: [
+        func pages() -> Widget { slides ? Chrome.gap(0) : Padding(padding: EdgeInsets(left: 0, top: 0, right: 0, bottom: 12), child: Row(children: [
             choice("pa-page-indents", "Indents and Spacing", !showBreaks) { [weak self] in self?.setState { self?.showBreaks = false } },
             choice("pa-page-breaks", "Line and Page Breaks", showBreaks) { [weak self] in self?.setState { self?.showBreaks = true } },
         ])) }
@@ -314,7 +336,10 @@ final class ParagraphDialogState: State<StatefulWidget> {
                                onCancel: { [weak self] in self?._w.onCancel() })
         }
         return DialogShell(title: "Paragraph", page: sized(indents()), width: 480,
-                           onOK: { [weak self] in guard let self else { return }; self._w.onOK(self.v.format(since: ParagraphDialogValues(self._w.initial))) },
+                           onOK: { [weak self] in
+                               guard let self else { return }
+                               let base = ParagraphDialogValues(self._w.initial)
+                               self._w.onOK(self._w.slides ? self.v.changes(since: base) : self.v.format(since: base)) },
                            onCancel: { [weak self] in self?._w.onCancel() })
     }
 }

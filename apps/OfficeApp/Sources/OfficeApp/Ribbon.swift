@@ -592,6 +592,12 @@ final class Ribbon: StatelessWidget {
             Chrome.toggle(FluentSystemIcons.textStrikethrough, "Strikethrough", s.strikethrough, fluent) { c.toggleStrikethrough() },
             Chrome.toggle(FluentSystemIcons.textSubscript, "Subscript", s.subscript, fluent) { c.setScript(.subscript) },
             Chrome.toggle(FluentSystemIcons.textSuperscript, "Superscript", s.superscript, fluent) { c.setScript(.superscript) },
+        ] + (session.deck == nil ? [] : [
+            // PowerPoint's Character Spacing: points between letters, on the selection.
+            Chrome.menu(nil, Text("AV", style: fluent.typography.body?.copyWith(fontSize: 12, letterSpacing: 2)), fluent,
+                        DeckController.characterSpacings.map { name, points in (name, { DeckController.setCharacterSpacing(points, in: c) }) },
+                        tip: "Character Spacing"),
+        ]) + [
             Chrome.gap(2),
             Chrome.colorMenu(FluentSystemIcons.highlight, "Text Highlight Color", fluent,
                              colors: OfficeColors.highlight, none: "No Color") { color in c.setHighlight(color) },
@@ -603,7 +609,8 @@ final class Ribbon: StatelessWidget {
 
         let spacingChoices: [(String, () -> Void)] = [1.0, 1.15, 1.5, 2.0, 2.5, 3.0].map { m in
             (String(printf: "%.2f", m), { c.setLineSpacing(m) })
-        } + (session.onParagraphDialog == nil ? [] : [("Paragraph Options…", { [session] in session.onParagraphDialog?() })])
+        } + (session.onParagraphDialog == nil ? [] : [(session.deck == nil ? "Paragraph Options…" : "Line Spacing Options…",
+                                                        { [session] in session.onParagraphDialog?() })])
 
         let paraRow1 = Chrome.row([
             Chrome.toggle(FluentSystemIcons.bulletList, "Bullets", s.list == .bullet, fluent) { c.toggleList(.bullet) },

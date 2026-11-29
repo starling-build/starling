@@ -89,6 +89,50 @@ final class SlidesTextKeepsTests: XCTestCase {
         XCTAssertEqual(lost, 0)
     }
 
+    /// Home > Character Spacing and the Paragraph dialog (S-TX-3): each change is patched into the file and reads back,
+    /// and what the dialog left alone stays as the file had it.
+    func testCharacterSpacingAndParagraphDialogArePatchedIn() throws {
+        let d = try Self.deck()
+        let t = try XCTUnwrap(try Self.box(d).text)
+        // "Loose" over the first word: 3 pt, written over the file's own 3 pt as 3 pt (not 6).
+        Self.select(t, 0, 0 ..< 5); DeckController.setCharacterSpacing(3, in: t)
+        Self.select(t, 2, 0 ..< 3); DeckController.setCharacterSpacing(-1.5, in: t)
+        // The dialog: space before and after, exactly 30 pt lines, a right tab, on the second paragraph only.
+        Self.select(t, 1, 0 ..< 0)
+        var v = ParagraphDialogValues(t.currentParagraphStyle)
+        let base = v
+        v.before = 18; v.line = .exactly; v.points = 30; v.tabs.set(at: 144, kind: .right, leader: .none)
+        let f = v.changes(since: base)
+        XCTAssertNil(f.alignment); XCTAssertNil(f.indentLeft); XCTAssertNil(f.spaceAfter)
+        t.setParagraphFormat(f)
+        let xml = try Self.saved(d)
+        let gone = Self.kept.filter { !xml.containsSubstring($0) }
+        XCTAssertEqual(gone, [])
+        XCTAssertTrue(xml.containsSubstring("spc=\"-150\""), "tight")
+        XCTAssertTrue(xml.containsSubstring("<a:pPr algn=\"r\" rtl=\"1\"><a:lnSpc><a:spcPts val=\"3000\"/></a:lnSpc><a:spcBef><a:spcPts val=\"1800\"/></a:spcBef><a:spcAft><a:spcPts val=\"600\"/></a:spcAft><a:tabLst><a:tab algn=\"r\" pos=\"1828800\"/></a:tabLst></a:pPr>"))
+        let (state, theme, p) = try Pptx.read(try Pptx.write(d))
+        let again = DeckController()
+        again.load(state, theme: theme, package: p)
+        let back = try XCTUnwrap(try Self.box(again).text?.document)
+        XCTAssertEqual(back.paragraphs[0].runs[0].style.letterSpacing ?? 0, 3, accuracy: 0.001)
+        XCTAssertEqual(back.paragraphs[2].runs[0].style.letterSpacing ?? 0, -1.5, accuracy: 0.001)
+        XCTAssertEqual(back.paragraphs[1].style.spaceBefore, 18, accuracy: 0.001)
+        XCTAssertEqual(back.paragraphs[1].style.lineHeightPoints ?? 0, 30, accuracy: 0.001)
+        XCTAssertEqual(back.paragraphs[1].style.tabStops.map(\.position), [144])
+    }
+
+    /// A new text box's character spacing is saved; a face the reader tightens (Calibri Light) saves "Normal" as none.
+    func testCharacterSpacingOnANewBoxAndAStandInFace() throws {
+        let d = DeckController()
+        let s = d.addTextBox(text: "Spaced")
+        let t = try XCTUnwrap(s.text)
+        t.selectAll(); DeckController.setCharacterSpacing(6, in: t)
+        XCTAssertTrue(try Self.saved(d).containsSubstring("spc=\"600\""))
+        var light = CharStyle(); light.fontFamily = "Calibri Light"; light.fontSize = 40
+        SlideContext.faceSpacing(&light)
+        XCTAssertEqual(light.letterSpacing ?? 0, SlideContext.faceSpacingShift(light), accuracy: 1e-9)
+    }
+
     /// The edit itself is in the file, and reads back as it was made.
     func testParagraphSettingsArePatchedIn() throws {
         let d = try Self.deck()

@@ -180,6 +180,8 @@ final class SlidesShellState: State<StatefulWidget> {
     /// Find and Replace across the deck.
     private var _findOpen = false
     private var _symbolOpen = false
+    /// Home > Line Spacing Options…: the Paragraph dialog for the text being edited (S-TX-3).
+    private var _paragraphOpen = false
     private var _printOpen = false
     private var _shortcutsOpen = false
     private let _findQuery = TextEditingController()
@@ -268,6 +270,11 @@ final class SlidesShellState: State<StatefulWidget> {
             return self._deckFocus
         }
         session.onFind = { [weak self] replace in self?._openFind(replace: replace) }
+        session.onParagraphDialog = { [weak self] in
+            guard let self, self._active?.text != nil || self._notesActive else { return }
+            self.session.controller.breakUndoCoalescing()
+            self.setState { self._paragraphOpen = true }
+        }
         session.onSymbolDialog = { [weak self] in
             guard let self, self._active != nil || self._notesActive else { return }
             self.setState { self._symbolOpen = true }
@@ -2026,6 +2033,19 @@ final class SlidesShellState: State<StatefulWidget> {
                 Positioned(left: 0, top: 0, right: 0, bottom: 0, child: FindReplaceDialog(
                     initialQuery: _findQuery.text, hooks: _findHooks,
                     onClose: { [weak self] in self?.setState { self?._findOpen = false } })),
+            ])
+        }
+        if _paragraphOpen {
+            return Stack(children: [
+                IgnorePointer(ignoring: true, child: window),
+                Positioned(left: 0, top: 0, right: 0, bottom: 0, child: ParagraphDialog(
+                    initial: session.controller.currentParagraphStyle, slides: true,
+                    onOK: { [weak self] f in
+                        guard let self else { return }
+                        self.session.controller.setParagraphFormat(f)
+                        self.setState { self._paragraphOpen = false }
+                    },
+                    onCancel: { [weak self] in self?.setState { self?._paragraphOpen = false } })),
             ])
         }
         if _symbolOpen {

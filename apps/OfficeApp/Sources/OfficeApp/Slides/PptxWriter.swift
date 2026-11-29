@@ -2247,6 +2247,12 @@ enum PptxText {
         case .subscript: a += " baseline=\"-25000\""
         case .normal: break
         }
+        // Character spacing, less what the reader added for a face drawn at a stand-in's widths. (A vertical box's spacing
+        // is its column's places, set on reading: not the file's.)
+        if s.bodyVert == nil, let ls = c.letterSpacing {
+            let spc = Int(((ls - SlideContext.faceSpacingShift(c)) * 100).rounded())
+            if spc != 0 { a += " spc=\"\(spc)\"" }
+        }
         a += " dirty=\"0\""
         // (Linked text in the theme's link colour has it from the link, which PowerPoint draws so: the run's own is the box's.)
         let color = c.link != nil && c.color != nil && c.color == PptxText.hlink ? s.color : c.color ?? s.color

@@ -775,6 +775,18 @@ extension SlideContext {
         }
     }
 
+    static let calibriLightTighten = 0.0054, consolasTighten = 0.05
+
+    /// What `faceSpacing` added to a run's spacing, in points: taken off again when the spacing is saved as `spc`.
+    static func faceSpacingShift(_ cs: CharStyle) -> Double {
+        let size = cs.fontSize ?? 18
+        switch cs.fontFamily?.lowercased() {
+        case "calibri light": return cs.bold ? 0 : -calibriLightTighten * size
+        case "consolas": return -consolasTighten * size
+        default: return 0
+        }
+    }
+
     /// A run's spacing for a face drawn by a stand-in of other widths,
     /// in a text box and in a table cell alike.
     static func faceSpacing(_ cs: inout CharStyle) {
@@ -796,16 +808,16 @@ extension SlideContext {
         // widths, `SlideFontWidths.calibriLight`, came out worse: a face
         // set at its own widths is not kerned here, and its titles are.)
         if cs.fontFamily?.lowercased() == "calibri light" {
-            cs.letterSpacing = (cs.letterSpacing ?? 0) - 0.0054 * (cs.fontSize ?? 18)
+            cs.letterSpacing = (cs.letterSpacing ?? 0) - calibriLightTighten * (cs.fontSize ?? 18)
             // (Its bold run, set at the regular's widths (`SlideFonts.face`), is a further 0.006 em a letter tighter in
             // PowerPoint's print: 6d178027's 48 pt lines, 40 words measured, run 2.4% under Calibri's regular less the above.)
             // (A bold run is set at Light's own bold table (`SlideFonts.face`), not Carlito's regular: the regular's spacing is not wanted.)
-            if cs.bold { cs.letterSpacing = (cs.letterSpacing ?? 0) + 0.0054 * (cs.fontSize ?? 18) }
+            if cs.bold { cs.letterSpacing = (cs.letterSpacing ?? 0) + calibriLightTighten * (cs.fontSize ?? 18) }
         }
         // Consolas, set in Liberation Mono: 0.55 em a letter, not
         // 0.6 (lines 8.7% wide).
         if cs.fontFamily?.lowercased() == "consolas" {
-            cs.letterSpacing = (cs.letterSpacing ?? 0) - 0.05 * (cs.fontSize ?? 18)
+            cs.letterSpacing = (cs.letterSpacing ?? 0) - consolasTighten * (cs.fontSize ?? 18)
         }
     }
 
