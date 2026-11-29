@@ -99,4 +99,146 @@ final class WordTouchObjectsTests: XCTestCase {
 
     func testAFingerTurnsAShapeByItsRotateKnob() throws { try turnByKnob(touch: true) }
     func testAMouseTurnsAShapeByItsRotateKnob() throws { try turnByKnob(touch: false) }
+    /// The hold menu's Cut and Copy act on the selected object: copied, it pastes as a second one; cut, it goes, one undo
+    /// brings it back.
+    func testCopyAndCutActOnTheSelectedShape() throws {
+        let (ui, c, _, i) = try page { _ in }
+        defer { ui.dispose() }
+        func shapes() -> Int { c.document.paragraphs.filter { $0.image?.float != nil }.count }
+        c.selectImage(at: i)
+        let data = try XCTUnwrap(c.copySelectionData(), "Copy has the shape to copy")
+        c.moveTo(RichPosition(paragraph: 0, offset: 0), extend: false)
+        c.paste(data: data)
+        XCTAssertEqual(shapes(), 2, "pasted, a second shape")
+        c.undo()
+        XCTAssertEqual(shapes(), 1)
+        let j = try XCTUnwrap(c.document.paragraphs.firstIndex { $0.image?.float != nil })
+        c.selectImage(at: j)
+        XCTAssertNotNil(c.cutSelectionData(), "Cut has the shape to cut")
+        XCTAssertEqual(shapes(), 0, "cut, it goes")
+        c.undo()
+        XCTAssertEqual(shapes(), 1, "one undo brings it back")
+    }
+
+    /// Crop, Fit Picture to Width, Original Size, Change Picture and the aspect lock are a picture's menu items only:
+    /// a shape, text box or SmartArt offers none of them.
+    func testOnlyAPictureOffersThePictureItems() throws {
+        let session = OfficeSession()
+        let c = session.controller
+        c.paste(data: ClipboardData(text: nil, png: MediaPoster.png(video: false)))
+        let pic = try XCTUnwrap(c.document.paragraphs.firstIndex { $0.image?.isPNG == true })
+        XCTAssertTrue(session.isPicture(at: pic))
+        c.moveTo(RichPosition(paragraph: c.document.paragraphs.count - 1, offset: 0), extend: false)
+        XCTAssertTrue(WordSmartArt.insert(SmartArtCatalog.layouts[0], into: c))
+        XCTAssertFalse(session.isPicture(at: try XCTUnwrap(c.selectedImageIndex)), "a SmartArt")
+        c.pendingShape = { x, y, w, h in TextBoxInsert.makeShape(preset: "rect", width: w, height: h, number: 1, page: (x, y)) }
+        _ = c.placePendingShape(x: 20, y: 20, width: 100, height: 60, at: RichPosition(paragraph: 0, offset: 0))
+        let shape = try XCTUnwrap(c.document.paragraphs.firstIndex { $0.image?.float != nil })
+        XCTAssertFalse(session.isPicture(at: shape), "a shape")
+    }
+
+    /// A turned shape's handles turn with it: the bottom-right handle, drawn where the turn carries that corner, resizes it.
+    func testATurnedShapesHandlesTurnWithIt() throws {
+        let (ui, c, state, i) = try page { _ in }
+        defer { ui.dispose() }
+        c.selectImage(at: i)
+        settle(ui)
+        let r = try XCTUnwrap(state.imageRectOnScreen(i))
+        let before = try XCTUnwrap(c.document.paragraphs[i].image).width
+        _ = c.setRotation(at: i, degrees: 90)
+        settle(ui)
+        XCTAssertEqual(c.objectRotation(at: i), 90)
+        // A quarter turn clockwise carries the bottom-right corner to the centre's left and below it.
+        let corner = Offset(r.center.dx - r.height / 2, r.center.dy + r.width / 2)
+        XCTAssertFalse(r.inflate(10).contains(corner), "away from the unturned frame")
+        let box = try XCTUnwrap(ui.elements().first { $0.widget is RichEditable }?.findRenderObject() as? RenderBox)
+        // Dragged out along the turned diagonal: wider and taller.
+        ui.drag(from: box.localToGlobal(corner), to: box.localToGlobal(Offset(corner.dx - 20, corner.dy + 20)), steps: 6, kind: .mouse)
+        settle(ui)
+        let k = try XCTUnwrap(c.document.paragraphs.firstIndex { $0.image?.float != nil })
+        XCTAssertGreaterThan(try XCTUnwrap(c.document.paragraphs[k].image).width, before + 5, "resized by its turned handle")
+        XCTAssertEqual(c.objectRotation(at: k), 90, "still turned")
+    }
+
+    /// A tap (finger or mouse) on a node of the selected SmartArt goes to the host, at the point in the diagram's own
+    /// points, which types in that node. Touch-first (the iPad) too.
+    private func tapNode(kind: PointerDeviceKind, touchFirst: Bool, layout: Int = 0) throws {
+        if touchFirst { SystemDisplay.update(DisplaySettings(touchFirst: true)) }
+        defer { SystemDisplay.resetForTesting() }
+        WriterCharts.installHooks()
+        let c = RichDocumentController(document: RichDocument(paragraphs: [RichParagraph(text: "one two three")]))
+        let ui = WidgetTester(FluentApp(theme: OfficeAppearance.theme(.light),
+                                        home: SizedBox(width: 800, height: 600, child: RichEditable(controller: c, autofocus: true, pageSetup: .letter)),
+                                        title: "T"), size: Size(1280, 800))
+        defer { ui.dispose() }
+        settle(ui)
+        c.moveTo(RichPosition(paragraph: 0, offset: 13), extend: false)
+        c.insertParagraphBreak()
+        XCTAssertTrue(WordSmartArt.insert(SmartArtCatalog.layouts[layout], into: c))
+        settle(ui)
+        let i = try XCTUnwrap(c.selectedImageIndex)
+        let image = try XCTUnwrap(c.document.paragraphs[i].image)
+        var nodePoint: Offset? = nil
+        for y in stride(from: 4.0, to: image.height, by: 8) where nodePoint == nil {
+            for x in stride(from: 4.0, to: image.width, by: 8) where WordSmartArt.node(at: Offset(x, y), index: i, in: c.document) != nil {
+                nodePoint = Offset(x + 4, y + 4); break
+            }
+        }
+        let p = try XCTUnwrap(nodePoint)
+        let state = try XCTUnwrap(ui.state(RichEditableState.self))
+        let r = try XCTUnwrap(state.imageRectOnScreen(i))
+        let scale = r.width / image.width
+        var clicked: [(Int, Offset)] = []
+        c.onSelectedObjectClick = { index, at in clicked.append((index, at)); return true }
+        let box = try XCTUnwrap(ui.elements().first { $0.widget is RichEditable }?.findRenderObject() as? RenderBox)
+        ui.tap(at: box.localToGlobal(Offset(r.left + p.dx * scale, r.top + p.dy * scale)), kind: kind)
+        settle(ui)
+        XCTAssertEqual(clicked.count, 1, "the tap went to the host (\(SmartArtCatalog.layouts[layout].name))")
+        XCTAssertEqual(clicked.first?.0, i)
+        if let at = clicked.first?.1 {
+            XCTAssertEqual(at.dx, p.dx, accuracy: 1); XCTAssertEqual(at.dy, p.dy, accuracy: 1)
+            XCTAssertNotNil(WordSmartArt.node(at: at, index: i, in: c.document))
+        }
+        XCTAssertEqual(c.selectedImageIndex, i, "the diagram stays selected")
+    }
+
+    func testAFingerTapOnASmartArtNodeTypesInIt() throws { try tapNode(kind: .touch, touchFirst: false) }
+    func testAFingerTapOnASmartArtNodeTypesInItTouchFirst() throws { try tapNode(kind: .touch, touchFirst: true) }
+    func testAClickOnASmartArtNodeTypesInIt() throws { try tapNode(kind: .mouse, touchFirst: false) }
+    func testAFingerTapOnEveryLayoutsNodeTypesInIt() throws {
+        for k in SmartArtCatalog.layouts.indices { try tapNode(kind: .touch, touchFirst: true, layout: k) }
+    }
+    /// In the Word window (touch-first, as on the iPad): a finger tap on a node of a Step Process just inserted opens the
+    /// Text pane on that node.
+    func testAFingerTapOnANodeOpensTheTextPaneInTheWordWindow() throws {
+        SystemDisplay.update(DisplaySettings(touchFirst: true))
+        defer { SystemDisplay.resetForTesting() }
+        let ui = WidgetTester(FluentApp(theme: OfficeAppearance.theme(.light),
+                                        home: OfficeShell(initialPath: nil, startBlank: true), title: "T"), size: Size(1180, 820))
+        defer { ui.dispose() }
+        settle(ui)
+        let shell = try XCTUnwrap(ui.state(OfficeShellState.self))
+        let c = shell.session.controller
+        XCTAssertTrue(WordSmartArt.insert(SmartArtCatalog.layouts[1], into: c))
+        settle(ui)
+        let i = try XCTUnwrap(c.selectedImageIndex)
+        let image = try XCTUnwrap(c.document.paragraphs[i].image)
+        var nodePoint: Offset? = nil
+        for y in stride(from: 4.0, to: image.height, by: 8) where nodePoint == nil {
+            for x in stride(from: 4.0, to: image.width, by: 8) where WordSmartArt.node(at: Offset(x, y), index: i, in: c.document) != nil {
+                nodePoint = Offset(x + 4, y + 4); break
+            }
+        }
+        let p = try XCTUnwrap(nodePoint)
+        let element = try XCTUnwrap(ui.elements().first { ($0.widget as? RichEditable)?.controller === c })
+        let state = try XCTUnwrap((element as? StatefulElement)?.state as? RichEditableState)
+        let box = try XCTUnwrap(element.findRenderObject() as? RenderBox)
+        let r = try XCTUnwrap(state.imageRectOnScreen(i))
+        let scale = r.width / image.width
+        XCTAssertFalse(ui.elements().contains { $0.widget is SmartArtTextPane })
+        ui.tap(at: box.localToGlobal(Offset(r.left + p.dx * scale, r.top + p.dy * scale)), kind: .touch)
+        settle(ui)
+        XCTAssertTrue(ui.elements().contains { $0.widget is SmartArtTextPane }, "the Text pane opened")
+        XCTAssertNotNil(shell.session.wordSmartArt?.smartArtNode, "on the node tapped")
+    }
 }

@@ -1350,6 +1350,20 @@ public final class RichDocumentController: ChangeNotifier {
             var fragment = fragment
             let mark = _insertionMark()
             var pos = selection.focus
+            if fragment.count == 1, fragment[0].isImage {
+                // A copied object (a picture, shape, chart or diagram in its own paragraph) pastes whole, in its own
+                // paragraph at the caret, and is selected, as Word does.
+                let length = document.paragraphs[pos.paragraph].length
+                if pos.offset > 0, pos.offset < length {
+                    perform(.splitParagraph(pos, tailStyle: document.paragraphs[pos.paragraph].style))
+                }
+                let at = pos.offset > 0 ? pos.paragraph + 1 : pos.paragraph
+                var para = fragment[0]
+                if let mark { para.style.markRevision = mark }
+                perform(.insertParagraphs(at: at, [para]))
+                _setCaret(RichPosition(paragraph: at, offset: 0))
+                return
+            }
             if smart, fragment.count == 1, !fragment[0].isImage {
                 let pad = _smartPad(fragment[0].text, at: pos)
                 // The added spaces are the destination's, not the fragment's
@@ -5827,8 +5841,10 @@ public final class RichDocumentController: ChangeNotifier {
     /// The selection as clipboard data with every flavour the codec makes,
     /// plus the picture itself when the selection is exactly one.
     public func copySelectionData() -> ClipboardData? {
-        guard hasSelection else { return nil }
-        let fragment = document.fragment(selection)
+        // A selected object (a picture, shape, chart or diagram in its own paragraph) is copied whole, as Word does.
+        let object = hasSelection ? nil : selectedImageIndex
+        guard hasSelection || object != nil else { return nil }
+        let fragment = object.map { [document.paragraphs[$0]] } ?? document.fragment(selection)
         copiedFragment = fragment
         let text = fragment.map(\.text).joined(separator: "\n")
         var data = ClipboardData(text: text)
@@ -5844,7 +5860,10 @@ public final class RichDocumentController: ChangeNotifier {
     public func cutSelectionData() -> ClipboardData? {
         guard !_selectionLocked() else { return nil }
         guard let data = copySelectionData() else { return nil }
-        guard hasSelection else { return data }
+        guard hasSelection else {
+            if selectedImageIndex != nil { deleteForward() }
+            return data
+        }
         edit {
             _deleteSelectionOps()
             _tidySpacesAtCaret()

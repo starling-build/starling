@@ -1232,6 +1232,20 @@ public final class RichEditableState: State<StatefulWidget> {
          Offset(r.right, r.bottom), Offset(r.center.dx, r.bottom), Offset(r.left, r.bottom), Offset(r.left, r.center.dy)]
     }
 
+    /// The selected floating object's turn (radians, clockwise): its frame, handles and knob turn with it, as in Word.
+    private func _frameTurn() -> Double {
+        guard let i = _controller.selectedImageIndex, _controller.groupChild == nil,
+              _controller.document.paragraphs.indices.contains(i), _controller.document.paragraphs[i].image?.float != nil else { return 0 }
+        return _controller.objectRotation(at: i) * Double.pi / 180
+    }
+
+    /// `p` turned back about `c` by `a`: where it falls in an object's unturned frame.
+    static func _unturn(_ p: Offset, about c: Offset, _ a: Double) -> Offset {
+        guard a != 0 else { return p }
+        let x = p.dx - c.dx, y = p.dy - c.dy
+        return Offset(c.dx + x * cos(a) + y * sin(a), c.dy - x * sin(a) + y * cos(a))
+    }
+
     /// The selected floating object's rotate knob, above its top edge as in Word: further up for a finger, so its reach
     /// stays clear of the top-middle size handle's. Nil for an object in line with the text (it turns by quarters only)
     /// and for a group's picked child.
@@ -1247,6 +1261,7 @@ public final class RichEditableState: State<StatefulWidget> {
 
     private func _rotateKnobHit(_ p: Offset) -> (center: Offset, index: Int, rect: Rect)? {
         guard let knob = _rotateKnob() else { return nil }
+        let p = Self._unturn(p, about: knob.rect.center, _frameTurn())
         let reach = _fingerHandles ? DisplaySettings.touchTarget / 2 : Self.handleSize
         return abs(p.dx - knob.center.dx) <= reach && abs(p.dy - knob.center.dy) <= reach ? knob : nil
     }
@@ -1274,6 +1289,8 @@ public final class RichEditableState: State<StatefulWidget> {
         // A finger's hit box is the shared touch target (44 pt, as Slides' handles), kept to half the picture's short
         // side so that neighbouring handles (half that apart) never share it and a small picture stays movable.
         let reach = _fingerHandles ? max(Self.handleSize, min(DisplaySettings.touchTarget, min(rect.width, rect.height) / 2) / 2) : Self.handleSize
+        // (Every caller asks about the selected object's box: a turned object's handles turn with it.)
+        let p = Self._unturn(p, about: rect.center, _frameTurn())
         for (k, c) in Self._handles(rect).enumerated() where abs(p.dx - c.dx) <= reach && abs(p.dy - c.dy) <= reach {
             return k
         }
@@ -1604,7 +1621,7 @@ public final class RichEditableState: State<StatefulWidget> {
                 _dragging = false
                 return
             }
-            if let box = _selectedImageBox(group: true), box.rect.contains(event.localPosition),
+            if let box = _selectedImageBox(group: true), box.rect.contains(Self._unturn(event.localPosition, about: box.rect.center, _frameTurn())),
                (_controller.pictureWrap(at: box.index, inline: box.inline) != nil || _controller.isInText(at: box.index, inline: box.inline)) {
                 // The body of a selected floating picture: the finger moves it, as a mouse does (a tap that does not travel
                 // is still a tap: a text box opens for editing).
@@ -1678,7 +1695,8 @@ public final class RichEditableState: State<StatefulWidget> {
             _beginRotate(knob, event.localPosition)
             return
         }
-        if let box = _selectedImageBox(group: true), _handleHit(event.localPosition, _selectedImageBox()?.rect ?? box.rect) == nil, box.rect.contains(event.localPosition),
+        if let box = _selectedImageBox(group: true), _handleHit(event.localPosition, _selectedImageBox()?.rect ?? box.rect) == nil,
+           box.rect.contains(Self._unturn(event.localPosition, about: box.rect.center, _frameTurn())),
            (_controller.pictureWrap(at: box.index, inline: box.inline) != nil || _controller.isInText(at: box.index, inline: box.inline)) {
             // The body of a selected floating picture: pressed and dragged, it moves.
             _moveDrag = (box.index, box.inline, event.localPosition)
@@ -1918,9 +1936,10 @@ public final class RichEditableState: State<StatefulWidget> {
             return
         }
         if let drag = _handleDrag {
-            // Never below 8px, never wider than the column.
-            let dx = event.localPosition.dx - drag.start.dx
-            let dy = event.localPosition.dy - drag.start.dy
+            // Never below 8px, never wider than the column. (A turned object's handle is dragged along its own axes.)
+            let q = Self._unturn(event.localPosition, about: drag.start, _frameTurn())
+            let dx = q.dx - drag.start.dx
+            let dy = q.dy - drag.start.dy
             let resized = PictureResize.size(from: drag.size, handle: drag.handle, dx: dx, dy: dy,
                                              keepAspect: _controller.pictureAspectLock, maxWidth: _layout.width)
             let (w, h) = (resized.width, resized.height)
@@ -2470,7 +2489,12 @@ public final class RichEditableState: State<StatefulWidget> {
         }
 
         // A selected picture: its outline and eight handles; so has every other object picked with it.
-        for r in focused ? _framedObjects() : [] {
+        let turn = focused && _selectedImageBox() != nil ? _frameTurn() : 0
+        for (k, r) in (focused ? _framedObjects() : []).enumerated() {
+            // (The selected object's frame first: turned with it, about its centre.)
+            let turned = k == 0 && turn != 0
+            if turned { canvas.save(); canvas.translate(r.center.dx, r.center.dy); canvas.rotate(turn); canvas.translate(-r.center.dx, -r.center.dy) }
+            defer { if turned { canvas.restore() } }
             let line = Paint()
             line.style = .stroke
             line.strokeWidth = 1
@@ -2491,6 +2515,8 @@ public final class RichEditableState: State<StatefulWidget> {
         }
         if focused, let knob = _rotateKnob() {
             // The rotate knob on its stalk; while it is dragged, the object's outline at the new turn.
+            if turn != 0 { canvas.save(); canvas.translate(knob.rect.center.dx, knob.rect.center.dy); canvas.rotate(turn); canvas.translate(-knob.rect.center.dx, -knob.rect.center.dy) }
+            defer { if turn != 0 { canvas.restore() } }
             let line = Paint()
             line.style = .stroke
             line.strokeWidth = 1
