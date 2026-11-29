@@ -204,6 +204,13 @@ extension Ribbon {
                 Chrome.menuButton(FluentSystemIcons.textEffects, "Shape Effects", "Shadow, glow, reflection, soft edges, bevel",
                                   fluent, items: _effectItems(deck, fluent)),
             ])]),
+            // WordArt Styles > Text Effects > Transform: the shape the selected text is drawn along.
+            Chrome.group("WordArt Styles", fluent, [Chrome.menuButton(FluentSystemIcons.textT, "Transform",
+                                                                      "Text Effects > Transform: bend the text into a shape", fluent,
+                                                                      items: WordArtStyle.transforms.map { t in
+                MenuFlyoutItem(text: Text((t.preset == (deck.selectedWarp ?? "textNoShape") ? "✓ " : "") + t.name),
+                               onPressed: deck.selection.contains { $0.text != nil } ? { deck.setWarp(t.preset) } : nil)
+            })]),
             Chrome.group("Accessibility", fluent, [
                 Chrome.big(FluentSystemIcons.info, "Alt Text", fluent) { [session] in session.onAltText?() },
             ]),
@@ -383,6 +390,11 @@ extension Ribbon {
             Chrome.group("Text", fluent, [
                 Chrome.big(FluentSystemIcons.textT, "Text Box", fluent) { [session] in session.onInsertTextBox?() },
                 Chrome.big(FluentSystemIcons.header, "Header & Footer", fluent) { [session] in session.onHeaderFooter?() },
+                // The gallery Word's Insert > WordArt has too (one model, `WordArtStyle`).
+                Chrome.menuButton(FluentSystemIcons.textT, "WordArt", "Insert WordArt: text drawn with a fill, outline and effects", fluent,
+                                  items: WordArtStyle.all.map { style in
+                                      MenuFlyoutItem(text: Text(style.name), onPressed: { deck.addWordArt(style) })
+                                  }),
             ]),
             Chrome.group("Tables", fluent, [
                 FlatButton(child: Padding(padding: EdgeInsets(left: 6, top: 2, right: 6, bottom: 2),

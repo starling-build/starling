@@ -1406,6 +1406,89 @@ final class DeckController: ChangeNotifier {
         return shape
     }
 
+    /// Insert > WordArt: a text box in the middle of the slide whose letters are drawn in `style` (`WordArtStyle.all`),
+    /// on one line that the box grows to fit, with no shape of its own yet (Transform gives it one).
+    @discardableResult func addWordArt(_ style: WordArtStyle, text: String = "Your text here") -> SlideShape {
+        _checkpoint()
+        let (theme, para, _) = _textBoxLook()
+        func rgb(_ hex: String, opacity: Int = 100000) -> Color {
+            let a = Int64((Double(opacity) / 100000 * 255).rounded())
+            return Color(a << 24 | (Int64(hex, radix: 16) ?? 0))
+        }
+        var cs = CharStyle()
+        cs.color = rgb(style.color)
+        cs.fontSize = Double(style.points)
+        let pt = { (emu: Int) in Double(emu) / Pptx.emu }
+        if let g = style.glow {
+            var glow = CharShadow(color: rgb(g.rgb, opacity: WordArtStyle.effectOpacity), dx: 0, dy: 0, blur: pt(g.emu))
+            glow.glow = true
+            cs.shadow = glow
+        } else if style.shadow {
+            let d = pt(WordArtStyle.shadowDistance), a = Double(WordArtStyle.shadowDirection) / 60000 * .pi / 180
+            cs.shadow = CharShadow(color: rgb("000000", opacity: WordArtStyle.effectOpacity), dx: d * cos(a), dy: d * sin(a),
+                                   blur: pt(WordArtStyle.shadowBlur))
+        }
+        // Unbent letters are drawn by the text layout, which takes the outline and hollow fill from the characters (as the
+        // reader sets them); the run look below is what is saved, and what bent letters are drawn with.
+        if let o = style.outline {
+            cs.outline = CharOutline(color: rgb(o.rgb), width: pt(o.emu))
+            cs.noFill = style.fill == .none
+        }
+        var style2 = para
+        style2.alignment = .center
+        let doc = RichDocument(paragraphs: [RichParagraph(text: text, charStyle: cs, style: style2)])
+        let h = (Double(style.points) * 1.2 + 7.2).rounded(.up), w = (Double(text.count) * Double(style.points) * 0.55 + 14.4).rounded(.up)
+        let frame = Rect.fromLTWH(((slideSize.width - w) / 2).rounded(), ((slideSize.height - h) / 2).rounded(), w, h)
+        let shape = SlideShape(id: _id(), name: "TextBox \(_nextId)", kind: .textBox, frame: frame, text: _textController(doc), textTheme: theme)
+        var look = RunLook(length: text.utf16.count)
+        switch style.fill {
+        case .solid: break
+        case .none: look.noFill = true
+        case .gradient(let stops):
+            var f = SlideFill()
+            f.stops = stops.map { SlideFill.GradientStop(position: Double($0.position) / 100000, color: rgb($0.rgb)) }
+            f.angle = 90
+            look.fill = f
+        }
+        if let o = style.outline { look.outline = rgb(o.rgb); look.outlineWidth = pt(o.emu); look.outlineJoin = "round" }
+        if !look.isPlain { shape.runLooks = [[look]] }
+        if style.reflection {
+            shape.reflection = Reflection(blur: pt(WordArtStyle.reflectionBlur), dist: 0,
+                                          startAlpha: Double(WordArtStyle.reflectionStartAlpha) / 100000,
+                                          endAlpha: Double(WordArtStyle.reflectionEndAlpha) / 100000, startPos: 0,
+                                          endPos: Double(WordArtStyle.reflectionEnd) / 100000, scaleY: -1, onText: true)
+        }
+        shape.warp = Self.textWarp("textNoShape")
+        shape.noWrap = true
+        shape.bodyWrap = "none"
+        shape.fitRule = "a:spAutoFit"
+        if let fitted = SlideTextCache.fittedHeight(shape) { shape.frame = Rect.fromLTWH(frame.left, frame.top, w, fitted) }
+        currentSlide.shapes.append(shape)
+        _watch(shape)
+        selection = [shape]
+        _changed()
+        return shape
+    }
+
+    /// The element for Transform's `preset`, its adjustments the preset's own.
+    static func textWarp(_ preset: String) -> TextWarp {
+        TextWarp(preset: preset, xml: "<a:prstTxWarp prst=\"\(preset)\"><a:avLst/></a:prstTxWarp>")
+    }
+
+    /// The Transform of the selection's text: the first shape's warp preset, nil where it has none.
+    var selectedWarp: String? { selection.first?.warp?.preset }
+
+    /// Text Effects > Transform: the selected shapes' text shaped by `preset` (`WordArtStyle.transforms`), its
+    /// adjustments the preset's own. One undo step; false where nothing with text is selected or it already has it.
+    @discardableResult func setWarp(_ preset: String) -> Bool {
+        let shapes = selection.filter { $0.text != nil && $0.warp?.preset != preset }
+        guard !shapes.isEmpty else { return false }
+        _checkpoint()
+        for s in shapes { s.warp = Self.textWarp(preset) }
+        _changed()
+        return true
+    }
+
     /// Whether `shape`'s box follows its text's height (spAutoFit; a text box that states no fit does too).
     static func resizesToText(_ s: SlideShape) -> Bool {
         !s.autofit && (s.fitRule == "a:spAutoFit" || (s.fitRule == nil && s.kind == .textBox))

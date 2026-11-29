@@ -378,8 +378,8 @@ extension SlideContext {
                 Self.faceSpacing(&cs)
                 cs.shadow = s.shadow
                 cs.highlight = s.highlight
-                // (WordArt draws its own outline: `RunLook`.)
-                if body?.first("a:bodyPr")?.first("a:prstTxWarp") == nil, (cs.color?.alpha ?? 255) == 255 { cs.outline = s.outline; cs.noFill = s.noFill && s.outline != nil }
+                // (WordArt draws its own outline: `RunLook`. "No Transform", `textNoShape`, bends nothing: its text is laid out as any other.)
+                if (body?.first("a:bodyPr")?.first("a:prstTxWarp")?["prst"] ?? "textNoShape") == "textNoShape", (cs.color?.alpha ?? 255) == 255 { cs.outline = s.outline; cs.noFill = s.noFill && s.outline != nil }
                 if s.caps == "all" { cs.caps = true } else if s.caps == "small" { cs.smallCaps = true }
                 if let inline { cs.inlineImage = inline }
                 // (A 、。，． in a run tagged with a language that is not East Asian (an untagged run inherits the deck's) does not hang:

@@ -35,54 +35,12 @@ enum TextBoxInsert {
         read(drawingXML(text: text, width: width, height: height)) { $0.textBox != nil }
     }
 
-    /// Insert → WordArt: Word's first styles, as the run properties of the box's text (36 pt, with the letters' own fill,
-    /// outline and shadow, which the reader takes from `w14:` run properties and the writer keeps as written).
-    static let wordArtStyles: [(name: String, runProperties: String)] = {
-        let shadow = "<w14:shadow w14:blurRad=\"38100\" w14:dist=\"19050\" w14:dir=\"2700000\" w14:sx=\"100000\" w14:sy=\"100000\" w14:kx=\"0\" w14:ky=\"0\" w14:algn=\"tl\">"
-            + "<w14:srgbClr w14:val=\"000000\"><w14:alpha w14:val=\"60000\"/></w14:srgbClr></w14:shadow>"
-        func line(_ rgb: String, _ emu: Int) -> String {
-            "<w14:textOutline w14:w=\"\(emu)\" w14:cap=\"flat\" w14:cmpd=\"sng\" w14:algn=\"ctr\"><w14:solidFill><w14:srgbClr w14:val=\"\(rgb)\"/></w14:solidFill><w14:prstDash w14:val=\"solid\"/><w14:round/></w14:textOutline>"
-        }
-        func fill(_ rgb: String) -> String { "<w14:textFill><w14:solidFill><w14:srgbClr w14:val=\"\(rgb)\"/></w14:solidFill></w14:textFill>" }
-        // (Glow: `rad` EMU round the letters, its alpha a transparency. Reflection: a copy mirrored below the letters, fading
-        // from `stA` to `endA` over `endPos` of their height. A gradient: stops down the letters, `ang` 90 degrees.)
-        func glow(_ rgb: String, _ emu: Int) -> String {
-            "<w14:glow w14:rad=\"\(emu)\"><w14:srgbClr w14:val=\"\(rgb)\"><w14:alpha w14:val=\"60000\"/></w14:srgbClr></w14:glow>"
-        }
-        let reflection = "<w14:reflection w14:blurRad=\"6350\" w14:stA=\"55000\" w14:stPos=\"0\" w14:endA=\"300\" w14:endPos=\"45500\" w14:dist=\"0\" w14:dir=\"5400000\" w14:fadeDir=\"5400000\" w14:sx=\"100000\" w14:sy=\"-100000\" w14:kx=\"0\" w14:ky=\"0\" w14:algn=\"bl\"/>"
-        func gradient(_ stops: [(Int, String)]) -> String {
-            "<w14:textFill><w14:gradFill><w14:gsLst>" + stops.map { "<w14:gs w14:pos=\"\($0.0)\"><w14:srgbClr w14:val=\"\($0.1)\"/></w14:gs>" }.joined()
-                + "</w14:gsLst><w14:lin w14:ang=\"5400000\" w14:scaled=\"0\"/></w14:gradFill></w14:textFill>"
-        }
-        let size = "<w:sz w:val=\"72\"/><w:szCs w:val=\"72\"/>"
-        return [
-            ("Fill: Black; Shadow", "<w:color w:val=\"000000\"/>" + size + shadow),
-            ("Fill: Blue; Shadow", "<w:color w:val=\"4472C4\"/>" + size + shadow),
-            ("Fill: Orange; Shadow", "<w:color w:val=\"ED7D31\"/>" + size + shadow),
-            ("Fill: White; Outline: Blue", "<w:color w:val=\"FFFFFF\"/>" + size + line("4472C4", 9525) + fill("FFFFFF")),
-            ("Outline: Black; No fill", "<w:color w:val=\"000000\"/>" + size + line("000000", 9525) + "<w14:textFill><w14:noFill/></w14:textFill>"),
-            // (Our own designs from here, in the w14 order Word's schema keeps: glow, shadow, reflection, outline, fill. A
-            // solid fill the colour already gives is left out where there is no outline: Word drops it on reopen, lab wobart.)
-            ("Gradient Fill: Blue; Outline: White", "<w:color w:val=\"4472C4\"/>" + size + line("FFFFFF", 6350)
-                + gradient([(0, "8FAADC"), (50000, "4472C4"), (100000, "203864")])),
-            ("Gradient Fill: Gold; Shadow", "<w:color w:val=\"FFC000\"/>" + size + shadow
-                + gradient([(0, "FFE699"), (50000, "FFC000"), (100000, "BF9000")])),
-            ("Fill: Orange; Glow: Orange", "<w:color w:val=\"ED7D31\"/>" + size + glow("ED7D31", 101600)),
-            ("Fill: White; Outline: Black; Glow: Gold", "<w:color w:val=\"FFFFFF\"/>" + size + glow("FFC000", 127000)
-                + line("000000", 9525) + fill("FFFFFF")),
-            ("Fill: Blue; Reflection", "<w:color w:val=\"4472C4\"/>" + size + reflection),
-            ("Fill: Gray; Shadow; Reflection", "<w:color w:val=\"7F7F7F\"/>" + size + shadow + reflection),
-        ]
-    }()
+    /// Insert → WordArt: the shared gallery (`WordArtStyle.all`) as the run properties of the box's text (36 pt, with the
+    /// letters' own fill, outline and shadow, which the reader takes from `w14:` run properties and the writer keeps as written).
+    static let wordArtStyles: [(name: String, runProperties: String)] = WordArtStyle.all.map { ($0.name, $0.wordRunProperties) }
 
     /// Text Effects > Transform: the shapes WordArt's text can take (`a:prstTxWarp`), "No Transform" first.
-    static let wordArtTransforms: [(name: String, preset: String)] = [
-        ("No Transform", "textNoShape"), ("Arch", "textArchUp"), ("Arch: Down", "textArchDown"), ("Circle", "textCircle"),
-        ("Square", "textPlain"), ("Triangle: Up", "textTriangle"), ("Triangle: Down", "textTriangleInverted"),
-        ("Chevron: Up", "textChevron"), ("Chevron: Down", "textChevronInverted"), ("Inflate", "textInflate"),
-        ("Deflate", "textDeflate"), ("Wave: Up", "textWave1"), ("Wave: Down", "textWave2"), ("Slant Up", "textSlantUp"),
-        ("Slant Down", "textSlantDown"), ("Can Up", "textCanUp"), ("Can Down", "textCanDown"),
-    ]
+    static let wordArtTransforms: [(name: String, preset: String)] = WordArtStyle.transforms
 
     /// The preset a WordArt drawing's text is shaped by (`a:prstTxWarp`), nil where it is not WordArt.
     static func wordArtTransform(_ xml: String) -> String? {
