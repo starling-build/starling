@@ -30,6 +30,25 @@ final class SheetsPivotStyleTests: XCTestCase {
         XCTAssertEqual(p.subheadingRows, [1: 0, 4: 0, 6: 0])        // East, North, West on lines of their own
     }
 
+    func testRepeatAllItemLabels() {
+        let wc = pivot()
+        XCTAssertNil(wc.setPivotLayout(sheet: wc.sheet, pivot: 0) { $0.form = .tabular; $0.repeatLabels = true })
+        func text(_ a: String) -> String? { wc.sheet.cells[CellAddress(a)!].map { NumberFormat.display($0.value, "General", width: 255).text } }
+        XCTAssertEqual(text("F2"), "East"); XCTAssertEqual(text("G2"), "Ink")
+        XCTAssertEqual(text("F3"), "East"); XCTAssertEqual(text("G3"), "Pen")    // repeated, not left blank
+        XCTAssertEqual(text("F4"), "East Total")
+        XCTAssertNil(wc.setPivotLayout(sheet: wc.sheet, pivot: 0) { $0.form = .outline })
+        XCTAssertEqual(text("F2"), "East"); XCTAssertNil(text("G2"))              // the heading line stays as it was
+        XCTAssertEqual(text("F3"), "East"); XCTAssertEqual(text("G3"), "Ink")
+        // The file: fillDownLabels on the outer row field, read back the same.
+        let p = wc.sheet.pivots[0], src = PivotSource.read(p.source!, book: wc.book)!
+        let xml = PivotWriter.table(p.made!, src, PivotCalc.layout(p.made!, src), cacheId: 1, style: "PivotStyleLight16")
+        XCTAssertTrue(xml.containsSubstring("<x14:pivotField fillDownLabels=\"1\"/>"))
+        XCTAssertEqual(PivotsXML.spec(XNode.parse(Data(xml.utf8))!)?.repeatLabels, true)
+        XCTAssertNil(wc.setPivotLayout(sheet: wc.sheet, pivot: 0) { $0.repeatLabels = false })
+        XCTAssertNil(text("F3"))
+    }
+
     func testLight16() {
         let wc = pivot()
         let head = look(wc, "F1")
@@ -91,8 +110,15 @@ final class SheetsPivotStyleTests: XCTestCase {
         let p = wc.sheet.pivots[0]
         XCTAssertEqual(p.made?.isEmpty, true)
         XCTAssertEqual(p.ref, CellRange("F1:H18"))                  // Excel's empty pivot: 3 columns by 18 rows
-        XCTAssertNil(wc.sheet.cells[CellAddress("F1")!]); XCTAssertNil(wc.sheet.cells[CellAddress("G10")!])
+        XCTAssertEqual(wc.sheet.cells[CellAddress("G10")!]?.input, "")
         XCTAssertNil(look(wc, "F1"))                                 // no style drawn
+        // Excel's empty pivot is a grey frame of blank cells: 999999 outside, white between the cells.
+        func borders(_ a: String) -> CellStyle.Borders { wc.book.style(wc.sheet.cells[CellAddress(a)!]?.style ?? 0).borders }
+        let corner = borders("F1"), inner = borders("G10"), last = borders("H18")
+        XCTAssertEqual(corner.colors["left"], 0x999999); XCTAssertEqual(corner.colors["top"], 0x999999); XCTAssertFalse(corner.right)
+        XCTAssertEqual(inner.colors["left"], 0xFFFFFF); XCTAssertEqual(inner.colors["top"], 0xFFFFFF); XCTAssertFalse(inner.bottom)
+        XCTAssertEqual(last.colors["right"], 0x999999); XCTAssertEqual(last.colors["bottom"], 0x999999)
+        XCTAssertNil(wc.sheet.cells[CellAddress("I1")!])
         wc.select(CellAddress("G5")!); XCTAssertEqual(wc.activePivot, 0)
         let src = PivotSource.read(p.source!, book: wc.book)!
         let xml = PivotWriter.table(p.made!, src, PivotCalc.layout(p.made!, src), cacheId: 1, style: "PivotStyleLight16")

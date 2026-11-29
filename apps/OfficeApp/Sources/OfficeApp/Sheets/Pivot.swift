@@ -73,6 +73,8 @@ struct PivotSpec: Equatable, Sendable {
     var grandTotalRow = true
     var grandTotalColumn = true
     var blankRows = false
+    /// Report Layout > Repeat All Item Labels: in outline and tabular form every line shows its outer items, not only the first.
+    var repeatLabels = false
     /// No field on any axis and no values: an empty pivot, as Clear All leaves it.
     var isEmpty: Bool { rows.isEmpty && cols.isEmpty && data.isEmpty && filters.isEmpty }
 }
@@ -224,6 +226,9 @@ struct PivotLayout {
     var formats: [CellAddress: String] = [:]
     /// Cells Excel draws as field buttons (it styles them `pivotButton`).
     var buttons: Set<CellAddress> = []
+    /// An empty pivot: Excel writes its location as blank cells framed in grey (thin 999999 outside, the system
+    /// background's white between the cells).
+    var frame = false
     /// The table (without its page filters), and everything including them.
     var location = CellRange(top: 0, left: 0, bottom: 0, right: 0)
     var whole = CellRange(top: 0, left: 0, bottom: 0, right: 0)
@@ -313,6 +318,7 @@ enum PivotCalc {
             out.location = CellRange(top: spec.origin.row, left: spec.origin.col, bottom: spec.origin.row + 17, right: spec.origin.col + 2)
             out.whole = out.location
             out.firstDataCol = 0
+            out.frame = true
             out.items = items(spec, src)
             return out
         }
@@ -443,7 +449,9 @@ enum PivotCalc {
             switch l.kind {
             case .item, .heading:
                 row[at] = .text(label(l.path))
-                if form == .tabular {
+                if form != .compact, spec.repeatLabels, l.kind == .item {
+                    for j in 0 ..< d { row[j] = .text(label(Array(l.path.prefix(j + 1)))) }
+                } else if form == .tabular {
                     for j in 0 ..< d where shown.count <= j || shown[j] != l.path[j] { row[j] = .text(label(Array(l.path.prefix(j + 1)))) }
                 }
                 shown = l.path
@@ -640,10 +648,13 @@ enum PivotWriter {
                 if spec.blankRows { a += " insertBlankRow=\"1\"" }
                 if spec.subtotals == .bottom && spec.form != .tabular { a += " subtotalTop=\"0\"" }
             }
+            // (Repeat All Item Labels: Excel 2010's fillDownLabels on each outer row field.)
+            let fill = spec.repeatLabels && spec.rows.dropLast().contains(f)
+                ? "<extLst><ext uri=\"{2946ED86-A175-432a-8AC1-64E0C546D7DE}\" xmlns:x14=\"http://schemas.microsoft.com/office/spreadsheetml/2009/9/main\"><x14:pivotField fillDownLabels=\"1\"/></ext></extLst>" : ""
             if let its = lay.items[f] {
                 let h = spec.hidden[f] ?? []
-                s += "<pivotField\(a)><items count=\"\(its.count + (total ? 1 : 0))\">" + its.indices.map { h.contains(its[$0].shown) ? "<item h=\"1\" x=\"\($0)\"/>" : "<item x=\"\($0)\"/>" }.joined() + (total ? "<item t=\"default\"/>" : "") + "</items></pivotField>"
-            } else { s += "<pivotField\(a)/>" }
+                s += "<pivotField\(a)><items count=\"\(its.count + (total ? 1 : 0))\">" + its.indices.map { h.contains(its[$0].shown) ? "<item h=\"1\" x=\"\($0)\"/>" : "<item x=\"\($0)\"/>" }.joined() + (total ? "<item t=\"default\"/>" : "") + "</items>" + fill + "</pivotField>"
+            } else { s += fill.isEmpty ? "<pivotField\(a)/>" : "<pivotField\(a)>" + fill + "</pivotField>" }
         }
         s += "</pivotFields>"
         // (An empty pivot, as Excel writes one after Clear All: its fields and its style, nothing else; rowFields, rowItems and
@@ -743,6 +754,23 @@ extension WorkbookController {
     func _writePivot(_ lay: PivotLayout, on ws: Worksheet, replacing old: CellRange?) {
         if let old {
             for r in old.top ... old.bottom { for c in old.left ... old.right { ws.cells[CellAddress(row: r, col: c)] = nil } }
+        }
+        if lay.frame {
+            let g = lay.location
+            for r in g.top ... g.bottom {
+                for col in g.left ... g.right {
+                    let a = CellAddress(row: r, col: col)
+                    var st = book.style(ws.defaultStyle(at: a)), b = CellStyle.Borders()
+                    b.left = true; b.top = true
+                    b.colors["left"] = col == g.left ? 0x999999 : 0xFFFFFF
+                    b.colors["top"] = r == g.top ? 0x999999 : 0xFFFFFF
+                    if col == g.right { b.right = true; b.colors["right"] = 0x999999 }
+                    if r == g.bottom { b.bottom = true; b.colors["bottom"] = 0x999999 }
+                    st.borders = b
+                    var c = Cell(input: ""); c.style = book.styleIndex(st)
+                    ws.cells[a] = c
+                }
+            }
         }
         for (a, v) in lay.cells {
             var c = ws.cells[a] ?? Cell(input: "")
