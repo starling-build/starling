@@ -459,9 +459,16 @@ final class OfficeBrowserController: UIDocumentBrowserViewController, UIDocument
         let path = working.path
         if editor.presentingViewController == nil {
             editor.modalPresentationStyle = .fullScreen
-            // The document is handed over once the editor is on screen: the
+            // The document is handed over before the editor slides in, so the
+            // editor holds the "Opening…" page under the file's name and not
+            // the last document (or "Document1") as it comes up. But the
             // engine only takes a frame request while its view is attached,
-            // and a setState before that is a frame that is never drawn.
+            // and a setState before that is a frame that is never drawn: it is
+            // handed again once the view is in the window (the next turn of
+            // the run loop, as the slide starts) and once it is on screen.
+            // A second handing of the same file is only a frame (OfficeRoot).
+            OfficeNativeShell.onOpenDocument?(path, viewId)
+            DispatchQueue.main.async { OfficeNativeShell.onOpenDocument?(path, self.viewId) }
             present(editor, animated: true) {
                 self.toolbar.attach()
                 self.editMenu.attach()

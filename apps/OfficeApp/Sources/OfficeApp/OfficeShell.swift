@@ -23,6 +23,9 @@ final class OfficeShell: StatefulWidget {
     /// copy: the window came here from Slides' "Blank document".
     let startBlank: Bool
     let startHome: Bool
+    /// The host is about to hand this window a file (the iPad's browser): the editor shows the "Opening…" page until
+    /// it does, never the welcome document.
+    let awaitingFile: Bool
     /// A document owned by something other than a file (a wiki page):
     /// opened as given, saved back to its owner, closed to its owner.
     let hosted: HostedDocument?
@@ -30,11 +33,13 @@ final class OfficeShell: StatefulWidget {
     /// its reader (OfficeRoot).
     let onOpenSite: ((String, Bool) -> Void)?
 
-    init(initialPath: String?, startBlank: Bool = false, startHome: Bool = false, hosted: HostedDocument? = nil,
+    init(initialPath: String?, startBlank: Bool = false, startHome: Bool = false, awaitingFile: Bool = false,
+         hosted: HostedDocument? = nil,
          onSwitch: ((DocumentKind, String?) -> Void)? = nil, onOpenSite: ((String, Bool) -> Void)? = nil) {
         self.initialPath = initialPath
         self.startBlank = startBlank
         self.startHome = startHome
+        self.awaitingFile = awaitingFile
         self.hosted = hosted
         self.onSwitch = onSwitch
         self.onOpenSite = onOpenSite
@@ -261,15 +266,17 @@ final class OfficeShellState: State<StatefulWidget> {
             // (a .docx picked in Slides) arrive by name, not on disk.
             if let data = PickedFile.take(path) { _open(path, data: data, handle: PickedFile.takenHandle) }
             else if DocumentKind.kind(forPath: path) == .document {
-                // Read after the first frame: the window shows an empty page and "Opening…" at once, not the last
-                // document (on an iPad, the welcome one) for as long as a long file takes to read.
-                _flash("Opening \(path.lastPathComponent)…")
-                FrameCallbackScheduler.shared.addPostFrameCallback { [weak self] _ in
-                    guard let self, self.mounted else { return }
-                    self._open(path)
-                }
-                PlatformDispatcher.instance.scheduleFrame()
+                _openAfterTheRibbon(path)
             } else { _open(path) }
+        } else if (widget as! OfficeShell).awaitingFile {
+            controller.awaitingLoad = true
+            // The file the host hands over is read in this editor, not a new one: a new one's ribbon spends its first
+            // frame measuring itself unseen, and the read held that frame on screen (the iPad's empty ribbon).
+            officeScene.openInPlace = { [weak self] path in
+                guard let self, self.mounted, self.controller.awaitingLoad, DocumentKind.kind(forPath: path) == .document else { return false }
+                self._openAfterTheRibbon(path)   // (its status line is a setState)
+                return true
+            }
         } else if (widget as! OfficeShell).startBlank {
             controller.load(WordDesign.blank(defaultLine: OfficeSettings.string(WordDesign.defaultKey)))
         } else if let row = OfficeHost.browserRecovery?.take("docx"),
@@ -1123,6 +1130,28 @@ final class OfficeShellState: State<StatefulWidget> {
             return
         }
         _open(path)
+    }
+
+    /// A Word file read once the window shows the "Opening…" page under the file's name, with its ribbon: not the last
+    /// document (on an iPad, the welcome one) for as long as a long file takes to read. The read waits two frames: a
+    /// new ribbon draws its first unseen while it measures its groups, and a read after that frame left the ribbon
+    /// empty while it ran.
+    private func _openAfterTheRibbon(_ path: String) {
+        controller.awaitingLoad = true
+        session.titleOverride = path.lastPathComponent
+        _flash("Opening \(path.lastPathComponent)…")
+        FrameCallbackScheduler.shared.addPostFrameCallback { [weak self] _ in
+            guard let self, self.mounted else { return }
+            FrameCallbackScheduler.shared.addPostFrameCallback { [weak self] _ in
+                guard let self, self.mounted else { return }
+                self._open(path)
+                // (Read or not: a file that does not read leaves the empty document, under no borrowed name.)
+                self.controller.awaitingLoad = false
+                self.session.titleOverride = nil
+            }
+            PlatformDispatcher.instance.scheduleFrame()
+        }
+        PlatformDispatcher.instance.scheduleFrame()
     }
 
     private func _open(_ path: String) {

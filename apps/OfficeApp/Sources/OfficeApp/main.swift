@@ -1060,7 +1060,7 @@ if initialPath == nil && siteArg == nil && wikiBase == nil {
     OfficeNativeShell.sceneConnected = { viewId in
         let scene = OfficeScene()
         connectNativeHooks(scene, viewId: viewId)
-        runView(id: viewId) { OfficeSceneScope(scene: scene, child: OfficeRoot(initialPath: nil, kind: .document)) }
+        runView(id: viewId) { OfficeSceneScope(scene: scene, child: OfficeRoot(initialPath: nil, kind: .document, hostHandsFiles: true)) }
     }
     // The system dropped a window: what it had not saved is written first, and its claim on its file is released.
     OfficeNativeShell.sceneDisconnected = { viewId in
@@ -1338,6 +1338,13 @@ OfficeHost.browserFiles = .init(
 
 // A link followed in a document opens in the system's browser or mail program (Linux and Windows hosts set none; the Mac
 // and web hosts set their own).
+// The iPad's own file browser hands the first window its files (OfficeNativeShell, installed above).
+#if os(iOS)
+let hostHandsFiles = initialPath == nil && siteArg == nil && wikiBase == nil
+#else
+let hostHandsFiles = false
+#endif
+
 #if os(Linux) || os(Windows)
 if hostOpenURL == nil { hostOpenURL = { UpdateCheck.openWithSystem($0) } }
 #endif
@@ -1367,7 +1374,7 @@ runStarlingApp(title: siteArg != nil ? "Site" : wikiBase != nil ? "Wiki" : initi
         WikiRoot(base: wikiBase.findRange(of: "/s/").map { String(wikiBase[..<$0.lowerBound]) } ?? wikiBase,
                  route: wikiBase.findRange(of: "/s/").map { String(wikiBase[$0.lowerBound...]) } ?? "/")
     } else {
-        OfficeRoot(initialPath: initialPath, kind: initialKind)
+        OfficeRoot(initialPath: initialPath, kind: initialKind, hostHandsFiles: hostHandsFiles)
     }
     #endif
 }

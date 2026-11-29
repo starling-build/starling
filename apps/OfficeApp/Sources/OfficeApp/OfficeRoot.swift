@@ -12,10 +12,15 @@ import Foundation
 final class OfficeRoot: StatefulWidget {
     let initialPath: String?
     let initialKind: DocumentKind
+    /// The host owns the file browser and hands this window its files (the iPad): with none yet, the window waits on
+    /// the "Opening…" page rather than showing the welcome document, which would be the first thing seen when the
+    /// editor comes up for a file.
+    let hostHandsFiles: Bool
 
-    init(initialPath: String?, kind: DocumentKind = .document) {
+    init(initialPath: String?, kind: DocumentKind = .document, hostHandsFiles: Bool = false) {
         self.initialPath = initialPath
         self.initialKind = kind
+        self.hostHandsFiles = hostHandsFiles
         super.init()
     }
 
@@ -56,6 +61,15 @@ private final class _OfficeRootState: State<StatefulWidget> {
             guard let self, self.mounted else { return }
             // One document, one window: a file another window has open is shown by bringing that window forward.
             if let other = OfficeScene.holding(path, besides: self.officeScene) { other.focusWindow(); return }
+            // The file this window already shows or is reading, handed again (the iPad hands it as the editor starts
+            // to slide in and again once it is on screen): only a frame, which the first handing may not have had.
+            if (self.widget as! OfficeRoot).hostHandsFiles, path == self._path { PlatformDispatcher.instance.scheduleFrame(); return }
+            // An editor waiting for its first file reads it in place (OfficeShell: its ribbon stays as it is).
+            if self._kind == .document, self.officeScene.openInPlace?(path) == true {
+                self.officeScene.openInPlace = nil
+                self._path = path
+                return
+            }
             self.setState {
                 self._kind = DocumentKind.kind(forPath: path)
                 self._returnToHome = false
@@ -138,7 +152,8 @@ private final class _OfficeRootState: State<StatefulWidget> {
             self.setState { self._site = dir; self._editSiteOnOpen = startEditing; self._generation += 1 }
         }
         switch _kind {
-        case .document: home = OfficeShell(initialPath: _path, startBlank: _generation > 0 && _path == nil, startHome: _returnToHome, onSwitch: onSwitch, onOpenSite: onOpenSite)
+        case .document: home = OfficeShell(initialPath: _path, startBlank: _generation > 0 && _path == nil, startHome: _returnToHome,
+                                         awaitingFile: (widget as! OfficeRoot).hostHandsFiles && _generation == 0 && _path == nil, onSwitch: onSwitch, onOpenSite: onOpenSite)
         case .presentation: home = SlidesShell(initialPath: _path, startBlank: _generation > 0 && _path == nil, onSwitch: onSwitch)
         case .workbook: home = SheetsShell(initialPath: _path, onSwitch: onSwitch)
         }

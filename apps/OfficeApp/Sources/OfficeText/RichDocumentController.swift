@@ -541,6 +541,9 @@ public final class RichDocumentController: ChangeNotifier {
     public private(set) var revision = 0
     /// How many times `load` has replaced the document: an editor shows a new one as it is laid out, in slices.
     public private(set) var loads = 0
+    /// A file is about to be read into this controller (the host has named it, the read waits for the first frame):
+    /// an editor shows the "Opening…" page meanwhile, not the document it holds. The next `load` clears it.
+    public var awaitingLoad = false
 
     /// The Navigation pane's search (W-ED-5): while set, every match is washed yellow in the document, as Word does.
     public var highlightPattern: TextPattern? { didSet { _highlightCache = nil; notifyListeners() } }
@@ -569,6 +572,7 @@ public final class RichDocumentController: ChangeNotifier {
     public func load(_ doc: RichDocument) {
         document = doc
         loads += 1
+        awaitingLoad = false
         _undo.removeAll()
         _redo.removeAll()
         typingStyle = nil
