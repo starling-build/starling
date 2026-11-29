@@ -1551,7 +1551,8 @@ struct PptxReader {
         let ac = slide.first("mc:AlternateContent")
         guard let node = slide.first("p:transition") ?? ac?.first("mc:Choice")?.first("p:transition")
             ?? ac?.first("mc:Fallback")?.first("p:transition") else { return t }
-        switch node["spd"] { case "fast": t.duration = 0.5; case "slow": t.duration = 1.0; default: t.duration = 0.75 }
+        // No speed is fast, the attribute's default (PowerPoint's own p14 choice leaves it out for 0.5 s).
+        switch node["spd"] { case "med": t.duration = 0.75; case "slow": t.duration = 1.0; default: t.duration = 0.5 }
         if let ms = node["p14:dur"].flatMap(Double.init) { t.duration = ms / 1000 }
         let effect = node.children.first { !$0.name.hasPrefix("p:snd") && $0.name != "p:sndAc" && $0.name != "p:extLst" }
         switch effect?.name {
@@ -1586,7 +1587,7 @@ struct PptxReader {
         if t.kind == .fade || t.kind == .cut { t.throughBlack = truthy(effect?["thruBlk"]) }
         // Bars, blinds, checkerboard and comb: `dir` names the orientation (Random Bars default vertical, the rest across).
         if [.randomBars, .blinds, .checkerboard, .comb].contains(t.kind) {
-            t.vertical = (effect?["dir"] ?? (t.kind == .randomBars ? "vert" : "horz")) == "vert"
+            t.vertical = effect?["dir"] == "vert"  // horizontal when left out, as PowerPoint reads it
         }
         if t.kind == .strips { t.corner = effect?["dir"].flatMap(SlideTransition.Corner.init(rawValue:)) ?? .leftUp }
         if t.kind == .wheel { t.spokes = effect?["spokes"].flatMap(Int.init) ?? 4 }

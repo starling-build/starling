@@ -614,7 +614,13 @@ enum PptxWriter {
                               ("p14", "http://schemas.microsoft.com/office/powerpoint/2010/main")]
         where !ns.containsSubstring("xmlns:\(prefix)=") { ns += " xmlns:\(prefix)=\"\(uri)\"" }
         let ms = Int((t.duration * 1000).rounded())
-        return "<mc:AlternateContent><mc:Choice Requires=\"p14\"><p:transition spd=\"\(spd)\"\(advance) p14:dur=\"\(ms)\">\(effect)\(sound)</p:transition></mc:Choice><mc:Fallback>\(plain)</mc:Fallback></mc:AlternateContent>"
+        // PowerPoint's choice leaves out what the attributes default to (fast, 0.5 s; horizontal), its
+        // fallback keeps them.
+        let timing = ms == 500 ? "" : " spd=\"\(spd)\""
+        var choiceEffect = effect
+        if !t.vertical, let r = effect.rangeOfSubstring(" dir=\"horz\"/>") { choiceEffect.replaceSubrange(r, with: "/>") }
+        let choice = "<p:transition\(timing)\(advance)\(ms == 500 ? "" : " p14:dur=\"\(ms)\"")>\(choiceEffect)\(sound)</p:transition>"
+        return "<mc:AlternateContent><mc:Choice Requires=\"p14\">\(choice)</mc:Choice><mc:Fallback>\(plain)</mc:Fallback></mc:AlternateContent>"
     }
 
     /// `p:custShowLst` written from the deck's custom shows (slides by their
