@@ -1055,7 +1055,11 @@ final class DeckController: ChangeNotifier {
         _checkpoint()
         for slide in all ? slides : [currentSlide] {
             var t = all ? currentSlide.transition : slide.transition
-            if let kind { t.kind = kind }
+            if let kind, kind != t.kind {
+                t.kind = kind
+                // Random Bars start vertical, as PowerPoint's do.
+                if kind == .randomBars, vertical == nil { t.vertical = true }
+            }
             if let direction { t.direction = direction }
             if let duration { t.duration = max(0.1, min(10, duration)) }
             if let vertical { t.vertical = vertical }
@@ -1067,6 +1071,17 @@ final class DeckController: ChangeNotifier {
             if kind != nil || direction != nil || duration != nil || vertical != nil || inward != nil || zoomIn != nil { t.raw = nil }
             slide.transition = t
         }
+        _changed()
+    }
+
+    /// Any other change to the current slide's transition (an effect option, its sound): one undo step.
+    /// `effect` false for a change that leaves an undrawn transition as it was read (its sound).
+    func editTransition(effect: Bool = true, _ change: (inout SlideTransition) -> Void) {
+        _checkpoint()
+        var t = currentSlide.transition
+        change(&t)
+        if effect { t.raw = nil }
+        currentSlide.transition = t
         _changed()
     }
 

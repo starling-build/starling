@@ -422,6 +422,8 @@ final class OfficeSession {
     /// Insert → Audio / Video: the same file list, showing sound and movie files.
     var onInsertMedia: ((_ video: Bool) -> Void)?
     var pickingMedia = false
+    /// Transitions > Sound > Other Sound: a sound file for the slide's transition (the Audio list).
+    var onTransitionSound: (() -> Void)?
     var onChangePicture: (() -> Void)?
     var onHeaderFooter: (() -> Void)?
     /// True while the header and footer strip is open (the Header & Footer tab shows); closing it as its Close button.

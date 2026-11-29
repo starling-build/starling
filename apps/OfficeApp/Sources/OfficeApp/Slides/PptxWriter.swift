@@ -411,10 +411,11 @@ enum PptxWriter {
                 ns += " \(k)=\"\(PptxXML.escape(v, attribute: true))\""
             }
         }
-        var transition = _transition(slide.transition, namespaces: &ns)
+        var transition = _transition(slide.transition, namespaces: &ns, links: links)
         // Kept as read, a transition's sound (`p:snd r:embed`) still names
         // the source slide's relationship: remap it, carrying the .wav.
-        if slide.transition.kept != nil, transition.containsSubstring("r:embed"), let src = slide.carryPart, let p = source {
+        if slide.transition.kept != nil, !slide.transition.soundChanged, transition.containsSubstring("r:embed"),
+           let src = slide.carryPart, let p = source {
             transition = w.kept(transition, sourcePart: src, package: p, builder: &b, patch: nil)
         }
         // Animations: as read while unchanged (or, for timing this app does
@@ -504,8 +505,46 @@ enum PptxWriter {
         b.rels(part, rels)
     }
 
-    private static func _transition(_ t: SlideTransition, namespaces ns: inout String) -> String {
-        if let raw = t.kept {
+    /// The transition's `p:sndAc`: its sound (registered with the slide's links), or stopping the one playing.
+    private static func _transitionSound(_ t: SlideTransition, links: PptxLinks?) -> String {
+        if let s = t.sound, let links {
+            let id = links.soundRel(s)
+            return "<p:sndAc><p:stSnd\(t.loopSound ? " loop=\"1\"" : "")><p:snd r:embed=\"\(id)\" name=\"\(PptxXML.escape(s.name, attribute: true))\"/></p:stSnd></p:sndAc>"
+        }
+        return t.stopSound ? "<p:sndAc><p:endSnd/></p:sndAc>" : ""
+    }
+
+    /// A kept transition with its `p:sndAc` taken out and `sound` put in its place, in each `p:transition` (choice and fallback).
+    static func _resound(_ xml: String, _ sound: String) -> String {
+        var out = ""
+        var rest = Substring(xml)
+        while let open = rest.rangeOfSubstring("<p:transition") {
+            out += rest[..<open.lowerBound]
+            let tail = rest[open.lowerBound...]
+            guard let gt = tail.firstIndex(of: ">") else { out += tail; return out }
+            let head = tail[...gt]
+            if head.hasSuffix("/>") {
+                // Self-closing: opened up when there is a sound to put in.
+                out += sound.isEmpty ? String(head) : String(head.dropLast(2)) + ">" + sound + "</p:transition>"
+                rest = tail[tail.index(after: gt)...]
+                continue
+            }
+            guard let close = tail.rangeOfSubstring("</p:transition>") else { out += tail; return out }
+            var inner = String(tail[tail.index(after: gt) ..< close.lowerBound])
+            if let a = inner.rangeOfSubstring("<p:sndAc>"), let b = inner.rangeOfSubstring("</p:sndAc>") {
+                inner.removeSubrange(a.lowerBound ..< b.upperBound)
+            }
+            // Before the extension list, which comes last.
+            if let ext = inner.rangeOfSubstring("<p:extLst") { inner.insert(contentsOf: sound, at: ext.lowerBound) } else { inner += sound }
+            out += String(head) + inner + "</p:transition>"
+            rest = tail[close.upperBound...]
+        }
+        return out + rest
+    }
+
+    private static func _transition(_ t: SlideTransition, namespaces ns: inout String, links: PptxLinks? = nil) -> String {
+        if var raw = t.kept {
+            if t.soundChanged { raw = _resound(raw, _transitionSound(t, links: links)) }
             for (prefix, uri) in [("mc", "http://schemas.openxmlformats.org/markup-compatibility/2006"),
                                   ("p14", "http://schemas.microsoft.com/office/powerpoint/2010/main")]
             where raw.containsSubstring("\(prefix):") && !ns.containsSubstring("xmlns:\(prefix)=") {
@@ -539,11 +578,24 @@ enum PptxWriter {
         // Advance Slide is attributes of the transition itself; a slide that advances only on a click
         // and has no effect writes no transition at all.
         let plainAdvance = t.advanceOnClick && t.advanceAfter == nil
-        guard t.kind != .none || !plainAdvance else { return "" }
+        let sound = _transitionSound(t, links: links)
+        guard t.kind != .none || !plainAdvance || !sound.isEmpty else { return "" }
+        let black = t.throughBlack ? " thruBlk=\"1\"" : ""
+        let orient = " dir=\"\(t.vertical ? "vert" : "horz")\"" 
         let spd = t.duration <= 0.5 ? "fast" : t.duration >= 1.0 ? "slow" : "med"
         let effect: String
         switch t.kind {
-        case .fade: effect = "<p:fade/>"
+        case .fade: effect = "<p:fade\(black)/>"
+        case .cut: effect = "<p:cut\(black)/>"
+        case .dissolve: effect = "<p:dissolve/>"
+        case .randomBars: effect = "<p:randomBar\(orient)/>"
+        case .blinds: effect = "<p:blinds\(orient)/>"
+        case .checkerboard: effect = "<p:checker\(orient)/>"
+        case .comb: effect = "<p:comb\(orient)/>"
+        case .strips: effect = "<p:strips dir=\"\(t.corner.rawValue)\"/>"
+        case .shape: effect = "<p:\(t.outline.rawValue)/>"
+        case .wheel: effect = "<p:wheel spokes=\"\(t.spokes)\"/>"
+        case .newsflash: effect = "<p:newsflash/>"
         case .push: effect = "<p:push dir=\"\(t.direction.rawValue)\"/>"
         case .wipe: effect = "<p:wipe dir=\"\(t.direction.rawValue)\"/>"
         case .cover: effect = "<p:cover dir=\"\(t.direction.rawValue)\"/>"
@@ -554,7 +606,7 @@ enum PptxWriter {
         }
         var advance = t.advanceOnClick ? "" : " advClick=\"0\""
         if let after = t.advanceAfter { advance += " advTm=\"\(Int((after * 1000).rounded()))\"" }
-        let plain = "<p:transition spd=\"\(spd)\"\(advance)>\(effect)</p:transition>"
+        let plain = "<p:transition spd=\"\(spd)\"\(advance)>\(effect)\(sound)</p:transition>"
         guard t.kind != .none else { return plain }
         // PowerPoint 2010+ writes the exact duration in p14:dur inside mc:AlternateContent, the plain
         // transition (speed word only) as the fallback.
@@ -562,7 +614,7 @@ enum PptxWriter {
                               ("p14", "http://schemas.microsoft.com/office/powerpoint/2010/main")]
         where !ns.containsSubstring("xmlns:\(prefix)=") { ns += " xmlns:\(prefix)=\"\(uri)\"" }
         let ms = Int((t.duration * 1000).rounded())
-        return "<mc:AlternateContent><mc:Choice Requires=\"p14\"><p:transition spd=\"\(spd)\"\(advance) p14:dur=\"\(ms)\">\(effect)</p:transition></mc:Choice><mc:Fallback>\(plain)</mc:Fallback></mc:AlternateContent>"
+        return "<mc:AlternateContent><mc:Choice Requires=\"p14\"><p:transition spd=\"\(spd)\"\(advance) p14:dur=\"\(ms)\">\(effect)\(sound)</p:transition></mc:Choice><mc:Fallback>\(plain)</mc:Fallback></mc:AlternateContent>"
     }
 
     /// `p:custShowLst` written from the deck's custom shows (slides by their
@@ -2090,14 +2142,18 @@ final class PptxLinks {
         if e.stopSound { attrs += " endSnd=\"1\"" }
         if e.highlight { attrs += " highlightClick=\"1\"" }
         guard let s = e.sound else { return (attrs, "") }
+        return (attrs, "<a:snd r:embed=\"\(soundRel(s))\" name=\"\(PptxXML.escape(s.name, attribute: true))\"/>")
+    }
+
+    /// The relationship to a sound's media part (written once per slide, however many actions play it).
+    func soundRel(_ s: ActionSound) -> String {
         let ext = s.name.lastIndex(of: ".").map { String(s.name[s.name.index(after: $0)...]).lowercased() } ?? "wav"
         let part: String
         if let known = sounds.first(where: { $0.data == s.data }) { part = known.part } else {
             part = "ppt/media/\(partStem)_audio\(sounds.count + 1).\(ext.isEmpty ? "wav" : ext)"
             sounds.append((part, s.data))
         }
-        let id = _rel(RT.audio, Pptx.relative(part, from: self.part), external: false)
-        return (attrs, "<a:snd r:embed=\"\(id)\" name=\"\(PptxXML.escape(s.name, attribute: true))\"/>")
+        return _rel(RT.audio, Pptx.relative(part, from: self.part), external: false)
     }
 
     /// The slide's file name without its extension ("slide3"), naming its sound parts.

@@ -450,11 +450,20 @@ final class SlidesShellState: State<StatefulWidget> {
             self._pictureForBackground = false
             self._pictureForShapeFill = nil
             self.session.pickingMedia = false
+            self._pickingSound = false
             self._pictureForChange = false
             self._pickPicture()
         }
+        session.onTransitionSound = { [weak self] in
+            guard let self else { return }
+            self._pictureForBackground = false
+            self._pickingSound = true
+            self.session.pickingMedia = true
+            self._pickMedia(video: false)
+        }
         session.onInsertMedia = { [weak self] video in
             guard let self else { return }
+            self._pickingSound = false
             self._pictureForBackground = false
             self.session.pickingMedia = true
             self._pickMedia(video: video)
@@ -1503,11 +1512,24 @@ final class SlidesShellState: State<StatefulWidget> {
         #endif
     }
 
+    /// The file picked for Transitions > Sound > Other Sound, rather than a clip to insert.
+    private var _pickingSound = false
+
     private func _insertMedia(_ name: String, data: Data) {
         session.pickingMedia = false
         setState { _backstage = nil }
         var clip = MediaClip(data: data, name: name, isVideo: false)
         let ext = clip.fileExtension
+        if _pickingSound {
+            _pickingSound = false
+            guard MediaClip.audioExtensions.contains(ext) else {
+                _flash("Not a sound Slides can play: \(name)")
+                return
+            }
+            deck.editTransition(effect: false) { $0.sound = ActionSound(name: name, data: data); $0.stopSound = false }
+            _flash("Transition sound: \(name)")
+            return
+        }
         guard MediaClip.videoExtensions.contains(ext) || MediaClip.audioExtensions.contains(ext) else {
             _flash("Not a sound or movie Slides can place: \(name)")
             return
