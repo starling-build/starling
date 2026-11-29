@@ -209,6 +209,19 @@ extension DeckController {
         return text.replacingSubrange(a.lowerBound ..< e.upperBound, with: PptxXML.serialize(tx))
     }
 
+    /// The layout's `<p:sldLayout …>` start tag with `name` set to `value` (nil: taken off).
+    static func _setLayoutRootAttr(_ text: String, _ name: String, _ value: String?) -> String {
+        guard let a = text.rangeOfSubstring("<p:sldLayout"), let e = text.rangeOfSubstring(">", in: a.upperBound ..< text.endIndex) else { return text }
+        var tag = String(text[a.lowerBound ..< e.lowerBound])
+        let selfClosing = tag.hasSuffix("/")
+        if selfClosing { tag.removeLast() }
+        if let r = tag.rangeOfSubstring(" \(name)=\""), let q = tag.rangeOfSubstring("\"", in: r.upperBound ..< tag.endIndex) {
+            tag.replaceSubrange(r.lowerBound ..< q.upperBound, with: "")
+        }
+        if let value { tag += " \(name)=\"\(value)\"" }
+        return text.replacingSubrange(a.lowerBound ..< e.lowerBound, with: tag + (selfClosing ? "/" : ""))
+    }
+
     private static func _layoutTitle(_ x: XNode) -> String { x["type"] ?? "Layout" }
 
     // MARK: Close
@@ -315,7 +328,11 @@ extension DeckController {
             guard let text = view.base.parts[role.part].map({ String(decoding: $0, as: UTF8.self) }),
                   let pg = PptxWriter.masterPage(page, name: role.name, source: source) else { continue }
             let baseRels = view.base.rels(role.part).filter { $0.kind != "slideMaster" || true }
-            let (out, rels) = spliced(text, page: pg, ownRels: baseRels, part: own)
+            var (out, rels) = spliced(text, page: pg, ownRels: baseRels, part: own)
+            // Hide Background Graphics on the layout: `showMasterSp="0"` on its root, written only when it changed.
+            if (view.base.xml(role.part)?["showMasterSp"] == "0") != page.hideMasterShapes {
+                out = Self._setLayoutRootAttr(out, "showMasterSp", page.hideMasterShapes ? "0" : nil)
+            }
             q.parts[own] = Data(out.utf8)
             q.parts[Pptx.relsPath(own)] = relsData(rels, own)
             kept[role.master, default: []].append(own)
@@ -454,25 +471,88 @@ extension DeckController {
         deleteSlide(current)
     }
 
-    /// A placeholder on the current page: "title", "body", "dt", "ftr", "sldNum", "pic" or "obj".
+    /// Master Layout's Title check box: whether the current layout has a title placeholder.
+    var layoutHasTitle: Bool {
+        masterPage?.kind == .layout && currentSlide.shapes.contains { $0.phType == "title" || $0.phType == "ctrTitle" }
+    }
+
+    /// Master Layout's Footers check box: whether the current layout has any of the date, footer and number placeholders.
+    var layoutHasFooters: Bool {
+        masterPage?.kind == .layout && currentSlide.shapes.contains { ["dt", "ftr", "sldNum"].contains($0.phType ?? "") }
+    }
+
+    /// Ticks or clears Title on the current layout: its title placeholder comes (from the master's) or goes.
+    func setLayoutTitle(_ on: Bool) {
+        guard inMasterView, masterPage?.kind == .layout, on != layoutHasTitle else { return }
+        if on { insertMasterPlaceholder("title"); return }
+        _checkpoint()
+        currentSlide.shapes.removeAll { $0.phType == "title" || $0.phType == "ctrTitle" }
+        selection = []
+        _changed()
+    }
+
+    /// Ticks or clears Footers on the current layout: the date, footer and slide number placeholders it lacks
+    /// come, or all three go. One undoable step.
+    func setLayoutFooters(_ on: Bool) {
+        guard inMasterView, masterPage?.kind == .layout, on != layoutHasFooters else { return }
+        if !on {
+            _checkpoint()
+            currentSlide.shapes.removeAll { ["dt", "ftr", "sldNum"].contains($0.phType ?? "") }
+            selection = []
+            _changed()
+            return
+        }
+        let w = slideSize.width, h = slideSize.height
+        _checkpoint()
+        for (type, name, prompt, x, width) in [("dt", "Date Placeholder", "Date", 0.07, 0.22), ("ftr", "Footer Placeholder", "Footer", 0.3, 0.4),
+                                               ("sldNum", "Slide Number Placeholder", "‹#›", 0.71, 0.22)] {
+            let shape = _masterPlaceholder(type, name, Rect.fromLTWH(w * x, h * 0.9, w * width, h * 0.06), size: 12, prompt: prompt)
+            currentSlide.shapes.append(shape)
+            _watch(shape)
+        }
+        selection = []
+        _changed()
+    }
+
+    /// A placeholder on the current page, by PowerPoint's Insert Placeholder kinds: "title", "body", "obj", "pic",
+    /// "dt", "ftr", "sldNum", "objVert" and "bodyVert" (`orient="vert"`, its text in upright columns), "chart",
+    /// "tbl", "dgm" (SmartArt), "media" and "clipArt" (Online Image).
     func insertMasterPlaceholder(_ type: String) {
         guard inMasterView else { return }
         _checkpoint()
         let w = slideSize.width, h = slideSize.height
+        let content = Rect.fromLTWH(w * 0.07, h * 0.25, w * 0.86, h * 0.6)
+        let icon = Rect.fromLTWH(w * 0.15, h * 0.25, w * 0.4, h * 0.5)
         let (name, prompt, frame): (String, String, Rect) = {
             switch type {
             case "title": return ("Title", "Click to edit Master title style", Rect.fromLTWH(w * 0.07, h * 0.05, w * 0.86, h * 0.17))
-            case "body": return ("Text Placeholder", "Click to edit Master text styles", Rect.fromLTWH(w * 0.07, h * 0.25, w * 0.86, h * 0.6))
+            case "body": return ("Text Placeholder", "Click to edit Master text styles", content)
+            case "bodyVert": return ("Vertical Text Placeholder", "Click to edit Master text styles", content)
+            case "objVert": return ("Vertical Content Placeholder", "Click to edit Master text styles", content)
             case "dt": return ("Date Placeholder", "Date", Rect.fromLTWH(w * 0.07, h * 0.9, w * 0.22, h * 0.06))
             case "ftr": return ("Footer Placeholder", "Footer", Rect.fromLTWH(w * 0.3, h * 0.9, w * 0.4, h * 0.06))
             case "sldNum": return ("Slide Number Placeholder", "‹#›", Rect.fromLTWH(w * 0.71, h * 0.9, w * 0.22, h * 0.06))
-            case "pic": return ("Picture Placeholder", "Click icon to add picture", Rect.fromLTWH(w * 0.15, h * 0.25, w * 0.4, h * 0.5))
-            default: return ("Content Placeholder", "Click to edit Master text styles", Rect.fromLTWH(w * 0.07, h * 0.25, w * 0.86, h * 0.6))
+            case "pic": return ("Picture Placeholder", "Click icon to add picture", icon)
+            case "chart": return ("Chart Placeholder", "Click icon to add chart", icon)
+            case "tbl": return ("Table Placeholder", "Click icon to add table", icon)
+            case "dgm": return ("SmartArt Placeholder", "Click icon to add SmartArt graphic", icon)
+            case "media": return ("Media Placeholder", "Click icon to add media", icon)
+            case "clipArt": return ("Online Image Placeholder", "Click icon to add online picture", icon)
+            default: return ("Content Placeholder", "Click to edit Master text styles", content)
             }
         }()
+        let vertical = type == "objVert" || type == "bodyVert"
+        let fileType: String? = type == "obj" || type == "objVert" ? nil : type == "bodyVert" ? "body" : type
         let taken = Set(currentSlide.shapes.compactMap { $0.phIdx.flatMap(Int.init) })
-        let shape = _masterPlaceholder(type == "obj" ? nil : type, name, frame, size: type == "title" ? 40 : (type == "body" || type == "obj" || type == "pic" ? 24 : 12),
-                                       prompt: prompt, heading: type == "title", idx: ["title", "dt", "ftr", "sldNum"].contains(type) ? nil : "\((1 ... 99).first { !taken.contains($0) }!)")
+        let footer = ["title", "dt", "ftr", "sldNum"].contains(type)
+        let shape = _masterPlaceholder(fileType, name, frame, size: type == "title" ? 40 : (["dt", "ftr", "sldNum"].contains(type) ? 12 : 24),
+                                       prompt: prompt, heading: type == "title", idx: footer ? nil : "\((1 ... 99).first { !taken.contains($0) }!)")
+        if vertical {
+            shape.phOrient = "vert"
+            shape.bodyVert = "eaVert"
+            shape.textTurn = 1
+            shape.uprightIdeographs = true
+        }
         currentSlide.shapes.append(shape)
         _watch(shape)
         selection = [shape]

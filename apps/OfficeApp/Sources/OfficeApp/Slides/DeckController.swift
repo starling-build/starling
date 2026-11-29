@@ -49,6 +49,7 @@ struct ShapeState: Equatable {
     var listIndent: Double
     var phType: String? = nil
     var phIdx: String? = nil
+    var phOrient: String? = nil
     var inherits: InheritedText? = nil
     var fillScheme: String? = nil
     /// The same for the outline (`SchemeColor`).
@@ -3981,6 +3982,7 @@ final class DeckController: ChangeNotifier {
         // said in the file or what the user set: regenerating it would pin every resolved size, bold and
         // italic onto the run and stop it following its layout and master.
         st.readShape = s.readShape
+        st.phOrient = s.phOrient
         st.keptLine = s.keptLine
         st.linkExtras = s.linkExtras
         st.keptPicture = s.keptPicture
@@ -4063,6 +4065,7 @@ final class DeckController: ChangeNotifier {
         shape.prompt = st.prompt
         shape.phType = st.phType
         shape.phIdx = st.phIdx
+        shape.phOrient = st.phOrient
         shape.inherits = st.inherits
         // The text's look: a new theme object when it differs (undoing a
         // theme), never an edit in place.
