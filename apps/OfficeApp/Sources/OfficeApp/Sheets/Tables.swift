@@ -560,7 +560,7 @@ enum PivotStyles {
     }
 
     static func look(_ p: SheetPivot, _ a: CellAddress, theme: [UInt32]) -> TableCellLook? {
-        guard p.ref.contains(a), let name = p.style, let parts = PresetTableStyles.all[name] else { return nil }
+        guard p.ref.contains(a), p.made?.isEmpty != true, let name = p.style, let parts = PresetTableStyles.all[name] else { return nil }
         return PresetTableStyles.look(parts, regions(p, a), a, theme: theme)
     }
 

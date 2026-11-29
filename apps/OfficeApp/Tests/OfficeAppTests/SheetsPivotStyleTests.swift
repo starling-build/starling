@@ -85,6 +85,24 @@ final class SheetsPivotStyleTests: XCTestCase {
         XCTAssertTrue(wc.sheet.pivots[0].grandTotalRow)
     }
 
+    func testClearAllLeavesAnEmptyPivotAndUndoes() {
+        let wc = pivot()
+        XCTAssertNil(wc.clearPivot(sheet: wc.sheet, pivot: 0))
+        let p = wc.sheet.pivots[0]
+        XCTAssertEqual(p.made?.isEmpty, true)
+        XCTAssertEqual(p.ref, CellRange("F1:H18"))                  // Excel's empty pivot: 3 columns by 18 rows
+        XCTAssertNil(wc.sheet.cells[CellAddress("F1")!]); XCTAssertNil(wc.sheet.cells[CellAddress("G10")!])
+        XCTAssertNil(look(wc, "F1"))                                 // no style drawn
+        wc.select(CellAddress("G5")!); XCTAssertEqual(wc.activePivot, 0)
+        let src = PivotSource.read(p.source!, book: wc.book)!
+        let xml = PivotWriter.table(p.made!, src, PivotCalc.layout(p.made!, src), cacheId: 1, style: "PivotStyleLight16")
+        XCTAssertTrue(xml.containsSubstring("<location ref=\"F1:H18\" firstHeaderRow=\"1\" firstDataRow=\"1\" firstDataCol=\"0\"/>"))
+        XCTAssertFalse(xml.containsSubstring("<rowFields")); XCTAssertFalse(xml.containsSubstring("<dataFields"))
+        wc.undo()
+        XCTAssertEqual(wc.sheet.pivots[0].ref, CellRange("F1:G10"))
+        XCTAssertEqual(wc.sheet.cells[CellAddress("G10")!]?.value, .number(80))
+    }
+
     func testGalleryHoldsEveryBuiltInStyle() {
         XCTAssertEqual(PivotStyles.builtIn("Light").count, 28)
         XCTAssertEqual(PivotStyles.builtIn("Medium").count, 28)

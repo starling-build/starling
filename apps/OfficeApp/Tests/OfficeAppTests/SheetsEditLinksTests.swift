@@ -5,10 +5,10 @@ import FlutterSwiftBridge
 
 /// Data > Edit Links: the linked workbooks listed, Change Source and Break Link, and what each leaves in the saved file.
 final class SheetsEditLinksTests: XCTestCase {
-    private let relNS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+    private static let relNS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 
     /// A book reading two linked workbooks: A1 = [1]Data!A1 (5), A2 = [2]Data!A1*2 (7 there), A3 plain.
-    private func linked() throws -> Data {
+    static func linked() throws -> Data {
         let wc = WorkbookController()
         wc.setInputs([(CellAddress("A1")!, "='[1]Data'!A1"), (CellAddress("A2")!, "='[2]Data'!A1*2"), (CellAddress("A3")!, "3")])
         var parts: [String: Data] = [:]
@@ -42,7 +42,7 @@ final class SheetsEditLinksTests: XCTestCase {
     private func v(_ wc: WorkbookController, _ a: String) -> CellValue { wc.sheet.value(CellAddress(a)!) }
 
     func testListed() throws {
-        let wc = try open(try linked())
+        let wc = try open(try Self.linked())
         XCTAssertEqual(wc.book.externals.map(\.shownName), ["Book 1.xlsx", "Book 2.xlsx"])
         XCTAssertEqual(wc.cellsReadingLink(0), 1)
         XCTAssertEqual(wc.cellsReadingLink(1), 1)
@@ -51,7 +51,7 @@ final class SheetsEditLinksTests: XCTestCase {
     }
 
     func testUnchangedSaveKeepsTheLinks() throws {
-        let d = try linked()
+        let d = try Self.linked()
         let p = try parts(try open(d))
         for k in ["xl/externalLinks/externalLink1.xml", "xl/externalLinks/externalLink2.xml", "xl/externalLinks/_rels/externalLink1.xml.rels"] {
             XCTAssertEqual(p[k], try Zip.read(d).first { $0.name == k }.map { String(decoding: $0.data, as: UTF8.self) }, k)
@@ -60,7 +60,7 @@ final class SheetsEditLinksTests: XCTestCase {
     }
 
     func testBreakLink() throws {
-        let wc = try open(try linked())
+        let wc = try open(try Self.linked())
         wc.breakLink(0)
         XCTAssertNil(wc.sheet.cells[CellAddress("A1")!]?.formula, "the cell keeps its value, not its formula")
         XCTAssertEqual(v(wc, "A1"), .number(5))
@@ -87,7 +87,7 @@ final class SheetsEditLinksTests: XCTestCase {
     }
 
     func testBreakingBothDropsExternalReferences() throws {
-        let wc = try open(try linked())
+        let wc = try open(try Self.linked())
         wc.breakLink(1)
         wc.breakLink(0)
         XCTAssertTrue(wc.book.externals.isEmpty)
@@ -98,7 +98,7 @@ final class SheetsEditLinksTests: XCTestCase {
     }
 
     func testChangeSource() throws {
-        let wc = try open(try linked())
+        let wc = try open(try Self.linked())
         XCTAssertFalse(wc.changeLinkSource(0, to: "  "))
         XCTAssertTrue(wc.changeLinkSource(0, to: "Budget & Plan.xlsx"))
         XCTAssertEqual(wc.book.externals[0].shownName, "Budget & Plan.xlsx")
@@ -112,7 +112,7 @@ final class SheetsEditLinksTests: XCTestCase {
 
     /// The dialog lists each linked book with its status and the two actions.
     func testDialogShowsTheLinks() throws {
-        let wc = try open(try linked())
+        let wc = try open(try Self.linked())
         let t = WidgetTester(FluentApp(theme: OfficeAppearance.theme(.light), home: Center(child:
             SizedBox(width: 800, height: 500, child: EditLinksDialog(controller: wc, onClose: {})))))
         defer { t.dispose() }

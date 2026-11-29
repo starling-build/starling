@@ -73,6 +73,8 @@ struct PivotSpec: Equatable, Sendable {
     var grandTotalRow = true
     var grandTotalColumn = true
     var blankRows = false
+    /// No field on any axis and no values: an empty pivot, as Clear All leaves it.
+    var isEmpty: Bool { rows.isEmpty && cols.isEmpty && data.isEmpty && filters.isEmpty }
 }
 
 /// Report Layout: compact (one indented label column), outline (a column per row field, each item on a line of its own) or
@@ -265,6 +267,7 @@ enum PivotCalc {
 
     static func problem(_ spec: PivotSpec, _ src: PivotSource) -> PivotProblem? {
         if src.headers.isEmpty || src.rows.isEmpty { return .sourceNeedsHeaders }
+        if spec.isEmpty { return nil }                      // Clear All's empty pivot
         if spec.rows.isEmpty { return .needsRowField }
         if spec.data.isEmpty { return .needsValues }
         let axes = spec.rows + spec.cols + spec.filters.map(\.field)
@@ -305,6 +308,14 @@ enum PivotCalc {
 
     static func layout(_ spec: PivotSpec, _ src: PivotSource) -> PivotLayout {
         var out = PivotLayout()
+        if spec.isEmpty {
+            // An empty pivot (Clear All) holds no cells; Excel keeps its place as 3 columns by 18 rows (A3:C20 from A3).
+            out.location = CellRange(top: spec.origin.row, left: spec.origin.col, bottom: spec.origin.row + 17, right: spec.origin.col + 2)
+            out.whole = out.location
+            out.firstDataCol = 0
+            out.items = items(spec, src)
+            return out
+        }
         out.items = items(spec, src)
         out.dataNames = spec.data.map { $0.name ?? $0.function.caption + src.headers[$0.field] }
         var recs = src.rows
@@ -635,6 +646,9 @@ enum PivotWriter {
             } else { s += "<pivotField\(a)/>" }
         }
         s += "</pivotFields>"
+        // (An empty pivot, as Excel writes one after Clear All: its fields and its style, nothing else; rowFields, rowItems and
+        // dataFields may not be empty.)
+        if spec.isEmpty { return s + (styleInfo ?? SheetPivot.styleInfo(style)) + "</pivotTableDefinition>" }
         s += "<rowFields count=\"\(spec.rows.count)\">" + spec.rows.map { "<field x=\"\($0)\"/>" }.joined() + "</rowFields>"
         func x(_ v: Int) -> String { v == 0 ? "<x/>" : "<x v=\"\(v)\"/>" }
         s += "<rowItems count=\"\(lay.rowItems.count)\">"
@@ -781,6 +795,17 @@ extension WorkbookController {
         spec.rows = rows; spec.cols = cols; spec.data = data; spec.filters = filters
         if let p = PivotCalc.problem(spec, src) { return p }
         // (A page filter added or removed moves the table down or up: the old page rows are cleared by `_relayPivot`, and the table keeps its top.)
+        structural { adoptFilePivot(ws, k); _relayPivot(ws, k, spec, src) }
+        return nil
+    }
+
+    /// PivotTable Analyze > Actions > Clear > Clear All: every field off the pivot, which stays as an empty one in its place (its name,
+    /// style and source kept). One undoable step.
+    @discardableResult
+    func clearPivot(sheet ws: Worksheet, pivot k: Int) -> PivotProblem? {
+        guard ws.pivots.indices.contains(k), var spec = editableSpec(ws, k), let s = ws.pivots[k].source, let src = PivotSource.read(s, book: book) else { return .noSource }
+        spec.rows = []; spec.cols = []; spec.data = []; spec.filters = []
+        spec.hidden = spec.hidden.mapValues { _ in [] }      // (a slicer's field keeps its items listed)
         structural { adoptFilePivot(ws, k); _relayPivot(ws, k, spec, src) }
         return nil
     }
