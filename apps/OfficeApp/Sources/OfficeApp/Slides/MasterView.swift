@@ -33,6 +33,8 @@ struct MasterViewState {
     var returnTo: Int
     /// Each master's title and body paragraphs' first-run look as the view opened, by master part and "title:i" / "body:i".
     var textBaseline: [String: MasterTextLook] = [:]
+    /// The same looks as the layouts on view were last drawn with (`_followMasterLook`).
+    var layoutLooks: [String: MasterTextLook] = [:]
     /// The deck and its undo history as the view opened: closing after an edit makes the visit one undo step on that
     /// history, so normal view can still undo it (and what came before).
     var entered: DeckWorld? = nil
@@ -90,6 +92,23 @@ extension DeckController {
         guard masterView == nil else { return }
         let entered = captureWorld(history: undoHistory)
         let data = try PptxWriter.write(snapshot(), theme: theme, package: package, ownTemplates: ownTemplates, recolourTheme: recolourTheme)
+        let back = current
+        let (state, theme, package, base) = try Self._viewPages(data)
+        load(state, theme: theme, package: package)
+        var view = MasterViewState(base: base, theme: theme, returnTo: back)
+        view.entered = entered
+        for page in state.slides {
+            guard let r = page.masterRole, r.kind == .master else { continue }
+            view.textBaseline.merge(MasterTextLook.looks(of: page, master: r.master)) { a, _ in a }
+        }
+        view.layoutLooks = view.textBaseline
+        masterView = view
+        // load() told the listeners before the view was set; tell them again now it is.
+        _changed()
+    }
+
+    /// The deck file `data` as Master view's pages: each master, then its layouts, as slides.
+    static func _viewPages(_ data: Data) throws -> (state: DeckState, theme: DeckTheme, package: PptxPackage?, base: PptxPackage) {
         let (_, theme, base) = try Pptx.read(data)
         var p = base
         guard let presPart = Self._presentationPart(base), var pres = base.xml(presPart) else { throw Pptx.ReadError.noPresentation }
@@ -139,7 +158,6 @@ extension DeckController {
         let entries = p.parts.map { ZipEntry(name: $0.key, data: $0.value) }
         var (state, _, package) = try Pptx.read(try Zip.write(entries))
         guard state.slides.count == roles.count else { throw Pptx.ReadError.notAPresentation }
-        let back = current
         for i in state.slides.indices {
             state.slides[i].masterRole = roles[i]
             state.slides[i].section = nil
@@ -154,17 +172,34 @@ extension DeckController {
         state.show = ShowSettings()
         state.customShows = []
         state.current = 0
-        let keep = masterView
-        load(state, theme: theme, package: package)
-        var view = keep ?? MasterViewState(base: base, theme: theme, returnTo: back)
-        if view.entered == nil { view.entered = entered }
-        if keep == nil {
-            for page in state.slides {
-                guard let r = page.masterRole, r.kind == .master else { continue }
-                view.textBaseline.merge(MasterTextLook.looks(of: page, master: r.master)) { a, _ in a }
-            }
+        return (state, theme, package, base)
+    }
+
+    /// A master's title or body look changed (a font control on the master page): its layouts take it at once, as in
+    /// PowerPoint, rather than when the view next goes through the file. The view is written out and read back, and
+    /// only the layouts of the changed masters are replaced, so the page being edited keeps its shapes and editor.
+    @discardableResult
+    func _followMasterLook() -> Bool {
+        guard let view = masterView, !_followingMasterLook else { return false }
+        var live: [String: MasterTextLook] = [:]
+        for slide in slides {
+            guard let r = slide.masterRole, r.kind == .master else { continue }
+            live.merge(MasterTextLook.looks(of: slide, master: r.master)) { a, _ in a }
         }
-        masterView = view
+        let changed = Set(live.compactMap { k, look in view.layoutLooks[k] == look ? nil : k }.compactMap { k in
+            k.lastIndex(of: "|").map { String(k[..<$0]) }
+        })
+        guard !changed.isEmpty else { return false }
+        _followingMasterLook = true
+        defer { _followingMasterLook = false }
+        guard let pages = try? Self._viewPages(try masterViewBytes()).state.slides, pages.count == slides.count else { return false }
+        for (i, page) in pages.enumerated() {
+            guard let r = slides[i].masterRole, r.kind == .layout, changed.contains(r.master),
+                  page.masterRole?.part == r.part else { continue }
+            _reloadShapes(of: i, from: page)
+        }
+        for (k, look) in live { masterView?.layoutLooks[k] = look }
+        return true
     }
 
     private static func _presentationPart(_ p: PptxPackage) -> String? {
@@ -251,6 +286,9 @@ extension DeckController {
         if let entered = view.entered { setUndoHistory(entered.history, adding: changed ? entered : nil) }
         select(min(view.returnTo, slides.count - 1))
         edits += 1
+        // The history came back after load() told the listeners: without this the undo arrow
+        // stayed grey on a deck with a step to undo (iPad, after Close Master View).
+        _changed()
     }
 
     /// A change to the whole deck made from Master view (Themes, Colors, Fonts, Slide Size): the view is written

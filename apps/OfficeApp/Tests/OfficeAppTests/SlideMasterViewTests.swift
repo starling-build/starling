@@ -282,6 +282,42 @@ final class SlideMasterViewTests: XCTestCase {
 
     /// A master title change through the view's font controls reaches the master's title style, and the
     /// slides and unpinned layouts keep inheriting it.
+    /// A font or colour set on the master title shows on its layouts at once (their thumbnails and pages), not only
+    /// after the next whole-deck action; one undo takes the master and its layouts back together.
+    func testMasterTitleLookReachesLayoutsAtOnce() throws {
+        let d = try _open(try _cleanTitleDeck())
+        try d.enterMasterView()
+        let master = d.slides.firstIndex { $0.masterRole?.kind == .master }!
+        let layout = try XCTUnwrap(d.slides.indices.first { i in
+            d.slides[i].masterRole?.kind == .layout && d.slides[i].shapes.contains { $0.phType == "title" }
+        })
+        func layoutTitle() -> CharStyle? {
+            d.slides[layout].shapes.first { $0.phType == "title" }?.text?.document.paragraphs.first?.runs.first?.style
+        }
+        let was = try XCTUnwrap(layoutTitle())
+        XCTAssertNotEqual(was.fontFamily, "Georgia")
+        d.select(master)
+        let t = d.currentSlide.shapes.first { $0.phType == "title" }!
+        d.beginTextSession()
+        _selectFirstParagraph(t)
+        t.text?.setFontFamily("Georgia")
+        t.text?.applyCharStyle { $0.color = Color(0xFFC0_0000) }
+        XCTAssertEqual(layoutTitle()?.fontFamily, "Georgia", "the layout follows while the master is still being edited")
+        XCTAssertEqual(layoutTitle()?.color.map { PptxText.hex($0) }, "C00000")
+        XCTAssertTrue(d.currentSlide.shapes.contains { $0 === t }, "the master page keeps its shapes")
+        d.endTextSession()
+        d.undo()
+        XCTAssertEqual(layoutTitle()?.fontFamily, was.fontFamily)
+        XCTAssertEqual(layoutTitle()?.color, was.color)
+        d.redo()
+        XCTAssertEqual(layoutTitle()?.fontFamily, "Georgia")
+        try d.closeMasterView()
+        let p = PptxPackage(try Zip.read(try Pptx.write(d)))
+        let m = XNode.parse(p.parts["ppt/slideMasters/slideMaster1.xml"]!)!
+        let tl = m.first("p:txStyles")!.first("p:titleStyle")!.first("a:lvl1pPr")!.first("a:defRPr")!
+        XCTAssertEqual(tl.first("a:latin")?["typeface"], "Georgia")
+    }
+
     func testMasterTitleChangeReachesSlides() throws {
         let d = try _open(try _cleanTitleDeck())
         try d.enterMasterView()

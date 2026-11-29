@@ -504,6 +504,8 @@ final class DeckController: ChangeNotifier {
         }
     }
     private var _nextId = 1
+    /// `_followMasterLook` is replacing layout pages: their new text is not an edit.
+    var _followingMasterLook = false
 
     private var _undo: [DeckState] = []
     private var _redo: [DeckState] = []
@@ -4327,6 +4329,22 @@ final class DeckController: ChangeNotifier {
 
     // MARK: Building
 
+    /// Master view: page `i`'s shapes and the master drawing behind it, as read again from the file. The shapes keep
+    /// their ids where the page has the same number of them (it does: only their inherited look changed).
+    func _reloadShapes(of i: Int, from page: SlideState) {
+        let slide = slides[i]
+        let ids = slide.shapes.count == page.shapes.count ? slide.shapes.map(\.id) : page.shapes.map { _ in _id() }
+        for shape in slide.shapes { _unwatch(shape) }
+        slide.shapes = zip(page.shapes, ids).map { st, id in
+            var st = st
+            st.id = id
+            let shape = _make(st)
+            _watch(shape)
+            return shape
+        }
+        slide.decorations = page.decorations.map(_make)
+    }
+
     func _id() -> Int {
         defer { _nextId += 1 }
         return _nextId
@@ -4518,6 +4536,15 @@ final class DeckController: ChangeNotifier {
 
     /// Caret moves notify too; only a change to the words moves the deck on.
     private func _textChanged() {
+        if _followingMasterLook { return }
+        // On a master's empty title a font control sets only the typing style: no new revision, still a new look.
+        if inMasterView && !_updatingFields && _followMasterLook() {
+            _lastTextRevisions = _textRevisions()
+            edits += 1
+            revision += 1
+            notifyListeners()
+            return
+        }
         let now = _textRevisions()
         guard now != _lastTextRevisions else { return }
         _lastTextRevisions = now
@@ -4577,6 +4604,7 @@ final class DeckController: ChangeNotifier {
         if _sessionWanted && !keepSession && _session == nil {
             _session = (snapshot(), _textRevisions())
         }
+        _ = _followMasterLook()
         _lastTextRevisions = _textRevisions()
         revision += 1
         notifyListeners()
