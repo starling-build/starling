@@ -259,7 +259,17 @@ final class OfficeShellState: State<StatefulWidget> {
         } else if let path = (widget as! OfficeShell).initialPath {
             // Bytes from the browser's picker that crossed a kind switch
             // (a .docx picked in Slides) arrive by name, not on disk.
-            if let data = PickedFile.take(path) { _open(path, data: data, handle: PickedFile.takenHandle) } else { _open(path) }
+            if let data = PickedFile.take(path) { _open(path, data: data, handle: PickedFile.takenHandle) }
+            else if DocumentKind.kind(forPath: path) == .document {
+                // Read after the first frame: the window shows an empty page and "Opening…" at once, not the last
+                // document (on an iPad, the welcome one) for as long as a long file takes to read.
+                _flash("Opening \(path.lastPathComponent)…")
+                FrameCallbackScheduler.shared.addPostFrameCallback { [weak self] _ in
+                    guard let self, self.mounted else { return }
+                    self._open(path)
+                }
+                PlatformDispatcher.instance.scheduleFrame()
+            } else { _open(path) }
         } else if (widget as! OfficeShell).startBlank {
             controller.load(WordDesign.blank(defaultLine: OfficeSettings.string(WordDesign.defaultKey)))
         } else if let row = OfficeHost.browserRecovery?.take("docx"),

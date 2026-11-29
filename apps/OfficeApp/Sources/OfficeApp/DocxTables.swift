@@ -1383,16 +1383,21 @@ extension DocxFormat {
         return false
     }
     static func _declaredFonts(_ data: Data?) -> Set<String> {
-        guard let data, let text = String(data: data, encoding: .utf8) else { return [] }
+        // (Over the bytes: searching the text as characters took 2 s of bug65649's 6 s read.)
+        guard let data, String(data: data, encoding: .utf8) != nil else { return [] }
         var out = Set<String>()
+        let bytes = [UInt8](data)
         for attr in ["w:ascii=\"", "w:hAnsi=\""] {
-            var search = text.startIndex
-            while let r = text.rangeOfSubstring(attr, in: search ..< text.endIndex) {
-                if let end = text[r.upperBound...].firstIndex(of: "\"") {
-                    let name = String(text[r.upperBound ..< end])
-                    if !name.isEmpty { out.insert(name) }
-                    search = end
-                } else { break }
+            let a = Array(attr.utf8)
+            var i = 0
+            outer: while i + a.count <= bytes.count {
+                for k in 0 ..< a.count where bytes[i + k] != a[k] { i += 1; continue outer }
+                let from = i + a.count
+                var end = from
+                while end < bytes.count, bytes[end] != 0x22 { end += 1 }
+                guard end < bytes.count else { break }
+                if end > from { out.insert(String(decoding: bytes[from ..< end], as: UTF8.self)) }
+                i = end
             }
         }
         return out

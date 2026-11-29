@@ -1814,6 +1814,12 @@ public final class RichLayout {
     /// Cached from the style at layout time so pagination never copies a
     /// paragraph value just to read one flag.
     var _pageBreak: [Bool] = []
+    /// A sliced pass (`ensureLaidOut(_:until:)`) stops laying out paragraphs at this uptime (ns), and says so.
+    var _sliceUntil: UInt64? = nil
+    var _sliceStopped = false
+    /// The paragraphs a stopped pass left, whose signatures it already took: a pass that resumes with exactly these
+    /// (nothing changed in between) skips that step (0.3 s over bug65649's paragraphs, each slice).
+    var _sliceLeft: [Int]? = nil
     /// Paragraphs re-laid out since the last pass; nil means scan them all
     /// (after an insert, a removal, or invalidateAll).
     var _dirty: [Int]? = []
