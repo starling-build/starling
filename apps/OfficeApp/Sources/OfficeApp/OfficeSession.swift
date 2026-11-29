@@ -384,6 +384,8 @@ final class OfficeSession {
     var onRehearse: (() -> Void)?
     /// Show or hide the Animation Pane (Slides).
     var onAnimationPane: (() -> Void)?
+    /// Playback > Play: plays or pauses the selected clip in the editor.
+    var onPlayMedia: (() -> Void)?
     /// Show or hide the Selection Pane (Slides).
     var onSelectionPane: (() -> Void)?
     /// Slides: show or hide the Comments pane; true opens it with a new comment's box (Review > New Comment).

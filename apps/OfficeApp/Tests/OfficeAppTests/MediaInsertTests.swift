@@ -109,7 +109,7 @@ final class MediaInsertTests: XCTestCase {
     func testClipTimingJoinsExistingAnimations() throws {
         let animations = [ShapeAnimation(shapeId: 10, effect: .fade), ShapeAnimation(shapeId: 11, effect: .appear)]
         let own = AnimationXML.write(animations, spid: { $0 }, textShapes: [])
-        let merged = MediaTiming.merge([(spid: 30, isVideo: true)], into: own)
+        let merged = MediaTiming.apply([.init(spid: 30, isVideo: true, playback: .inserted(video: true))], to: own)
         XCTAssertEqual(merged.components(separatedBy: "cmd=\"playFrom(0.0)\"").count - 1, 1)
         XCTAssertTrue(merged.contains("<p:video><p:cMediaNode"))
         XCTAssertTrue(merged.hasSuffix("</p:childTnLst></p:cTn></p:par></p:tnLst></p:timing>"))
@@ -127,7 +127,7 @@ final class MediaInsertTests: XCTestCase {
         let own = AnimationXML.write(animations, spid: { $0 }, textShapes: [])
         let reordered = own.replacingOccurrences(of: "<p:cTn id=\"", with: "<p:cTn accel=\"0\" id=\"")
         XCTAssertFalse(reordered.contains("<p:cTn id="))
-        let merged = MediaTiming.merge([(spid: 30, isVideo: true)], into: reordered)
+        let merged = MediaTiming.apply([.init(spid: 30, isVideo: true, playback: .inserted(video: true))], to: reordered)
         let tn = merged.components(separatedBy: "<p:cTn ").dropFirst().compactMap { tag -> Int? in
             let head = tag.prefix { $0 != ">" }
             guard let r = head.range(of: " id=\"") ?? (head.hasPrefix("id=\"") ? head.range(of: "id=\"") : nil) else { return nil }

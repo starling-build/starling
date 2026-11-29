@@ -201,7 +201,16 @@ extension SlideContext {
                 for rid in [embed, link].compactMap({ $0 }) {
                     guard let rel = package.rels(part).first(where: { $0.id == rid }), !rel.external,
                           let data = package.parts[rel.target] else { continue }
-                    o.media = MediaClip(data: data, name: rel.target.lastPathComponent, isVideo: isVideo, existing: true)
+                    var clip = MediaClip(data: data, name: rel.target.lastPathComponent, isVideo: isVideo, existing: true)
+                    // Trim and fade (the timing tree's settings are read with the slide's `p:timing`).
+                    if let m = nv.descendants("p14:media").first {
+                        let ms = { (n: XNode?, a: String) in n?[a].flatMap { Double($0) }.map { Int($0.rounded()) } ?? 0 }
+                        let trim = m.first("p14:trim"), fade = m.first("p14:fade")
+                        clip.playback.trimStart = ms(trim, "st"); clip.playback.trimEnd = ms(trim, "end")
+                        clip.playback.fadeIn = ms(fade, "in"); clip.playback.fadeOut = ms(fade, "out")
+                    }
+                    clip.sourcePlayback = clip.playback
+                    o.media = clip
                     break
                 }
             }

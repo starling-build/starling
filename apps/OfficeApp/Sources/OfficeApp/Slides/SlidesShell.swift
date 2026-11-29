@@ -123,6 +123,10 @@ final class SlidesShellState: State<StatefulWidget> {
     private var _textOptions = false
     /// The Animation Pane is open beside the slide.
     private var _animationPane = false
+    /// The clip playing in the editor (Playback > Play), and a token that ends its ticks.
+    private var _clip: ClipPlayer? = nil
+    private var _clipID = 0
+    private var _clipGen = 0
     private var _selectionPane = false
     /// Review > Show Comments; `_composeComment` counts New Comment presses (each opens the box).
     private var _commentsPane = false
@@ -240,7 +244,41 @@ final class SlidesShellState: State<StatefulWidget> {
         _deckFocus.requestFocus()
     }
 
+    /// Playback > Play: plays the selected clip in place, with its settings; again pauses, then resumes.
+    private func _playSelectedClip() {
+        guard let shape = deck.selection.first(where: { $0.media != nil }) else { return }
+        if let clip = _clip, _clipID == shape.id {
+            clip.toggle()
+            return
+        }
+        _stopClip()
+        guard let clip = ClipPlayer(shape) else { return }
+        clip.player.play()
+        _clip = clip
+        _clipID = shape.id
+        let gen = _clipGen
+        func tick() {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.033) { [weak self] in
+                guard let self, self.mounted, self._clipGen == gen, let clip = self._clip else { return }
+                let playback = self.deck.currentSlide.shapes.first { $0.id == self._clipID }?.media?.playback ?? clip.playback
+                clip.tick(playback) { [weak self] in
+                    guard let self, self.mounted, self._clipGen == gen else { return }
+                    self.setState {}
+                }
+                tick()
+            }
+        }
+        tick()
+    }
+
+    private func _stopClip() {
+        _clipGen += 1
+        _clip?.stop()
+        _clip = nil
+    }
+
     override func dispose() {
+        _stopClip()
         officeScene.publishToolbar(nil, owner: self)
         officeScene.unregisterFlush(owner: self)
         officeScene.setPictureDrop(nil, owner: self)
@@ -492,6 +530,7 @@ final class SlidesShellState: State<StatefulWidget> {
                 self.session.commentsPaneOpen = self._commentsPane
             }
         }
+        session.onPlayMedia = { [weak self] in self?._playSelectedClip() }
         session.onAnimationPane = { [weak self] in
             self?.setState { self?._animationPane.toggle() }
         }
@@ -923,6 +962,10 @@ final class SlidesShellState: State<StatefulWidget> {
         if let smartArt, smartArt !== _hadSmartArt { _tab = .smartArtDesign }
         if smartArt == nil, _tab == .smartArtDesign { _tab = .home }
         _hadSmartArt = smartArt
+        // Playback shows while a clip is selected (PowerPoint does not switch to it).
+        if deck.selectedPlayback == nil, _tab == .playback { _tab = .home }
+        // A clip playing in the editor stops when it is no longer selected.
+        if _clip != nil, !deck.selection.contains(where: { $0.id == _clipID && $0.media != nil }) { _stopClip() }
         // A slide that went away takes its editing with it.
         if let a = _active, !deck.currentSlide.shapes.contains(where: { $0 === a }) {
             _active = nil
@@ -1429,6 +1472,7 @@ final class SlidesShellState: State<StatefulWidget> {
             return
         }
         clip.isVideo = MediaClip.isVideo(extension: ext)
+        clip.playback = .inserted(video: clip.isVideo)
         let (poster, size) = MediaPoster.attachment(video: clip.isVideo, name: "poster.png")
         _endEditing()
         let shape = deck.addMedia(clip, poster: poster, size: size)
@@ -1944,7 +1988,7 @@ final class SlidesShellState: State<StatefulWidget> {
             onSmartArt: { [weak self] _, node in
                 // A focus of its own each time, so a second click on another node moves the typing there.
                 self?.setState { self?._smartArtPane = true; self?._smartArtFocus = node.map { $0 + "#" + UUID().uuidString } }
-            })))]
+            }, playing: _clip.map { (id: _clipID, frame: $0.frame) })))]
         if _showNotes { work.append(_notesPane(fluent)) }
         if deck.notesPageView && !_sorter {
             work = [Expanded(child: _notesPageView(fluent))]

@@ -38,6 +38,8 @@ enum RibbonTab: Int, CaseIterable {
     /// Sheets only; contextual while the active cell is in a pivot table.
     case pivotDesign
     case sparkline
+    /// Slides only; contextual while a sound or video is selected.
+    case playback
 
     /// The tabs a kind shows, in strip order (contextual ones aside).
     static func strip(for kind: DocumentKind) -> [RibbonTab] {
@@ -74,10 +76,11 @@ enum RibbonTab: Int, CaseIterable {
         case .pivotAnalyze: return "PivotTable Analyze"
         case .pivotDesign: return "PivotTable Design"
         case .sparkline: return "Sparkline"
+        case .playback: return "Playback"
         }
     }
 
-    var isContextual: Bool { self == .pictureFormat || self == .shapeFormat || self == .tableLayout || self == .tableDesign || self == .chartDesign || self == .smartArtDesign || self == .slideMaster || self == .headerFooter || self == .slicer || self == .pivotAnalyze || self == .pivotDesign || self == .sparkline }
+    var isContextual: Bool { self == .pictureFormat || self == .shapeFormat || self == .tableLayout || self == .tableDesign || self == .chartDesign || self == .smartArtDesign || self == .slideMaster || self == .headerFooter || self == .slicer || self == .pivotAnalyze || self == .pivotDesign || self == .sparkline || self == .playback }
 }
 
 final class Ribbon: StatelessWidget {
@@ -133,6 +136,7 @@ final class Ribbon: StatelessWidget {
         if session.summary.inCell { items.append(_tab(.tableLayout, fluent)) }
         if session.deck?.selectedChart != nil || session.wordChart != nil { items.append(_tab(.chartDesign, fluent)) }
         if session.deck?.selectedSmartArt != nil { items.append(_tab(.smartArtDesign, fluent)) }
+        if session.deck?.selectedPlayback != nil { items.append(_tab(.playback, fluent)) }
         if session.workbook?.selectedSlicer != nil { items.append(_tab(.slicer, fluent)) }
         if let wb = session.workbook, wb.pivotIndex(at: wb.active) != nil { items.append(_tab(.pivotAnalyze, fluent)) }
         if session.workbook?.activePivot != nil { items.append(_tab(.pivotDesign, fluent)) }
@@ -227,7 +231,7 @@ final class Ribbon: StatelessWidget {
                                      delete: { c.deleteForward() },
                                      styles: WordChartEdit.styles(of: image, chart: chart, in: c))
         case .headerFooter: return session.headerFooterOpen ? _headerFooter(fluent) : []
-        case .transitions, .slideShow, .chartDesign, .slideMaster, .animations, .formulas, .data, .smartArtDesign, .slicer, .pivotAnalyze, .pivotDesign, .sparkline: return []
+        case .transitions, .slideShow, .chartDesign, .slideMaster, .animations, .formulas, .data, .smartArtDesign, .slicer, .pivotAnalyze, .pivotDesign, .sparkline, .playback: return []
         }
     }
 
