@@ -464,6 +464,15 @@ public final class RichEditableState: State<StatefulWidget> {
             _controller.pictureCornerProbe = { [weak self] i, id in self?._pictureCorner(i, id) }
             _layout = RichLayout(theme: _w.theme, paragraphCount: _shownDocument.paragraphs.count)
             _layout.onNeedsRepaint = { [weak self] in self?._repaint.notifyListeners() }
+            // The platform text-input connection holds its controller unowned: let go of the old one while the old
+            // widget still keeps it alive, and connect the new one. Kept, the next focus synced a freed controller
+            // (Slide Master swaps controllers; one click on the master title crashed on iPad and Mac).
+            if let input = _textInput {
+                let wasAttached = input.isAttached
+                input.detach()
+                _textInput = RichTextInputConnection(controller: _controller)
+                if wasAttached { _textInput?.attach() }
+            }
         } else if old.theme !== _w.theme {
             _layout = RichLayout(theme: _w.theme, paragraphCount: _shownDocument.paragraphs.count)
             _layout.onNeedsRepaint = { [weak self] in self?._repaint.notifyListeners() }

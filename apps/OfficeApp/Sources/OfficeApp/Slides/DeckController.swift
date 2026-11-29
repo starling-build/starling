@@ -311,6 +311,27 @@ struct DeckState: Equatable {
     /// The grid and drawing guides (`ppt/viewProps.xml`), and as read: the file's part is left as it was until they change.
     var grid = SlideGridSettings()
     var sourceGrid: SlideGridSettings? = nil
+    /// An undo step that crosses Slide Master's open or close (or a deck-wide change made from the view, which
+    /// closes and reopens it): the whole deck to load back, with the history that goes with it.
+    var world: DeckWorld? = nil
+}
+
+/// The whole deck as one undo step: what `load` takes, the master view if it was open, and the undo history that
+/// applied there.
+final class DeckWorld: Equatable {
+    let state: DeckState
+    let theme: DeckTheme
+    let package: PptxPackage?
+    let ownTemplates: Bool
+    let recolourTheme: Bool
+    let masterView: MasterViewState?
+    let history: [DeckState]
+    init(state: DeckState, theme: DeckTheme, package: PptxPackage?, ownTemplates: Bool, recolourTheme: Bool,
+         masterView: MasterViewState?, history: [DeckState]) {
+        self.state = state; self.theme = theme; self.package = package; self.ownTemplates = ownTemplates
+        self.recolourTheme = recolourTheme; self.masterView = masterView; self.history = history
+    }
+    static func == (a: DeckWorld, b: DeckWorld) -> Bool { a === b }
 }
 
 /// Every change to a deck goes through here. Listeners hear about slide
@@ -3839,6 +3860,12 @@ final class DeckController: ChangeNotifier {
         _flushSession()
         guard let state = _undo.popLast() else { ScreenReader.announce("Nothing to undo"); return }
         ScreenReader.announce("Undo")
+        if let w = state.world {
+            let here = captureWorld(history: _undo), redo = _redo
+            _loadWorld(w)
+            _redo = redo + [DeckState(slides: [], current: 0, slideSize: slideSize, world: here)]
+            return
+        }
         _redo.append(snapshot())
         restore(state, keepSelection: true)
     }
@@ -3847,6 +3874,13 @@ final class DeckController: ChangeNotifier {
         _flushSession()
         guard let state = _redo.popLast() else { ScreenReader.announce("Nothing to redo"); return }
         ScreenReader.announce("Redo")
+        if let w = state.world {
+            let here = captureWorld(history: _undo), redo = _redo
+            _loadWorld(w)
+            _undo.append(DeckState(slides: [], current: 0, slideSize: slideSize, world: here))
+            _redo = redo
+            return
+        }
         _undo.append(snapshot())
         restore(state, keepSelection: true)
     }
@@ -3863,6 +3897,38 @@ final class DeckController: ChangeNotifier {
             _redo.removeAll()
         }
         _session = nil
+    }
+
+    /// The whole deck now, master view included, with `history` as the undo steps that go with it.
+    func captureWorld(history: [DeckState]) -> DeckWorld {
+        _flushSession()
+        return DeckWorld(state: snapshot(), theme: theme, package: package, ownTemplates: ownTemplates,
+                         recolourTheme: recolourTheme, masterView: masterView, history: history)
+    }
+
+    /// The undo steps as they stand, for a step that loads the whole deck (`captureWorld`).
+    var undoHistory: [DeckState] {
+        _flushSession()
+        return _undo
+    }
+
+    /// Put the history back after a whole-deck load (which clears it), with `world` as its newest step when given.
+    func setUndoHistory(_ history: [DeckState], adding world: DeckWorld?) {
+        _undo = history
+        if let world { _undo.append(DeckState(slides: [], current: 0, slideSize: slideSize, world: world)) }
+        if _undo.count > Self._undoLimit { _undo.removeFirst() }
+        _redo = []
+    }
+
+    private func _loadWorld(_ w: DeckWorld) {
+        load(w.state, theme: w.theme, package: w.package)
+        ownTemplates = w.ownTemplates
+        recolourTheme = w.recolourTheme
+        masterView = w.masterView
+        _undo = w.history
+        select(min(max(0, w.state.current), slides.count - 1))
+        edits += 1
+        _changed()
     }
 
     /// Called first by every edit: what the deck was becomes an undo step.

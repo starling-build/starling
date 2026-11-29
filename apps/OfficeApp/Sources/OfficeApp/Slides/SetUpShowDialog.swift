@@ -380,14 +380,16 @@ final class CustomShowsDialogState: State<StatefulWidget> {
     }
 }
 
-/// Rename Section / Add Section: one name box.
+/// Rename Section / Add Section (and Slide Master's Rename Layout / Rename Master): one name box.
 final class SectionNameDialog: StatefulWidget {
     let title: String
     let initial: String
+    /// The box's label: PowerPoint's Rename Layout says "Layout name:".
+    let label: String
     let onOK: (String) -> Void
     let onCancel: () -> Void
-    init(title: String, initial: String, onOK: @escaping (String) -> Void, onCancel: @escaping () -> Void) {
-        self.title = title; self.initial = initial; self.onOK = onOK; self.onCancel = onCancel
+    init(title: String, initial: String, label: String = "Section name:", onOK: @escaping (String) -> Void, onCancel: @escaping () -> Void) {
+        self.title = title; self.initial = initial; self.label = label; self.onOK = onOK; self.onCancel = onCancel
         super.init()
     }
     override func createState() -> State<StatefulWidget> { SectionNameDialogState() }
@@ -413,7 +415,7 @@ final class SectionNameDialogState: State<StatefulWidget> {
             Text(_w.title, style: fluent.typography.subtitle),
             _gap(12),
             Row(children: [
-                Text("Section name:"),
+                Text(_w.label),
                 SizedBox(width: 10, height: nil, child: nil),
                 Expanded(child: SizedBox(width: nil, height: Chrome.fieldHeight, child: FluentTextBox(controller: _name))),
             ]),

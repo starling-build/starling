@@ -774,4 +774,50 @@ final class SlideMasterViewTests: XCTestCase {
         XCTAssertEqual(after.map { $0["sz"] ?? "-" }, before.map { $0["sz"] ?? "-" })
         XCTAssertEqual(after.map { $0["hasCustomPrompt"] ?? "-" }, before.map { $0["hasCustomPrompt"] ?? "-" })
     }
+
+    /// Design's Fonts from Slide Master is one undo step in the view (it closes and reopens the view underneath).
+    func testFontsInMasterViewUndo() throws {
+        let d = try _deck()
+        let face = d.theme.headingFont
+        let set = try XCTUnwrap(ThemeFontSet.builtIn.first { $0.heading != face })
+        try d.enterMasterView()
+        let page = d.current
+        d.applyFontSet(set)
+        XCTAssertTrue(d.inMasterView)
+        XCTAssertEqual(d.theme.headingFont, set.heading)
+        XCTAssertTrue(d.canUndo, "the Fonts change can be undone")
+        d.undo()
+        XCTAssertTrue(d.inMasterView, "undo stays in the view")
+        XCTAssertEqual(d.theme.headingFont, face)
+        XCTAssertEqual(d.current, page)
+        d.redo()
+        XCTAssertTrue(d.inMasterView)
+        XCTAssertEqual(d.theme.headingFont, set.heading)
+    }
+
+    /// After Close Master View, one undo takes back the visit, and what came before it is still there.
+    func testCloseMasterViewKeepsOneHistory() throws {
+        let d = try _deck()
+        let n = d.slides.count
+        d.addSlide(.titleAndContent)
+        XCTAssertEqual(d.slides.count, n + 1)
+        try d.enterMasterView()
+        let before = _layoutNames(d)
+        d.select(d.slides.firstIndex { $0.masterRole?.kind == .layout }!)
+        d.duplicateLayout()
+        XCTAssertEqual(_layoutNames(d).count, before.count + 1)
+        try d.closeMasterView()
+        XCTAssertFalse(d.inMasterView)
+        XCTAssertTrue(d.canUndo, "the master edits can be undone from normal view")
+        d.undo()
+        XCTAssertFalse(d.inMasterView)
+        XCTAssertEqual(d.slides.count, n + 1)
+        XCTAssertTrue(d.canRedo)
+        d.undo()
+        XCTAssertEqual(d.slides.count, n, "the step before the visit still undoes")
+        try d.enterMasterView()
+        XCTAssertEqual(_layoutNames(d), before, "the duplicate is gone")
+        try d.closeMasterView()
+        XCTAssertFalse(d.canUndo, "a visit with no edit is not a step")
+    }
 }

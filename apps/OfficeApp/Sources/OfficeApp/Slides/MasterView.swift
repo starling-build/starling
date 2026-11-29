@@ -33,6 +33,9 @@ struct MasterViewState {
     var returnTo: Int
     /// Each master's title and body paragraphs' first-run look as the view opened, by master part and "title:i" / "body:i".
     var textBaseline: [String: MasterTextLook] = [:]
+    /// The deck and its undo history as the view opened: closing after an edit makes the visit one undo step on that
+    /// history, so normal view can still undo it (and what came before).
+    var entered: DeckWorld? = nil
 }
 
 /// What the font controls set on a master's title or body paragraph: compared at close, so a changed look
@@ -85,6 +88,7 @@ extension DeckController {
 
     func enterMasterView() throws {
         guard masterView == nil else { return }
+        let entered = captureWorld(history: undoHistory)
         let data = try PptxWriter.write(snapshot(), theme: theme, package: package, ownTemplates: ownTemplates, recolourTheme: recolourTheme)
         let (_, theme, base) = try Pptx.read(data)
         var p = base
@@ -153,6 +157,7 @@ extension DeckController {
         let keep = masterView
         load(state, theme: theme, package: package)
         var view = keep ?? MasterViewState(base: base, theme: theme, returnTo: back)
+        if view.entered == nil { view.entered = entered }
         if keep == nil {
             for page in state.slides {
                 guard let r = page.masterRole, r.kind == .master else { continue }
@@ -238,10 +243,12 @@ extension DeckController {
 
     func closeMasterView() throws {
         guard let view = masterView else { return }
+        let changed = canUndo
         let data = try masterViewBytes()
         let (state, theme, package) = try Pptx.read(data)
         masterView = nil
         load(state, theme: theme, package: package)
+        if let entered = view.entered { setUndoHistory(entered.history, adding: changed ? entered : nil) }
         select(min(view.returnTo, slides.count - 1))
         edits += 1
     }
@@ -253,11 +260,17 @@ extension DeckController {
     func outsideMasterView(_ change: () -> Void) {
         guard inMasterView else { change(); return }
         let page = current
+        // One undo step in the view: the whole view as it was, on the view's own history.
+        let history = undoHistory
+        let before = captureWorld(history: history)
+        let entered = masterView?.entered
         do {
             try closeMasterView()
             change()
             try enterMasterView()
             select(min(page, slides.count - 1))
+            masterView?.entered = entered
+            setUndoHistory(history, adding: before)
         } catch {
             change()
         }
