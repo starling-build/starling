@@ -102,9 +102,9 @@ private final class _CorrectionPainter: CustomPainter {
         guard let image, image.width > 0, image.height > 0 else {
             // Not decoded yet: mid grey through the same levels.
             let g = levels.map { max(0, min(1, 0.5 * $0[0] + $0[4] / 255)) } ?? 0.5
-            let v = Int((g * 255).rounded())
+            let v = Int64((g * 255).rounded())
             let p = Paint()
-            p.color = Color(Int64(0xFF00_0000 | (v << 16) | (v << 8) | v))
+            p.color = Color(0xFF00_0000 | (v << 16) | (v << 8) | v)
             canvas.drawRect(dst, p)
             return
         }
