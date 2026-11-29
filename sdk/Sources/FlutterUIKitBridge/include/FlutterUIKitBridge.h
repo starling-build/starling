@@ -192,6 +192,10 @@ void fluikit_keyboard_set_callback(FlUIKitKeyCallback cb, void* user);
 void fluikit_keyboard_show(void);
 void fluikit_keyboard_hide(void);
 bool fluikit_keyboard_visible(void);
+// Makes the hidden hardware-key responder (inside the Flutter view, raising no
+// keyboard) first responder, unless the on-screen keyboard is up: for screens
+// that read keys with no text field, so a Magic Keyboard reaches them.
+void fluikit_keyboard_claim_hardware(void);
 
 #ifdef __cplusplus
 }
