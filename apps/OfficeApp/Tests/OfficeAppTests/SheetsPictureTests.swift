@@ -34,6 +34,46 @@ final class SheetsPictureTests: XCTestCase {
         c.redo(); XCTAssertEqual(pictures(c), 1)
     }
 
+    /// Insert, undo, insert another: the second takes the freed part name,
+    /// and must draw its own bitmap, not the undone one's cached under it.
+    @MainActor
+    func testAnotherPictureAfterUndoDrawsItsOwnBitmap() async {
+        let tall = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAIAAAADCAYAAAC56t6BAAAAEUlEQVR4nGP4z8DwH4QZMBgAoXkL9U3EmgcAAAAASUVORK5CYII=")!
+        let c = book()
+        let g = SheetGridState(headless: c)
+        func drawn() -> (path: String, data: Data)? {
+            for d in c.sheet.drawings { if case .picture(let p, let data) = d.kind { return (p, data) } }
+            return nil
+        }
+        c.insertPicture(name: "a.png", data: png, width: 100, height: 100)
+        guard let first = drawn() else { return XCTFail("no picture") }
+        await g._decodeNow(first.path, first.data)
+        XCTAssertEqual(g._image(first.path, first.data)?.width, 1)
+        c.undo()
+        c.insertPicture(name: "b.png", data: tall, width: 20, height: 30)
+        guard let second = drawn() else { return XCTFail("no picture") }
+        XCTAssertEqual(second.path, first.path)   // the name is reused
+        await g._decodeNow(second.path, second.data)
+        XCTAssertEqual(g._image(second.path, second.data)?.width, 2)
+        XCTAssertEqual(g._image(second.path, second.data)?.height, 3)
+    }
+
+    /// A picture on each of two sheets: two media parts, each sheet its own.
+    func testPicturesOnTwoSheetsSaveApart() throws {
+        let tall = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAIAAAADCAYAAAC56t6BAAAAEUlEQVR4nGP4z8DwH4QZMBgAoXkL9U3EmgcAAAAASUVORK5CYII=")!
+        let c = book()
+        c.insertPicture(name: "a.png", data: png, width: 100, height: 50)
+        c.addSheet()
+        c.insertPicture(name: "b.png", data: tall, width: 20, height: 30)
+        let back = WorkbookController(); back.load(try Xlsx.read(try Xlsx.write(c.book)))
+        func data(_ i: Int) -> Data? {
+            guard case .picture(_, let d)? = back.book.sheets[i].drawings.first?.kind else { return nil }
+            return d
+        }
+        XCTAssertEqual(data(0), png)
+        XCTAssertEqual(data(1), tall)
+    }
+
     func testNotAPictureIsRefused() {
         let c = book()
         XCTAssertFalse(c.insertPicture(name: "a.txt", data: Data("hello".utf8), width: 10, height: 10))
