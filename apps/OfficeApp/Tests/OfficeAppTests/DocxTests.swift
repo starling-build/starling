@@ -2687,6 +2687,22 @@ final class DocxTests: XCTestCase {
         XCTAssertEqual(DocxFormat._declaredFonts(nil), [])
     }
 
+    /// `descendants` finds every node of a name depth first, a node before its own descendants; `deepCopy` shares no node.
+    func testDescendantsAreDepthFirstAndACopySharesNothing() throws {
+        let xml = "<r><a i=\"1\"><b/><a i=\"2\"><a i=\"3\"/></a></a><c><a i=\"4\">t</a></c><a i=\"5\"/></r>"
+        let root = try XCTUnwrap(XNode.parse(Data(xml.utf8)))
+        XCTAssertEqual(root.descendants("a").map { $0["i"] ?? "" }, ["1", "2", "3", "4", "5"])
+        XCTAssertEqual(root.descendants("z").count, 0)
+        let copy = root.deepCopy()
+        XCTAssertEqual(copy.descendants("a").map { $0["i"] ?? "" }, ["1", "2", "3", "4", "5"])
+        XCTAssertEqual(copy.descendants("a").last?.attrs, ["i": "5"])
+        XCTAssertEqual(copy.descendants("a")[3].text, root.descendants("a")[3].text)
+        let originals = Set(([root] + root.descendants("a") + root.descendants("b") + root.descendants("c")).map(ObjectIdentifier.init))
+        XCTAssertTrue(([copy] + copy.descendants("a") + copy.descendants("b") + copy.descendants("c")).allSatisfy { !originals.contains(ObjectIdentifier($0)) })
+        copy.descendants("a")[0].attrs["i"] = "9"
+        XCTAssertEqual(root.descendants("a")[0]["i"], "1")
+    }
+
     func testLandscapeWithoutOrientStaysWithout() throws {
         // 60329: landscape dimensions and no w:orient. Word prints that onto
         // portrait paper, clipped; adding the attribute printed ours whole,

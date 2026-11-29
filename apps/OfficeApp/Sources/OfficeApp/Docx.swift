@@ -34,7 +34,13 @@ enum DocxFormat {
         /// The styles part as Word reads it: a document with `w:linkStyles` ("automatically
         /// update document styles") and an attached template Word cannot find takes Word's
         /// built-in Normal over its own (dx2 70b475ea: Arial in the file, Cambria in Word's print).
+        // (Parsed once; each caller changes its tree, so each gets a copy. Parsing it for each was 7% of reading bug65649.)
+        var stylesRead: XNode?? = nil
         func styleTree() -> XNode? {
+            if stylesRead == nil { stylesRead = .some(_styleTree()) }
+            return stylesRead!.map { $0.deepCopy() }
+        }
+        func _styleTree() -> XNode? {
             guard let styles = part("word/styles.xml").flatMap(XNode.parse) else { return nil }
             if let settings = part("word/settings.xml").flatMap(XNode.parse),
                let link = settings.first("w:linkStyles"), !_isOff(link), let attached = settings.first("w:attachedTemplate"),
