@@ -196,9 +196,9 @@ extension RichLayout {
         guard theme.wordRules, RichTextTheme.wordWindowsPages, let box = image.textBox, box.autoHeight,
               let inside = _textBox(image, document) else { return stated }
         let fitted = inside.height + _px(box.insetTop + box.insetBottom)
-        // (A box that wraps its text grows as well as shrinks: Word's print of a typed spAutoFit box, lab textbox-autofit. One that
-        // takes its text's width (`wrap="none"`, the drop cap's box too) only shrinks, as before.)
-        guard fitted > 0, fitted < stated || (fitted > stated && !box.fitsText) else { return stated }
+        // (It grows as well as shrinks: Word's print of a typed spAutoFit box, lab textbox-autofit, and of one that takes its
+        // text's width (`wrap="none"`): lab wobwarp's 51 pt box of 36 pt Calibri prints 66.6 pt tall, as its 102 pt one does.)
+        guard fitted > 0, abs(fitted - stated) > 0.01 else { return stated }
         RuleTrace.hit("word-header-autofit-box-wraps-the-body-at-its-text-height")
         return fitted
     }
@@ -313,6 +313,7 @@ extension RichLayout {
     /// — reading up from the bottom-left inset corner, its lines stacking
     /// rightwards; reading down from the top-right, stacking leftwards.
     func _paintTextBox(_ inside: _HeaderFooter, _ text: RichTextBox, _ rect: Rect, _ canvas: any Canvas, clips: Bool = true) {
+        guard text.drawsText else { return }
         canvas.save()
         // (Text past a box that keeps its size and bands its page is not
         // shown: zh-6d402586's box of revision dates, 158pt tall, holds ten
@@ -1340,7 +1341,12 @@ extension RichLayout {
             let outerScan = _nearRectMemo == nil
             if outerScan { _nearRectMemo = [:] }
             defer { if outerScan { _nearRectMemo = nil } }
-            for k in max(0, i - 6) ..< (isBox ? i + 1 : i) {
+            // (Not past a page break: a picture on an earlier page is not beside this line. Lab wobwarp's 18 boxes, one a page
+            // from `pageBreakBefore` paragraphs at the same offset, all stand at the column's 18 pt in Word's print.)
+            var from = max(0, i - 6)
+            for j in stride(from: i, to: from, by: -1) where (j < _pageBreak.count && _pageBreak[j])
+                || (j < _sectionOf.count && _sectionOf[j] != _sectionOf[j - 1]) { from = j; break }
+            for k in from ..< (isBox ? i + 1 : i) {
                 var imgs: [ImageAttachment] = []
                 if k < _inline.count { imgs += _inline[k] }
                 if k < _floatImages.count, let im = _floatImages[k] { imgs.append(im) }
