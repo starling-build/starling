@@ -1666,13 +1666,27 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
             var now = was
             change(&now)
             guard RichRun.onlyFontDiffers(was, now) else { return false }
-            if now != was { f[i] = RichRun.font(of: now, book: controller.book) }
+            if now != was {
+                let old = f[i]
+                f[i] = RichRun.font(of: now, book: controller.book)
+                f[i].origin = old.origin ?? RichRun.Origin(xml: old.rPr, fontName: old.fontName, color: old.color)
+                    ?? (old.format == RichRun(text: "") ? cellFontOrigin(base) : nil)
+            }
         }
         e.formats = f
         e.formatsText = e.text
         edit = e
         _repaint.notifyListeners()
         return true
+    }
+
+    /// The cell's own `<font>` as the file wrote it, for a character in the cell's font restyled in the editor.
+    func cellFontOrigin(_ st: CellStyle) -> RichRun.Origin? {
+        let book = controller.book
+        guard let b = st.baseXf, b < book.styles.count, let src = book.styleSource, b < src.xfs.count,
+              let fid = Int(src.xfs[b].attrs["fontId"] ?? "0"), fid < src.fonts.count else { return nil }
+        let was = book.styles[b]
+        return RichRun.Origin(xml: src.fonts[fid], fontName: book.fontName(was), color: was.color)
     }
 
     /// The style the first selected character of the cell being edited shows, nil when none is selected.

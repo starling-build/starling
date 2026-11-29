@@ -1,6 +1,7 @@
 import XCTest
 import OfficeText
 import FlutterSwiftBridge
+import Flutter
 @testable import OfficeApp
 
 /// Not a pass/fail test (amd-8, 2026-11-25): with STARLING_SWEEP_DIR set, opens each document of that folder, makes one kind of
@@ -68,7 +69,9 @@ final class EditLossSweepTests: XCTestCase {
         let isWord = kindName == "docx", isSlides = kindName == "pptx"
         var files = try FileManager.default.contentsOfDirectory(atPath: dir).filter { $0.hasSuffix("." + kindName) }.sorted()
         if let m = env["STARLING_SWEEP_MAX"].flatMap({ Int($0) }) { files = Array(files.prefix(m)) }
-        let variants = isWord ? ["base", "body", "cell", "header"] : isSlides ? ["base", "text", "move"] : ["base", "value", "fill", "rows", "text"]
+        var variants = isWord ? ["base", "body", "cell", "header"] : isSlides ? ["base", "text", "move"] : ["base", "value", "fill", "rows", "text", "restyle"]
+        // (STARLING_SWEEP_VARIANTS=base,restyle runs those alone.)
+        if let only = env["STARLING_SWEEP_VARIANTS"] { variants = variants.filter { only.split(separator: ",").contains(Substring($0)) } }
         // per variant: name -> (docs, instances); delta = loss beyond the base loss of the same doc
         var docsLost: [String: [String: Int]] = [:], inst: [String: [String: Int]] = [:]
         var docsDelta: [String: [String: Int]] = [:], instDelta: [String: [String: Int]] = [:]
@@ -139,7 +142,25 @@ final class EditLossSweepTests: XCTestCase {
                 } else {
                     guard let book = try? Xlsx.read(data) else { failed += 1; break }
                     let c = WorkbookController(); c.load(book)
-                    if v != "base" {
+                    if v == "restyle" {
+                        // In up to 50 rich cells per sheet: the editor, the first character italic (or not), commit.
+                        let w = SheetGrid(controller: c, zoom: 1, onEditText: { _ in }, onShortcut: { _, _ in false }, onStatus: { _ in })
+                        let ui = WidgetTester(FluentApp(theme: OfficeAppearance.theme(.light), home: w, title: "Sweep"))
+                        defer { ui.replace(with: SizedBox(width: 1, height: 1)) }
+                        ui.pump()
+                        guard let g = ui.state(SheetGridState.self) else { failed += 1; break }
+                        for si in c.book.sheets.indices {
+                            c.activeSheet = si
+                            for a in c.book.sheets[si].cells.keys.sorted().filter({ c.book.sheets[si].cells[$0]?.richRuns != nil }).prefix(50) {
+                                c.select(a)
+                                g.beginEdit()
+                                guard !g.textInputValue.text.isEmpty else { _ = g.commitEdit(); continue }
+                                g.textInputValue = TextEditingValue(text: g.textInputValue.text, selection: TextSelection(baseOffset: 0, extentOffset: 1))
+                                _ = c.toggleStyle(\.italic)
+                                if g.commitEdit() { did = true }
+                            }
+                        }
+                    } else if v != "base" {
                         for si in c.book.sheets.indices {
                             c.activeSheet = si
                             let a = CellAddress(row: 0, col: 0)
