@@ -8,29 +8,54 @@ import OfficeText
 /// line) with the caret and selection in it, so the platform bridges (AT-SPI, VoiceOver) can read the
 /// text, follow the caret and say what is selected. Table cells and text boxes are not in it yet.
 enum WriterAccessibility {
+    /// The last reading built, kept so a key typed in a long document rebuilds the text only when a paragraph's
+    /// text or row changed (walking and joining every paragraph on each key and caret move was a sizeable part of a
+    /// keystroke in a 177-page document).
+    private final class Reading {
+        var texts: [String] = []
+        var seps: [UInt8] = []
+        var starts: [Int] = []
+        var body = ""
+        var end = 0
+    }
+    nonisolated(unsafe) private static var _last = Reading()
+
     /// The body as a screen reader reads it, and the selection in UTF-16 units of that text.
     static func reading(of controller: RichDocumentController) -> (text: String, selection: TextSelection) {
-        let doc = controller.document
-        let paragraphs = doc.paragraphs
-        var starts: [Int] = []
-        var text = ""
-        var at = 0
-        for (i, p) in paragraphs.enumerated() {
-            starts.append(at)
-            text += p.text
-            at += p.text.utf16.count
-            guard i < paragraphs.count - 1 else { break }
-            // Cells of one table row read as a tab-separated line, as Word's own text does.
-            let next = paragraphs[i + 1].cell
-            let sep = (p.cell != nil && next != nil && p.cell!.table == next!.table && p.cell!.row == next!.row
-                       && p.cell!.column != next!.column) ? "\t" : "\n"
-            text += sep; at += 1
+        let paragraphs = controller.document.paragraphs
+        let n = paragraphs.count, last = _last
+        // Cells of one table row read as a tab-separated line, as Word's own text does (1 is a tab, 0 a line).
+        func sep(_ i: Int) -> UInt8 {
+            guard i < n - 1, let c = paragraphs[i].cell, let d = paragraphs[i + 1].cell else { return 0 }
+            return c.table == d.table && c.row == d.row && c.column != d.column ? 1 : 0
+        }
+        var same = last.texts.count == n
+        if same {
+            for i in 0 ..< n where paragraphs[i].text != last.texts[i] || sep(i) != last.seps[i] { same = false; break }
+        }
+        if !same {
+            var texts: [String] = [], seps: [UInt8] = [], starts: [Int] = []
+            texts.reserveCapacity(n); seps.reserveCapacity(n); starts.reserveCapacity(n)
+            var text = "", at = 0
+            for i in 0 ..< n {
+                let t = paragraphs[i].text, s = sep(i)
+                texts.append(t); seps.append(s); starts.append(at)
+                text += t
+                at += t.utf16.count
+                guard i < n - 1 else { break }
+                text += s == 1 ? "\t" : "\n"; at += 1
+            }
+            last.texts = texts; last.seps = seps; last.starts = starts; last.body = text; last.end = at
         }
         // Text boxes hold their own paragraphs: they follow the body, one per line, after the caret's range.
-        let end = at
-        for box in paragraphs.flatMap({ p in ([p.image].compactMap { $0 } + p.inlineImages.inOrder).compactMap { $0.textBox } }) {
-            for p in box.paragraphs where !p.text.isEmpty { text += "\n" + p.text }
+        var text = last.body
+        for i in 0 ..< n where paragraphs[i].image != nil || !paragraphs[i].inlineImages.isEmpty {
+            let p = paragraphs[i]
+            for box in ([p.image].compactMap { $0 } + p.inlineImages.inOrder).compactMap({ $0.textBox }) {
+                for q in box.paragraphs where !q.text.isEmpty { text += "\n" + q.text }
+            }
         }
+        let starts = last.starts, end = last.end
         func flat(_ pos: RichPosition) -> Int {
             guard !starts.isEmpty else { return 0 }
             let i = min(max(pos.paragraph, 0), starts.count - 1)

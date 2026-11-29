@@ -56,6 +56,7 @@ final class PerfBenchTests: XCTestCase {
         let c = ui.state(OfficeShellState.self)!.session.controller
         XCTAssertGreaterThan(c.document.paragraphs.count, 100)
         let centre = Offset(720, 500)
+        if name == "word-en-177p" { firstPageCell(ui, c) }
         // Type in the middle of the document: put the caret there and scroll it into view, then type letters.
         c.moveTo(RichPosition(paragraph: c.document.paragraphs.count / 2, offset: 0), extend: false)
         ui.pump()
@@ -77,11 +78,41 @@ final class PerfBenchTests: XCTestCase {
             report(name, "typing in a cell", cell)
             report(name, "idle after a cell", [idle(4)])
             report(name, "docx write after a cell", [ms { _ = try? DocxFormat.write(c.document, pageSetup: ui.state(OfficeShellState.self)!.session.pageSetup) }])
+            // The middle row of the document's longest table.
+            var rows: [String: Int] = [:]
+            for p in c.document.paragraphs { if let r = p.cell { rows[r.table] = max(rows[r.table] ?? 0, r.row) } }
+            if let big = rows.max(by: { $0.value < $1.value }),
+               let i = c.document.paragraphs.firstIndex(where: { $0.cell?.table == big.key && $0.cell?.row == big.value / 2 }) {
+                c.moveTo(RichPosition(paragraph: i, offset: 0), extend: false)
+                ui.pump()
+                var cell: [Double] = []
+                for k in 0..<10 { cell.append(ms { ui.type(k % 6 == 5 ? " " : "x") }) }
+                report(name, "typing in the longest table (\(big.value + 1) rows)", cell)
+            }
         }
         var scroll: [Double] = []
         for i in 0..<60 { scroll.append(ms { ui.scroll(at: centre, delta: Offset(0, i < 30 ? 120 : -120)); ui.pump() }) }
         report(name, "scroll", scroll)
         ui.dispose()
+    }
+
+    /// bug65649's first table, as the Mac timing does it: click the cell "39 921 700,00 руб." (row "Сумма контракта")
+    /// at (691, 494) with the page at the top, then type after "39 921 7". (Here the cell is found by its text: the
+    /// window's chrome differs from the Mac's, so that point lands elsewhere.)
+    private func firstPageCell(_ ui: WidgetTester, _ c: RichDocumentController) {
+        guard let p = c.document.paragraphs.firstIndex(where: { $0.cell != nil && $0.text.contains("39\u{A0}921\u{A0}7") }) else {
+            return XCTFail("no cell holds 39 921 7 (with no-break spaces)")
+        }
+        let text = c.document.paragraphs[p].text
+        let r = text.range(of: "39\u{A0}921\u{A0}7")!
+        let off = text.utf16.distance(from: text.startIndex, to: r.upperBound)
+        ui.tap(at: Offset(720, 500)); ui.pump()   // focus the editor
+        c.moveTo(RichPosition(paragraph: p, offset: off), extend: false)
+        ui.pump()
+        var keys: [Double] = []
+        for k in 0..<10 { keys.append(ms { ui.type(k % 6 == 5 ? " " : "1") }) }
+        XCTAssertTrue(c.document.paragraphs[p].text.contains("39\u{A0}921\u{A0}711111 1111"), c.document.paragraphs[p].text)
+        report("word-en-177p", "typing in the first-page cell", keys)
     }
 
     func testWordLongChinese() throws { try word("word-zh-322p", "docx/docs/zh-0978dee9c142818cce8010cdab832a86b8bd9411d76754fee51226ff61db7279.docx") }

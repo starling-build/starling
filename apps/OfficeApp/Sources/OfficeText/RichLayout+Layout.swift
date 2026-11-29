@@ -410,8 +410,23 @@ extension RichLayout {
         // reads the same sections: 80 ms a pass in a 14,000-paragraph file.)
         let sectionsKey = _SectionsKey(setup: pageSetup, margins: document.marginSettingsXML,
                                        columns: document.columnsXML, count: document.paragraphs.count)
-        let sectionsStale = _dirty != [] || _sectionsKey != sectionsKey
+        // (Nor does a pass whose changed paragraphs neither carry a section break nor did: typing in body text.)
+        var sectionsStale = _dirty == nil || _sectionsKey != sectionsKey
+        if !sectionsStale, let dirty = _dirty, _sectionBreaksFor == document.paragraphs.count {
+            let n = document.paragraphs.count
+            sectionsStale = dirty.contains { $0 >= n - 1 || _sectionAt.contains($0) || document.paragraphs[$0].style.sectionPage != nil }
+        } else { sectionsStale = true }
         _sectionsKey = sectionsKey
+        if sectionsStale {
+            _sectionAt = []
+            _sectionBreaks = []
+            let n = document.paragraphs.count
+            for i in 0 ..< n where document.paragraphs[i].style.sectionPage != nil {
+                _sectionAt.insert(i)
+                if i < n - 1, document.paragraphs[i].cell == nil { _sectionBreaks.append(i) }
+            }
+            _sectionBreaksFor = n
+        }
         if sectionsStale, _resolveSections(document) {
             // A section's page changed, or which paragraphs are in it:
             // everything wraps and paginates again.
@@ -1043,7 +1058,9 @@ extension RichLayout {
             defer { _mirrorPassing = false }
             for _ in 0 ..< 4 {
                 var flips: [RichChange] = []
-                for (k, para) in document.paragraphs.enumerated() where para.style.eastAsian["w:mirrorIndents"] == "1" && para.cell == nil {
+                // (By index, reading the one setting in place: copying out every paragraph was a fifth of a keystroke in
+                // a 177-page document.)
+                for k in document.paragraphs.indices where document.paragraphs[k].style.eastAsian["w:mirrorIndents"] == "1" && document.paragraphs[k].cell == nil {
                     guard k < _pieceStart.count, _pieceStart[k] < _allPieces.count else { continue }
                     let mirrors = (_allPieces[_pieceStart[k]].page / _columns) % 2 == (document.flipsMirrorIndents ? 0 : 1)
                     if mirrors != _mirrored.contains(k) {
@@ -1066,13 +1083,42 @@ extension RichLayout {
     /// One side of a cell's own borders as the file wrote them
     /// (`CellRef.bordersXML`): its line style and width in points, nil
     /// where the cell names no such side or says none.
-    static func _cellSide(_ xml: String?, _ side: String) -> (style: String, width: Double)? {
+    /// `pattern` in `text`, by a search over the UTF-8 bytes: the generic `firstRange(of:)` over a String was 40% of a
+    /// 177-page document's keystroke, every row of every table asking for its borders on every layout.
+    static func _bytesFind(_ text: Substring, _ pattern: String) -> Range<String.Index>? {
+        let pat = Array(pattern.utf8), m = pat.count
+        let found: Int?? = text.utf8.withContiguousStorageIfAvailable { buf -> Int? in
+            let n = buf.count
+            guard m > 0, n >= m else { return nil }
+            var i = 0
+            while i <= n - m {
+                if buf[i] == pat[0] {
+                    var k = 1
+                    while k < m, buf[i + k] == pat[k] { k += 1 }
+                    if k == m { return i }
+                }
+                i += 1
+            }
+            return nil
+        }
         // (`firstRange(of:)`, the standard library's: `range(of:)` is the
         // legacy Foundation layer, which the web build does not link.)
-        guard let xml, let a = xml.firstRange(of: "<w:\(side) "), let b = xml[a.upperBound...].firstRange(of: ">") else { return nil }
-        let element = xml[a.upperBound ..< b.lowerBound]
+        guard let found else { return text.firstRange(of: pattern) }
+        guard let at = found else { return nil }
+        let u = text.utf8, lo = u.index(u.startIndex, offsetBy: at)
+        return lo ..< u.index(lo, offsetBy: m)
+    }
+
+    /// The attributes of a cell's `<w:side …>` element.
+    static func _sideElement(_ xml: String?, _ side: String) -> Substring? {
+        guard let xml, let a = _bytesFind(xml[...], "<w:\(side) "), let b = _bytesFind(xml[a.upperBound...], ">") else { return nil }
+        return xml[a.upperBound ..< b.lowerBound]
+    }
+
+    static func _cellSide(_ xml: String?, _ side: String) -> (style: String, width: Double)? {
+        guard let element = _sideElement(xml, side) else { return nil }
         func value(_ name: String) -> Substring? {
-            guard let s = element.firstRange(of: name + "=\""), let e = element[s.upperBound...].firstRange(of: "\"") else { return nil }
+            guard let s = _bytesFind(element, name + "=\""), let e = _bytesFind(element[s.upperBound...], "\"") else { return nil }
             return element[s.upperBound ..< e.lowerBound]
         }
         guard let style = value("w:val"), style != "nil", style != "none" else { return nil }
@@ -1081,14 +1127,13 @@ extension RichLayout {
 
     /// True where the cell's side says `w:sz="0"` outright; nil where it names no such side.
     static func _cellSideZero(_ xml: String?, _ side: String) -> Bool? {
-        guard let xml, let a = xml.firstRange(of: "<w:\(side) "), let b = xml[a.upperBound...].firstRange(of: ">") else { return nil }
-        return xml[a.upperBound ..< b.lowerBound].firstRange(of: "w:sz=\"0\"") != nil
+        guard let element = _sideElement(xml, side) else { return nil }
+        return element.firstRange(of: "w:sz=\"0\"") != nil
     }
 
     /// The colour a side's `w:color` says (auto, or none said: nil).
     static func _cellSideColor(_ xml: String?, _ side: String) -> Color? {
-        guard let xml, let a = xml.firstRange(of: "<w:\(side) "), let b = xml[a.upperBound...].firstRange(of: ">") else { return nil }
-        let element = xml[a.upperBound ..< b.lowerBound]
+        guard let element = _sideElement(xml, side) else { return nil }
         guard let s = element.firstRange(of: "w:color=\""), let e = element[s.upperBound...].firstRange(of: "\"") else { return nil }
         return wordColor(String(element[s.upperBound ..< e.lowerBound]))
     }
@@ -1260,11 +1305,13 @@ extension RichLayout {
         _tableRows = [:]
         _tableMerged = [:]
         _tableFirstParagraph = [:]
+        _tableParagraphs = [:]
         _tableOwnLeft = [:]
         _tableOwnRight = [:]
         var rightSides: [String: [(end: Int, side: (style: String, width: Double))]] = [:]
-        for (k, p) in document.paragraphs.enumerated() {
-            if let c = p.cell {
+        for k in document.paragraphs.indices {
+            if let c = document.paragraphs[k].cell {
+                _tableParagraphs[c.table, default: []].append(k)
                 if let own = Self._cellSide(c.bordersXML, "right") ?? Self._cellSide(c.rowBordersXML, "right") {
                     rightSides[c.table, default: []].append((c.column + c.span, own))
                 }
@@ -1284,7 +1331,9 @@ extension RichLayout {
         var widths: [String: [Double]] = [:]
         _tableFlowWidth = [:]
         _tableSpacedOutdent = [:]
-        for (i, p) in document.paragraphs.enumerated() {
+        // (Each table at its first paragraph, in the document's order.)
+        for i in _tableFirstParagraph.values.sorted() {
+            let p = document.paragraphs[i]
             guard let c = p.cell, widths[c.table] == nil else { continue }
             var cols = columns[c.table] ?? 1
             // (A cell that spans past the grid's last column stops at it: Word's print of dx2 zh
@@ -2188,7 +2237,8 @@ extension RichLayout {
         let ins = _cellInsets(table, document)
         var need = Array(repeating: 0.0, count: stated.count)
         var holds = Set<Int>()   // columns with a no-wrap cell: they keep their stated width
-        for (k, q) in document.paragraphs.enumerated() {
+        for k in _tableParagraphs[table] ?? [] {
+            let q = document.paragraphs[k]
             guard let cc = q.cell, cc.table == table else { continue }
             guard cc.span == 1, cc.column < stated.count else { return stated }
             let sides = cc.padding.map { _px($0.left) + _px($0.right) } ?? ins.left + ins.right
@@ -2227,7 +2277,8 @@ extension RichLayout {
         // of no width or a width in twips, fell 60 and 20 points with it.)
         let pctTable = document.tableStyles[table]?.widthPercent != nil
         let ins = _cellInsets(table, document)
-        for (i, p) in document.paragraphs.enumerated() {
+        for i in _tableParagraphs[table] ?? [] {
+            let p = document.paragraphs[i]
             guard let c = p.cell, c.table == table else { continue }
             guard c.column + c.span <= base.count else { return base }
             // (Turned text runs along the row, not across the column.)
@@ -2487,7 +2538,8 @@ extension RichLayout {
         // (… but where the narrowest are Thai strings, the columns share the room in proportion to them: xd eb52ce9b's
         // 134.5 / 155.9 / 177.2 grid, narrowest 152.4 / 116.0 / 339.8, is 117.7 / 90.4 / 259.5 in Word's print.)
         var thaiCols = Set<Int>()
-        for q in document.paragraphs where q.cell?.table == table {
+        for k in _tableParagraphs[table] ?? [] {
+            let q = document.paragraphs[k]
             if let c = q.cell, q.text.unicodeScalars.contains(where: { $0.value >= 0x0E01 && $0.value <= 0x0E7F }) { thaiCols.insert(c.column) }
         }
         if theme.wordRules, RichTextTheme.wordWindowsPages, !thaiCols.isEmpty, (document.tableStyles[table]?.width ?? 0) <= 0, !over.contains(where: { $0.picture }),

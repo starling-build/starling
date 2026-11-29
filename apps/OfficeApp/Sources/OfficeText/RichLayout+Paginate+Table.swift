@@ -1295,9 +1295,12 @@ extension RichLayout {
         var lift: [Int: Double] = [:]
         if theme.wordRules, (pgs.i ..< j).contains(where: { _cells[$0]!.rowSpan > 1 }) {
             // The rows below, as tall as each stands, while they fit.
+            // (Only as far as the longest merge here reaches: the heights past it are never read, and walking to the
+            // table's end from every such row made a long table with merged cells quadratic.)
+            let reach = c.row + (pgs.i ..< j).reduce(1) { max($0, _cells[$1]!.rowSpan) }
             var heights: [Int: Double] = [c.row: c.ownRowHeight]
             var n = j
-            while n < count, let d = _cells[n], d.table == c.table {
+            while n < count, let d = _cells[n], d.table == c.table, d.row < reach {
                 if heights[d.row] == nil { heights[d.row] = d.ownRowHeight }
                 n += 1
             }

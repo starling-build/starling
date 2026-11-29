@@ -4010,17 +4010,23 @@ public struct RichDocument: Hashable, Codable, Sendable {
         var count = 0
         for p in paragraphs {
             if let inner = p.nestedTableParagraphs { count += RichDocument(paragraphs: inner).wordCount }
-            var inWord = false
-            for scalar in p.text.unicodeScalars {
-                if scalar.properties.isWhitespace {
-                    inWord = false
-                } else if Self._countsAlone(scalar.value) {
-                    inWord = false
-                    count += 1
-                } else if !inWord {
-                    inWord = true
-                    count += 1
-                }
+            count += Self.words(in: p.text)
+        }
+        return count
+    }
+
+    /// The words of one paragraph's text, as `wordCount` counts them.
+    public static func words(in text: String) -> Int {
+        var count = 0, inWord = false
+        for scalar in text.unicodeScalars {
+            if scalar.properties.isWhitespace {
+                inWord = false
+            } else if _countsAlone(scalar.value) {
+                inWord = false
+                count += 1
+            } else if !inWord {
+                inWord = true
+                count += 1
             }
         }
         return count
@@ -4036,6 +4042,39 @@ public struct RichDocument: Hashable, Codable, Sendable {
 
     public var characterCount: Int {
         paragraphs.reduce(0) { $0 + $1.text.count + ($1.nestedTableParagraphs.map { RichDocument(paragraphs: $0).characterCount } ?? 0) }
+    }
+}
+
+/// `wordCount` and `characterCount` for a document asked after every key: each paragraph's counts are kept with its text
+/// and counted again only when the text is another (the status bar's count was a tenth of a 177-page document's keystroke).
+public final class RichTextCounts {
+    private var texts: [String] = []
+    private var words: [Int] = []
+    private var characters: [Int] = []
+    public init() {}
+
+    public func counts(_ document: RichDocument) -> (words: Int, characters: Int) {
+        let n = document.paragraphs.count
+        if texts.count != n {
+            texts = Array(repeating: "", count: n)
+            words = Array(repeating: 0, count: n)
+            characters = Array(repeating: 0, count: n)
+        }
+        var w = 0, c = 0
+        for i in 0 ..< n {
+            if let inner = document.paragraphs[i].nestedTableParagraphs {
+                let d = RichDocument(paragraphs: inner)
+                w += d.wordCount; c += d.characterCount
+            }
+            let text = document.paragraphs[i].text
+            if text != texts[i] {
+                texts[i] = text
+                words[i] = RichDocument.words(in: text)
+                characters[i] = text.count
+            }
+            w += words[i]; c += characters[i]
+        }
+        return (w, c)
     }
 }
 
