@@ -29,6 +29,8 @@ public final class RichTextInputConnection {
     private var _applying = false
     private var _syncing = false
     private var _lastSent: (paragraph: Int, text: String, base: Int, extent: Int)? = nil
+    /// The paragraph's text just before a newline action split it, until the plugin's next report.
+    private var _splitFrom: String? = nil
 
     public init(controller: RichDocumentController) {
         _controller = controller
@@ -134,6 +136,8 @@ public final class RichTextInputConnection {
         case "TextInputClient.performAction":
             if payload as? String == "TextInputAction.newline" {
                 _controller.composingRange = nil
+                let p = _controller.selection.focus.paragraph
+                _splitFrom = p < _controller.document.paragraphs.count ? _controller.document.paragraphs[p].text : nil
                 _controller.insertParagraphBreak()
                 sync(force: true)
             }
@@ -161,11 +165,17 @@ public final class RichTextInputConnection {
         // the split.
         var base = state["selectionBase"] as? Int ?? text.utf16.count
         var extent = state["selectionExtent"] as? Int ?? text.utf16.count
+        let splitFrom = _splitFrom
+        _splitFrom = nil
         if text.contains("\n" as Character) {
             let u = Array(text.utf16)
             base -= u[0 ..< min(max(base, 0), u.count)].filter { $0 == 10 }.count
             extent -= u[0 ..< min(max(extent, 0), u.count)].filter { $0 == 10 }.count
             text = String(decoding: u.filter { $0 != 10 }, as: UTF16.self)
+            // UIKit reports the action FIRST and its own "old text\n" after, when the split is done and the caret
+            // sits in the new paragraph: applied there, it copied the old paragraph into the new one (iPad Return,
+            // 2026-11-29). That report is stale, the split already made, and the plugin has been sent the new state.
+            if splitFrom == text { return }
         }
         let old = Array(_controller.document.paragraphs[p].text.utf16)
         let new = Array(text.utf16)
