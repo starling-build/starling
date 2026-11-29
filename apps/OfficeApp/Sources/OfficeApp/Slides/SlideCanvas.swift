@@ -111,7 +111,8 @@ final class SlideCanvasState: State<StatefulWidget> {
     }
     private var _drag: Drag? = nil
     /// A finger has touched the canvas: the handles get a fingertip's reach (they are drawn the same).
-    private var _touchSeen = false
+    /// Finger-sized handles and reach: from the start on a touch-first device (an iPad), else once a finger touches.
+    private var _touchSeen = SystemDisplay.current.touchFirst
     private static let touchReach = 44.0
     /// How far above the top edge a finger's rotate handle sits (a mouse's is 22), clear of the top-middle handle's reach.
     private static let touchLift = 44.0
@@ -544,7 +545,7 @@ final class SlideCanvasState: State<StatefulWidget> {
                 let lift = _touchSeen ? Self.touchLift : 22.0
                 let up = Self.rotate(Offset(0, -lift / px), shape.rotation)
                 let p = Offset(top.dx + up.dx, top.dy + up.dy)
-                let rr = _touchSeen ? Self.touchReach - 4 : 12.0
+                let rr = _touchSeen ? Self.touchReach : 12.0   // (its box meets the top-middle handle's, a lift below)
                 children.append(Positioned(left: ox + p.dx * px - rr / 2, top: oy + p.dy * px - rr / 2, width: rr, height: rr,
                                            child: _handle(accent: accent, round: true, shown: _touchSeen ? 18 : 12, cursor: SystemMouseCursors.grab) { [weak self] e in
                                                guard let self else { return }

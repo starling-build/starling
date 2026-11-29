@@ -50,7 +50,8 @@ final class TableGridPickerState: State<StatefulWidget> {
     }
 
     override func build(_ context: BuildContext) -> Widget {
-        let cell = 18.0
+        // Under touch each square is a finger's size: there is no hover, so the tap alone picks the size.
+        let cell = max(18.0, FluentTheme.of(context).minimumTouchTarget)
         var rowWidgets: [Widget] = []
         for r in 1...TableGridMenuItem.rows {
             var squares: [Widget] = []

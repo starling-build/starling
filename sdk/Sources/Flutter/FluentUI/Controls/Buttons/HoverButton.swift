@@ -218,6 +218,14 @@ class HoverButtonState: State<StatefulWidget> {
         // Core content from builder
         var w: Widget = widget.builder(context, states)
 
+        // A touch-first theme: the control's hit area is at least the touch target on both sides, its drawing
+        // centred in it, and the whole area takes the tap (not only the drawn box).
+        let touch = FluentTheme.maybeOf(context)?.minimumTouchTarget ?? 0
+        if touch > 0 {
+            w = ConstrainedBox(constraints: BoxConstraints(minWidth: touch, maxWidth: .infinity, minHeight: touch, maxHeight: .infinity),
+                               child: Align(alignment: Alignment.center, widthFactor: 1, heightFactor: 1, child: w))
+        }
+
         // Wrap with Listener for pointer-down / pointer-up (press detection).
         // Since GestureDetector is unavailable, we use raw pointer events.
         w = Listener(
@@ -252,7 +260,7 @@ class HoverButtonState: State<StatefulWidget> {
                 self._downAt = nil
                 self.setState { self._pressing = false }
             },
-            behavior: widget.hitTestBehavior,
+            behavior: touch > 0 ? .opaque : widget.hitTestBehavior,
             child: w
         )
 

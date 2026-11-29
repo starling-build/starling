@@ -1042,13 +1042,15 @@ final class SheetsShellState: State<StatefulWidget> {
 
     private func _formulaBar(_ fluent: FluentThemeData) -> Widget {
         let line = fluent.resources.dividerStrokeColorDefault
+        // The bar's boxes and buttons: a finger tall on a touch-first device.
+        let h = max(28, fluent.minimumTouchTarget)
         return DecoratedBox(
             decoration: BoxDecoration(
                 color: fluent.resources.solidBackgroundFillColorBase,
                 border: Border(bottom: BorderSide(color: line, width: 1))),
             child: Padding(padding: EdgeInsets(left: 8, top: 4, right: 8, bottom: 4), child: Row(
                 crossAxisAlignment: .center, children: [
-                    SizedBox(width: 96, height: 28, child: FluentTextBox(
+                    SizedBox(width: 96, height: h, child: FluentTextBox(
                         controller: _nameBox, semanticLabel: "Name Box",
                         onSubmitted: { [weak self] text in self?._goTo(text) })),
                     Padding(key: ValueKey("name-box-list"), padding: EdgeInsets(left: 0, top: 0, right: 0, bottom: 0), child: Chrome.menu(nil, nil, fluent,
@@ -1061,11 +1063,11 @@ final class SheetsShellState: State<StatefulWidget> {
                     Chrome.icon(FluentSystemIcons.check, "Enter", fluent, enabled: _formulaEditing || _grid?.edit != nil) { [weak self] in
                         self?._commitFormula(self?._formula.text ?? "")
                     },
-                    Tooltip(message: "Insert Function", child: SizedBox(key: ValueKey("sheets-fx"), width: 28, height: 28, child: FlatButton(
+                    Tooltip(message: "Insert Function", child: SizedBox(key: ValueKey("sheets-fx"), width: h, height: h, child: FlatButton(
                         child: Center(child: Text("fx", style: fluent.typography.bodyStrong?.copyWith(fontStyle: .italic))),
-                        checked: false, width: 28, height: 28, action: { [weak self] in self?.wb.onCommand?(.insertFunction) }))),
+                        checked: false, width: h, height: h, action: { [weak self] in self?.wb.onCommand?(.insertFunction) }))),
                     Chrome.gap(8),
-                    Expanded(child: SizedBox(width: nil, height: 28, child: FluentTextBox(
+                    Expanded(child: SizedBox(width: nil, height: h, child: FluentTextBox(
                         controller: _formula, semanticLabel: "Formula Bar",
                         onChanged: { [weak self] text in
                             guard let self, !self._settingFormula else { return }
@@ -1411,7 +1413,7 @@ final class SheetsShellState: State<StatefulWidget> {
                                 onReply: { [weak self] a in self?._editComment(at: a) },
                                 onClose: { [weak self] in self?.setState { self?.wb.commentsPaneShown = false } }))] : []))),
             _sheetTabs(fluent),
-            _statusBar(fluent),
+            StatusBarArea(child: _statusBar(fluent)),
         ]
         let window = ColoredBox(color: fluent.scaffoldBackgroundColor,
                                 child: Column(crossAxisAlignment: .stretch, children: column))

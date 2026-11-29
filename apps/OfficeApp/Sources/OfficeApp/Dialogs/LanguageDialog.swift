@@ -70,8 +70,8 @@ final class LanguageDialogState: State<StatefulWidget> {
             let on = i == picked
             rows.append(GestureDetector(onTap: { [weak self] in self?.setState { self?.picked = i } }, child:
                 ColoredBox(color: on ? Color(0xFFCCE4F7) : Color(0x00000000), child:
-                    Padding(padding: EdgeInsets(left: 8, top: 4, right: 8, bottom: 4), child:
-                        Text(row.name, style: fluent.typography.body)))))
+                    Chrome.touchSized(fluent, alignment: Alignment.centerLeft, Padding(padding: EdgeInsets(left: 8, top: 4, right: 8, bottom: 4), child:
+                        Text(row.name, style: fluent.typography.body))))))
         }
         let page: Widget = Column(crossAxisAlignment: .start, children: [
             Text("Mark selected text as:", style: fluent.typography.body),

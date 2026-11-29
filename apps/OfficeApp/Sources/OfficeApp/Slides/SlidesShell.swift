@@ -2106,7 +2106,7 @@ final class SlidesShellState: State<StatefulWidget> {
                 style: PaneArrangement.style(narrow: _narrow, touch: PaneArrangement.isTouchDevice), fluent: fluent,
                 document: Expanded(child: Row(crossAxisAlignment: .stretch, children: row)), docked: Array(panes.dropLast()), newest: panes.last)))
         }
-        column.append(_statusBar(fluent))
+        column.append(StatusBarArea(child: _statusBar(fluent)))
 
         let window = SizeReporter(onSize: { [weak self] size in
             guard let self, self.mounted, (size.width < Self.narrowBelow) != self._narrow else { return }
@@ -3097,11 +3097,11 @@ final class SlidesShellState: State<StatefulWidget> {
                 self?.deck.stepViewZoom(-1)
             }),
             // Clicking the percent opens the Zoom dialog, as in PowerPoint.
-            SizedBox(key: ValueKey("zoom.percent"), width: 44, height: nil,
+            SizedBox(key: ValueKey("zoom.percent"), width: 44, height: fluent.isTouch ? fluent.minimumTouchTarget : nil,
                      child: Semantics(label: "Zoom", value: "\(deck.viewPercent)%", button: true,
                                       onTap: { [weak self] in self?.session.onZoomDialog?() }, excludeSemantics: true,
-                                      child: GestureDetector(onTap: { [weak self] in self?.session.onZoomDialog?() },
-                                                             child: Text("\(deck.viewPercent)%", style: caption)))),
+                                      child: GestureDetector(onTap: { [weak self] in self?.session.onZoomDialog?() }, behavior: .opaque,
+                                                             child: fluent.isTouch ? Center(child: Text("\(deck.viewPercent)%", style: caption)) : Text("\(deck.viewPercent)%", style: caption)))),
             Padding(key: ValueKey("zoom.in"), padding: EdgeInsets(left: 0, top: 0, right: 0, bottom: 0), child: Chrome.icon(FluentSystemIcons.zoomIn, "Zoom In", fluent) { [weak self] in
                 self?.deck.stepViewZoom(1)
             }),

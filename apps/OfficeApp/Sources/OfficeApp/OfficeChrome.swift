@@ -168,6 +168,12 @@ private final class _FlatButtonState: State<StatefulWidget> {
                                       border: stroke.map { Border.all(color: $0, width: 1) },
                                       borderRadius: BorderRadius.all(Radius(circular: 5))),
             child: SizedBox(width: w.width, height: w.height, child: inner))
+        // Touch-first: the hit area is at least the theme's touch target on both sides; the drawn fill keeps its size inside it.
+        let t = fluent.minimumTouchTarget
+        if t > 0 {
+            box = ConstrainedBox(constraints: BoxConstraints(minWidth: t, maxWidth: .infinity, minHeight: t, maxHeight: .infinity),
+                                 child: Center(child: box))
+        }
         let items = w.menu
         box = GestureDetector(
             onTap: w.enabled ? { [weak self] in
@@ -192,6 +198,35 @@ private final class _FlatButtonState: State<StatefulWidget> {
     }
 }
 
+/// A column of small rows inside a ribbon group. Under a pointer the rows stack (three to the band), stretched to
+/// the widest so labelled buttons share an edge; on a touch-first device each command is a finger tall, so the rows
+/// lie side by side in one line instead (the ribbon folds and scrolls the wider groups), except in a folded group's
+/// popup, which has the height to stack them.
+final class RibbonRows: StatelessWidget {
+    let rows: [Widget]
+    init(rows: [Widget]) { self.rows = rows; super.init(key: nil) }
+
+    override func build(_ context: any BuildContext) -> Widget {
+        if FluentTheme.of(context).isTouch, context.findAncestorWidgetOfExactType(RibbonPopupScope.self) == nil {
+            var line: [Widget] = []
+            for r in rows where !(r is SizedBox) {
+                if !line.isEmpty { line.append(Chrome.gap(2)) }
+                line.append(r)
+            }
+            return Row(mainAxisSize: .min, crossAxisAlignment: .center, children: line)
+        }
+        // The ribbon row is unbounded, so a stretching column needs its
+        // own width first: the widest row's.
+        // In a ribbon group the rows share the room above the caption: a row
+        // is never taller than its share (gaps keep theirs), so four small
+        // rows, or three full-height ones, fit over the caption instead of
+        // overrunning it (Sheets' Clipboard and Cells, 84 in 80).
+        return IntrinsicWidth(child: Column(mainAxisAlignment: .start, crossAxisAlignment: .stretch, children: rows.map {
+            $0 is SizedBox ? $0 : Flexible(child: $0)
+        }))
+    }
+}
+
 enum Chrome {
     static let ribbonHeight = 104.0
     static let iconSize = 16.0
@@ -199,13 +234,18 @@ enum Chrome {
     static let rowHeight = 28.0
     /// The same, for a field that is otherwise as tall as its text: nil under a pointer.
     static var touchFieldHeight: Double? { fieldHeight > 30 ? fieldHeight : nil }
-    /// A dialog's text field: 44 pt where it is touched (Apple's minimum target), 30 under a pointer.
-    static var fieldHeight: Double {
-        #if os(iOS)
-        44
-        #else
-        30
-        #endif
+    /// A dialog's text field: 44 pt on a touch-first device (Apple's minimum target), 30 under a pointer.
+    static var fieldHeight: Double { touch ? DisplaySettings.touchTarget : 30 }
+    /// The device is driven by fingers (see DisplaySettings.touchFirst); widgets with a context read the theme's
+    /// minimumTouchTarget instead, which follows it.
+    static var touch: Bool { SystemDisplay.current.touchFirst }
+    /// A tap target at least a finger's size under a touch theme (the content stays where `alignment` puts it inside
+    /// the larger box); under a pointer, `child` itself, unchanged.
+    static func touchSized(_ fluent: FluentThemeData, alignment: Alignment = Alignment.center, _ child: Widget) -> Widget {
+        let t = fluent.minimumTouchTarget
+        guard t > 0 else { return child }
+        return ConstrainedBox(constraints: BoxConstraints(minWidth: t, maxWidth: .infinity, minHeight: t, maxHeight: .infinity),
+                              child: Align(alignment: alignment, widthFactor: 1, heightFactor: 1, child: child))
     }
 
     // MARK: Groups
@@ -218,15 +258,7 @@ enum Chrome {
     /// A column of small rows inside a group; the rows stretch to the
     /// widest so labelled buttons under each other share one edge.
     static func rows(_ rows: [Widget]) -> Widget {
-        // The ribbon row is unbounded, so a stretching column needs its
-        // own width first: the widest row's.
-        // In a ribbon group the rows share the room above the caption: a row
-        // is never taller than its share (gaps keep theirs), so four small
-        // rows, or three full-height ones, fit over the caption instead of
-        // overrunning it (Sheets' Clipboard and Cells, 84 in 80).
-        IntrinsicWidth(child: Column(mainAxisAlignment: .start, crossAxisAlignment: .stretch, children: rows.map {
-            $0 is SizedBox ? $0 : Flexible(child: $0)
-        }))
+        RibbonRows(rows: rows)
     }
 
     static func row(_ items: [Widget]) -> Widget {

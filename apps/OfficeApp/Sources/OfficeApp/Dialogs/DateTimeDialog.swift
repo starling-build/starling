@@ -42,8 +42,8 @@ final class DateTimeDialogState: State<StatefulWidget> {
             let on = i == _picked
             rows.append(GestureDetector(onTap: { [weak self] in self?.setState { self?._picked = i } }, child:
                 ColoredBox(color: on ? Color(0xFFCCE4F7) : Color(0x00000000), child:
-                    Padding(padding: EdgeInsets(left: 8, top: 4, right: 8, bottom: 4), child:
-                        Text(shown, style: fluent.typography.body)))))
+                    Chrome.touchSized(fluent, alignment: Alignment.centerLeft, Padding(padding: EdgeInsets(left: 8, top: 4, right: 8, bottom: 4), child:
+                        Text(shown, style: fluent.typography.body))))))
         }
         let page: Widget = Column(crossAxisAlignment: .start, children: [
             Text("Available formats:", style: fluent.typography.body),

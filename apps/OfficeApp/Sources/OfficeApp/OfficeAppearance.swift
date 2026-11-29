@@ -62,6 +62,7 @@ enum OfficeAppearance {
             accentColor: accent,
             scaffoldBackgroundColor: dark ? Color(0xFF202B40) : white,
             menuColor: dark ? Color(0xFF202B40) : white,
-            selectionColor: dark ? Color(0xFF344E83) : Color(0xFFDCE7FF))
+            selectionColor: dark ? Color(0xFF344E83) : Color(0xFFDCE7FF),
+            minimumTouchTarget: display.touchFirst ? DisplaySettings.touchTarget : 0)
     }
 }

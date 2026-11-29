@@ -127,6 +127,13 @@ final class TitleRowBar: StatelessWidget {
     }
 }
 
+/// Marks an app's own status bar (Sheets, Slides), so the touch tests find every status bar however it is built.
+final class StatusBarArea: StatelessWidget {
+    let child: Widget
+    init(child: Widget) { self.child = child; super.init() }
+    override func build(_ context: any BuildContext) -> Widget { child }
+}
+
 final class StatusBar: StatelessWidget {
     let session: OfficeSession
     let message: String?

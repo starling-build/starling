@@ -13,9 +13,21 @@ public struct DisplaySettings: Equatable, Sendable {
     public var textScale: Double
     public var increasedContrast: Bool
     public var boldText: Bool
-    public init(textScale: Double = 1, increasedContrast: Bool = false, boldText: Bool = false) {
+    /// The device is used with fingers first (an iPad or iPhone): controls get touch-sized hit areas and spacing.
+    /// Decided by the device, not by the last pointer used, so an iPad with a trackpad keeps one layout.
+    public var touchFirst: Bool
+    public init(textScale: Double = 1, increasedContrast: Bool = false, boldText: Bool = false,
+                touchFirst: Bool = DisplaySettings.touchFirstDevice) {
         self.textScale = textScale; self.increasedContrast = increasedContrast; self.boldText = boldText
+        self.touchFirst = touchFirst
     }
+    #if os(iOS)
+    public static let touchFirstDevice = true
+    #else
+    public static let touchFirstDevice = false
+    #endif
+    /// Apple's and Microsoft's smallest comfortable touch target, in points.
+    public static let touchTarget = 44.0
     /// The chrome's rows grow with the text; this is only a sanity limit (the largest accessibility size on iOS is about 3.1).
     public static let maxChromeTextScale = 3.0
     /// `textScale` limited: never below 1 (a smaller size is not honoured), never past the sanity limit.

@@ -143,17 +143,26 @@ final class ColorPicker: StatelessWidget {
     override func build(_ context: any BuildContext) -> Widget {
         let fluent = FluentTheme.of(context)
         let caption = fluent.typography.caption?.copyWith(color: fluent.resources.textFillColorSecondary)
+        // Under touch each square's tap area is a finger's size with the gap inside it, so the grid has no dead
+        // strips between squares; under a pointer the 18 pt squares sit 3 pt apart as before.
+        let touch = fluent.minimumTouchTarget, gap = 3.0
         func swatch(_ rgb: UInt32, _ tip: String, _ choice: ColorChoice) -> Widget {
-            Padding(padding: EdgeInsets(left: 0, top: 0, right: 3, bottom: 3), child: Tooltip(
-                message: tip,
-                child: KeyboardRow(label: tip, activate: { [onChoose] in onChoose(choice) }, child: GestureDetector(onTap: { [onChoose] in onChoose(choice) }, behavior: .opaque, child: SizedBox(width: 18, height: 18, child: DecoratedBox(
-                    decoration: BoxDecoration(
-                        color: Color(Int64(0xFF000000 | UInt64(rgb))),
-                        border: Border.all(color: fluent.resources.controlStrokeColorDefault, width: 1))))))))
+            let square: Widget = DecoratedBox(decoration: BoxDecoration(
+                color: Color(Int64(0xFF000000 | UInt64(rgb))),
+                border: Border.all(color: fluent.resources.controlStrokeColorDefault, width: 1)))
+            let gapped = EdgeInsets(left: 0, top: 0, right: gap, bottom: gap)
+            let target: (Widget) -> Widget = { [onChoose] body in
+                Tooltip(message: tip, child: KeyboardRow(label: tip, activate: { onChoose(choice) },
+                    child: GestureDetector(onTap: { onChoose(choice) }, behavior: .opaque, child: body)))
+            }
+            if touch > 0 {
+                return target(SizedBox(width: touch, height: touch, child: Padding(padding: gapped, child: square)))
+            }
+            return Padding(padding: gapped, child: target(SizedBox(width: 18, height: 18, child: square)))
         }
         func entry(_ label: String, _ action: @escaping () -> Void) -> Widget {
-            KeyboardRow(label: label, activate: action, child: GestureDetector(onTap: action, behavior: .opaque, child: Padding(
-                padding: EdgeInsets(left: 2, top: 4, right: 2, bottom: 4), child: Text(label))))
+            KeyboardRow(label: label, activate: action, child: GestureDetector(onTap: action, behavior: .opaque, child: Chrome.touchSized(
+                fluent, alignment: Alignment.centerLeft, Padding(padding: EdgeInsets(left: 2, top: 4, right: 2, bottom: 4), child: Text(label)))))
         }
         // Rows of the grid: the base colours, then the five tints under each.
         var rows: [[Widget]] = Array(repeating: [], count: 6)

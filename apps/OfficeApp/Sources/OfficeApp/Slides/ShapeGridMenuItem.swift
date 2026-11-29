@@ -33,6 +33,9 @@ final class ShapeGridMenuItem: MenuFlyoutItemBase, RibbonPopupChoosing {
         let close: () -> Void = {
             if let scope = FlyoutScope.maybeOf(context) { scope.close() } else { Navigator.maybeOf(context)?.maybePop() }
         }
+        // Under touch each cell is a finger's size (the drawing stays icon-sized in its middle); the panel keeps
+        // its columns, so a row of recent shapes still fits one line.
+        let cell = max(Self.cell, FluentTheme.of(context).minimumTouchTarget)
         var rows: [Widget] = []
         let groups = (recent.isEmpty ? [] : [ShapeGallery.Group(name: "Recently Used Shapes", presets: recent)])
             + ShapeGallery.groups.filter { !outlinesOnly || $0.name != "Lines" }
@@ -45,11 +48,11 @@ final class ShapeGridMenuItem: MenuFlyoutItemBase, RibbonPopupChoosing {
                 KeyboardRow(label: preset.name, activate: { [onChoose] in close(); onChoose(preset) },
                             child: Tooltip(message: preset.name, child: _ShapeCell(
                     key: ValueKey(recentRow ? "shape-grid-recent-\(preset.rawValue)" : "shape-grid-\(preset.rawValue)"),
-                    preset: preset, ink: ink, hover: hover, size: Self.cell,
+                    preset: preset, ink: ink, hover: hover, size: cell,
                     onTap: { [onChoose] in close(); onChoose(preset) })))
             }))
         }
-        return SizedBox(key: ValueKey("shape-grid-panel"), width: Double(Self.columns) * Self.cell, height: Self.height,
+        return SizedBox(key: ValueKey("shape-grid-panel"), width: Double(Self.columns) * cell, height: Self.height,
                         child: SingleChildScrollView(child: Column(crossAxisAlignment: .start, children: rows)))
     }
 }
@@ -75,11 +78,13 @@ private final class _ShapeCellState: State<StatefulWidget> {
     private var w: _ShapeCell { widget as! _ShapeCell }
 
     override func build(_ context: any BuildContext) -> Widget {
-        let icon = SizedBox(width: w.size, height: w.size,
-                            child: CustomPaint(painter: _ShapeIconPainter(preset: w.preset, ink: w.ink)))
+        let drawn = min(w.size, ShapeGridMenuItem.cell + 4)
+        var icon: Widget = SizedBox(width: drawn, height: drawn,
+                                    child: CustomPaint(painter: _ShapeIconPainter(preset: w.preset, ink: w.ink)))
+        if drawn < w.size { icon = SizedBox(width: w.size, height: w.size, child: Center(child: icon)) }
         return MouseRegion(onEnter: { [weak self] _ in self?.setState { self?.hovered = true } },
                            onExit: { [weak self] _ in self?.setState { self?.hovered = false } },
-                           child: GestureDetector(onTap: w.onTap, child: hovered
+                           child: GestureDetector(onTap: w.onTap, behavior: .opaque, child: hovered
                                ? DecoratedBox(decoration: BoxDecoration(color: w.hover, borderRadius: BorderRadius.circular(3)), child: icon)
                                : icon))
     }

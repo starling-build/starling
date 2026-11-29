@@ -74,6 +74,14 @@ public struct FluentThemeData: Equatable {
     /// The system-level color resources.
     public let resources: ResourceDictionary
 
+    /// The smallest side a tappable control's hit area may have, in logical pixels. 0 keeps every control at
+    /// its pointer size (the desktop's density); a touch-first device sets 44, and shared controls (buttons,
+    /// check boxes, radio buttons, toggles, menu items, combo boxes) grow their real box to at least that.
+    public let minimumTouchTarget: Double
+
+    /// Whether this theme lays controls out for fingers (a touch-first device).
+    public var isTouch: Bool { minimumTouchTarget > 0 }
+
     // MARK: - Equatable
 
     public static func == (lhs: FluentThemeData, rhs: FluentThemeData) -> Bool {
@@ -92,6 +100,7 @@ public struct FluentThemeData: Equatable {
             && lhs.typography == rhs.typography
             && lhs.iconTheme == rhs.iconTheme
             && lhs.resources == rhs.resources
+            && lhs.minimumTouchTarget == rhs.minimumTouchTarget
     }
 
     // MARK: - Factory
@@ -118,8 +127,10 @@ public struct FluentThemeData: Equatable {
         slowAnimationDuration: Duration? = nil,
         animationCurve: (any Curve)? = nil,
         iconTheme: IconThemeData? = nil,
-        resources: ResourceDictionary? = nil
+        resources: ResourceDictionary? = nil,
+        minimumTouchTarget: Double = 0
     ) {
+        self.minimumTouchTarget = minimumTouchTarget
         let resolvedBrightness = brightness ?? .light
         let isLight = resolvedBrightness == .light
 
@@ -205,8 +216,10 @@ public struct FluentThemeData: Equatable {
         slowAnimationDuration: Duration,
         animationCurve: any Curve,
         iconTheme: IconThemeData,
-        resources: ResourceDictionary
+        resources: ResourceDictionary,
+        minimumTouchTarget: Double = 0
     ) {
+        self.minimumTouchTarget = minimumTouchTarget
         self.brightness = brightness
         self.typography = typography
         self.accentColor = accentColor
@@ -264,7 +277,8 @@ public struct FluentThemeData: Equatable {
         slowAnimationDuration: Duration? = nil,
         animationCurve: (any Curve)? = nil,
         iconTheme: IconThemeData? = nil,
-        resources: ResourceDictionary? = nil
+        resources: ResourceDictionary? = nil,
+        minimumTouchTarget: Double? = nil
     ) -> FluentThemeData {
         FluentThemeData(
             brightness: brightness ?? self.brightness,
@@ -286,7 +300,8 @@ public struct FluentThemeData: Equatable {
             slowAnimationDuration: slowAnimationDuration ?? self.slowAnimationDuration,
             animationCurve: animationCurve ?? self.animationCurve,
             iconTheme: iconTheme ?? self.iconTheme,
-            resources: resources ?? self.resources
+            resources: resources ?? self.resources,
+            minimumTouchTarget: minimumTouchTarget ?? self.minimumTouchTarget
         )
     }
 
@@ -314,7 +329,8 @@ public struct FluentThemeData: Equatable {
             slowAnimationDuration: lerpDuration(a.slowAnimationDuration, b.slowAnimationDuration, t),
             animationCurve: t < 0.5 ? a.animationCurve : b.animationCurve,
             iconTheme: IconThemeData.lerp(a.iconTheme, b.iconTheme, t),
-            resources: ResourceDictionary.lerp(a.resources, b.resources, t)
+            resources: ResourceDictionary.lerp(a.resources, b.resources, t),
+            minimumTouchTarget: t < 0.5 ? a.minimumTouchTarget : b.minimumTouchTarget
         )
     }
 }
