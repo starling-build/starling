@@ -218,9 +218,11 @@ final class RibbonFit: StatefulWidget {
 
     fileprivate static func _rowShown(_ id: ObjectIdentifier, _ shown: Bool) {
         if shown {
+            if !_shownRows.contains(id) { HostOpenLog.line("ribbon-buttons-built (row fitted; drawn after this frame)") }
             _shownRows.insert(id)
             if !_waiting.isEmpty { _flushAfterAFrame() }
         } else {
+            if _shownRows.contains(id) { HostOpenLog.line("ribbon-buttons-gone (measuring again, unseen)") }
             _shownRows.remove(id)
         }
     }
@@ -231,6 +233,7 @@ final class RibbonFit: StatefulWidget {
         FrameCallbackScheduler.shared.addPostFrameCallback { _ in
             FrameCallbackScheduler.shared.addPostFrameCallback { _ in
                 guard !_shownRows.isEmpty else { return }
+                if !_waiting.isEmpty { HostOpenLog.line("ribbon-buttons-drawn (two frames on): the read may start") }
                 let now = _waiting
                 _waiting = []
                 for f in now { f() }
@@ -376,6 +379,7 @@ private final class _RibbonFitState: State<StatefulWidget> {
         }
         return SizeReporter(onSize: { [weak self] s in
             guard let self, self._available != s.width else { return }
+            HostOpenLog.line("ribbon-width \(s.width) (was \(self._available.map { "\($0)" } ?? "none"), ready=\(self._ready))")
             self._available = s.width
             self._refit()
         }, child: content)

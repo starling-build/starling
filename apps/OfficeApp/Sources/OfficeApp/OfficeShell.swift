@@ -1141,12 +1141,17 @@ final class OfficeShellState: State<StatefulWidget> {
         controller.awaitingLoad = true
         session.titleOverride = path.lastPathComponent
         _flash("Opening \(path.lastPathComponent)…")
+        HostOpenLog.line("open-requested \(path.lastPathComponent) ribbonFolded=\(_ribbonCollapsed)")
+        HostOpenLog.frames(30, "waiting to read")
         var done = false
         let read: () -> Void = { [weak self] in
             guard !done else { return }
             done = true
             guard let self, self.mounted else { return }
+            HostOpenLog.line("read-start \(path.lastPathComponent)")
             self._open(path)
+            HostOpenLog.line("read-end \(path.lastPathComponent)")
+            HostOpenLog.frames(30, "after the read")
             // (Read or not: a file that does not read leaves the empty document, under no borrowed name.)
             self.controller.awaitingLoad = false
             self.session.titleOverride = nil
@@ -1155,7 +1160,7 @@ final class OfficeShellState: State<StatefulWidget> {
         func count(_: Duration) {
             frames -= 1
             if done { return }
-            if frames <= 0 { read(); return }
+            if frames <= 0 { HostOpenLog.line("read after the frame count: no ribbon row came"); read(); return }
             FrameCallbackScheduler.shared.addPostFrameCallback(count)
             PlatformDispatcher.instance.scheduleFrame()
         }
