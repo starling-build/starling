@@ -1891,18 +1891,57 @@ final class OfficeShellState: State<StatefulWidget> {
             menu.miniButton(FluentSystemIcons.textUnderline, "Underline", on: c.selectionAll { $0.underline }) { c.toggleUnderline() }
             if c.currentLink == nil { item("Link…") { [weak self] in self?._openLink() } }
         }
-        if formats, let i = c.selectedImageIndex, let image = c.document.paragraphs[i].image {
+        // A selected object (a picture, shape, text box, chart, WordArt or SmartArt, in its own paragraph or in a line of text):
+        // its edit command, Wrap Text and its place in the stack, as Word's right-click menu, and what a long press opens.
+        let hit = c.selectedInlineImage
+        let pic: (index: Int, inline: String?)? = c.selectedImageIndex.map { ($0, nil) } ?? hit.map { ($0.paragraph, $0.id) }
+        if formats, let (i, inline) = pic, i < c.document.paragraphs.count,
+           let image = inline.map({ c.document.paragraphs[i].inlineImages[$0] }) ?? c.document.paragraphs[i].image {
             sep()
-            item("Fit Picture to Width") { [weak self] in
-                guard let self else { return }
-                let w = self.session.pageSetup.columnWidth
-                c.setImageSize(at: i, width: w, height: w * image.height / max(1, image.width))
+            if inline == nil, session.wordSmartArt != nil {
+                item("Show Text Pane") { [weak self] in self?.setState { self?._smartArtPane = true } }
+            } else if inline == nil, session.wordChart != nil {
+                item("Edit Data") { [weak self] in self?.session.onChartData?(true) }
+            } else if c.textBoxText(at: i, inline: inline) != nil {
+                item("Edit Text") { [weak self] in self?.session.onPictureDialog?(.boxText) }
+            } else if session.imageTab(at: i, inline: inline) != .shapeFormat, !image.data.isEmpty {
+                item("Change Picture…") { [weak self] in self?.session.onChangePicture?() }
             }
-            item("Original Size", enabled: image.naturalWidth != nil) {
-                if let nw = image.naturalWidth, let nh = image.naturalHeight { c.setImageSize(at: i, width: nw, height: nh) }
+            let wrap = c.pictureWrap(at: i, inline: inline)
+            if c.isInLine(at: i, inline: inline) || wrap != nil {
+                var wraps: [MenuFlyoutItemBase] = [
+                    MenuFlyoutItem(text: Text("In Line with Text"), trailing: wrap == nil ? Icon(FluentSystemIcons.check) : nil,
+                                   onPressed: wrap == nil ? nil : { _ = c.setInLine(at: i, inline: inline) }),
+                ]
+                wraps += PictureWrap.allCases.map { w in
+                    MenuFlyoutItem(text: Text(w.title), trailing: wrap == w ? Icon(FluentSystemIcons.check) : nil,
+                                   onPressed: wrap == w ? nil : { _ = c.setPictureWrap(at: i, inline: inline, w) })
+                }
+                menu.submenu("Wrap Text", wraps)
+            }
+            if wrap != nil {
+                menu.submenu("Bring to Front", [
+                    MenuFlyoutItem(text: Text("Bring to Front"), onPressed: { _ = c.arrangePicture(at: i, inline: inline, .front) }),
+                    MenuFlyoutItem(text: Text("Bring Forward"), onPressed: { _ = c.arrangePicture(at: i, inline: inline, .forward) }),
+                ])
+                menu.submenu("Send to Back", [
+                    MenuFlyoutItem(text: Text("Send to Back"), onPressed: { _ = c.arrangePicture(at: i, inline: inline, .back) }),
+                    MenuFlyoutItem(text: Text("Send Backward"), onPressed: { _ = c.arrangePicture(at: i, inline: inline, .backward) }),
+                ])
+            }
+            if inline == nil {
+                sep()
+                item("Fit Picture to Width") { [weak self] in
+                    guard let self else { return }
+                    let w = self.session.pageSetup.columnWidth
+                    c.setImageSize(at: i, width: w, height: w * image.height / max(1, image.width))
+                }
+                item("Original Size", enabled: image.naturalWidth != nil) {
+                    if let nw = image.naturalWidth, let nh = image.naturalHeight { c.setImageSize(at: i, width: nw, height: nh) }
+                }
             }
             item(c.pictureAspectLock ? "Unlock Aspect Ratio" : "Lock Aspect Ratio") { [weak self] in self?.session.onToggleAspectLock?() }
-            item("Delete Picture") { c.deleteForward() }
+            item("Delete") { c.deleteForward() }
         }
         if formats, c.isInCell {
             sep()
