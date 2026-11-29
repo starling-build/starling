@@ -2264,6 +2264,8 @@ struct SlideContext {
                             fillScheme: fillScheme)
         st.outlineScheme = outlineScheme
         st.phOrient = phRead?["orient"]
+        st.phSz = phRead?["sz"]
+        st.phCustomPrompt = phRead?["hasCustomPrompt"] == "1" || phRead?["hasCustomPrompt"] == "true"
         if let prst, ph == nil, !isTextBox, !PresetGeometry.has(prst) { st.text = nil; st.fill = nil }
         st.autofit = text.autofit
         st.fontScale = text.fontScale
