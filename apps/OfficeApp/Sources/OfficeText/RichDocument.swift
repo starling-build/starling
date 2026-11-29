@@ -127,6 +127,30 @@ public struct CharShadow: Hashable, Codable, Sendable {
     }
 }
 
+/// Word's `w14:textFill` gradient: colours at fractions along a line at `angle` degrees (0 left to right, 90 top to bottom),
+/// spread over each line's box (Word's print of lab wobart's style 6: the stops span the line's ascent to its descent).
+public struct CharGradient: Hashable, Codable, Sendable {
+    public var positions: [Double]
+    public var colors: [Color]
+    public var angle: Double
+    public init(positions: [Double], colors: [Color], angle: Double) {
+        self.positions = positions; self.colors = colors; self.angle = angle
+    }
+}
+
+/// Word's `w14:reflection` on a run: the letters mirrored below their line, fading from `startAlpha` to `endAlpha` (opacities)
+/// over `endPos` of the line's height, `dist` points below it, blurred by `blur` points. (Word's print of lab wobart's style 10.)
+public struct CharReflection: Hashable, Codable, Sendable {
+    public var startAlpha: Double
+    public var endAlpha: Double
+    public var endPos: Double
+    public var dist: Double
+    public var blur: Double
+    public init(startAlpha: Double, endAlpha: Double, endPos: Double, dist: Double, blur: Double) {
+        self.startAlpha = startAlpha; self.endAlpha = endAlpha; self.endPos = endPos; self.dist = dist; self.blur = blur
+    }
+}
+
 public struct CharOutline: Hashable, Codable, Sendable {
     public var color: Color
     public var width: Double
@@ -302,6 +326,10 @@ public struct CharStyle: Hashable, Codable, Sendable {
     /// Word's `w14:textOutline` (colour, width in points) and `w14:textFill` noFill: with no fill the letters print as hollow outlines.
     public var textLine: CharOutline? = nil
     public var noFill = false
+    /// Word's `w14:textFill` gradient, painted over the letters' own colour (its colour a quarter of the way along); nil for none.
+    public var textGradient: CharGradient? = nil
+    /// Word's `w14:reflection`; nil for none.
+    public var reflection: CharReflection? = nil
     /// Run properties the editor does not draw by, as the file wrote
     /// them (`w:w` character scale, `w:position`, `w:bdr`, `w:lang`,
     /// `w:em`, `w:fitText`, `w:snapToGrid`): written back with the run.

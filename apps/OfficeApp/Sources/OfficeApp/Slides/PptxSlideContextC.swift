@@ -380,6 +380,12 @@ extension SlideContext {
                 cs.highlight = s.highlight
                 // (WordArt draws its own outline: `RunLook`. "No Transform", `textNoShape`, bends nothing: its text is laid out as any other.)
                 if (body?.first("a:bodyPr")?.first("a:prstTxWarp")?["prst"] ?? "textNoShape") == "textNoShape", (cs.color?.alpha ?? 255) == 255 { cs.outline = s.outline; cs.noFill = s.noFill && s.outline != nil }
+                // (Letters filled with a linear gradient draw it over each line's box, as PowerPoint prints
+                // lab wordart-slides' gold and blue styles; the run's colour stays the gradient's middle.)
+                if body?.first("a:bodyPr")?.first("a:prstTxWarp").map({ $0["prst"] == "textNoShape" }) ?? true,
+                   let g = rPr?.first("a:gradFill"), let f = PptxReader.gradient(g, colors: colors), f.stops.count > 1, f.path == nil {
+                    cs.textGradient = CharGradient(positions: f.stops.map(\.position), colors: f.stops.map(\.color), angle: f.angle)
+                }
                 if s.caps == "all" { cs.caps = true } else if s.caps == "small" { cs.smallCaps = true }
                 if let inline { cs.inlineImage = inline }
                 // (A 、。，． in a run tagged with a language that is not East Asian (an untagged run inherits the deck's) does not hang:

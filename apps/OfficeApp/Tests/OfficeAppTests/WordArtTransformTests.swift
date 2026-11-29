@@ -1,4 +1,6 @@
 import XCTest
+import Flutter
+import FlutterSwiftBridge
 import OfficeText
 @testable import OfficeApp
 
@@ -56,6 +58,28 @@ final class WordArtTransformTests: XCTestCase {
             c.insertImage(try XCTUnwrap(TextBoxInsert.makeWordArt(style: 1, text: t.name, number: 100 + n)))
             let i = try XCTUnwrap(c.document.paragraphs.lastIndex { $0.image?.textBox != nil })
             if t.preset != "textNoShape" { XCTAssertTrue(TextBoxInsert.transform(c, at: i, preset: t.preset), t.name) }
+        }
+        try DocxFormat.write(c.document, pageSetup: .letter).write(to: URL(fileURLWithPath: out))
+    }
+
+    /// Lab wobwarp (round 2): shaped WordArt with a visible outline, one box a page, as inserted, twice as tall, and half
+    /// as wide again, so Word's print shows how shaped text fills its box. Saved to $WORDART_WARP_LAB when set.
+    func testWriteWarpLab() throws {
+        guard let out = ProcessInfo.processInfo.environment["WORDART_WARP_LAB"] else { return }
+        let c = RichDocumentController(document: RichDocument(paragraphs: [RichParagraph(text: "")]))
+        var n = 1
+        for preset in ["textNoShape", "textPlain", "textArchUp", "textInflate", "textWave1", "textTriangle"] {
+            for size in 0 ..< 3 {
+                if n > 1 { c.insertPageBreak() }
+                c.insertImage(try XCTUnwrap(TextBoxInsert.makeWordArt(style: 1, text: "Square", number: n)))
+                n += 1
+                let i = try XCTUnwrap(c.document.paragraphs.lastIndex { $0.image?.sourceXML != nil })
+                if preset != "textNoShape" { XCTAssertTrue(TextBoxInsert.transform(c, at: i, preset: preset), preset) }
+                let image = try XCTUnwrap(c.document.paragraphs[i].image)
+                if size == 1 { c.setImageSize(at: i, width: image.width, height: image.height * 2) }
+                if size == 2 { c.setImageSize(at: i, width: image.width * 1.5, height: image.height) }
+                XCTAssertTrue(c.setShapeOutline(at: i, Color(0xFF7F7F7F)))
+            }
         }
         try DocxFormat.write(c.document, pageSetup: .letter).write(to: URL(fileURLWithPath: out))
     }

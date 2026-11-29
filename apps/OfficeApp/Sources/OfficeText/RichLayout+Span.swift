@@ -2546,6 +2546,7 @@ extension RichLayout {
     /// (`shadowsAsPaths`: a PDF's text layer then holds the words once). Blurred shadows and glows stay the engine's.
     func _paintShadowPaths(_ p: RichParagraph, _ painter: TextPainter, at origin: Offset,
                            _ canvas: any Canvas, map: _OffsetMap? = nil) {
+        if theme.wordRules { _paintReflections(p, painter, at: origin, canvas, map: map) }
         guard RichTextTheme.shadowsAsPaths, !Self._hasEmptyLine(p) else { return }
         var at = 0
         // PowerPoint draws a text shadow with its offset and blur shrunk by the LINE's largest text size:
@@ -2590,7 +2591,7 @@ extension RichLayout {
         }
         for run in p.runs {
             defer { at += run.length }
-            guard run.length > 0, let sh = run.style.shadow, !sh.glow || RichTextTheme.shadowBlurDeviceScale != nil, sh.ground == nil,
+            guard run.length > 0, let sh = run.style.shadow, !sh.glow || RichTextTheme.shadowBlurDeviceScale != nil || theme.wordRules, sh.ground == nil,
                   run.style.script == .normal, !run.style.noFill else { continue }
             let a = map?.painter(at) ?? at, b = (map?.painter(at + run.length - 1) ?? at + run.length - 1) + 1
             // (A run the offset map folds away, such as a line break beside empty runs, can map to a backwards range: draw nothing for it.)
@@ -2661,13 +2662,18 @@ extension RichLayout {
                     let layer = NativeCanvas(recorder: recorder, cullRect: Rect.fromLTWH(0, 0, Double(w), Double(h)))
                     layer.scale(px, px)
                     layer.translate(-ink.left, -ink.top)
+                    // (The stroke and the fill are drawn opaque in a layer that carries the alpha: drawn each at the alpha they
+                    // would add up where they overlap, darker than Word's (lab wobart's styles 1-3, 40% black: Word's darkest 162 of 255).)
+                    let whole = Paint(); whole.color = Color(rgbo: 0, 0, 0, Double(sh.color.alpha) / 255)
+                    layer.saveLayer(nil, whole)
                     let halo = Paint()
-                    halo.color = Color(rgbo: sh.color.red, sh.color.green, sh.color.blue, Double(sh.color.alpha) / 255)
+                    halo.color = Color(rgbo: sh.color.red, sh.color.green, sh.color.blue, 1)
                     halo.maskFilter = MaskFilter(blur: .normal, sigma)
                     halo.style = .stroke; halo.strokeWidth = 2 * grow; halo.strokeJoin = .round
                     layer.drawPath(moved, halo)
                     halo.style = .fill
                     layer.drawPath(moved, halo)
+                    layer.restore()
                     if let img = recorder.endRecording().toImageSync(width: w, height: h) {
                         canvas.drawImageRect(img, Rect.fromLTWH(0, 0, Double(w), Double(h)), Rect.fromLTWH(ink.left, ink.top, Double(w) / px, Double(h) / px), Paint())
                     }
@@ -2694,10 +2700,103 @@ extension RichLayout {
         }
     }
 
+    /// Word's `w14:reflection`: each line's letters mirrored about its baseline (`dist` below it), fading linearly from `startAlpha`
+    /// there to `endAlpha` at `endPos` of the line's ascent, nothing past that. Word's print of lab wobart's style 10 (Calibri 36 pt,
+    /// stA 55%, endPos 45.5%): 0.55 just under the baseline, falling evenly to 0 15.6 pt down (0.455 x the 34.3 pt ascent);
+    /// the descenders' mirror stays hidden behind the letters. Drawn as a picture, as Word prints it (an image with a soft mask).
+    func _paintReflections(_ p: RichParagraph, _ painter: TextPainter, at origin: Offset,
+                           _ canvas: any Canvas, map: _OffsetMap? = nil) {
+        guard p.runs.contains(where: { $0.style.reflection != nil }), !Self._hasEmptyLine(p) else { return }
+        let metrics = painter.computeLineMetrics()
+        var lineRanges: [(Int, Int)] = []
+        var q = 0
+        let total = painter.text?.toPlainText(includeSemanticsLabels: false, includePlaceholders: true).utf16.count ?? 0
+        while q < total, lineRanges.count < metrics.count {
+            let r = painter.getLineBoundary(TextPosition(offset: q))
+            let e = max(r.end, q + 1)
+            lineRanges.append((q, e)); q = e
+        }
+        var at = 0
+        for run in p.runs {
+            defer { at += run.length }
+            guard run.length > 0, let rf = run.style.reflection, rf.endPos > 0, !run.style.noFill || run.style.textLine != nil else { continue }
+            let a = map?.painter(at) ?? at, b = (map?.painter(at + run.length - 1) ?? at + run.length - 1) + 1
+            guard b > a else { continue }
+            let c = run.style.noFill ? (run.style.textLine?.color ?? Color(0xFF000000)) : (run.style.textGradient?.colors.first ?? run.style.color ?? Color(0xFF000000))
+            for (n, line) in lineRanges.enumerated() where line.0 < b && line.1 > a && n < metrics.count {
+                guard let path = painter.glyphPath(range: max(a, line.0)..<min(b, line.1)) else { continue }
+                let m = metrics[n]
+                let base = origin.dy + m.baseline, axis = base + rf.dist
+                let fade = max(0.5, rf.endPos * m.ascent)
+                let shown = path.shift(origin).getBounds()
+                let ink = Rect.fromLTRB(shown.left - 2 * rf.blur - 1, axis, shown.right + 2 * rf.blur + 1, axis + fade + 2 * rf.blur + 1)
+                let px = 2.8 / _px(1)
+                let w = max(1, Int((ink.width * px).rounded(.up))), h = max(1, Int((ink.height * px).rounded(.up)))
+                guard w * h < 4_000_000 else { continue }
+                let recorder = NativePictureRecorder()
+                let layer = NativeCanvas(recorder: recorder, cullRect: Rect.fromLTWH(0, 0, Double(w), Double(h)))
+                layer.scale(px, px)
+                layer.translate(-ink.left, -ink.top)
+                layer.clipRect(Rect.fromLTRB(ink.left, axis, ink.right, axis + fade))
+                let paint = Paint(); paint.style = .fill
+                // (The shader is in the mirrored space below: the axis is the baseline there, and the fade runs up from it.)
+                paint.shader = Gradient(linear: Offset(0, base), to: Offset(0, base - fade),
+                                        colors: [Color(rgbo: c.red, c.green, c.blue, rf.startAlpha), Color(rgbo: c.red, c.green, c.blue, rf.endAlpha)])
+                if rf.blur > 0 { paint.maskFilter = MaskFilter(blur: .normal, rf.blur / 2) }
+                layer.save()
+                // (Mirror about the axis: y -> 2 * base + dist - y.)
+                layer.translate(0, base + axis)
+                layer.scale(1, -1)
+                layer.drawPath(path.shift(origin), paint)
+                layer.restore()
+                if let img = recorder.endRecording().toImageSync(width: w, height: h) {
+                    canvas.drawImageRect(img, Rect.fromLTWH(0, 0, Double(w), Double(h)), Rect.fromLTWH(ink.left, ink.top, Double(w) / px, Double(h) / px), Paint())
+                }
+            }
+        }
+    }
+
+    /// Word's gradient-filled letters (`w14:textFill` gradFill): the letters' outlines filled again over their plain colour, with the
+    /// gradient spread over each line's box, its ascent to its descent and its left to its right (Word's print of lab wobart's style 6:
+    /// the stops of a top-to-bottom gradient fall on Calibri 36 pt's line top and bottom within 0.2 pt).
+    func _paintGradientFills(_ p: RichParagraph, _ painter: TextPainter, at origin: Offset,
+                             _ canvas: any Canvas, map: _OffsetMap? = nil) {
+        guard p.runs.contains(where: { $0.style.textGradient != nil && !$0.style.noFill }), !Self._hasEmptyLine(p) else { return }
+        let metrics = painter.computeLineMetrics()
+        var lineRanges: [(Int, Int)] = []
+        var q = 0
+        let total = painter.text?.toPlainText(includeSemanticsLabels: false, includePlaceholders: true).utf16.count ?? 0
+        while q < total, lineRanges.count < metrics.count {
+            let r = painter.getLineBoundary(TextPosition(offset: q))
+            let e = max(r.end, q + 1)
+            lineRanges.append((q, e)); q = e
+        }
+        var at = 0
+        for run in p.runs {
+            defer { at += run.length }
+            guard run.length > 0, let grad = run.style.textGradient, grad.colors.count > 1, !run.style.noFill else { continue }
+            let a = map?.painter(at) ?? at, b = (map?.painter(at + run.length - 1) ?? at + run.length - 1) + 1
+            guard b > a else { continue }
+            for (n, line) in lineRanges.enumerated() where line.0 < b && line.1 > a && n < metrics.count {
+                guard let path = painter.glyphPath(range: max(a, line.0)..<min(b, line.1)) else { continue }
+                let m = metrics[n]
+                let box = Rect.fromLTWH(origin.dx + m.left, origin.dy + m.baseline - m.ascent, max(1e-3, m.width), max(1e-3, m.ascent + m.descent))
+                let t = grad.angle * Double.pi / 180
+                let half = (abs(cos(t)) * box.width + abs(sin(t)) * box.height) / 2
+                let d = Offset(cos(t) * half, sin(t) * half), c = box.center
+                let paint = Paint(); paint.style = .fill
+                paint.shader = Gradient(linear: Offset(c.dx - d.dx, c.dy - d.dy), to: Offset(c.dx + d.dx, c.dy + d.dy),
+                                        colors: grad.colors, colorStops: grad.positions)
+                canvas.drawPath(path.shift(origin), paint)
+            }
+        }
+    }
+
     /// Word's outlined letters: the fill is the painter's own; this draws a second pass of the same text with only the
     /// outlined runs showing, as a stroke in the outline's colour centred on the glyph edge (a stroke-only twin over the fill).
     func _paintOutlineStrokes(_ p: RichParagraph, _ painter: TextPainter, at origin: Offset,
                               _ canvas: any Canvas, map: _OffsetMap? = nil) {
+        _paintGradientFills(p, painter, at: origin, canvas, map: map)
         guard !Self._hasEmptyLine(p), theme.wordRules || theme.outlineOverFill, p.runs.contains(where: { ($0.style.outline ?? $0.style.textLine) != nil && !$0.style.noFill }), let root = painter.text else { return }
         var marks: [(Range<Int>, Paint)] = []
         var at = 0
