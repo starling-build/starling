@@ -2533,6 +2533,22 @@ extension RichLayout {
 
     /// A paragraph with an empty line (two hard breaks in a row): the engine's glyph visitor traps on it, whatever the range
     /// (pilot ab07bcf5 p5's shadowed title, with empty runs between its breaks), so no glyph paths are asked of it.
+    /// The painter's text offsets of each laid-out line, `count` lines at most. A line's boundary stops before its hard break;
+    /// the break belongs to that line, not to a line of its own (PowerPoint keeps a blank title line as a zero-width space and a
+    /// break, pt-7e4c93bd9f, and counting each break as a line put the letters' look on a line further down).
+    static func _lineRanges(_ painter: TextPainter, count: Int) -> [(Int, Int)] {
+        let units = Array((painter.text?.toPlainText(includeSemanticsLabels: false, includePlaceholders: true) ?? "").utf16)
+        var out: [(Int, Int)] = []
+        var q = 0
+        while q < units.count, out.count < count {
+            let r = painter.getLineBoundary(TextPosition(offset: q))
+            var e = max(r.end, q + 1)
+            if r.end >= q, r.end < units.count, units[r.end] == 10 || units[r.end] == 11 || units[r.end] == 0x2028 { e = r.end + 1 }
+            out.append((q, e)); q = e
+        }
+        return out
+    }
+
     static func _hasEmptyLine(_ p: RichParagraph) -> Bool {
         var last: UInt16 = 0
         for u in p.text.utf16 {
@@ -2708,14 +2724,7 @@ extension RichLayout {
                            _ canvas: any Canvas, map: _OffsetMap? = nil) {
         guard p.runs.contains(where: { $0.style.reflection != nil }), !Self._hasEmptyLine(p) else { return }
         let metrics = painter.computeLineMetrics()
-        var lineRanges: [(Int, Int)] = []
-        var q = 0
-        let total = painter.text?.toPlainText(includeSemanticsLabels: false, includePlaceholders: true).utf16.count ?? 0
-        while q < total, lineRanges.count < metrics.count {
-            let r = painter.getLineBoundary(TextPosition(offset: q))
-            let e = max(r.end, q + 1)
-            lineRanges.append((q, e)); q = e
-        }
+        let lineRanges = Self._lineRanges(painter, count: metrics.count)
         var at = 0
         for run in p.runs {
             defer { at += run.length }
@@ -2763,14 +2772,7 @@ extension RichLayout {
                              _ canvas: any Canvas, map: _OffsetMap? = nil) {
         guard p.runs.contains(where: { $0.style.textGradient != nil && !$0.style.noFill }), !Self._hasEmptyLine(p) else { return }
         let metrics = painter.computeLineMetrics()
-        var lineRanges: [(Int, Int)] = []
-        var q = 0
-        let total = painter.text?.toPlainText(includeSemanticsLabels: false, includePlaceholders: true).utf16.count ?? 0
-        while q < total, lineRanges.count < metrics.count {
-            let r = painter.getLineBoundary(TextPosition(offset: q))
-            let e = max(r.end, q + 1)
-            lineRanges.append((q, e)); q = e
-        }
+        let lineRanges = Self._lineRanges(painter, count: metrics.count)
         var at = 0
         for run in p.runs {
             defer { at += run.length }
