@@ -110,8 +110,15 @@ final class SheetsPivotStyleTests: XCTestCase {
         let p = wc.sheet.pivots[0]
         XCTAssertEqual(p.made?.isEmpty, true)
         XCTAssertEqual(p.ref, CellRange("F1:H18"))                  // Excel's empty pivot: 3 columns by 18 rows
-        XCTAssertNil(wc.sheet.cells[CellAddress("F1")!]); XCTAssertNil(wc.sheet.cells[CellAddress("G10")!])
+        XCTAssertEqual(wc.sheet.cells[CellAddress("G10")!]?.input, "")
         XCTAssertNil(look(wc, "F1"))                                 // no style drawn
+        // Excel's empty pivot is a grey frame of blank cells: 999999 outside, white between the cells.
+        func borders(_ a: String) -> CellStyle.Borders { wc.book.style(wc.sheet.cells[CellAddress(a)!]?.style ?? 0).borders }
+        let corner = borders("F1"), inner = borders("G10"), last = borders("H18")
+        XCTAssertEqual(corner.colors["left"], 0x999999); XCTAssertEqual(corner.colors["top"], 0x999999); XCTAssertFalse(corner.right)
+        XCTAssertEqual(inner.colors["left"], 0xFFFFFF); XCTAssertEqual(inner.colors["top"], 0xFFFFFF); XCTAssertFalse(inner.bottom)
+        XCTAssertEqual(last.colors["right"], 0x999999); XCTAssertEqual(last.colors["bottom"], 0x999999)
+        XCTAssertNil(wc.sheet.cells[CellAddress("I1")!])
         wc.select(CellAddress("G5")!); XCTAssertEqual(wc.activePivot, 0)
         let src = PivotSource.read(p.source!, book: wc.book)!
         let xml = PivotWriter.table(p.made!, src, PivotCalc.layout(p.made!, src), cacheId: 1, style: "PivotStyleLight16")

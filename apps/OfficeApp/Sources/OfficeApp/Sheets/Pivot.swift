@@ -226,6 +226,9 @@ struct PivotLayout {
     var formats: [CellAddress: String] = [:]
     /// Cells Excel draws as field buttons (it styles them `pivotButton`).
     var buttons: Set<CellAddress> = []
+    /// An empty pivot: Excel writes its location as blank cells framed in grey (thin 999999 outside, the system
+    /// background's white between the cells).
+    var frame = false
     /// The table (without its page filters), and everything including them.
     var location = CellRange(top: 0, left: 0, bottom: 0, right: 0)
     var whole = CellRange(top: 0, left: 0, bottom: 0, right: 0)
@@ -315,6 +318,7 @@ enum PivotCalc {
             out.location = CellRange(top: spec.origin.row, left: spec.origin.col, bottom: spec.origin.row + 17, right: spec.origin.col + 2)
             out.whole = out.location
             out.firstDataCol = 0
+            out.frame = true
             out.items = items(spec, src)
             return out
         }
@@ -750,6 +754,23 @@ extension WorkbookController {
     func _writePivot(_ lay: PivotLayout, on ws: Worksheet, replacing old: CellRange?) {
         if let old {
             for r in old.top ... old.bottom { for c in old.left ... old.right { ws.cells[CellAddress(row: r, col: c)] = nil } }
+        }
+        if lay.frame {
+            let g = lay.location
+            for r in g.top ... g.bottom {
+                for col in g.left ... g.right {
+                    let a = CellAddress(row: r, col: col)
+                    var st = book.style(ws.defaultStyle(at: a)), b = CellStyle.Borders()
+                    b.left = true; b.top = true
+                    b.colors["left"] = col == g.left ? 0x999999 : 0xFFFFFF
+                    b.colors["top"] = r == g.top ? 0x999999 : 0xFFFFFF
+                    if col == g.right { b.right = true; b.colors["right"] = 0x999999 }
+                    if r == g.bottom { b.bottom = true; b.colors["bottom"] = 0x999999 }
+                    st.borders = b
+                    var c = Cell(input: ""); c.style = book.styleIndex(st)
+                    ws.cells[a] = c
+                }
+            }
         }
         for (a, v) in lay.cells {
             var c = ws.cells[a] ?? Cell(input: "")
