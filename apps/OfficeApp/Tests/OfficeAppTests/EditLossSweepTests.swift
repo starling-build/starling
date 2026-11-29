@@ -68,7 +68,7 @@ final class EditLossSweepTests: XCTestCase {
         let isWord = kindName == "docx", isSlides = kindName == "pptx"
         var files = try FileManager.default.contentsOfDirectory(atPath: dir).filter { $0.hasSuffix("." + kindName) }.sorted()
         if let m = env["STARLING_SWEEP_MAX"].flatMap({ Int($0) }) { files = Array(files.prefix(m)) }
-        let variants = isWord ? ["base", "body", "cell", "header"] : isSlides ? ["base", "text", "move"] : ["base", "value", "fill", "rows"]
+        let variants = isWord ? ["base", "body", "cell", "header"] : isSlides ? ["base", "text", "move"] : ["base", "value", "fill", "rows", "text"]
         // per variant: name -> (docs, instances); delta = loss beyond the base loss of the same doc
         var docsLost: [String: [String: Int]] = [:], inst: [String: [String: Int]] = [:]
         var docsDelta: [String: [String: Int]] = [:], instDelta: [String: [String: Int]] = [:]
@@ -146,6 +146,12 @@ final class EditLossSweepTests: XCTestCase {
                             c.select(a)
                             if v == "value" { c.setInputs([(a, "12345")], sheet: si); did = true }
                             else if v == "rows" { c.insert(.rows, at: 0); did = true }
+                            else if v == "text" {
+                                // (Edits the text of up to 200 text cells per sheet, as the formula bar does: "!" at the end.)
+                                let ws = c.book.sheets[si]
+                                for (t, _) in ws.cells.filter({ if case .text = $0.value.value, $0.value.formula == nil { return true }; return false })
+                                    .sorted(by: { $0.key < $1.key }).prefix(200) { c.setInput(c.input(t) + "!", at: t); did = true }
+                            }
                             else { c.setStyle({ $0.fill = 0xFFAA00 }, range: CellRange(a)); did = true }
                         }
                     }

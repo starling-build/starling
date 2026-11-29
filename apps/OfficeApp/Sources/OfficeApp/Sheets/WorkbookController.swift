@@ -517,7 +517,8 @@ final class WorkbookController: ChangeNotifier {
 
     /// Type `text` into `a` (Enter in the cell or the formula bar).
     func setInput(_ text: String, at a: CellAddress) {
-        setInputs([(a, text)])
+        // (An edit of a rich cell's text, from the formula bar or Replace, keeps its runs and the reading guides it left alone.)
+        if let r = sheet.cells[a]?.richText { setInputs([(a, text)], rich: [a: r.edited(to: text)]) } else { setInputs([(a, text)]) }
     }
 
     /// Something typed in the row just below a table, or the column just

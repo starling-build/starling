@@ -71,6 +71,34 @@ final class SheetsRichTextTests: XCTestCase {
         }
     }
 
+    /// Editing a cell keeps the reading guides over the text the edit left alone (those after it move with it) and drops
+    /// the ones whose text changed; typing over the cell drops them all.
+    func testAnEditKeepsTheReadingsOverTextItLeftAlone() throws {
+        let si = "<si><t>漢字仮名</t><rPh sb=\"0\" eb=\"2\"><t>カンジ</t></rPh><rPh sb=\"2\" eb=\"4\"><t>カナ</t></rPh><phoneticPr fontId=\"1\" type=\"Hiragana\"/></si><si><t>plain</t></si>"
+        let c = WorkbookController()
+        c.load(try Xlsx.read(try Self.book(strings: si)))
+        let a1 = CellAddress("A1")!
+        XCTAssertEqual(c.input(a1), "漢字仮名")
+        c.setInput("漢字と仮名", at: a1)                 // (from the formula bar or Replace)
+        var s = try sst(try Xlsx.write(c.book))
+        XCTAssertTrue(s.containsSubstring("<si><t>漢字と仮名</t><rPh sb=\"0\" eb=\"2\"><t>カンジ</t></rPh><rPh sb=\"3\" eb=\"5\"><t>カナ</t></rPh><phoneticPr fontId=\"1\" type=\"Hiragana\"/></si>"), s)
+        c.select(a1)
+        let g = try grid(c)
+        g.beginEdit()
+        g.typeText("!")                                  // (at the end, in the editor)
+        XCTAssertTrue(g.commitEdit())
+        XCTAssertEqual(c.sheet.cells[a1]?.richText?.guides.map(\.sb), [0, 3])
+        c.setInput("感じと仮名!", at: a1)                // the first word retyped: its reading goes
+        s = try sst(try Xlsx.write(c.book))
+        XCTAssertTrue(s.containsSubstring("<si><t>感じと仮名!</t><rPh sb=\"3\" eb=\"5\"><t>カナ</t></rPh><phoneticPr"), s)
+        c.select(a1)
+        g.beginEdit(replace: "new")
+        XCTAssertTrue(g.commitEdit())
+        XCTAssertNil(c.sheet.cells[a1]?.richText)
+        c.undo()
+        XCTAssertEqual(c.sheet.cells[a1]?.richText?.guides.count, 1)
+    }
+
     /// Every phonetic run (the reading over Japanese text) and the phonetic settings
     /// of a real Japanese workbook survive opening it, editing a far cell and saving.
     func testJapanesePhoneticRunsSurviveAnEditElsewhere() throws {
