@@ -1661,6 +1661,9 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
         let enter: Int64 = 0x1_0000_000D
         if _keyUnchorded(KeyData(timeStamp: 0, type: .down, physical: enter, logical: enter, character: nil, synthesized: true)) {
             _ime?.sync(force: true)
+            // A frame for the committed cell now: nothing else asks for one when the keyboard stays as it is (a text
+            // cell to a text cell), and the cell stayed blank until the next tap (iPad, 2026-11-29).
+            PlatformDispatcher.instance.scheduleFrame()
         }
     }
 
@@ -2287,11 +2290,16 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
         }
         if p.dx < headerWidth && p.dy >= headerHeight {
             let row = self.row(atLocal: p.dy)
-            let edgeBottom = rowY(row) + rows.size(row)
-            if abs(p.dy - edgeBottom) <= _borderReach(touch: e.kind == .touch, selected: _wholeSelected(.rows, row, c.selection), size: rows.size(row), pointer: 3) {
+            // The nearer border, as the column header does: a finger just under a
+            // row's bottom border (in the next row) still takes that border.
+            let edgeTop = rowY(row), edgeBottom = edgeTop + rows.size(row)
+            let nearBottom = row == 0 || abs(p.dy - edgeBottom) <= abs(p.dy - edgeTop)
+            let border = nearBottom ? row : row - 1
+            let reach = _borderReach(touch: e.kind == .touch, selected: _wholeSelected(.rows, border, c.selection), size: rows.size(border), pointer: 3)
+            if abs(p.dy - (nearBottom ? edgeBottom : edgeTop)) <= reach {
                 commitEdit()
-                if _isBorderDoubleClick(.rows, row) { autofit(.rows, row); return }
-                _drag = .resizeRow(row: row, startY: p.dy, startHeight: rows.size(row))
+                if _isBorderDoubleClick(.rows, border) { autofit(.rows, border); return }
+                _drag = .resizeRow(row: border, startY: p.dy, startHeight: rows.size(border))
                 return
             }
             commitEdit()
@@ -2990,7 +2998,8 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
         return SizeReporter(onSize: { [weak self] s in
             guard let self, self.mounted, s != self.size else { return }
             // The grid got shorter while a cell is typed in (the iPad's on-screen keyboard rose): keep the cell in sight.
-            let shrank = s.height < self.size.height - 0.5 && self.isEditing
+            // A cell chosen by finger counts: the keyboard rises with the tap, before anything is typed.
+            let shrank = s.height < self.size.height - 0.5 && (self.isEditing || self._touchSeen)
             self.size = s
             if shrank { self.reveal(self.controller.active) }
             self._repaint.notifyListeners()
