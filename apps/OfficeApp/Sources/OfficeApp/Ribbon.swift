@@ -766,12 +766,6 @@ final class Ribbon: StatelessWidget {
                 },
                 Chrome.menu(Text("Shapes"), Icon(FluentSystemIcons.shapes, size: Chrome.iconSize,
                                                  color: fluent.resources.textFillColorPrimary), fluent, shapeChoices),
-                Chrome.menu(Text("WordArt"), Icon(FluentSystemIcons.textT, size: Chrome.iconSize,
-                                                  color: fluent.resources.textFillColorPrimary), fluent,
-                            TextBoxInsert.wordArtStyles.indices.map { k in (TextBoxInsert.wordArtStyles[k].name, { [session] in
-                                if let art = TextBoxInsert.makeWordArt(style: k, number: TextBoxInsert.nextShapeNumber(in: c.document)) { c.insertImage(art) }
-                                else { session.onStatus?("Could not insert WordArt") }
-                            }) }),
                 // SmartArt: a new diagram of three empty nodes in line at the caret, laid out from the chosen layout.
                 Chrome.menu(Text("SmartArt"), Icon(FluentSystemIcons.shapes, size: Chrome.iconSize,
                                                    color: fluent.resources.textFillColorPrimary), fluent,
@@ -804,6 +798,13 @@ final class Ribbon: StatelessWidget {
                                                       color: fluent.resources.textFillColorPrimary), fluent,
                             [("Field...", { [session] in session.onFieldDialog?() }),
                              ("Update Fields (F9)", { [session] in session.onUpdateFields?() })]),
+                // WordArt sits in the Text group, as in Word.
+                Chrome.menu(Text("WordArt"), Icon(FluentSystemIcons.textT, size: Chrome.iconSize,
+                                                  color: fluent.resources.textFillColorPrimary), fluent,
+                            TextBoxInsert.wordArtStyles.indices.map { k in (TextBoxInsert.wordArtStyles[k].name, { [session] in
+                                if let art = TextBoxInsert.makeWordArt(style: k, number: TextBoxInsert.nextShapeNumber(in: c.document)) { c.insertImage(art) }
+                                else { session.onStatus?("Could not insert WordArt") }
+                            }) }),
                 Chrome.menu(Text("Drop Cap"), Icon(FluentSystemIcons.textFont, size: Chrome.iconSize,
                                                    color: fluent.resources.textFillColorPrimary), fluent,
                             [("None", { [session] in session.onDropCap?(.init(position: .none)) }),
