@@ -3049,10 +3049,16 @@ public struct RichParagraph: Hashable, Codable, Sendable {
     /// edges. A collapsed range is a no-op (the controller keeps a pending
     /// "typing style" for that case).
     public mutating func applyStyle(_ range: Range<Int>, _ transform: (inout CharStyle) -> Void) {
+        applyStyle(range) { (s: inout CharStyle, _: Substring) in transform(&s) }
+    }
+
+    /// `applyStyle` that also hands `transform` the text of each piece it restyles (what Word reads to
+    /// choose which font slot a font goes to).
+    public mutating func applyStyle(_ range: Range<Int>, _ transform: (inout CharStyle, Substring) -> Void) {
         let lo = max(0, min(range.lowerBound, length))
         let hi = max(lo, min(range.upperBound, length))
         if text.isEmpty {
-            transform(&runs[0].style)
+            transform(&runs[0].style, "")
             return
         }
         guard hi > lo else { return }
@@ -3070,7 +3076,9 @@ public struct RichParagraph: Hashable, Codable, Sendable {
             }
             if a > start { out.append(Run(length: a - start, style: run.style)) }
             var styled = run.style
-            transform(&styled)
+            let u = text.utf16
+            let piece = String(u[u.index(u.startIndex, offsetBy: a) ..< u.index(u.startIndex, offsetBy: b)]) ?? ""
+            transform(&styled, Substring(piece))
             out.append(Run(length: b - a, style: styled))
             if end > b { out.append(Run(length: end - b, style: run.style)) }
         }

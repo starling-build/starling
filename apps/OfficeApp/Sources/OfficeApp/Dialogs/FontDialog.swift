@@ -34,6 +34,7 @@ final class FontDialogState: State<StatefulWidget> {
     private let _family = TextEditingController()
     private let _scale = TextEditingController()
     private let _eastAsia = TextEditingController()
+    private let _complex = TextEditingController()
 
     /// Word's underline styles, by their `w:u` names; nil is single.
     static let underlineKinds: [(String?, String)] = [(nil, "Single"), ("words", "Words only"), ("double", "Double"), ("thick", "Thick"),
@@ -44,6 +45,7 @@ final class FontDialogState: State<StatefulWidget> {
         v = _w.initial
         _family.text = v.family ?? ""
         _eastAsia.text = v.eastAsiaFamily ?? ""
+        _complex.text = v.complexFamily ?? ""
         _scale.text = String(Int(((v.scale ?? 1) * 100).rounded()))
     }
 
@@ -54,6 +56,8 @@ final class FontDialogState: State<StatefulWidget> {
         f.family = face.isEmpty ? nil : face
         let asian = _eastAsia.text.trimmingWhitespace()
         f.eastAsiaFamily = asian.isEmpty ? nil : asian
+        let cs = _complex.text.trimmingWhitespace()
+        f.complexFamily = cs.isEmpty ? nil : cs
         if let p = Double(_scale.text.trimmingWhitespace()), p >= 1, p <= 600 { f.scale = p / 100 }
         return f
     }
@@ -93,6 +97,9 @@ final class FontDialogState: State<StatefulWidget> {
             row("Font", [SizedBox(width: 200, height: Chrome.fieldHeight, child: FKeyed("ft-family", FluentTextBox(controller: _family)))]),
             row("Asian text font", [SizedBox(width: 200, height: Chrome.fieldHeight, child: FKeyed("ft-eastasia", FluentTextBox(controller: _eastAsia)))]),
             spin("ft-size", "Size (pt)", v.size ?? 11, 1, 1638) { [weak self] n in self?.v.size = n },
+            // Word's Complex scripts box: the face and size of Arabic, Hebrew, Thai and Indic text (w:cs, w:szCs).
+            row("Complex scripts", [SizedBox(width: 200, height: Chrome.fieldHeight, child: FKeyed("ft-complex", FluentTextBox(controller: _complex)))]),
+            spin("ft-cs-size", "Complex size", v.complexSize ?? v.size ?? 11, 1, 1638) { [weak self] n in self?.v.complexSize = n },
             row("Style", [
                 toggle("ft-bold", "Bold", v.bold) { $0.bold.toggle() },
                 toggle("ft-italic", "Italic", v.italic) { $0.italic.toggle() },

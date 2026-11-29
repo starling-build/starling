@@ -574,7 +574,7 @@ final class Ribbon: StatelessWidget {
                 items: OfficeFonts.families(including: session.effectiveFontFamily).map { f in
                     ComboBoxItem<String>(value: f, child: Text(f, style: fluent.typography.body?.copyWith(color: nil)))
                 },
-                onChanged: { f in c.setFontFamily(f) }, semanticLabel: "Font")),
+                onChanged: { f in c.setFontFamily(f, eastAsianFace: f.map(OfficeFonts.isEastAsianFace) ?? false) }, semanticLabel: "Font")),
             Chrome.gap(),
             FontSizeBox(size: currentSize, sizes: sizes, onSize: { n in c.setFontSize(n) }),
             Chrome.gap(6),

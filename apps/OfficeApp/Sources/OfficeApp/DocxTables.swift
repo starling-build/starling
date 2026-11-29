@@ -196,7 +196,8 @@ extension DocxFormat {
     if let w = s.horizontalScale, w != 1 { rPr += "<w:w w:val=\"\(Int((w * 100).rounded()))\"/>" }
     if let k = s.kerningFrom { rPr += "<w:kern w:val=\"\(Int((k * 2).rounded()))\"/>" }
     if let r = s.raised, r != 0 { rPr += "<w:position w:val=\"\(Int((r * 2).rounded()))\"/>" }
-    if let size = s.fontSize { rPr += "<w:sz w:val=\"\(Int(size * 2))\"/><w:szCs w:val=\"\(Int(size * 2))\"/>" }
+    // (szCs is the complex-script size, which may differ from sz: Font > Complex scripts, or a file that gives both.)
+    if let size = s.fontSize { rPr += "<w:sz w:val=\"\(Int(size * 2))\"/><w:szCs w:val=\"\(Int((s.complexFontSize ?? size) * 2))\"/>" }
     if s.highlight == nil, let t = s.shdSource, t.hasPrefix("auto#") { rPr += "<w:shd\(t.dropFirst(5)) w:fill=\"auto\"/>" }
     if let hl = s.highlight {
         if let t = s.shdSource, let h = t.firstIndex(of: "#"), t[t.startIndex ..< h].lowercased() == _hex(hl).lowercased() {
