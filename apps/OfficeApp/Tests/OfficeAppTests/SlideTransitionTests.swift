@@ -1,4 +1,5 @@
 import XCTest
+import FlutterSwiftBridge
 @testable import OfficeApp
 
 /// S-TR-1: the Transitions gallery's other kinds and their options, and the transition's sound, written as
@@ -31,7 +32,20 @@ final class SlideTransitionTests: XCTestCase {
         (.shape, { $0.outline = .circle }, "<p:circle/>"),
         (.wheel, { $0.spokes = 8 }, "<p:wheel spokes=\"8\"/>"),
         (.newsflash, { _ in }, "<p:newsflash/>"),
+        (.wedge, { _ in }, "<p:wedge/>"),
+        (.random, { _ in }, "<p:random/>"),
     ]
+
+    /// Wedge opens from twelve o'clock down both sides; Random never picks itself, None or Cut.
+    func testWedgeAndRandom() {
+        let box = Rect.fromLTWH(0, 0, 160, 90)
+        let half = SlideShowPainting.revealPath(SlideTransition(kind: .wedge), box: box, progress: 0.5)
+        XCTAssertTrue(half.contains(Offset(80, 5)))
+        XCTAssertTrue(half.contains(Offset(10, 40)) && half.contains(Offset(150, 40)))
+        XCTAssertFalse(half.contains(Offset(80, 85)))
+        XCTAssertFalse(SlideTransition.Kind.randomPicks.contains(where: { [.random, .none, .cut].contains($0) }))
+        XCTAssertTrue(SlideTransition.Kind.randomPicks.contains(.wedge))
+    }
 
     func testEveryKindAndOptionRoundTrips() throws {
         for (i, (kind, set, element)) in Self.cases.enumerated() {
@@ -128,7 +142,7 @@ final class SlideTransitionTests: XCTestCase {
     }
 
     /// The lab deck: one slide per case, then a looping sound and Stop Previous Sound.
-    static func labDeck(_ wav: Data) -> (DeckController, [String]) {
+    static func labDeck(_ wav: Data, cases: [(SlideTransition.Kind, (inout SlideTransition) -> Void, String)] = cases) -> (DeckController, [String]) {
         let deck = DeckController()
         var notes: [String] = []
         for (i, (kind, set, element)) in cases.enumerated() {
@@ -163,8 +177,11 @@ final class SlideTransitionTests: XCTestCase {
     func testWritesAsPowerPointDoes() throws {
         guard let wav = try? Data(contentsOf: Self.lab.appendingPathComponent("chime.wav")),
               let theirs = try? Data(contentsOf: Self.lab.appendingPathComponent("word-win/transitions.pptx")) else { throw XCTSkip("lab not restored") }
-        let ours = try Pptx.write(Self.labDeck(wav).0)
-        for n in 1 ... Self.cases.count + 2 {
+        // The cases PowerPoint's save covers: an older lab round has fewer (Wedge and Random came later).
+        let slides = PptxPackage(try Zip.read(theirs)).parts.keys.filter { $0.hasPrefix("ppt/slides/slide") && $0.hasSuffix(".xml") }.count
+        let covered = Array(Self.cases.prefix(slides - 2))
+        let ours = try Pptx.write(Self.labDeck(wav, cases: covered).0)
+        for n in 1 ... covered.count + 2 {
             XCTAssertEqual(Self.transitionXML(try Self.slideXML(ours, n)), Self.transitionXML(try Self.slideXML(theirs, n)), "slide \(n)")
         }
     }

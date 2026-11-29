@@ -52,6 +52,8 @@ final class SlideShowState: State<StatefulWidget>, TickerProvider {
     /// Position in `_order`; `_order.count` is the end screen.
     private(set) var _at = 0
     private var _from: Int? = nil
+    /// Random: the kind drawn for the transition playing.
+    private var _randomKind: SlideTransition.Kind = .fade
     private var _controller: AnimationController!
     private var _blank: Color? = nil
     private var _digits = ""
@@ -329,6 +331,7 @@ final class SlideShowState: State<StatefulWidget>, TickerProvider {
         let transition = t < _order.count ? _w.deck.slides[_order[t]].transition : SlideTransition()
         if animate, transition.kind != .none, _at < _order.count {
             _from = _at
+            if transition.kind == .random { _randomKind = SlideTransition.Kind.randomPicks.randomElement() ?? .fade }
             _controller.duration = .milliseconds(Int(transition.duration * 1000))
             _controller.value = 0
             _controller.forward()
@@ -1526,7 +1529,8 @@ final class SlideShowState: State<StatefulWidget>, TickerProvider {
                                       zoom: _zoom, zoomCenter: _zoomCenter,
                                       revision: inkRevision &+ Int(_zoom * 7) &* 104729 &+ Int(_zoomCenter.dx * 4) &* 613 &+ Int(_zoomCenter.dy * 4) &* 1013 &+ deck.revision &+ Int(progress * 1000) &+ (_blank == nil ? 0 : 7) &+ _at * 10007
                                           &+ _played * 131 &+ _frameSerial &* 977 &+ _videoFrames.keys.reduce(0, &+) &+ Int((elapsed ?? -1) * 1000) * 7919 &+ (_playing ? Int(_build.value * 1000) &* 31 : 0)
-                                          &+ _triggered.values.reduce(0) { $0 &+ $1.played } &* 613),
+                                          &+ _triggered.values.reduce(0) { $0 &+ $1.played } &* 613,
+                                      randomKind: _randomKind),
                 child: SizedBox(expand: ())))
         let body: Widget = _w.presenter ? _presenterView(context, show: show) : show
         var layers: [Widget] = [body]
@@ -1553,6 +1557,13 @@ extension SlideTextCache {
     }
 }
 
+/// The show's drawing, for tests.
+enum SlideShowPainting {
+    static func revealPath(_ tr: SlideTransition, box: Rect, progress t: Double) -> Path {
+        _ShowPainter.revealPath(tr, box: box, progress: t)
+    }
+}
+
 /// One frame of the show: black, the slide letterboxed, and during a
 /// transition the outgoing slide under (or beside) the incoming one.
 private final class _ShowPainter: CustomPainter {
@@ -1574,10 +1585,14 @@ private final class _ShowPainter: CustomPainter {
     let zoom: Double
     let zoomCenter: Offset
     let revision: Int
+    /// Random: the kind this playing of it drew.
+    let randomKind: SlideTransition.Kind
 
     init(current: Slide?, previous: Slide?, progress: Double, theme: DeckTheme, slideSize: Size,
          cache: SlideTextCache, blank: Color?, reveals: ShapeReveals, videoFrames: [Int: Image] = [:], letterbox: Color? = nil, assetRevision: Int = 0,
-         ink: [ShowInkStroke] = [], laser: Offset? = nil, zoom: Double = 1, zoomCenter: Offset = Offset(0, 0), revision: Int) {
+         ink: [ShowInkStroke] = [], laser: Offset? = nil, zoom: Double = 1, zoomCenter: Offset = Offset(0, 0), revision: Int,
+         randomKind: SlideTransition.Kind = .fade) {
+        self.randomKind = randomKind
         self.zoom = zoom
         self.zoomCenter = zoomCenter
         self.ink = ink
@@ -1663,7 +1678,8 @@ private final class _ShowPainter: CustomPainter {
             return
         }
         let t = progress
-        let kind = current.transition.raw != nil ? .fade : current.transition.kind
+        var kind = current.transition.raw != nil ? .fade : current.transition.kind
+        if kind == .random { kind = randomKind }
         // PresentationML's dir names where the motion heads: "l" moves the
         // picture leftwards, so the new slide enters from the right.
         let (dx, dy): (Double, Double) = {
@@ -1741,7 +1757,7 @@ private final class _ShowPainter: CustomPainter {
         case .cut:
             // At once; through black, a moment of black first.
             if !current.transition.throughBlack || t >= 0.5 { draw(current, at: .zero) }
-        case .dissolve, .randomBars, .blinds, .checkerboard, .comb, .strips, .shape, .wheel:
+        case .dissolve, .randomBars, .blinds, .checkerboard, .comb, .strips, .shape, .wheel, .wedge:
             draw(previous, at: .zero)
             if kind == .comb {
                 // Teeth of the new slide sliding in from both sides, alternately.
@@ -1861,6 +1877,15 @@ private final class _ShowPainter: CustomPainter {
                 }
                 path.addPolygon(points, true)
             }
+        case .wedge:
+            // Two edges sweeping from twelve o'clock down both sides, meeting at six.
+            let r = (w * w + h * h).squareRoot()
+            var points = [Offset(cx, cy)]
+            for j in 0...48 {
+                let a = -Double.pi / 2 - .pi * t + 2 * .pi * t * Double(j) / 48
+                points.append(Offset(cx + r * cos(a), cy + r * sin(a)))
+            }
+            path.addPolygon(points, true)
         default:
             rect(box)
         }

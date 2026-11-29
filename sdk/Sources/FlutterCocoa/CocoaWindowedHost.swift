@@ -49,12 +49,19 @@ public enum CocoaWindowedHost {
                 // nested modal loop, and frames must not be delivered
                 // under a pointer handler still on the stack.
                 DispatchQueue.main.async {
-                    guard let doc = PDFDocument(url: URL(fileURLWithPath: path)),
+                    // The bytes, not the file: the app writes the next print to the same path,
+                    // and PDFKit reads a file-backed document lazily while it prints.
+                    guard let data = try? Data(contentsOf: URL(fileURLWithPath: path)),
+                          let doc = PDFDocument(data: data),
                           let op = doc.printOperation(for: NSPrintInfo.shared, scalingMode: .pageScaleNone, autoRotate: true)
                     else { return }
                     op.showsPrintPanel = true
                     op.showsProgressPanel = true
+                    // Every page drawn here on the main thread (Save as PDF included), never on a
+                    // thread of the print system's own beside the engine's raster thread.
+                    op.canSpawnSeparateThread = false
                     op.run()
+                    withExtendedLifetime(doc) {}
                 }
             }
             h.mountWidget(root)
