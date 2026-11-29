@@ -28,7 +28,7 @@ extension _StyledFrame {
             }
             // (Spaces that lead a run of brackets or marks, in a missing Bengali face (Nikosh, SolaimanLipi) inside a Bengali paragraph, are a piece of their own: Word
             // draws them in Mangal without raising the line, while the bracket after them does; dx2 2263e221's " (" wrapped after its space, 16.4 pt line pitch in Word, 18.4 in ours.)
-            if !ctx.splittingSpaces, rawText.count > 1, rawText.first == " ", let cut = rawText.firstIndex(where: { $0 != " " }),
+            if !ctx.splittingSpaces, rawText.count > 1, rawText.first.isScalar(" "), let cut = rawText.firstIndex(where: { $0 != " " }),
                !rawText[cut...].unicodeScalars.contains(where: { $0.value >= 0x80 || $0.properties.isAlphabetic || $0.properties.numericType != nil }),
                theme.wordRules, RichTextTheme.wordWindowsPages,
                RichLayout._missingBengaliSpaceEm(run.complexFontFamily ?? named?.char.complexFontFamily ?? _normalChar(document)?.complexFontFamily ?? "") != nil,
@@ -201,19 +201,19 @@ extension _StyledFrame {
                     k = end
                 }
                 var at = base, out = ""
-                for c in rawText { out.append(c == "\u{3000}" && zero.contains(at) ? "\u{200B}" : c); at += c.utf16.count }
+                for c in rawText { out.append(c.isScalar("\u{3000}") && zero.contains(at) ? "\u{200B}" : c); at += c.utf16.count }
                 return out
             }()
             hung = {
                 guard let idx = index, let cut = _trailCut[idx], base + rawText.utf16.count > cut, rawText.containsSubstring("\u{3000}") else { return nil }
                 var at = base, out = ""
-                for c in (moved ?? String(rawText)) { out.append(c == "\u{3000}" && at >= cut ? "\u{200B}" : c); at += c.utf16.count }
+                for c in (moved ?? String(rawText)) { out.append(c.isScalar("\u{3000}") && at >= cut ? "\u{200B}" : c); at += c.utf16.count }
                 return out
             }()
             // (A space right before a danda does not hang in Word: the danda may not start a line, so the space is counted in the fit
             // and the line parts after it; lab dnd2, 33 right indents: "जाएगी " stays on a line only while the word and its space fit, the
             // danda alone below. The engine hangs a trailing space, so it is set as a no-break space with a break after it.)
-            spaceBeforeDanda = theme.wordRules && RichTextTheme.wordWindowsPages && rawText.last == " " && (next == "\u{0964}" || next == "\u{0965}")
+            spaceBeforeDanda = theme.wordRules && RichTextTheme.wordWindowsPages && rawText.last.isScalar(" ") && (next.isScalar("\u{0964}") || next.isScalar("\u{0965}"))
                 && p.text.unicodeScalars.contains(where: { $0.value >= 0x900 && $0.value <= 0x97F })
             text0 = (spaceBeforeDanda ? Substring(String((hung ?? stackHung ?? moved ?? String(rawText)).dropLast()) + "\u{00A0}") : (hung ?? stackHung).map { Substring($0) } ?? moved.map { Substring($0) } ?? rawText)
             // (A space + U+00A0 gap after an Indic letter is not a place to part the line: Word moves the word before it down with
@@ -231,7 +231,7 @@ extension _StyledFrame {
                 var changed = false
                 let sc = Array(text0.unicodeScalars)
                 for (k, u) in sc.enumerated() {
-                    if u == " ", k + 1 < sc.count, sc[k + 1].value == 0xA0, let pv = prev, pv >= 0x0900, pv <= 0x0DFF {
+                    if u.isScalar(" "), k + 1 < sc.count, sc[k + 1].value == 0xA0, let pv = prev, pv >= 0x0900, pv <= 0x0DFF {
                         out.append(Unicode.Scalar(0xA0)!); changed = true
                     } else { out.append(u) }
                     prev = u.value
@@ -245,7 +245,7 @@ extension _StyledFrame {
                 var out = ""
                 var at = base
                 for ch in text {
-                    out.append(ch == "\u{00AD}" && shownSet.contains(at) ? "-" : ch)
+                    out.append(ch.isScalar("\u{00AD}") && shownSet.contains(at) ? "-" : ch)
                     at += ch.utf16.count
                 }
                 if out != String(text) { return _spanStyled(&ctx, Substring(out), run, at: base, next: next, symbolsShown: symbolsShown) }
@@ -663,8 +663,8 @@ extension _StyledFrame {
                 case "kalimati": face = "mangal"
                 case "mangal", "kokila", "aparajita", "raavi", "shruti", "gautami", "vrinda", "utsaah", "shonar bangla": break
                 // A Gurmukhi run whose complex face is Times New Roman is drawn in Raavi, not Nirmala UI, once an earlier run of the document names Raavi (labs punjabi-raavi; dx2 53342b69 against 60aa1e5d)
-                case "times new roman" where top.key == "P" && run.gurmukhiRaavi: face = "raavi"
-                default: face = top.key == "B" ? RichLayout._bengaliMissingFace(cs, document) : (document.devanagariFirstRunMangal && cs != "times new roman" ? "mangal" : "nirmala ui")
+                case "times new roman" where top.key.isScalar("P") && run.gurmukhiRaavi: face = "raavi"
+                default: face = top.key.isScalar("B") ? RichLayout._bengaliMissingFace(cs, document) : (document.devanagariFirstRunMangal && cs != "times new roman" ? "mangal" : "nirmala ui")
                 }
                 guard var scale = RichLayout._indicScale[face]?[top.key] else { return nil }
                 if face == "nirmala ui", bold { scale *= 1.076 / 1.086 }
@@ -800,28 +800,28 @@ extension _StyledFrame {
                 following = (after < text.endIndex ? text[after] : next).map(shown)
                 // (An ideographic space on a line of spaces alone is set
                 // as the mark is, in the run's Latin face: see `lineSize`.)
-                ea = theme.wordRules && RichLayout.isEastAsian(ch, hinted: hinted || (eastDash && ch == "\u{2014}")) && !(ch == "\u{3000}" && lineSize?.blank == true)
-                    && !(latinDash && ch == "\u{2013}")
+                ea = theme.wordRules && RichLayout.isEastAsian(ch, hinted: hinted || (eastDash && ch.isScalar("\u{2014}"))) && !(ch.isScalar("\u{3000}") && lineSize?.blank == true)
+                    && !(latinDash && ch.isScalar("\u{2013}"))
                     // (Nor a "×" or "÷", Latin-1's signs, which Word sets in the hAnsi
                     // face as it does the dash: zh-7a16a243's unhinted "×" in a run of
                     // 標楷體 over its heading style's Arial hAnsi is Arial's 9.34pt and
                     // half the grid's 1.0076 in Word for Windows' print, 9.9 — ours set
                     // 標楷體's half em, 8.5, and the line "…672％)，然上開「允建樓地板面"
                     // took the "積" Word sends down.)
-                    && !(latinDash && RichTextTheme.wordWindowsPages && (ch == "\u{00D7}" || ch == "\u{00F7}"))
+                    && !(latinDash && RichTextTheme.wordWindowsPages && (ch.isScalar("\u{00D7}") || ch.isScalar("\u{00F7}")))
                 // (A space beside an em dash, in a document whose East Asian text is Chinese, is the East Asian face's half em: dx2 817e3a79fcd7's
                 // footer "— 1 —", 9 pt Calibri over 宋体, Word's print puts the digit 12.72 and the closing dash 9.12 after the first, spaces of
                 // 4.5 where Calibri's are 2.0.)
                 // (Not in a run hinted East Asian: zh-4e5fe46f's footer "— 10 —", its runs hinted, 12pt Times over 宋体, has Word's digit 17.76 after
                 // the dash, the space the Latin face's 3.3; the unhinted runs of dx2 817e3a79fcd7 take the half em.)
                 var emDashSpace = false
-                if ch == " ", !ea, theme.wordRules, RichTextTheme.wordWindowsPages, document.eastAsiaLanguage?.hasPrefix("zh") == true, !hinted,
-                   following == "\u{2014}" || ctx.before == "\u{2014}" { ea = true; emDashSpace = true }
+                if ch.isScalar(" "), !ea, theme.wordRules, RichTextTheme.wordWindowsPages, document.eastAsiaLanguage?.hasPrefix("zh") == true, !hinted,
+                   following.isScalar("\u{2014}") || ctx.before.isScalar("\u{2014}") { ea = true; emDashSpace = true }
                 kind = ea ? -1 : (classed ? RichResolvedFace.characterClass(ch) : 0)
                 // (Circles, squares and stars in an East Asian run are the East Asian face's glyph
                 // — an em wide, 0.86 across — not the Latin stand-in's small one: kind -4.)
-                if hyphenFace != nil, ch == "-" { kind = -1000 }
-                if ea, eastDash, ch == "\u{2014}" { kind = -5; RuleTrace.hit("word-em-dash-drawn-in-east-asian-hansi-face") }
+                if hyphenFace != nil, ch.isScalar("-") { kind = -1000 }
+                if ea, eastDash, ch.isScalar("\u{2014}") { kind = -5; RuleTrace.hit("word-em-dash-drawn-in-east-asian-hansi-face") }
                 // (In every mode, not only Windows pages: Word draws them so on any machine, and the app's own view drew
                 // zh-e49d79431's 標楷體 "○○縣" in Liberation Sans, 9.7 pt across at 16 pt, where Word's print has DFKai-SB's 16.)
                 if ea, theme.wordRules, RichLayout._cjkFaceFamily != nil, let u = ch.unicodeScalars.first?.value,
@@ -878,8 +878,8 @@ extension _StyledFrame {
                 // line off a page. (Spaces within the line are left in the
                 // stand-in: set in the ideographs' face, the line fitting
                 // measured them otherwise, and lines parted elsewhere.)
-                if theme.wordRules, ch == " ", ctx.afterIdeograph, offset >= trailingSpaces, latinFace?.isEastAsian == true { kind = -2 }
-                if ea { ctx.afterIdeograph = true } else if ch != " " { ctx.afterIdeograph = false }
+                if theme.wordRules, ch.isScalar(" "), ctx.afterIdeograph, offset >= trailingSpaces, latinFace?.isEastAsian == true { kind = -2 }
+                if ea { ctx.afterIdeograph = true } else if !ch.isScalar(" ") { ctx.afterIdeograph = false }
                 // A stretch of Latin characters with no space in it is
                 // one word to Word, which parts it only after a hyphen:
                 // an address, a date with strokes, "100%200%", "(a)(b)"
@@ -889,10 +889,10 @@ extension _StyledFrame {
                 // (One too long for any line Word parts wherever the
                 // line ends, starting where it stands: a zero-width
                 // space before each of its characters.)
-                if ch != "." { ctx.dotsAttached = false } else if ctx.before != "." { ctx.dotsAttached = ctx.before.map { b in
+                if !ch.isScalar(".") { ctx.dotsAttached = false } else if !ctx.before.isScalar(".") { ctx.dotsAttached = ctx.before.map { b in
                     // (Thai, Lao, Myanmar and Khmer are broken by dictionary, not by the letters' class: xd's Thai forms part their stops.)
                     let v = b.unicodeScalars.first?.value ?? 0
-                    return (b.isLetter || b.isNumber || (b.unicodeScalars.first?.properties.generalCategory).map({ [.nonspacingMark, .spacingMark].contains($0) }) == true || b == ":") && !(v >= 0xE00 && v <= 0xEFF) && !(v >= 0x1000 && v <= 0x109F) && !(v >= 0x1780 && v <= 0x17FF)
+                    return (b.isLetter || b.isNumber || (b.unicodeScalars.first?.properties.generalCategory).map({ [.nonspacingMark, .spacingMark].contains($0) }) == true || b.isScalar(":")) && !(v >= 0xE00 && v <= 0xEFF) && !(v >= 0x1000 && v <= 0x109F) && !(v >= 0x1780 && v <= 0x17FF)
                 } ?? false }
                 _sblk0()
                 // (Right-to-left digits: Word for Windows keeps "-", "/" and "%"
@@ -906,7 +906,7 @@ extension _StyledFrame {
                 // what follows it gives that.)
                 if theme.wordRules, RichTextTheme.wordWindowsPages, wasRightToLeft, offset > 0 {
                     func digit(_ c: Character) -> Bool { c.isASCII && c.isNumber }
-                    func sign(_ c: Character) -> Bool { c == "-" || c == "/" || c == "%" }
+                    func sign(_ c: Character) -> Bool { c.isScalar("-") || c.isScalar("/") || c.isScalar("%") }
                     if (sign(ch) && ctx.before.map(digit) == true) || (digit(ch) && ctx.before.map(sign) == true) {
                         flush(i)
                         spans.append(TextSpan(text: "\u{200F}", style: zeroWidth(current ?? kind)))
@@ -916,7 +916,7 @@ extension _StyledFrame {
                 // (A distributed line's room before this character: a word
                 // joiner that wide. Spacing on the character itself would
                 // be set half before it, and move the line's first.)
-                if let g = ctx.spread[offset], g > 0 || (g < 0 && ch == " ") {
+                if let g = ctx.spread[offset], g > 0 || (g < 0 && ch.isScalar(" ")) {
                     flush(i)
                     spans.append(TextSpan(text: "\u{2060}", style: style(kind).copyWith(letterSpacing: g)))
                     ctx.inserts.append(offset)
@@ -1006,7 +1006,7 @@ extension _StyledFrame {
                 // (A Hangul-named Latin face Word's box lacks, with no font-table entry (22de7d's theme face 함초롬돋움): Word draws the Latin letters
                 // and digits in Yu Gothic and the Hangul in Malgun Gothic, so a line holding one takes Yu Gothic's deeper descent: 19.2 pt steps at 10 pt
                 // against 18.5. Each face drawn on a line feeds its own ascent and descent into the line's max.)
-                if theme.wordRules, RichTextTheme.wordWindowsPages, let u = ch.unicodeScalars.first?.value, u >= 0x20, u < 0x250, ch.unicodeScalars.count == 1, !RichLayout._setsNoLine(ch), ch != " ", ch != "\u{A0}",
+                if theme.wordRules, RichTextTheme.wordWindowsPages, let u = ch.unicodeScalars.first?.value, u >= 0x20, u < 0x250, ch.unicodeScalars.count == 1, !RichLayout._setsNoLine(ch), !ch.isScalar(" "), !ch.isScalar("\u{A0}"),
                    !(ctx.before.map { ($0.unicodeScalars.first?.value ?? 0x3000) < 0x250 && !($0 == " " && ctx.beforeBefore == nil) } ?? false), _yuLatinOfMissingHangulFace(run, named, document), !document.hasIndicText, !aumsLatin {
                     if devanagariStyles["missingHangulYu"] == nil {
                         devanagariStyles["missingHangulYu"] = _lineJoiner(run, named, style(-1), p.style, pitch, scale, ascent: RichLayout._indicLines["malgun gothic"]!.0, descent: 0.492)?.copyWith(debugLabel: "yu-joiner")
@@ -1021,7 +1021,7 @@ extension _StyledFrame {
                 // (The won sign in a run whose Latin face is a Korean one with no ₩ of its own, set under no East Asian hint: Word for Windows
                 // draws it in Malgun Gothic, so its line takes Malgun's height, 1.730 em. xd b6f6c7d4 p3: "(₩58,125,000,000)" in 12pt 한양신명조
                 // at 1.75 lines, its line stands 3.4pt deeper than a Batang one, as ❏'s in Segoe UI Symbol.)
-                if theme.wordRules, RichTextTheme.wordWindowsPages, ch == "\u{20A9}", run.fontHint != "eastAsia",
+                if theme.wordRules, RichTextTheme.wordWindowsPages, ch.isScalar("\u{20A9}"), run.fontHint != "eastAsia",
                    theme.faceResolver?(run.fontFamily ?? named?.char.fontFamily ?? _normalChar(document)?.fontFamily ?? theme.fontFamily, false)?.isEastAsian == true,
                    let metrics = RichLayout._indicLines["malgun gothic"] {
                     if devanagariStyles["wonMalgun"] == nil {
@@ -1151,7 +1151,7 @@ extension _StyledFrame {
                             // (Nor after a comma with no space: Word keeps "१५००,क्रोटन" whole and parts before the digits; dx2 ne a6254f44's cell.)
                             // (Nor after a full stop with no space: Word keeps "म.न.पा./उप.म.न.पा/न.पा." whole and moves it to the next line, dx2 hi d91478e3.)
                             // (Nor after a Latin letter or digit with no space: Word keeps "…डीiseaseमल्टी…" whole, d912c25b; Devanagari only, Bengali ben-z17281487 drops with it.)
-                            if let before = ctx.before, !"([{\u{2018}\u{201C}\u{FF08}".contains(before), before != "/", before != ",", before != ".", !(before.isASCII && (before.isLetter || before.isNumber) && u >= 0x905 && u <= 0x97F) {
+                            if let before = ctx.before, !"([{\u{2018}\u{201C}\u{FF08}".contains(before), !before.isScalar("/"), !before.isScalar(","), !before.isScalar("."), !(before.isASCII && (before.isLetter || before.isNumber) && u >= 0x905 && u <= 0x97F) {
                                 spans.append(TextSpan(text: "\u{200B}", style: zeroWidth(current ?? kind)))
                                 ctx.inserts.append(offset)
                             }
@@ -1164,7 +1164,7 @@ extension _StyledFrame {
                 // (`otherAdvances`): Arial Unicode MS's are narrow, and Word
                 // sets them so with no blank beside them — zh-0aac9d1a.)
                 // (narrowFamily and narrowQuotes: one run, one face, worked out once before the characters.)
-                quote = ea && fullQuotes && (ch == "\u{201C}" || ch == "\u{2018}" || ch == "\u{201D}" || ch == "\u{2019}")
+                quote = ea && fullQuotes && (ch.isScalar("\u{201C}") || ch.isScalar("\u{2018}") || ch.isScalar("\u{201D}") || ch.isScalar("\u{2019}"))
                     && !narrowQuotes
                 // (None where the face's own quote is the em to a hair: Starling
                 // FangSong's is 15.99997 of 16, and a blank of that hair sent
@@ -1182,7 +1182,7 @@ extension _StyledFrame {
                 // every line in Word's print, where ours started its
                 // left-aligned lines 1.8pt in and set its justified ones'
                 // spaces as one, 5pt out of the margin.)
-                if theme.wordRules, offset == 0, ch == " " {
+                if theme.wordRules, offset == 0, ch.isScalar(" ") {
                     flush(i)
                     spans.append(TextSpan(text: "\u{2060}", style: zeroWidth(current ?? kind)))
                     ctx.inserts.append(offset)
@@ -1202,7 +1202,7 @@ extension _StyledFrame {
                 // (Not in the paragraph's closing run of spaces: those hang past the margin as in PowerPoint's print, where
                 // a justified line of text and sixty trailing spaces stays one line; the joiners made the run unbreakable and a
                 // blank line of spaces followed. pt 9061c86e p8.)
-                else if !theme.wordRules, ch == " ", ctx.before == " ", p.style.alignment == .justify, offset < trailingSpaces {
+                else if !theme.wordRules, ch.isScalar(" "), ctx.before.isScalar(" "), p.style.alignment == .justify, offset < trailingSpaces {
                     flush(i)
                     spans.append(TextSpan(text: "\u{2060}", style: zeroWidth(current ?? kind)))
                     ctx.inserts.append(offset)
@@ -1212,7 +1212,7 @@ extension _StyledFrame {
                 // "(พ.ศ.␣2567␣–␣2569)␣ของเทศบาล" whole and splits it at the cell edge, mid-word; ours ended the line
                 // at "–". Not in a paragraph without Thai: Word breaks "Center␣2012␣–|␣Operations" in
                 // lo-a197b7a8.)
-                else if theme.wordRules, thaiParagraph, ch == "\u{00A0}", let b = ctx.before?.unicodeScalars.first?.value,
+                else if theme.wordRules, thaiParagraph, ch.isScalar("\u{00A0}"), let b = ctx.before?.unicodeScalars.first?.value,
                         [0x2D, 0x2010, 0x2013, 0x2014].contains(b) {
                     RuleTrace.hit("word-no-break-space-holds-to-the-dash-before-it")
                     flush(i)
@@ -1250,8 +1250,8 @@ extension _StyledFrame {
                 // with them, and a line behind the contents ran on.)
                 // (Not where a dotted right stop a little past the margin is honoured in a paragraph that is not
                 // justified (`word-right-tab-past-the-margin-is-honoured`): the number ends on the same line.)
-                else if theme.wordRules, RichTextTheme.wordWindowsPages, ch == "\t", offset > 0, let b = ctx.before,
-                        b != " ", b != "\t", b != "\n", b != "\u{2028}", b.isASCII || (following == "\t" && RichLayout.isEastAsian(b, hinted: false)),
+                else if theme.wordRules, RichTextTheme.wordWindowsPages, ch.isScalar("\t"), offset > 0, let b = ctx.before,
+                        !b.isScalar(" "), !b.isScalar("\t"), !b.isScalar("\n"), !b.isScalar("\u{2028}"), b.isASCII || (following.isScalar("\t") && RichLayout.isEastAsian(b, hinted: false)),
                         (p.style.alignment == .justify || !p.style.tabStops.contains(where: { s in
                             let edge = textWidth + _px(_listIndents(p, document)?.left ?? p.style.indentLeft)
                             return s.alignment == .right && !(s.leader ?? "none").isEmpty && s.leader != "none"
@@ -1275,18 +1275,18 @@ extension _StyledFrame {
                 // line's start the blank leads the mark, as in Word,
                 // and none is left at the end of the line before. What
                 // the line fitting takes off the quote comes off it.)
-                if quote, blankShown > 0, ch == "\u{201C}" || ch == "\u{2018}" {
+                if quote, blankShown > 0, ch.isScalar("\u{201C}") || ch.isScalar("\u{2018}") {
                     flush(i)
                     spans.append(TextSpan(text: "\u{2060}", style: style(kind).copyWith(letterSpacing: max(0, blankShown + (adjust[offset] ?? 0)))))
                     ctx.inserts.append(offset)
                     led = true
                 }
                 ctx.beforeBefore = ctx.before
-                if ch == "(" || ch == ")" || ch == "-" { ctx.latinRunBracket = true } else if !ch.isASCII || ch == " " { ctx.latinRunBracket = false }
-                if ch.isASCII, ch != " " { ctx.latinAfterEastAsian = ctx.latinAfterEastAsian || (ctx.before.map { c in let v = c.unicodeScalars.first?.value ?? 0; return !c.isASCII && v >= 0x2E80 } ?? false) } else { ctx.latinAfterEastAsian = false }
+                if ch.isScalar("(") || ch.isScalar(")") || ch.isScalar("-") { ctx.latinRunBracket = true } else if !ch.isASCII || ch.isScalar(" ") { ctx.latinRunBracket = false }
+                if ch.isASCII, !ch.isScalar(" ") { ctx.latinAfterEastAsian = ctx.latinAfterEastAsian || (ctx.before.map { c in let v = c.unicodeScalars.first?.value ?? 0; return !c.isASCII && v >= 0x2E80 } ?? false) } else { ctx.latinAfterEastAsian = false }
                 ctx.before = ch
-                if ch == "\u{00A0}" { ctx.spacesAfterNbsp = true } else if ch != " " { ctx.spacesAfterNbsp = false }
-                ctx.wordHasLetter = ch.isASCII && (ch.isLetter || ch.isNumber || ch == "-") ? ctx.wordHasLetter || ch.isLetter : false
+                if ch.isScalar("\u{00A0}") { ctx.spacesAfterNbsp = true } else if !ch.isScalar(" ") { ctx.spacesAfterNbsp = false }
+                ctx.wordHasLetter = ch.isASCII && (ch.isLetter || ch.isNumber || ch.isScalar("-")) ? ctx.wordHasLetter || ch.isLetter : false
                 if let c = current, c != kind { flush(i) }
                 else if joinedFace != nil, isArabic(ch) != (ctx.beforeBefore.map(isArabic) ?? false) { flush(i) }
                 current = kind
@@ -1319,20 +1319,20 @@ extension _StyledFrame {
                 // (Word for Windows': the Mac's print of the same file
                 // gives that last character the whole addition — its
                 // pair fell 86.7 -> 71.1 with this — so there it stays.)
-                if !ea, document.balancesSpaceWidth, let g = grid, g != 0, ch != " ",
+                if !ea, document.balancesSpaceWidth, let g = grid, g != 0, !ch.isScalar(" "),
                    following.map({ $0 != " " }) ?? (theme.wordRules && RichTextTheme.wordWindowsPages) {
                     extra -= _px(g) / 2
                 } else if !ea, theme.wordRules, RichTextTheme.wordWindowsPages, document.balancesSpaceWidth, let g = grid, g != 0,
-                          ch == " " || following == " ", kind >= 0, !ctx.wideSpaces.contains(offset),
+                          ch.isScalar(" ") || following.isScalar(" "), kind >= 0, !ctx.wideSpaces.contains(offset),
                           { () -> Bool in
                               // (Latin on both sides of the space: a letter before it, the space, or a space before a letter.)
-                              let gapAt = ch == " " ? i : after
+                              let gapAt = ch.isScalar(" ") ? i : after
                               guard gapAt > text.startIndex, gapAt < text.endIndex else { return false }
                               let before = shown(text[text.index(before: gapAt)])
                               let afterGap = text.index(after: gapAt)
                               guard afterGap < text.endIndex else { return false }
                               let nxt = shown(text[afterGap])
-                              return before != " " && nxt != " " && !RichLayout.isEastAsian(before, hinted: hinted) && !RichLayout.isEastAsian(nxt, hinted: hinted)
+                              return !before.isScalar(" ") && !nxt.isScalar(" ") && !RichLayout.isEastAsian(before, hinted: hinted) && !RichLayout.isEastAsian(nxt, hinted: hinted)
                           }() {
                     // (A plain space between Latin words, and the letter before it, are
                     // half-width characters like the rest: half the addition each. zh-c2c92639's
@@ -1348,7 +1348,7 @@ extension _StyledFrame {
                 // footer "- 1 -" is Times's own widths. Nor in a header or
                 // footer, which keeps to no grid: zh-3c055c9b's page number.)
                 if !ea, grid == nil, document.balancesSpaceWidth, let g = ideographGrid, g != 0, _grid(index, document).pitch != nil,
-                   ch != " ", let following, following != " " {
+                   !ch.isScalar(" "), let following, !following.isScalar(" ") {
                     extra += _px(g) / 2
                 }
                 // (A symbol set in an East Asian face that gives it a width
@@ -1365,7 +1365,7 @@ extension _StyledFrame {
                 // face's, at its width: zh-785e46f8's “ ” in 仿宋_GB2312 over
                 // a Times hAnsi are 7.1pt at 16pt in Word's print, where the
                 // stand-in set them 8.0 and the line lost a character.)
-                if theme.wordRules, !ea, ch == "\u{201C}" || ch == "\u{201D}" || ch == "\u{2018}" || ch == "\u{2019}",
+                if theme.wordRules, !ea, ch.isScalar("\u{201C}") || ch.isScalar("\u{201D}") || ch.isScalar("\u{2018}") || ch.isScalar("\u{2019}"),
                    (run.fontHint ?? named?.char.fontHint) == "default", latinFace?.isEastAsian == true, highFace.map({ !$0.isEastAsian }) == true,
                    let high = run.hAnsiFontFamily ?? named?.char.hAnsiFontFamily {
                     var alt = run
@@ -1375,7 +1375,7 @@ extension _StyledFrame {
                     extra += _glyphWidth(s, ch) - _glyphWidth(style(kind), ch)
                 }
                 // (And a "×" or "÷" so set, at the hAnsi face's width: see `ea` above.)
-                if !ea, latinDash, RichTextTheme.wordWindowsPages, ch == "\u{00D7}" || ch == "\u{00F7}",
+                if !ea, latinDash, RichTextTheme.wordWindowsPages, ch.isScalar("\u{00D7}") || ch.isScalar("\u{00F7}"),
                    let high = run.hAnsiFontFamily ?? named?.char.hAnsiFontFamily {
                     var alt = run
                     alt.fontFamily = high
@@ -1386,7 +1386,7 @@ extension _StyledFrame {
                 // (A dash set in the hAnsi face's Times is half an em, as Word prints it: lab `semi` round 3 (Word for
                 // Windows, zh-ea70c30e's 12.5pt PMingLiU run over a Times hAnsi): every "–" is 6.24, ours 5.88, and the
                 // three of a line made it 1.1pt too short — it took "動" Word sends down.)
-                if !ea, latinDash, RichTextTheme.wordWindowsPages, ch == "\u{2013}", highFace == nil || highFace.map({ !$0.isEastAsian }) == true {
+                if !ea, latinDash, RichTextTheme.wordWindowsPages, ch.isScalar("\u{2013}"), highFace == nil || highFace.map({ !$0.isEastAsian }) == true {
                     extra += em / 2 - _glyphWidth(style(kind), ch)
                 }
                 // (An em space is an em and an en space half one, whatever face
@@ -1403,16 +1403,16 @@ extension _StyledFrame {
                 // before "嘉兴市财政局" in 仿宋_GB2312 at 16pt: the eight
                 // are 3.6pt each in Word's print, and ours set them 8 and
                 // wrapped the name.)
-                nbspHAnsi = theme.wordRules && RichTextTheme.wordWindowsPages && !ea && ch == "\u{00A0}" && latinFace?.isEastAsian == true
+                nbspHAnsi = theme.wordRules && RichTextTheme.wordWindowsPages && !ea && ch.isScalar("\u{00A0}") && latinFace?.isEastAsian == true
                     && !run.hAnsiNamedAsAscii && !(run.fontFamily == nil && (named?.char.hAnsiNamedAsAscii ?? false))
                     && hAnsiFace.map({ !$0.isEastAsian && ["calibri", "carlito"].contains($0.family.lowercased()) }) == true
                 if nbspHAnsi {
                     RuleTrace.hit("no-break-space-is-the-hansi-faces-not-the-east-asian-ones")
                     extra += 0.2261 * em - _glyphWidth(style(kind), ch)
                 }
-                if theme.wordRules, ch == "\u{2003}" || ch == "\u{2002}" {
-                    let arial = ch == "\u{2002}" && (run.fontFamily ?? named?.char.fontFamily ?? _normalChar(document)?.fontFamily ?? "").lowercased() == "arial"
-                    extra += (ch == "\u{2003}" ? 1 : arial ? 0.557 : 0.5) * em - _glyphWidth(style(kind), ch)
+                if theme.wordRules, ch.isScalar("\u{2003}") || ch.isScalar("\u{2002}") {
+                    let arial = ch.isScalar("\u{2002}") && (run.fontFamily ?? named?.char.fontFamily ?? _normalChar(document)?.fontFamily ?? "").lowercased() == "arial"
+                    extra += (ch.isScalar("\u{2003}") ? 1 : arial ? 0.557 : 0.5) * em - _glyphWidth(style(kind), ch)
                 }
                 // (A symbol face's glyph drawn by a stand-in takes the face's
                 // own advance: Wingdings 2's box is 0.89 em in Word's print
@@ -1423,19 +1423,19 @@ extension _StyledFrame {
                 // UI Symbol's in Word's print — 1758/2048 = 0.858 em — where the
                 // fallback face here sets it 0.89 and zh-a7a889eb's
                 // "☑10、…复印件" lost its last character.)
-                if theme.wordRules, RichTextTheme.wordWindowsPages, ch == "\u{2611}", !(symbolsShown && theme.symbolAdvance?(run.fontFamily ?? named?.char.fontFamily, ch) != nil) {
+                if theme.wordRules, RichTextTheme.wordWindowsPages, ch.isScalar("\u{2611}"), !(symbolsShown && theme.symbolAdvance?(run.fontFamily ?? named?.char.fontFamily, ch) != nil) {
                     RuleTrace.hit("ballot-box-with-check-is-segoe-ui-symbols")
                     extra += (1758.0 / 2048.0) * em - _glyphWidth(style(kind), ch)
                 }
                 // (The long double arrow ⟺, U+27FA, is Cambria Math's in Word for Windows' print, 1.183 em
                 // (14.2 pt at 12 pt, jpn-z21601833-4e6465 p12), where the fallback face here sets it 1.43.)
-                if theme.wordRules, RichTextTheme.wordWindowsPages, ch == "\u{27FA}" {
+                if theme.wordRules, RichTextTheme.wordWindowsPages, ch.isScalar("\u{27FA}") {
                     RuleTrace.hit("long-double-arrow-is-cambria-math")
                     extra += 1.1836 * em - _glyphWidth(style(kind), ch)
                 }
                 // (The rightwards arrow → in a Cambria run is 10.05 pt at 12 pt in Word for Windows' print
                 // (jpn-z21601833-4e6465 p16: 301.3 to 311.3, 388.1 to 398.2), 0.8374 em, where the fallback sets it 0.8.)
-                if theme.wordRules, RichTextTheme.wordWindowsPages, ch == "\u{2192}",
+                if theme.wordRules, RichTextTheme.wordWindowsPages, ch.isScalar("\u{2192}"),
                    (run.fontFamily ?? named?.char.fontFamily ?? _normalChar(document)?.fontFamily ?? theme.fontFamily ?? "").lowercased() == "cambria" {
                     RuleTrace.hit("rightwards-arrow-in-cambria")
                     extra += (1715.0 / 2048.0) * em - _glyphWidth(style(kind), ch)
@@ -1477,7 +1477,7 @@ extension _StyledFrame {
                         extra -= spacing
                     }
                 }
-                if ea || (ch == "\u{B7}" && (run.loneDot || tcFit) && theme.wordRules), let u = ch.unicodeScalars.first?.value, u < 0x2E80 || (u >= 0x3000 && u < 0x3100) || (u >= 0xFF00 && u < 0xFF60),
+                if ea || (ch.isScalar("\u{B7}") && (run.loneDot || tcFit) && theme.wordRules), let u = ch.unicodeScalars.first?.value, u < 0x2E80 || (u >= 0x3000 && u < 0x3100) || (u >= 0xFF00 && u < 0xFF60),
                    let eaFace = theme.faceResolver?(run.eastAsiaFontFamily ?? named?.char.eastAsiaFontFamily ?? _normalChar(document)?.eastAsiaFontFamily
                                                     ?? run.fontFamily ?? named?.char.fontFamily ?? theme.fontFamily, true),
                    ea || eaFace.malgunSymbols,
@@ -1541,7 +1541,7 @@ extension _StyledFrame {
                 }
                 // (Fit text: Word gives the middle dot only HALF a gap after it, labs dot1 and mar2: 7.2 pt after a Malgun dot
                 // at 24 pt where a full gap is 11.7; the gap before it is the full one, from the letter ahead.)
-                if ch == "\u{B7}", tcFit, fitGroup != nil, let f = fitSpacing() { extra -= f / 2 }
+                if ch.isScalar("\u{B7}"), tcFit, fitGroup != nil, let f = fitSpacing() { extra -= f / 2 }
                 // (A CJK compatibility ideograph YaHei lacks and Word for
                 // Mac's Noto Sans SC does not give it is YaHei's own
                 // missing-glyph box, 0.697 em, in the line's breaking as
@@ -1586,7 +1586,7 @@ extension _StyledFrame {
                     let g = _glyphWidth(style(kind), ch)
                     // (Word's MS Mincho table: · and ˇ are half an em, the rest an em.)
                     // (¡ and ¿ too: half an em in the print, 6.0 pt at 12 pt, 5dc87fc7 E31, where the stand-in's 4.0 and 7.3 are not.)
-                    let half = ch == "\u{B7}" || ch == "\u{2C7}" || ch == "\u{A1}" || ch == "\u{BF}"
+                    let half = ch.isScalar("\u{B7}") || ch.isScalar("\u{2C7}") || ch.isScalar("\u{A1}") || ch.isScalar("\u{BF}")
                     let target = half ? em * 0.5 : em
                     if g < target - 0.01 || (half && g > target + 0.01) { extra += target - g }
                 }

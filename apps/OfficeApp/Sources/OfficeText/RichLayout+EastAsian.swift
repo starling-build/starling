@@ -2833,7 +2833,7 @@ extension RichLayout {
     /// `w:kinsoku` 0 is what turns them off in text of an East Asian
     /// language: zh-b00fef0d's "…条抓块统”" ends its line, the quote
     /// squeezed in, in Word's print; let go, ours sent it down.)
-    static func _closingQuote(_ ch: Character) -> Bool { ch == "\u{201D}" || ch == "\u{2019}" }
+    static func _closingQuote(_ ch: Character) -> Bool { ch.isScalar("\u{201D}") || ch.isScalar("\u{2019}") }
     /// A Latin closing bracket after an East Asian character: where the
     /// East Asian line rules are off it may start a line — zh-51af781b's
     /// "Table Text" style says `w:eastAsia` en-US, and Word's print ends
@@ -3656,36 +3656,36 @@ extension RichLayout {
         // took the "□" down with them.)
         // (Between the two dashes of a doubled em dash, Word for Windows: jpn-z21601833-acd729's "…自然な顔——だが" ends a line
         // "…顔—" and opens the next "—だが"; the engine keeps the pair together.)
-        if shapesPart, a == "\u{2014}", b == "\u{2014}" { return true }
+        if shapesPart, a.isScalar("\u{2014}"), b.isScalar("\u{2014}") { return true }
         // (After a minus sign before an ideograph, Word for Windows: jpn-z21601833-c2301a's "…（＋頂点数−−頂点数）" ends a line
         // "…頂点数−−" and opens the next "頂点数）"; the engine reads the minus as a prefix of what follows and carried
         // "−−" down, a line behind.)
-        if shapesPart, a == "\u{2212}", let v = b.unicodeScalars.first?.value, v >= 0x3400, v <= 0x9FFF { return true }
-        if b == "_", a.unicodeScalars.first.map({ $0.value >= 0x25A0 && $0.value <= 0x25EF }) == true { return true }
-        if percentStarts, b == "%", wide(a), !_openingMarks.contains(a) { return true }
-        if percentStarts, b == "％", wide(a) && !_openingMarks.contains(a) || a.isASCII && a.isNumber { return true }
+        if shapesPart, a.isScalar("\u{2212}"), let v = b.unicodeScalars.first?.value, v >= 0x3400, v <= 0x9FFF { return true }
+        if b.isScalar("_"), a.unicodeScalars.first.map({ $0.value >= 0x25A0 && $0.value <= 0x25EF }) == true { return true }
+        if percentStarts, b.isScalar("%"), wide(a), !_openingMarks.contains(a) { return true }
+        if percentStarts, b.isScalar("％"), wide(a) && !_openingMarks.contains(a) || a.isASCII && a.isNumber { return true }
         // (And after a plus sign before an ideograph, which the engine
         // keeps with what it prefixes, as a sign with its number:
         // zh-c0ac6f55's "互联网+监管" ends a line "…互联网+" in Word's
         // print, zh-26660336's "…+营业收入…" and zh-41907c96's "互联网+医疗
         // 健康" too; ours took the "+" down and the paragraph ran behind.)
-        if a == "+", wide(b), !_closingMarks.contains(b) { return true }
-        if b == "\u{201C}" || b == "\u{2018}" {
+        if a.isScalar("+"), wide(b), !_closingMarks.contains(b) { return true }
+        if b.isScalar("\u{201C}") || b.isScalar("\u{2018}") {
             // (Not between a closing quote and an opening one that both stand
             // in a Latin face: the pair is one word to Word, and a closing
             // quote may not open a line, so the ideograph before it goes down
             // with it. Lab `cq1` (Word 16, Windows), 04/05/07/08: "暑”“往"
             // with "”“" in Times parts before "暑" at any room, 7.1pt quotes
             // hung or not; in 仿宋 they part between the quotes.)
-            if latinQuotes, a == "\u{201D}" || a == "\u{2019}" { return false }
-            return wide(a) && !_openingMarks.contains(a) || a == "\u{201D}" || a == "\u{2019}"
+            if latinQuotes, a.isScalar("\u{201D}") || a.isScalar("\u{2019}") { return false }
+            return wide(a) && !_openingMarks.contains(a) || a.isScalar("\u{201D}") || a.isScalar("\u{2019}")
         }
         // (And before a hyphen: zh-84702a67's "…系统”-“企业信息备案模块”"
         // parts "”" from "-“" in Word's print, the hyphen opening the
         // line — Word's Simplified Chinese list does not keep a hyphen
         // from a line's start.)
-        if a == "\u{201D}" || a == "\u{2019}" {
-            return wide(b) && !_closingMarks.contains(b) && !"？！％…".contains(b) || b == "-"
+        if a.isScalar("\u{201D}") || a.isScalar("\u{2019}") {
+            return wide(b) && !_closingMarks.contains(b) && !"？！％…".contains(b) || b.isScalar("-")
         }
         // (And before a hyphen after an ideograph, which the engine
         // keeps with it: zh-1a3c7aa0's chemical names part "…三甲基" from
@@ -3697,14 +3697,14 @@ extension RichLayout {
         // engine kept "人/" together and left "法" alone on the first.)
         // (After a full-width colon too: zh-40fe33a3's cell "…103年：-8.4%"
         // ends a line "…年：" in Word's print and opens the next "-8.4%".)
-        if b == "-" || b == "/" {
+        if b.isScalar("-") || b.isScalar("/") {
             // (Not before a slash after a Hangul syllable: kor-z19176375-004d7a's "주변부(대륙붕/연안)성격을"
             // stays whole in Word's print, where ours broke before the "/".)
-            if b == "/", let u = a.unicodeScalars.first?.value, u >= 0xAC00 && u <= 0xD7A3 { return false }
+            if b.isScalar("/"), let u = a.unicodeScalars.first?.value, u >= 0xAC00 && u <= 0xD7A3 { return false }
             // (And before a slash after a full-width closing bracket, Word for Windows: zh-6e7ff836's
             // cell "…平均值）/ 前3年…" ends a line "…平均值）" and opens the next "/ 前"; see `_span`.)
-            return wide(a) && !_openingMarks.contains(a) && (!_closingMarks.contains(a) || b == "-" && a == "："
-                || b == "/" && RichTextTheme.wordWindowsPages && "）」』】〉》〕］｝".contains(a))
+            return wide(a) && !_openingMarks.contains(a) && (!_closingMarks.contains(a) || b.isScalar("-") && a.isScalar("：")
+                || b.isScalar("/") && RichTextTheme.wordWindowsPages && "）」』】〉》〕］｝".contains(a))
         }
         // (And between two geometric shapes, which Word parts as it does
         // ideographs: zh-7654804a's "…民間機構○" ends a line in Word's
@@ -3731,24 +3731,24 @@ extension RichLayout {
         // "（被救援民眾滿意度＋一般民眾滿意度）÷2", hinted East Asian, end a
         // line "…）÷" in Word for Windows' print and open the next "2", and
         // zh-b2e0f286's "…之資訊項數÷" the next "8】"; ours carried "÷2" over.)
-        if a == "\u{00D7}" || a == "\u{00F7}" { return timesEastAsian && b != " " }
+        if a.isScalar("\u{00D7}") || a.isScalar("\u{00F7}") { return timesEastAsian && !b.isScalar(" ") }
         // (And after "≥" or "≤" set East Asian, the same way: zh-cd8987db's
         // "…每a≥3次。" (hinted, 宋体) ends a line "…每a≥" in Word's print and
         // opens the next "3次。".)
-        if a == "\u{2264}" || a == "\u{2265}" { return timesEastAsian && b != " " }
+        if a.isScalar("\u{2264}") || a.isScalar("\u{2265}") { return timesEastAsian && !b.isScalar(" ") }
         // (And after a degree sign or a prime, the same way: zh-bfe04e2f's
         // "31°10′48″N/122°10′43.2″E" in FangSong ends one line of Word's
         // print "…43.2″" and starts the next "E；", and another "…31°"
         // before "04′08.9″N…"; the engine keeps the whole as one word.)
-        if a == "°" || a == "\u{2032}" || a == "\u{2033}" {
-            return timesEastAsian && b != " " && !_closingMarks.contains(b) && !(b.utf16.first.map { _noStart.contains($0) } ?? false)
+        if a.isScalar("°") || a.isScalar("\u{2032}") || a.isScalar("\u{2033}") {
+            return timesEastAsian && !b.isScalar(" ") && !_closingMarks.contains(b) && !(b.utf16.first.map { _noStart.contains($0) } ?? false)
         }
         // (And after a percent sign before an opening mark a number
         // follows, which Unicode keeps together as one number's sign:
         // zh-20d0e98f's cell ends a line "…）×100%" and opens the next
         // "【107年：", where ours parted "100" from "%【107" and the
         // cell grew a line.)
-        if a == "%" || a == "‰" { return _openingMarks.contains(b) }
+        if a.isScalar("%") || a.isScalar("‰") { return _openingMarks.contains(b) }
         return false
     }
 
@@ -3789,9 +3789,9 @@ extension RichLayout {
     /// (After a letter or digit too, outside East Asian layout: `_span`'s
     /// rule from lab `hy3`. `letters` asks for that case as well.)
     static func _breaksAfterHyphen(_ before: Character?, _ a: Character, _ b: Character, letters: Bool = false) -> Bool {
-        guard a == "-", b.asciiValue.map({ $0 >= 0x30 && $0 <= 0x39 }) ?? false else { return false }
+        guard a.isScalar("-"), b.asciiValue.map({ $0 >= 0x30 && $0 <= 0x39 }) ?? false else { return false }
         if let bb = before, bb.isLetter || bb.isNumber { return letters }
-        return before == nil || before == " "
+        return before == nil || before.isScalar(" ")
     }
 
     /// How much of its automatic spaces a compat-14 zh-CN line gives for a line-end comma pair the half-em limit would
