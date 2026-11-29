@@ -529,6 +529,9 @@ extension Ribbon {
             ]),
             Chrome.group("Actions", fluent, [Chrome.rows([
                 Chrome.small(FluentSystemIcons.grid, "Select PivotTable", fluent) { wb.selectPivot(k) },
+                Chrome.small(FluentSystemIcons.delete, "Clear All", fluent, enabled: editable) {
+                    wb.onCommand?(.status(wb.clearPivot(sheet: wb.sheet, pivot: k) == nil ? "PivotTable cleared." : "This PivotTable cannot be cleared here."))
+                },
             ])]),
             Chrome.group("Filter", fluent, [Chrome.big(FluentSystemIcons.table, "Insert Slicer", fluent, enabled: editable) { wb.onCommand?(.insertSlicer) }]),
             Chrome.group("Show", fluent, [Chrome.bigToggle(FluentSystemIcons.bulletList, "Field List", !wb.pivotFieldListHidden, fluent) {
