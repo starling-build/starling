@@ -30,6 +30,7 @@ extension Ribbon {
         case .slideMaster: return _slideMasterTab(deck, fluent)
         case .tableDesign: return _slideTableDesign(deck, fluent)
         case .animations: return _animationsTab(deck, fluent)
+        case .playback: return _playbackTab(deck, fluent)
         default: return nil
         }
     }
@@ -641,6 +642,61 @@ extension Ribbon {
     }
 
     /// PowerPoint's Animations tab, for entrances: preview, the gallery,
+    /// Playback: PowerPoint's contextual tab for a selected sound or video. Every setting lands in the slide's
+    /// timing as PowerPoint writes it (MediaTiming); trim and fade in the clip's `p14:media`.
+    private func _playbackTab(_ deck: DeckController, _ fluent: FluentThemeData) -> [Widget] {
+        guard let p = deck.selectedPlayback else { return [] }
+        let ink = fluent.resources.textFillColorPrimary
+        let video = deck.selection.first { $0.media != nil }?.media?.isVideo ?? false
+        func tick(_ on: Bool) -> Widget? { on ? Icon(FluentSystemIcons.check, size: Chrome.iconSize, color: ink) : nil }
+        func seconds(_ ms: Int) -> String { ChartPainter.label(Double(ms) / 1000, percent: false) + " s" }
+        func ms(_ label: String, _ value: Int, _ set: @escaping (inout MediaPlayback, Int) -> Void) -> Widget {
+            Chrome.spinner(label, Double(value) / 1000, fluent, step: 0.25, unit: "s", shown: seconds(value)) { v in
+                deck.setPlayback { set(&$0, Int((v * 1000).rounded())) }
+            }
+        }
+        let volumes: [(String, Int?)] = [("Low", 25000), ("Medium", 50000), ("High", 100000), ("Mute", nil)]
+        let level = p.mute ? "Mute" : (volumes.min { abs(($0.1 ?? 0) - p.volume) < abs(($1.1 ?? 0) - p.volume) }?.0 ?? "Medium")
+        return [
+            Chrome.group("Preview", fluent, [
+                Chrome.big(FluentSystemIcons.video, "Play", fluent) { [session] in session.onPlayMedia?() },
+            ]),
+            Chrome.group("Editing", fluent, [Chrome.rows([
+                ms("Trim start", p.trimStart) { $0.trimStart = $1 },
+                ms("Trim end", p.trimEnd) { $0.trimEnd = $1 },
+            ]), Chrome.rows([
+                ms("Fade In", p.fadeIn) { $0.fadeIn = $1 },
+                ms("Fade Out", p.fadeOut) { $0.fadeOut = $1 },
+            ])]),
+            Chrome.group(video ? "Video Options" : "Audio Options", fluent, [Chrome.rows([
+                Chrome.menuButton(FluentSystemIcons.volume, "Volume: \(level)", "How loud the clip plays", fluent,
+                                  items: volumes.map { v in
+                                      MenuFlyoutItem(text: Text(v.0), leading: tick(v.0 == level), onPressed: {
+                                          deck.setPlayback { if let n = v.1 { $0.volume = n; $0.mute = false } else { $0.mute = true } }
+                                      })
+                                  }),
+                Chrome.menuButton(FluentSystemIcons.clock, "Start: \(p.start.label)", "When the clip plays in the slide show", fluent,
+                                  items: MediaPlayback.Start.allCases.map { st in
+                                      MenuFlyoutItem(text: Text(st.label), leading: tick(st == p.start), onPressed: { deck.setPlayback { $0.start = st } })
+                                  }),
+            ]), Chrome.rows([
+                Chrome.small(FluentSystemIcons.mute, "Hide While Not Playing", fluent, checked: p.hideWhenStopped) {
+                    deck.setPlayback { $0.hideWhenStopped.toggle() }
+                },
+                Chrome.small(FluentSystemIcons.refresh, "Loop until Stopped", fluent, checked: p.loop) {
+                    deck.setPlayback { $0.loop.toggle() }
+                },
+                Chrome.small(FluentSystemIcons.undo, "Rewind after Playing", fluent, checked: p.rewind) {
+                    deck.setPlayback { $0.rewind.toggle() }
+                },
+            ] + (video ? [] : [
+                Chrome.small(FluentSystemIcons.forward, "Play Across Slides", fluent, checked: p.acrossSlides) {
+                    deck.setPlayback { $0.acrossSlides.toggle() }
+                },
+            ]))]),
+        ]
+    }
+
     /// effect options, timing, the pane and order.
     private func _animationsTab(_ deck: DeckController, _ fluent: FluentThemeData) -> [Widget] {
         let selected = deck.selectedAnimations

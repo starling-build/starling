@@ -42,6 +42,8 @@ final class SlideCanvas: StatefulWidget {
     let keyboardHome: FocusNode?
     /// A click on a SmartArt already selected: type into it, at the node drawn under the pointer (nil: none).
     let onSmartArt: ((SlideShape, String?) -> Void)?
+    /// The clip playing in the editor (Playback > Play) and its latest frame, drawn over its poster.
+    let playing: (id: Int, frame: Image?)?
 
     init(key: (any Key)? = nil, deck: DeckController, cache: SlideTextCache, active: SlideShape?,
          onEdit: @escaping (SlideShape?) -> Void,
@@ -51,7 +53,8 @@ final class SlideCanvas: StatefulWidget {
          onContextMenu: ((Offset, SlideShape?) -> Void)? = nil,
          onPasteOptions: ((Offset) -> Void)? = nil,
          onFollowLink: ((String) -> Void)? = nil, keyboardHome: FocusNode? = nil,
-         onSmartArt: ((SlideShape, String?) -> Void)? = nil) {
+         onSmartArt: ((SlideShape, String?) -> Void)? = nil, playing: (id: Int, frame: Image?)? = nil) {
+        self.playing = playing
         self.onSmartArt = onSmartArt
         self.onFollowLink = onFollowLink
         self.keyboardHome = keyboardHome
@@ -219,6 +222,16 @@ final class SlideCanvasState: State<StatefulWidget> {
                 child: SizedBox(expand: ())))))
             for shape in slide.shapes {
                 layers.append(_shapeLayer(shape, ox: ox, oy: oy, w: w, h: h, px: px, fluent: fluent))
+            }
+            if let playing = _w.playing, let img = playing.frame, let shape = slide.shapes.first(where: { $0.id == playing.id }) {
+                // The playing clip's frame, fitted to its frame as the show draws it.
+                let f = shape.frame
+                let iw = Double(img.width), ih = Double(img.height)
+                let fit = min(f.width / iw, f.height / ih)
+                let dw = iw * fit * px, dh = ih * fit * px
+                layers.append(Positioned(key: ValueKey("playing"), left: ox + f.left * px + (f.width * px - dw) / 2,
+                                         top: oy + f.top * px + (f.height * px - dh) / 2, width: dw, height: dh,
+                                         child: IgnorePointer(child: CustomPaint(painter: _ClipFramePainter(img), child: SizedBox(expand: ())))))
             }
             layers.append(Positioned(key: ValueKey("chrome"), left: 0, top: 0, right: 0, bottom: 0,
                                      child: _selectionChrome(slide, ox: ox, oy: oy, px: px, fluent: fluent)))
@@ -1575,4 +1588,14 @@ final class CropGhostPainter: CustomPainter {
         guard let old = oldDelegate as? CropGhostPainter else { return true }
         return old.image !== image || old.full != full || old.bands != bands || old.revision != revision
     }
+}
+
+/// A playing clip's frame, stretched over the box it was fitted to.
+private final class _ClipFramePainter: CustomPainter {
+    let image: Image
+    init(_ image: Image) { self.image = image; super.init() }
+    override func paint(_ canvas: any Canvas, _ size: Size) {
+        canvas.drawImageRect(image, Rect.fromLTWH(0, 0, Double(image.width), Double(image.height)), Rect.fromLTWH(0, 0, size.width, size.height), Paint())
+    }
+    override func shouldRepaint(_ oldDelegate: CustomPainter) -> Bool { (oldDelegate as? _ClipFramePainter)?.image !== image }
 }

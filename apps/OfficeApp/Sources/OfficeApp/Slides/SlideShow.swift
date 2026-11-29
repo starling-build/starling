@@ -98,6 +98,10 @@ final class SlideShowState: State<StatefulWidget>, TickerProvider {
     private var _videoFrames: [Int: Image] = [:]
     private var _mediaGeneration = 0
     private var _decoding: Set<Int> = []
+    /// Clips the slide's own timing has started (Automatically, In Click Sequence), so each starts once a visit,
+    /// and the clips whose trimmed start has been sought.
+    private var _clipsCued: Set<Int> = []
+    private var _trimSought: Set<Int> = []
     private var _frameSerial = 0
     /// S-TX-4 actions: the slides shown before (Last Slide Viewed), the action under the pointer, the sound an action
     /// plays, and the shape Highlight click lights up for a moment.
@@ -172,6 +176,7 @@ final class SlideShowState: State<StatefulWidget>, TickerProvider {
             self.setState {
                 self._playing = false
                 self._played += 1
+                if self._played == self._plan.groups.count { _ = self._startCued(.automatically) }
             }
         })
         _enterSlide(forward: true)
@@ -208,7 +213,11 @@ final class SlideShowState: State<StatefulWidget>, TickerProvider {
         _playing = false
         _plan = _at < _order.count ? AnimationPlan(_w.deck.slides[_order[_at]].animations) : AnimationPlan([])
         _played = forward ? 0 : _plan.groups.count
+        // Coming back, the slide's clips count as already started.
+        _clipsCued = forward ? [] : Set(_currentClips.map(\.id))
         if forward && _plan.autoStart { _playGroup() }
+        // A clip set to Automatically plays after the slide's last animation: at once with none.
+        if forward && _plan.groups.isEmpty { _ = _startCued(.automatically) }
         _scheduleAutoAdvance()
     }
 
@@ -410,6 +419,8 @@ final class SlideShowState: State<StatefulWidget>, TickerProvider {
             setState { _playGroup() }
             return
         }
+        // A clip In Click Sequence takes the click after the slide's animations.
+        if _startCued(.inSequence) { setState {}; return }
         _go(to: _at + 1, animate: true)
     }
 
@@ -756,10 +767,61 @@ final class SlideShowState: State<StatefulWidget>, TickerProvider {
         #endif
     }
 
+    private var _currentClips: [SlideShape] {
+        guard _at < _order.count else { return [] }
+        return _w.deck.slides[_order[_at]].shapes.filter { $0.media != nil }
+    }
+
+    /// Starts the slide's clips set to `start` that have not started yet; false when there were none.
+    private func _startCued(_ start: MediaPlayback.Start) -> Bool {
+        let due = _currentClips.filter { $0.media?.playback.start == start && !_clipsCued.contains($0.id) }
+        for c in due {
+            _clipsCued.insert(c.id)
+            if _players[c.id] == nil { _toggleMedia(c) }
+        }
+        return !due.isEmpty
+    }
+
+    /// Hide While Not Playing: such a clip is drawn only while it has a player.
+    var hiddenClips: [Int] {
+        _currentClips.filter { $0.media?.playback.hideWhenStopped == true && _players[$0.id] == nil }.map(\.id)
+    }
+
+    /// The Playback tab's settings on an open player: the trimmed start, the volume with its fades, and what
+    /// happens at the trimmed end (loop, rewind, or stop on the last frame).
+    private func _applyPlayback(_ id: Int, _ player: MediaPlayer) {
+        guard let p = _currentClips.first(where: { $0.id == id })?.media?.playback else { return }
+        let duration = player.duration
+        guard duration > 0 else { return }
+        let start = Double(p.trimStart) / 1000, end = max(start, duration - Double(p.trimEnd) / 1000)
+        if !_trimSought.contains(id) {
+            _trimSought.insert(id)
+            if start > 0 { player.seek(to: start) }
+        }
+        let pos = player.position
+        var v = p.mute ? 0 : min(1, Double(p.volume) / 100000)
+        if p.fadeIn > 0 { v *= min(1, max(0, (pos - start) / (Double(p.fadeIn) / 1000))) }
+        if p.fadeOut > 0 { v *= min(1, max(0, (end - pos) / (Double(p.fadeOut) / 1000))) }
+        if player.volume != v { player.volume = v }
+        let atEnd = player.status == .ended || (player.status == .playing && p.trimEnd > 0 && pos >= end)
+        guard atEnd else { return }
+        if p.loop {
+            player.seek(to: start)
+            player.play()
+        } else {
+            player.pause()
+            if p.rewind {
+                player.seek(to: start)
+                _videoFrames[id] = nil
+            }
+        }
+    }
+
     private func _stopMedia() {
         _mediaGeneration += 1
         for (_, p) in _players { p.stop() }
         _players = [:]
+        _trimSought = []
         _videoFrames = [:]
         _decoding = []
     }
@@ -772,6 +834,7 @@ final class SlideShowState: State<StatefulWidget>, TickerProvider {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.033) { [weak self] in
                 guard let self, self.mounted, self._mediaGeneration == gen, !self._players.isEmpty else { return }
                 for (id, player) in self._players {
+                    self._applyPlayback(id, player)
                     guard let f = player.pollFrame(), !self._decoding.contains(id) else { continue }
                     self._decoding.insert(id)
                     decodeImageFromPixels(f.pixels, width: f.width, height: f.height, format: .rgba8888, callback: { [weak self] image in
@@ -1309,7 +1372,8 @@ final class SlideShowState: State<StatefulWidget>, TickerProvider {
         let previous: Slide? = _from.flatMap { $0 < _order.count ? deck.slides[_order[$0]] : nil }
         let progress = _controller.value
         let elapsed = _playing ? _build.value * _plan.length(_played) : nil
-        let reveals = _plan.reveals(played: _played, elapsed: elapsed)
+        var reveals = _plan.reveals(played: _played, elapsed: elapsed)
+        for id in hiddenClips { reveals.whole[id] = ShapeReveal(effect: .appear, direction: .bottom, progress: 0) }
         let laserKey: Int = _laser.map { Int($0.dx * 8) &* 31 &+ Int($0.dy * 8) } ?? -1
         let inkRevision: Int = _inkRevision &* 65537 &+ laserKey &* 257
         let show = Listener(

@@ -332,6 +332,9 @@ struct MediaClip: Equatable {
     var isVideo: Bool
     /// Read from a file: plays in the show, but its own XML and timing are kept as they were.
     var existing = false
+    /// Playback tab settings; for a clip read from a file, also as read, so a save rewrites only an edited clip's timing.
+    var playback = MediaPlayback()
+    var sourcePlayback: MediaPlayback? = nil
     var fileExtension: String {
         guard let dot = name.lastIndex(of: "."), dot != name.startIndex else { return isVideo ? "mp4" : "mp3" }
         return String(name[name.index(after: dot)...]).lowercased()
@@ -339,6 +342,45 @@ struct MediaClip: Equatable {
     static let videoExtensions: Set<String> = ["mp4", "m4v", "mov", "avi", "wmv", "mpg", "mpeg"]
     static let audioExtensions: Set<String> = ["mp3", "wav", "m4a", "wma"]
     static func isVideo(extension ext: String) -> Bool { videoExtensions.contains(ext.lowercased()) }
+}
+
+/// A clip's Playback tab, as PowerPoint stores it: start, volume, loop and the rest in the slide's timing
+/// (`p:cMediaNode` and its `p:cTn`), trim and fade in the picture's `p14:media`.
+struct MediaPlayback: Equatable {
+    enum Start: String, CaseIterable {
+        /// "When Clicked On": a click on the clip plays it (an interactive sequence).
+        case clickedOn
+        /// "In Click Sequence": the slide's next click plays it.
+        case inSequence
+        /// "Automatically": it plays after the slide's previous step.
+        case automatically
+        var label: String {
+            switch self {
+            case .clickedOn: return "When Clicked On"
+            case .inSequence: return "In Click Sequence"
+            case .automatically: return "Automatically"
+            }
+        }
+    }
+    var start: Start = .clickedOn
+    /// `vol`, in thousandths of a percent (PowerPoint writes 80000 on insert).
+    var volume = 80000
+    var mute = false
+    var loop = false
+    /// "Rewind after Playing": the media node's `fill="remove"`.
+    var rewind = false
+    /// "Hide While Not Playing": `showWhenStopped="0"` (PowerPoint's default for a sound).
+    var hideWhenStopped = false
+    /// "Play Across Slides": `numSld="999"`.
+    var acrossSlides = false
+    /// Milliseconds cut off the start and off the END (not the end point), and the fades.
+    var trimStart = 0, trimEnd = 0, fadeIn = 0, fadeOut = 0
+
+    static func inserted(video: Bool) -> MediaPlayback {
+        var p = MediaPlayback()
+        p.hideWhenStopped = !video
+        return p
+    }
 }
 
 struct OpaqueObject: Equatable {

@@ -2187,6 +2187,20 @@ final class DeckController: ChangeNotifier {
         _changed()
     }
 
+    /// The selected clip's Playback settings (the first selected sound or movie), nil when none is selected.
+    var selectedPlayback: MediaPlayback? { selection.first { $0.media != nil }?.media?.playback }
+
+    /// Playback tab: changes every selected clip's settings. One undo step.
+    func setPlayback(_ change: (inout MediaPlayback) -> Void) {
+        let clips = selection.filter { $0.media != nil }
+        guard !clips.isEmpty else { return }
+        let changed = clips.map { s -> MediaPlayback in var p = s.media!.playback; change(&p); return p }
+        guard zip(clips, changed).contains(where: { $0.media!.playback != $1 }) else { return }
+        _checkpoint()
+        for (s, p) in zip(clips, changed) { s.media!.playback = p }
+        _changed()
+    }
+
     // MARK: Links (the shared Insert Hyperlink dialog)
 
     /// The slides a link can jump to: the key the file records ("slide:<part>"; "new:<id>" for a slide added here) and a title.

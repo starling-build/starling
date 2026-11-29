@@ -1166,6 +1166,14 @@ struct PptxReader {
                 shapes[i].connStart = cs; shapes[i].connEnd = ce
                 shapes[i].keptLine?.connStart = cs; shapes[i].keptLine?.connEnd = ce
             }
+            // A clip's Playback settings that live in the timing tree.
+            if let timing = slide.first("p:timing") {
+                for i in shapes.indices where shapes[i].media != nil {
+                    guard let fid = shapes[i].fileId else { continue }
+                    MediaTiming.read(timing, spid: fid, into: &shapes[i].media!.playback)
+                    shapes[i].media!.sourcePlayback = shapes[i].media!.playback
+                }
+            }
             var animations: [ShapeAnimation] = []
             var sourceAnimations: [ShapeAnimation]? = nil
             if let timing = slide.first("p:timing"), let read = AnimationXML.read(timing) {

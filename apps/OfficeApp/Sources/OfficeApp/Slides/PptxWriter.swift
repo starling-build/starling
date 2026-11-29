@@ -448,11 +448,12 @@ enum PptxWriter {
         // A sound or movie put here plays when clicked: PowerPoint's own media
         // timing, added to the slide's own animations when it has any.
         let writtenIds = w.written
-        let clips: [(spid: Int, isVideo: Bool)] = slide.shapes.compactMap { sh in
-            guard let m = sh.media, !m.existing, let id = writtenIds[sh.id] else { return nil }
-            return (id, m.isVideo)
+        // A clip read from a file keeps its timing as read until its Playback settings are edited.
+        let clips: [MediaTiming.Clip] = slide.shapes.compactMap { sh in
+            guard let m = sh.media, !m.existing || m.sourcePlayback != m.playback, let id = writtenIds[sh.id] else { return nil }
+            return MediaTiming.Clip(spid: id, isVideo: m.isVideo, playback: m.playback)
         }
-        timing = timing.isEmpty ? MediaTiming.write(clips) : MediaTiming.merge(clips, into: timing)
+        timing = MediaTiming.apply(clips, to: timing)
         rels += w.rels
         rels += links.rels
         var extLst = Pptx.relinkComments(slide.extLstXML, commentIds)
@@ -1340,7 +1341,13 @@ private struct SlideXML {
             guard var p = source ?? (o.sourcePart.isEmpty || standalone ? PptxPackage([]) : nil) else { return "" }
             // An edited SmartArt: its data part as edited, copied in place of the file's.
             if let d = o.diagram, d.edited { d.applied(to: &p) }
-            return kept(o.xml, sourcePart: standalone ? o.diagram!.slidePart : o.sourcePart, package: p, builder: &builder, patch: s.frame, fileId: s.fileId, alt: _altChange(s))
+            // A clip read from a file with its trim or fade edited: the picture's `p14:media` says so.
+            var xml = o.xml
+            if let m = s.media, let was = m.sourcePlayback,
+               (was.trimStart, was.trimEnd, was.fadeIn, was.fadeOut) != (m.playback.trimStart, m.playback.trimEnd, m.playback.fadeIn, m.playback.fadeOut) {
+                xml = MediaTiming.patchMedia(xml, m.playback)
+            }
+            return kept(xml, sourcePart: standalone ? o.diagram!.slidePart : o.sourcePart, package: p, builder: &builder, patch: s.frame, fileId: s.fileId, alt: _altChange(s))
         case .picture(let image) where s.media != nil:
             // A sound or movie put here: the poster frame as the picture, the
             // file as a media part named twice, as PowerPoint writes it
@@ -1357,7 +1364,9 @@ private struct SlideXML {
             let tag = clip.isVideo ? "a:videoFile" : "a:audioFile"
             return "<p:pic><p:nvPicPr><p:cNvPr id=\"\(id)\" name=\"\(name)\"\(PptxText.altAttrs(s))\(hid)/>"
                 + "<p:cNvPicPr><a:picLocks noChangeAspect=\"1\"/></p:cNvPicPr><p:nvPr><\(tag) r:link=\"\(link)\"/>"
-                + "<p:extLst><p:ext uri=\"{DAA4B4D4-6D71-4841-9C94-3DE7FCFB9230}\"><p14:media xmlns:p14=\"http://schemas.microsoft.com/office/powerpoint/2010/main\" r:embed=\"\(embed)\"/></p:ext></p:extLst></p:nvPr></p:nvPicPr>"
+                + "<p:extLst><p:ext uri=\"{DAA4B4D4-6D71-4841-9C94-3DE7FCFB9230}\">"
+                + MediaTiming.patchMedia("<p14:media xmlns:p14=\"http://schemas.microsoft.com/office/powerpoint/2010/main\" r:embed=\"\(embed)\"/>", clip.playback)
+                + "</p:ext></p:extLst></p:nvPr></p:nvPicPr>"
                 + "<p:blipFill><a:blip r:embed=\"\(poster)\"/><a:stretch><a:fillRect/></a:stretch></p:blipFill>"
                 + "<p:spPr>\(Self._xfrm(s.frame, rotation: s.rotation, flipH: s.flipH, flipV: s.flipV))"
                 + "<a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></p:spPr></p:pic>"
