@@ -1042,6 +1042,7 @@ _ = NotificationCenter.default.addObserver(forName: Notification.Name("UIApplica
 if initialPath == nil && siteArg == nil && wikiBase == nil {
     OfficeNativeShell.install()
     OfficeNativeShell.onOpenDocument = { path, viewId in OfficeScene.byView[viewId]?.requestOpen(path) }
+    OfficeNativeShell.onEditorShown = { viewId, shown in OfficeScene.byView[viewId]?.editorShown(shown) }
     OfficeScene.originalOf = { OfficeNativeShell.originalPath(forWorking: $0) }
     OfficeHost.hostRecent = { OfficeNativeShell.recentDocuments() }
     // One document, one window: a file another window than the main one has is shown by bringing that window forward.

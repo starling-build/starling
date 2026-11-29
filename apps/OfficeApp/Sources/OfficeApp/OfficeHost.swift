@@ -103,6 +103,24 @@ final class OfficeScene {
     /// itself, keeping its window and ribbon, and answers true; false where it does not (not waiting, another kind).
     var openInPlace: ((String) -> Bool)?
 
+    /// False while the host slides this window's editor in (the iPad's): the frames drawn while it slides are not all
+    /// shown, and a read that holds the thread then left the last one shown, with an empty ribbon, until it ended.
+    /// Set by the host (`editorShown`); a window no host slides is always on screen.
+    private(set) var editorOnScreen = true
+    private var _onScreenWaiters: [() -> Void] = []
+    func editorShown(_ shown: Bool) {
+        editorOnScreen = shown
+        HostOpenLog.line(shown ? "editor on screen (slide-in finished)" : "editor sliding in")
+        guard shown else { return }
+        let waiting = _onScreenWaiters
+        _onScreenWaiters = []
+        for f in waiting { f() }
+    }
+    /// Runs `f` now if the editor is on screen, else once the host says its slide-in has finished.
+    func afterTheEditorIsOnScreen(_ f: @escaping () -> Void) {
+        if editorOnScreen { f() } else { _onScreenWaiters.append(f) }
+    }
+
     /// The host's own "put a copy somewhere" panel (the iPad's document
     /// picker, which can reach iCloud Drive and other apps' folders the way an
     /// in-app file list over the sandbox cannot). `name` is the suggested file
