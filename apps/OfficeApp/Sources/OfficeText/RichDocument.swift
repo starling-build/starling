@@ -563,6 +563,8 @@ public struct RichTextBox: Hashable, Codable, Sendable {
     public var fitsText = false
     /// DrawingML `wrap="none"` without `spAutoFit`: the box keeps its size and its text stays on its lines, past the box's edge.
     public var noWrap = false
+    /// False where another painter draws the text (a warped WordArt box's bent letters): the box still takes its text's size.
+    public var drawsText = true
     /// The box takes its text's height (VML's `mso-fit-shape-to-text`
     /// without `mso-wrap-style:none`): in the line, it is as tall as its
     /// text and insets, whatever its own height says.

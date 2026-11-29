@@ -1300,7 +1300,9 @@ enum WriterGroups {
             }
             if let art = s.drawingWordArt {
                 let theme = RichTextTheme(fontFamily: OfficeFonts.sans)
-                theme.pixelsPerPoint = (sx + sy) / 2
+                // (Its letters and insets at the page's own scale, not stretched with the box: a box fitted to its text (lab
+                // wobwarp's 51 and 102pt tall arches, both printed at 66.6pt) draws the same 36pt letters whatever size it was stored at.)
+                theme.pixelsPerPoint = pxPerPt
                 theme.fontFamilyResolver = OfficeFonts.drawn
                 theme.faceResolver = OfficeFonts.face
                 let normal = art.styles[RichNamedStyle.normalId]?.char
@@ -1335,10 +1337,10 @@ enum WriterGroups {
                     }
                     return runs
                 }
-                let area = Rect.fromLTRB(r.left + art.insets.left * sx, r.top + art.insets.top * sy,
-                                         r.right - art.insets.right * sx, r.bottom - art.insets.bottom * sy)
+                let area = Rect.fromLTRB(r.left + art.insets.left * pxPerPt, r.top + art.insets.top * pxPerPt,
+                                         r.right - art.insets.right * pxPerPt, r.bottom - art.insets.bottom * pxPerPt)
                 WordArt.paint(lines: lines, alignment: art.paragraphs.first?.style.alignment ?? .left,
-                              warp: art.warp, area: area, canvas: canvas, pxPerPt: (sx + sy) / 2, fitsInk: true,
+                              warp: art.warp, area: area, canvas: canvas, pxPerPt: pxPerPt, fitsInk: true,
                               family: art.paragraphs.first?.runs.first?.style.fontFamily)
             }
             canvas.restore()

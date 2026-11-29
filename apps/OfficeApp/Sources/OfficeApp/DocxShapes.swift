@@ -724,8 +724,18 @@ extension DocxFormat {
                     }
                 }
             }
+            // (A lone warped box that takes its text's size (`wrap="none"` with `spAutoFit`) is still sized as a text box, its
+            // text drawn by the shape painter alone: Word's print of lab wobwarp fits all 18 of its boxes, 6 warps at 3 stored
+            // sizes, to the 116.5 x 66.6pt of 36pt "Square", and stretches the bent letters into that.)
+            var sizesOnly = false
             func textBoxContent(_ n: XNode) -> XNode? {
-                if drawingWordArt[ObjectIdentifier(n)] != nil { return nil }
+                if drawingWordArt[ObjectIdentifier(n)] != nil {
+                    guard n.name == "wps:wsp", node.descendant("wpg:wgp") == nil, let body = n.first("wps:bodyPr"),
+                          body["wrap"] == "none", body.first("a:spAutoFit") != nil,
+                          let content = n.first("wps:txbx")?.first("w:txbxContent") else { return nil }
+                    sizesOnly = true
+                    return content
+                }
                 // (The VML twin of a drawing whose text is warped is that text again, plain.)
                 if n.name == "mc:Fallback", !drawingWordArt.isEmpty { return nil }
                 if n.name == "w:txbxContent" { return n }
@@ -950,6 +960,7 @@ extension DocxFormat {
                         // (Not a group: its anchor is the whole group, text box and chart together, not the box alone: lo-40949e852ad9c2fe.)
                         box.autoHeight = body.first("a:spAutoFit") != nil && node.descendant("wpg:wgp") == nil
                         box.fitsAsDrawing = box.fitsText
+                        if sizesOnly { box.drawsText = false }
                         if let v = Double(body["lIns"] ?? "") { box.insetLeft = v / 12700 }
                         if let v = Double(body["tIns"] ?? "") { box.insetTop = v / 12700 }
                         if let v = Double(body["rIns"] ?? "") { box.insetRight = v / 12700 }
