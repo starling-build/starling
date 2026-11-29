@@ -1625,7 +1625,9 @@ private struct SlideXML {
                 var attrs = ""
                 if let type, type != "obj" { attrs += " type=\"\(type)\"" }
                 if let o = s.phOrient { attrs += " orient=\"\(o)\"" }
+                if let z = s.phSz { attrs += " sz=\"\(z)\"" }
                 if let idx = s.phIdx { attrs += " idx=\"\(idx)\"" }
+                if s.phCustomPrompt { attrs += " hasCustomPrompt=\"1\"" }
                 ph = "<p:ph\(attrs)/>"
             case .textBox:
                 nv += s.aspectLock == true ? "<p:cNvSpPr txBox=\"1\"><a:spLocks noChangeAspect=\"1\"/></p:cNvSpPr>" : "<p:cNvSpPr txBox=\"1\"/>"

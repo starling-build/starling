@@ -756,4 +756,22 @@ final class SlideMasterViewTests: XCTestCase {
         d.restoreMasterPlaceholder("title")
         XCTAssertEqual(d.currentSlide.shapes.count, n)
     }
+
+    // An edited layout page keeps its placeholders' p:ph attributes (sz="quarter" on the footers,
+    // hasCustomPrompt), which Master view used to drop when it wrote the page back.
+    func testEditedLayoutKeepsPhSize() throws {
+        let d = try _deck()
+        let (_, p0) = try _reopen(d)
+        try d.enterMasterView()
+        let part = _firstLayout(d)
+        let before = _phs(p0, part)
+        XCTAssertGreaterThan(before.filter { $0["sz"] != nil }.count, 0, "the sample's layout has sized footers")
+        let s = d.currentSlide.shapes.first { $0.phType == "title" || $0.phType == "ctrTitle" }!
+        d.selection = [s]
+        d.nudgeSelection(dx: 10, dy: 0)
+        try d.closeMasterView()
+        let after = _phs(try _reopen(d).1, part)
+        XCTAssertEqual(after.map { $0["sz"] ?? "-" }, before.map { $0["sz"] ?? "-" })
+        XCTAssertEqual(after.map { $0["hasCustomPrompt"] ?? "-" }, before.map { $0["hasCustomPrompt"] ?? "-" })
+    }
 }

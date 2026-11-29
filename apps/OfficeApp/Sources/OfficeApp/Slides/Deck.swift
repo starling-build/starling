@@ -983,6 +983,9 @@ final class SlideShape {
     var phIdx: String? = nil
     /// `p:ph orient="vert"`: a vertical placeholder (Content (Vertical), Text (Vertical)).
     var phOrient: String? = nil
+    /// `p:ph sz` ("half", "quarter") and `hasCustomPrompt="1"`: kept so an edited placeholder saves as it was read.
+    var phSz: String? = nil
+    var phCustomPrompt = false
     /// A placeholder whose runs take their look from its layout and master: the bold and italic they give it
     /// (its size is the text theme's). Saved without its own size, bold, italic, colour or font unless a run
     /// sets one, as PowerPoint writes it, so a later master or theme change still reaches it. Nil: every run
