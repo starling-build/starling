@@ -71,21 +71,26 @@ enum Xlsx {
         // Shared strings.
         var sst: [String] = []
         var sstScripts: Set<Int> = []
-        var sstRuns: [Int: [RichRun]] = [:]
-        var sstRaw: [Int: String] = [:]
+        var sstRich: [Int: RichText] = [:]
         if let s = xml("xl/sharedStrings.xml") {
             for si in s.kids("si") {
                 // (Rich text with a raised or lowered run: its row's fit is Excel's own.)
                 if si.kids("r").contains(where: { ["superscript", "subscript"].contains($0.child("rPr")?.child("vertAlign")?["val"] ?? "") }) {
                     sstScripts.insert(sst.count)
                 }
-                let runs = si.kids("r")
-                if runs.count > 1, runs.contains(where: { $0.child("rPr") != nil }) {
-                    sstRuns[sst.count] = runs.map { _richRun($0, theme: theme, themeFonts: themeFonts, themeless: themeless) }
+                let runs = si.kids("r"), text = _text(si)
+                // (A rich string is kept as the file wrote it, run properties, phonetic guides and all, for a save that leaves its
+                // cell's text alone; its runs, each with its own <rPr>, for one that formats part of it.)
+                if !runs.isEmpty || si.child("rPh") != nil {
+                    let raw = _siXML(si)
+                    let rr = runs.isEmpty ? nil : runs.map { r -> RichRun in
+                        var run = _richRun(r, theme: theme, themeFonts: themeFonts, themeless: themeless)
+                        run.rPr = r.child("rPr").flatMap { raw == nil ? nil : _nodeXML($0) }
+                        return run
+                    }
+                    sstRich[sst.count] = RichText(text: text, runs: rr, xml: raw)
                 }
-                // (A rich string is kept as the file wrote it, run properties, phonetic guides and all, for a save that leaves its cell's text alone.)
-                if !si.kids("r").isEmpty || si.child("rPh") != nil, let raw = _siXML(si) { sstRaw[sst.count] = raw }
-                sst.append(_text(si))
+                sst.append(text)
             }
         }
         // Styles: one CellStyle per cellXfs entry, in order, so a cell's
@@ -142,7 +147,7 @@ enum Xlsx {
             let ws = Worksheet(name: name)
             ws.origin = path
             ws.sheetId = Int(s["sheetId"] ?? "")
-            if let raw = _part(parts, path) { sheetRoots[path] = try _readSheet(raw, into: ws, sst: sst, sstScripts: sstScripts, sstRuns: sstRuns, sstRaw: sstRaw, book: book) }
+            if let raw = _part(parts, path) { sheetRoots[path] = try _readSheet(raw, into: ws, sst: sst, sstScripts: sstScripts, sstRich: sstRich, book: book) }
             if s["state"] == "hidden" || s["state"] == "veryHidden" { ws.hidden = true }
             if s["state"] == "veryHidden" { ws.veryHidden = true }
             book.sheets.append(ws)
@@ -307,7 +312,7 @@ enum Xlsx {
 
     /// Returns the part's root with `sheetData` left out (see `sheetRoots`).
     @discardableResult
-    private static func _readSheet(_ raw: Data, into ws: Worksheet, sst: [String], sstScripts: Set<Int> = [], sstRuns: [Int: [RichRun]] = [:], sstRaw: [Int: String] = [:],
+    private static func _readSheet(_ raw: Data, into ws: Worksheet, sst: [String], sstScripts: Set<Int> = [], sstRich: [Int: RichText] = [:],
                                    book: Workbook) throws -> XNode {
         let bytes = [UInt8](raw)
         // The elements we do not model, kept as their original text.
@@ -452,14 +457,14 @@ enum Xlsx {
                 let t = c.t ?? "n"
                 let vText: String? = c.hasV ? c.v : nil
                 var value: CellValue = .empty
+                var rich: RichText? = nil
                 switch t {
                 case "s":
                     // (A stored index may carry blanks: bug69769's "2 ".)
                     let sstIndex = Int((vText ?? "").trimmingSpaces())
                     value = sstIndex.flatMap { $0 >= 0 && $0 < sst.count ? CellValue.text(sst[$0]) : nil } ?? .empty
                     if let i = sstIndex, sstScripts.contains(i) { ws.scriptRows.insert(a.row) }
-                    if let i = sstIndex, let runs = sstRuns[i] { ws.richText[a] = runs }
-                    if let i = sstIndex, let raw = sstRaw[i], i < sst.count { ws.richRaw[a] = (sst[i], raw) }
+                    if let i = sstIndex { rich = sstRich[i] }
                 // (An inline string with nothing in it is still a string, the empty
                 // one: a cell with a value, which Excel prints the sheet as far as.)
                 case "inlineStr": value = .text(c.inlineNode.map { _text($0) } ?? "")
@@ -474,6 +479,7 @@ enum Xlsx {
                 default: value = vText.flatMap { Double($0.drop(while: { $0 == " " || $0 == "\n" || $0 == "\t" })) }.map { .number($0) } ?? .empty
                 }
                 var cell = Cell(input: nil)
+                if let rich { cell.rich = rich }
                 cell.style = styleIndex < book.styles.count ? styleIndex : 0
                 // (Turned text is fitted by its length, which only the file's
                 // fit has: lo-forum-mso-en4-134670's headings' 196.5 pt.)
@@ -1683,7 +1689,7 @@ enum Xlsx {
             if let lo = spanCols.min(), let hi = spanCols.max() { data += " spans=\"\(lo + 1):\(hi + 1)\"" }
             if cells.isEmpty { data += "/>"; continue }
             data += ">"
-            for (a, c) in cells { data += _cellXML(a, c, dynamicCm: dynamicCm, rich: ws.richRaw[a], stringIndex: stringIndex) }
+            for (a, c) in cells { data += _cellXML(a, c, dynamicCm: dynamicCm, stringIndex: stringIndex) }
             data += "</row>"
         }
         generated["sheetData"] = data + "</sheetData>"
@@ -1838,7 +1844,7 @@ enum Xlsx {
         return nil
     }
 
-    private static func _cellXML(_ a: CellAddress, _ c: Cell, dynamicCm: Int? = nil, rich: (text: String, xml: String)? = nil, stringIndex: (String) -> Int) -> String {
+    private static func _cellXML(_ a: CellAddress, _ c: Cell, dynamicCm: Int? = nil, stringIndex: (String) -> Int) -> String {
         var s = "<c r=\"\(a.a1)\"" + (c.style != 0 ? " s=\"\(c.style)\"" : "")
         var attrs = c.keptAttrs
         if let cm = dynamicCm, c.dynamic, c.formula != nil, c.spillRange != nil || c.arrayRef != nil { attrs["cm"] = "\(cm)" }
@@ -1873,8 +1879,8 @@ enum Xlsx {
             if c.input.hasPrefix("=") && c.input.count > 1 {
                 return s + " t=\"str\"><f>\(_esc(String(c.input.dropFirst())))</f><v>\(_esc(t))</v></c>"
             }
-            // (A rich string whose text the user has not touched goes back as it was read.)
-            if let rich, rich.text == t { return s + " t=\"s\"><v>\(stringIndex(_richMark + rich.xml))</v></c>" }
+            // (A rich string whose text the user has not touched goes back as it was read; one formatted here, run by run.)
+            if let si = c.richText.flatMap(_richSI) { return s + " t=\"s\"><v>\(stringIndex(_richMark + si))</v></c>" }
             return s + " t=\"s\"><v>\(stringIndex(t))</v></c>"
         case .bool(let b): return s + " t=\"b\"><v>\(b ? 1 : 0)</v></c>"
         case .error(let e): return s + " t=\"e\"><v>\(_esc(e.rawValue))</v></c>"
@@ -1898,17 +1904,50 @@ enum Xlsx {
 
     /// The inside of a shared string item as the file wrote it, or nil where it cannot be written back faithfully.
     static func _siXML(_ si: XNode) -> String? {
-        func out(_ n: XNode) -> String? {
-            if n.name.contains(":" as Character) { return nil }
-            var a = n.attrs.keys.sorted().map { " \($0)=\"\(_esc(n.attrs[$0]!))\"" }.joined()
-            if n.name == "t", n.attrs["xml:space"] == nil, n.text.first == " " || n.text.last == " " || n.text.containsSubstring("\n") { a += " xml:space=\"preserve\"" }
-            var inner = ""
-            for c in n.children { guard let x = out(c) else { return nil }; inner += x }
-            return "<\(n.name)\(a)>" + inner + _esc(n.text) + "</\(n.name)>"
-        }
         var all = ""
-        for c in si.children { guard let x = out(c) else { return nil }; all += x }
+        for c in si.children { guard let x = _nodeXML(c) else { return nil }; all += x }
         return all
+    }
+
+    /// A rich string's `<si>` inside: the file's own while it is as read, else its runs, each with the file's `<rPr>` while
+    /// its font is as read and one written in Excel's order (b i strike u vertAlign sz color rFont) where it was changed.
+    static func _richSI(_ r: RichText) -> String? {
+        if let x = r.xml { return x }
+        guard let runs = r.runs, !runs.isEmpty, runs.map(\.text).joined() == r.text else { return nil }
+        var out = ""
+        for run in runs {
+            out += "<r>"
+            if let pr = run.rPr { out += pr } else {
+                var pr = ""
+                if run.bold == true { pr += "<b/>" }
+                if run.italic == true { pr += "<i/>" }
+                if run.strike == true { pr += "<strike/>" }
+                if run.underline == true { pr += "<u/>" }
+                if run.script != 0 { pr += "<vertAlign val=\"\(run.script > 0 ? "superscript" : "subscript")\"/>" }
+                if let z = run.size { pr += "<sz val=\"\(_num(z))\"/>" }
+                if let c = run.color {
+                    let hex = String(c & 0xFFFFFF, radix: 16, uppercase: true)
+                    pr += "<color rgb=\"FF\(String(repeating: "0", count: max(0, 6 - hex.count)))\(hex)\"/>"
+                }
+                if let f = run.fontName { pr += "<rFont val=\"\(_esc(f))\"/>" }
+                if !pr.isEmpty { out += "<rPr>\(pr)</rPr>" }
+            }
+            let t = run.text
+            let space = t.first == " " || t.last == " " || t.containsSubstring("\n") ? " xml:space=\"preserve\"" : ""
+            out += "<t\(space)>\(_esc(t))</t></r>"
+        }
+        return out
+    }
+
+    /// One element of a shared string as the file wrote it, or nil for a namespaced one.
+    static func _nodeXML(_ n: XNode) -> String? {
+        if n.name.contains(":" as Character) { return nil }
+        var a = n.attrs.keys.sorted().map { " \($0)=\"\(_esc(n.attrs[$0]!))\"" }.joined()
+        if n.name == "t", n.attrs["xml:space"] == nil, n.text.first == " " || n.text.last == " " || n.text.containsSubstring("\n") { a += " xml:space=\"preserve\"" }
+        var inner = ""
+        for c in n.children { guard let x = _nodeXML(c) else { return nil }; inner += x }
+        if inner.isEmpty, n.text.isEmpty { return "<\(n.name)\(a)/>" }
+        return "<\(n.name)\(a)>" + inner + _esc(n.text) + "</\(n.name)>"
     }
 
     private static func _sstXML(_ sst: [String]) -> String {
