@@ -589,7 +589,8 @@ final class WorkbookController: ChangeNotifier {
     }
 
     /// Several cells in one step (paste, fill, Ctrl+Enter).
-    func setInputs(_ items: [(CellAddress, String)], sheet si: Int? = nil) {
+    /// `rich`: a rich string for a cell, its runs as formatted in the editor (nil: plain).
+    func setInputs(_ items: [(CellAddress, String)], sheet si: Int? = nil, rich: [CellAddress: RichText?] = [:]) {
         if si == nil, _groupEdit({ setInputs(items) }) { return }
         let si = si ?? _sheetOverride ?? activeSheet
         if refusesEdit(items.map(\.0), sheet: si) { return }
@@ -642,6 +643,7 @@ final class WorkbookController: ChangeNotifier {
                     cell.value = .text(text)
                 }
             }
+            if let r = rich[a] { cell.rich = r }
             ws.cells[a] = cell
         }
         if !headers.isEmpty {
@@ -670,6 +672,7 @@ final class WorkbookController: ChangeNotifier {
     /// Apply a change to the style of every cell in the selection.
     func setStyle(_ change: (inout CellStyle) -> Void, range: CellRange? = nil) {
         if refuses("formatCells") { return }
+        if range == nil, let f = editFont, f(change) { return }
         if _groupEdit({ setStyle(change, range: range) }) { return }
         if range == nil, _eachRange({ setStyle(change, range: selection) }) { return }
         let r = range ?? selection
@@ -750,8 +753,14 @@ final class WorkbookController: ChangeNotifier {
     /// Bold, italic, wrap… on a selection: every cell gets the opposite of
     /// the active cell's, as Excel does — not each cell flipped on its own,
     /// which turned a half-bold selection inside out.
+    /// Set by the grid while a cell is edited: puts a font change on the characters selected in it (true), or declines it
+    /// (no selection, or not a font change), and the cell's style takes it.
+    var editFont: (((inout CellStyle) -> Void) -> Bool)? = nil
+    /// The style the selected characters of the cell being edited show (nil: none selected).
+    var editStyle: (() -> CellStyle?)? = nil
+
     @discardableResult func toggleStyle(_ key: WritableKeyPath<CellStyle, Bool>) -> Bool {
-        let on = !style(at: active)[keyPath: key]
+        let on = !(editStyle?() ?? style(at: active))[keyPath: key]
         setStyle { $0[keyPath: key] = on }
         return on
     }
@@ -759,7 +768,7 @@ final class WorkbookController: ChangeNotifier {
     /// Home > Underline's list (Underline, Double Underline): the kind on, or off when the active cell already
     /// has it, as Excel's split button does. `kind` is the font's `u` value ("single", "double").
     @discardableResult func toggleUnderline(_ kind: String) -> Bool {
-        let on = style(at: active).underlineKind != kind
+        let on = (editStyle?() ?? style(at: active)).underlineKind != kind
         setStyle { $0.underlineKind = on ? kind : nil }
         return on
     }

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import XCTest
+import Flutter
 @testable import OfficeApp
 
 /// X-P0-1: a rich string in a cell survives a save.
@@ -41,9 +42,9 @@ final class SheetsRichTextTests: XCTestCase {
         }
         // Two cells share the rich string and the plain neighbour stays plain.
         let back = try Xlsx.read(try Xlsx.write(c.book))
-        XCTAssertEqual(back.sheets[0].richText[CellAddress("A1")!]?.count, 2)
-        XCTAssertEqual(back.sheets[0].richText[CellAddress("C1")!]?.count, 2)
-        XCTAssertNil(back.sheets[0].richText[CellAddress("B1")!])
+        XCTAssertEqual(back.sheets[0].cells[CellAddress("A1")!]?.richRuns?.count, 2)
+        XCTAssertEqual(back.sheets[0].cells[CellAddress("C1")!]?.richRuns?.count, 2)
+        XCTAssertNil(back.sheets[0].cells[CellAddress("B1")!]?.richRuns)
         XCTAssertEqual(back.sheets[0].cells[CellAddress("A1")!]?.value, .text("Bold sup"))
     }
 
@@ -52,9 +53,9 @@ final class SheetsRichTextTests: XCTestCase {
         c.load(try Xlsx.read(try Self.book()))
         c.setInput("typed", at: CellAddress("A1")!)
         let back = try Xlsx.read(try Xlsx.write(c.book))
-        XCTAssertNil(back.sheets[0].richText[CellAddress("A1")!])
+        XCTAssertNil(back.sheets[0].cells[CellAddress("A1")!]?.richRuns)
         XCTAssertEqual(back.sheets[0].cells[CellAddress("A1")!]?.value, .text("typed"))
-        XCTAssertEqual(back.sheets[0].richText[CellAddress("C1")!]?.count, 2)
+        XCTAssertEqual(back.sheets[0].cells[CellAddress("C1")!]?.richRuns?.count, 2)
     }
 
     /// The same check on a workbook built here (a Japanese base, two readings, phonetic settings), so it runs where the corpus is absent.
@@ -65,7 +66,7 @@ final class SheetsRichTextTests: XCTestCase {
         c.load(try Xlsx.read(data))
         c.setInput("edited", at: CellAddress("ZZ900")!)
         let s = try sst(try Xlsx.write(c.book))
-        for keep in ["<rPh eb=\"2\" sb=\"0\"><t>カンジ</t></rPh>", "<rPh eb=\"4\" sb=\"2\"><t>カナ</t></rPh>", "<phoneticPr fontId=\"1\" type=\"Hiragana\">", "<t>漢字仮名</t>"] {
+        for keep in ["<rPh eb=\"2\" sb=\"0\"><t>カンジ</t></rPh>", "<rPh eb=\"4\" sb=\"2\"><t>カナ</t></rPh>", "<phoneticPr fontId=\"1\" type=\"Hiragana\"/>", "<t>漢字仮名</t>"] {
             XCTAssertTrue(s.containsSubstring(keep), keep)
         }
     }
@@ -97,5 +98,85 @@ final class SheetsRichTextTests: XCTestCase {
             checked += 1
         }
         if checked == 0 { throw XCTSkip("the ja workbook set is not in the cache") }
+    }
+
+    // MARK: X-FM-5: runs that move with their cell, and formatting part of a cell while editing it
+
+    /// The editor of a cell, on a grid mounted for the test.
+    private func grid(_ c: WorkbookController) throws -> SheetGridState {
+        let w = SheetGrid(controller: c, zoom: 1, onEditText: { _ in }, onShortcut: { _, _ in false }, onStatus: { _ in })
+        let ui = WidgetTester(FluentApp(theme: OfficeAppearance.theme(.light), home: w, title: "Test"))
+        addTeardownBlock { ui.replace(with: SizedBox(width: 1, height: 1)) }
+        ui.pump()
+        return try XCTUnwrap(ui.state(SheetGridState.self))
+    }
+
+    private func select(_ g: SheetGridState, _ r: Range<Int>) {
+        g.textInputValue = TextEditingValue(text: g.textInputValue.text, selection: TextSelection(baseOffset: r.lowerBound, extentOffset: r.upperBound))
+    }
+
+    func testRichCellMovesWithAnInsertedRowAndASort() throws {
+        let c = WorkbookController()
+        c.load(try Xlsx.read(try Self.book()))
+        c.insert(.rows, at: 0)
+        XCTAssertEqual(c.sheet.cells[CellAddress("A2")!]?.richRuns?.count, 2)
+        XCTAssertNil(c.sheet.cells[CellAddress("A1")!]?.richRuns)
+        let s = try sst(try Xlsx.write(c.book))
+        XCTAssertTrue(s.containsSubstring("<u val=\"double\""), "the moved cell keeps the file's own runs")
+        c.undo()
+        XCTAssertEqual(c.sheet.cells[CellAddress("A1")!]?.richRuns?.count, 2)
+    }
+
+    func testBoldAndColourOnPartOfACell() throws {
+        let c = WorkbookController()
+        c.setInput("Hello world", at: CellAddress("A1")!)
+        c.select(CellAddress("A1")!)
+        let g = try grid(c)
+        g.beginEdit()
+        select(g, 0 ..< 5)
+        XCTAssertTrue(c.toggleStyle(\.bold))
+        c.setStyle { $0.color = 0xFF0000 }
+        XCTAssertFalse(c.style(at: CellAddress("A1")!).bold, "the cell's own font is left alone")
+        XCTAssertTrue(g.commitEdit())
+        let runs = try XCTUnwrap(c.sheet.cells[CellAddress("A1")!]?.richRuns)
+        XCTAssertEqual(runs.map(\.text), ["Hello", " world"])
+        XCTAssertEqual(runs[0].bold, true); XCTAssertEqual(runs[0].color, 0xFF0000)
+        XCTAssertNil(runs[1].bold)
+        let s = try sst(try Xlsx.write(c.book))
+        XCTAssertTrue(s.containsSubstring("<r><rPr><b/><sz val=\"11\"/><color rgb=\"FFFF0000\"/>"), s)
+        XCTAssertTrue(s.containsSubstring("<r><t xml:space=\"preserve\"> world</t></r>"), s)
+        let back = try Xlsx.read(try Xlsx.write(c.book))
+        XCTAssertEqual(back.sheets[0].cells[CellAddress("A1")!]?.richRuns?.map(\.text), ["Hello", " world"])
+        c.undo()
+        XCTAssertNil(c.sheet.cells[CellAddress("A1")!]?.richRuns)
+        XCTAssertEqual(c.sheet.cells[CellAddress("A1")!]?.value, .text("Hello world"))
+    }
+
+    func testTypingInARichCellKeepsItsRunsFonts() throws {
+        let c = WorkbookController()
+        c.load(try Xlsx.read(try Self.book()))
+        c.select(CellAddress("A1")!)
+        let g = try grid(c)
+        g.beginEdit()
+        g.typeText("!")
+        XCTAssertTrue(g.commitEdit())
+        let runs = try XCTUnwrap(c.sheet.cells[CellAddress("A1")!]?.richRuns)
+        XCTAssertEqual(runs.map(\.text), ["Bold ", "sup!"], "what is typed takes the font of the character before it")
+        let s = try sst(try Xlsx.write(c.book))
+        XCTAssertTrue(s.containsSubstring("<u val=\"double\"/><sz val=\"14\"/><color theme=\"4\"/>"), "the file's own run properties: \(s)")
+        XCTAssertTrue(s.containsSubstring("<t>sup!</t>"), s)
+    }
+
+    func testAFillWhileEditingGoesOnTheCell() throws {
+        let c = WorkbookController()
+        c.setInput("Hello", at: CellAddress("A1")!)
+        c.select(CellAddress("A1")!)
+        let g = try grid(c)
+        g.beginEdit()
+        select(g, 0 ..< 2)
+        c.setStyle { $0.fill = 0xFFFF00 }
+        XCTAssertEqual(c.style(at: CellAddress("A1")!).fill, 0xFFFF00)
+        XCTAssertTrue(g.commitEdit())
+        XCTAssertNil(c.sheet.cells[CellAddress("A1")!]?.richRuns)
     }
 }

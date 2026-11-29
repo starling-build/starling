@@ -95,6 +95,37 @@ struct CellEdit {
         return lo < hi ? lo ..< hi : nil
     }
 
+    /// Each character's own font (a run's, `text` empty; all nil: the cell's) while the cell holds a rich string or part of
+    /// it was formatted here; nil for plain text. Matched to `text` by `syncFormats()`, since every edit changes `text` alone.
+    var formats: [RichRun]? = nil
+    /// The text `formats` was last matched to.
+    var formatsText: [Character] = []
+
+    /// Matches `formats` to an edited `text`: the characters kept before and after the change keep their fonts, and those
+    /// typed take the font of the character before them (the first one's, at the start), as Excel's editor does.
+    mutating func syncFormats() {
+        guard let f = formats, formatsText != text else { return }
+        let old = formatsText
+        var p = 0
+        while p < old.count, p < text.count, old[p] == text[p] { p += 1 }
+        var s = 0
+        while s < old.count - p, s < text.count - p, old[old.count - 1 - s] == text[text.count - 1 - s] { s += 1 }
+        let typed = p > 0 ? f[p - 1] : (f.first ?? RichRun(text: ""))
+        formats = Array(f[..<p]) + Array(repeating: typed, count: text.count - p - s) + Array(f[(old.count - s)...])
+        formatsText = text
+    }
+
+    /// The runs `formats` makes of `text`: characters of one font together; nil when it is all in the cell's own font.
+    func runs() -> [RichRun]? {
+        guard let f = formats, f.count == text.count, formatsText == text, !text.isEmpty, text.first != "=" else { return nil }
+        var out: [RichRun] = []
+        for (ch, fm) in zip(text, f) {
+            if let last = out.last, last.format == fm { out[out.count - 1].text.append(ch) } else { var r = fm; r.text = String(ch); out.append(r) }
+        }
+        if out.count == 1, out[0].format == RichRun(text: "") { return nil }
+        return out
+    }
+
     /// Removes the selection and puts the caret where it was; false if none.
     mutating func deleteSelection() -> Bool {
         defer { anchor = nil }
@@ -188,6 +219,12 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
     private(set) var edit: CellEdit? = nil {
         didSet {
             if edit == nil, oldValue != nil { _touchEditing = false; _dismissEditMenu() }
+            // A font change while characters are selected goes on them alone (Excel's partial formatting).
+            if edit == nil { controller.editFont = nil; controller.editStyle = nil }
+            else if oldValue == nil {
+                controller.editFont = { [weak self] change in self?.formatSelection(change) ?? false }
+                controller.editStyle = { [weak self] in self?.selectionStyle() }
+            }
         }
     }
     /// The formula-name list (X-CE-1): the highlighted row, and the text it was dismissed for with Escape.
@@ -605,7 +642,7 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
                     var tall = min(409.5, Double(wrapped.computeLineMetrics().count + Int(trailing)) * Self._fittedLine(st, m, book))
                     // (A rich string's lines are each as tall as the tallest run on them: Excel's Tablero row of "% Avance" in
                     // Candara 36 and "(Respecto a meta…)" in 24 is two lines of their own sizes, not three of the cell's.)
-                    if let runs = ws.richText[a], case .text(let raw) = cell.value, raw == text,
+                    if let runs = cell.richRuns, case .text(let raw) = cell.value, raw == text,
                        runs.map(\.text).joined() == text, runs.contains(where: { $0.size != nil || $0.fontName != nil }) {
                         var segs: [(String, CellStyle, Double)] = [("", st, Self._fittedLine(st, m, book))]
                         for run in runs {
@@ -1399,7 +1436,13 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
             return
         }
         let text = replace ?? controller.input(a)
-        edit = CellEdit(cell: a, text: Array(text), caret: text.count, enterMode: replace != nil)
+        var e = CellEdit(cell: a, text: Array(text), caret: text.count, enterMode: replace != nil)
+        // A rich string opens with its runs' fonts (typing over the cell starts it plain).
+        if replace == nil, let rich = controller.sheet.cells[a]?.richText, rich.text == text, let runs = rich.runs {
+            let f = runs.flatMap { Array(repeating: $0.format, count: $0.text.count) }
+            if f.count == e.text.count { e.formats = f; e.formatsText = e.text }
+        }
+        edit = e
         reveal(a)
         _w.onEditText(text)
         _repaint.notifyListeners()
@@ -1461,8 +1504,14 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
 
     /// The part of committing an edit that follows validation: put the text in, widen, report.
     private func _finishCommit(_ e: CellEdit, _ text: String, verdict: String? = nil) {
-        if text != controller.input(e.cell) {
-            controller.setInput(text, at: e.cell)
+        var e = e
+        e.syncFormats()
+        let runs = String(e.text) == text ? e.runs() : nil
+        let rich = runs.map { RichText(text: text, runs: $0, xml: nil) }
+        let was = controller.sheet.cells[e.cell]?.richText?.runs?.flatMap { Array(repeating: $0.format, count: $0.text.count) }
+        // (Unchanged, a rich string keeps the file's own XML.)
+        if text != controller.input(e.cell) || e.formats != was {
+            controller.setInputs([(e.cell, text)], rich: [e.cell: rich])
             _widenForNumber(e.cell)
             controller.growTable(toInclude: e.cell)
         }
@@ -1598,6 +1647,37 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
 
     var isEditing: Bool { edit != nil }
 
+    /// A font change made while characters of the cell being edited are selected: it goes on them alone. False when
+    /// none are selected, in a formula, or the change is not to the font (a fill, an alignment), which the cell takes.
+    func formatSelection(_ change: (inout CellStyle) -> Void) -> Bool {
+        guard var e = edit, let sel = e.selection, e.text.first != "=" else { return false }
+        let base = controller.style(at: e.cell)
+        e.syncFormats()
+        var f = e.formats ?? Array(repeating: RichRun(text: ""), count: e.text.count)
+        guard f.count == e.text.count else { return false }
+        for i in sel {
+            let was = f[i].applied(to: base)
+            var now = was
+            change(&now)
+            guard RichRun.onlyFontDiffers(was, now) else { return false }
+            if now != was { f[i] = RichRun.font(of: now, book: controller.book) }
+        }
+        e.formats = f
+        e.formatsText = e.text
+        edit = e
+        _repaint.notifyListeners()
+        return true
+    }
+
+    /// The style the first selected character of the cell being edited shows, nil when none is selected.
+    func selectionStyle() -> CellStyle? {
+        guard var e = edit, let sel = e.selection else { return nil }
+        e.syncFormats()
+        let base = controller.style(at: e.cell)
+        guard let f = e.formats, sel.lowerBound < f.count else { return base }
+        return f[sel.lowerBound].applied(to: base)
+    }
+
     /// Text typed from outside the keyboard (the bar over it): into the cell being edited, at the caret.
     func typeText(_ s: String) {
         guard edit != nil else { return }
@@ -1728,6 +1808,10 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
             case "a" where edit == nil:
                 c.select(range: CellRange(top: 0, left: 0, bottom: CellAddress.maxRows - 1, right: CellAddress.maxCols - 1),
                          active: c.active)
+                return true
+            case "b" where edit?.selection != nil, "i" where edit?.selection != nil, "u" where edit?.selection != nil:
+                let key: WritableKeyPath<CellStyle, Bool> = letter == "b" ? \.bold : letter == "i" ? \.italic : \.underline
+                _ = c.toggleStyle(key)
                 return true
             case "b" where edit == nil: ScreenReader.announce("Bold \(c.toggleStyle(\.bold) ? "on" : "off")"); return true
             case "i" where edit == nil: ScreenReader.announce("Italic \(c.toggleStyle(\.italic) ? "on" : "off")"); return true
@@ -3806,7 +3890,7 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
         var tp = texts.painter(text, style, maxWidth: wraps ? wrapRoom(width, pad * 2 + wrapLess, indent: inset) : .infinity, align: wraps ? lineAlign : .left)
         // A wrapped rich string: its runs' own fonts on the lines the paragraph's wrap gives.
         var richParts: [(text: String, style: GridTextStyle)] = [], richLns: [[(String, GridTextStyle)]] = []
-        if wraps, !style.rtl, let rr = ws.richText[a], case .text(let raw) = cell.value, raw == text, rr.map(\.text).joined() == text,
+        if wraps, !style.rtl, let rr = cell.richRuns, case .text(let raw) = cell.value, raw == text, rr.map(\.text).joined() == text,
            rr.count > 1, !rr.contains(where: { $0.script != 0 }), !text.contains(NumberFormat.padMark), lineAlign != .justify {
             let parts = rr.map { run -> (text: String, style: GridTextStyle) in
                 var rs = st
@@ -4003,7 +4087,7 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
         // whose font is raised is one such run, and so is a run with no font
         // of its own in it (the same workbook's "⁽¹⁾  Eleven students…").
         let runs: [RichRun]? = {
-            if let r = ws.richText[a], case .text(let raw) = cell.value, raw == text, r.map(\.text).joined() == text { return r }
+            if let r = cell.richRuns, case .text(let raw) = cell.value, raw == text, r.map(\.text).joined() == text { return r }
             return st.script != 0 ? [RichRun(text: text)] : nil
         }()
         if let runs, lead == 0, !text.isEmpty, !text.containsSubstring("\n") {
@@ -4340,10 +4424,31 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
         var style = _textStyle(st, color: nil, ink: ink)
         if e.text.first == "=" { style.family = OfficeFonts.drawn("Calibri") }
         let text = String(e.text)
-        let tp = texts.painter(text.isEmpty ? " " : text, style)
+        var e = e
+        e.syncFormats()
+        // A rich string: each run in its own font, laid side by side.
+        let runs = e.runs()
+        let runStyles = runs?.map { _textStyle($0.applied(to: st), color: nil, ink: ink) }
+        func xAt(_ i: Int) -> Double {
+            guard i > 0 else { return 0 }
+            guard let runs, let runStyles else { return texts.painter(String(e.text[0 ..< i]), style).width }
+            var x = 0.0, at = 0
+            for (r, rs) in zip(runs, runStyles) {
+                let n = r.text.count
+                if at + n >= i { return x + texts.painter(String(r.text.prefix(i - at)), rs).width }
+                x += texts.painter(r.text, rs).width; at += n
+            }
+            return x
+        }
+        var tp = texts.painter(text.isEmpty ? " " : text, style)
+        if let runs, let runStyles {
+            let tallest = zip(runs, runStyles).map { texts.painter($0.0.text, $0.1) }.max { $0.height < $1.height }
+            if let t = tallest, t.height > tp.height { tp = t }
+        }
+        let fullWidth = runs == nil ? tp.width : xAt(e.text.count)
         let pad = 2 * zoom
         // The editor grows to the right to show what is typed, as Excel's does.
-        let w = max(r.width, min(size.width - r.left - 2, tp.width + pad * 2 + 4))
+        let w = max(r.width, min(size.width - r.left - 2, fullWidth + pad * 2 + 4))
         let box = Rect.fromLTWH(r.left, r.top, w, r.height)
         let p = Paint()
         p.style = .fill
@@ -4359,12 +4464,18 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
         canvas.save()
         canvas.clipRect(box.deflate(1))
         if let r = e.selection {
-            let x0 = r.lowerBound == 0 ? 0 : texts.painter(String(e.text[0 ..< r.lowerBound]), style).width
-            let x1 = texts.painter(String(e.text[0 ..< r.upperBound]), style).width
+            let x0 = xAt(r.lowerBound), x1 = xAt(r.upperBound)
             p.color = accent.withAlpha(90)
             canvas.drawRect(Rect.fromLTWH(box.left + pad + x0, ty, x1 - x0, tp.height), p)
         }
-        if refs.isEmpty {
+        if let runs, let runStyles {
+            var x = 0.0
+            for (r, rs) in zip(runs, runStyles) {
+                let piece = texts.painter(r.text, rs)
+                _put(piece, Offset((box.left + pad + x).rounded(), (ty + tp.height - piece.height).rounded()), canvas)
+                x += piece.width
+            }
+        } else if refs.isEmpty {
             if !text.isEmpty { _put(tp, Offset(box.left + pad, ty.rounded()), canvas) }
         } else {
             // Each reference in its own colour, the rest in the cell's ink.
@@ -4381,20 +4492,19 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
         }
         // The input method's marked text, underlined.
         if let c = _composing, c.upperBound <= e.text.count, c.lowerBound < c.upperBound {
-            let x0 = c.lowerBound == 0 ? 0 : texts.painter(String(e.text[0 ..< c.lowerBound]), style).width
-            let x1 = texts.painter(String(e.text[0 ..< c.upperBound]), style).width
+            let x0 = xAt(c.lowerBound), x1 = xAt(c.upperBound)
             p.color = ink
             canvas.drawRect(Rect.fromLTWH(box.left + pad + x0, ty + tp.height - 1, x1 - x0, 1), p)
         }
         // The caret.
-        let before = e.caret == 0 ? 0 : texts.painter(String(e.text[0 ..< e.caret]), style).width
+        let before = xAt(min(e.caret, e.text.count))
         p.color = ink
         canvas.drawRect(Rect.fromLTWH((box.left + pad + before).rounded(), ty + 1, 1.5, max(1, tp.height - 2)), p)
         canvas.restore()
         if let g = columnGhost, g.count > e.text.count {
             var gs = style; gs.color = 0xFF8C8C8C
             let rest = String(g.dropFirst(e.text.count))
-            _put(texts.painter(rest, gs), Offset((box.left + pad + tp.width).rounded(), ty.rounded()), canvas)
+            _put(texts.painter(rest, gs), Offset((box.left + pad + fullWidth).rounded(), ty.rounded()), canvas)
         }
         _paintFormulaHelp(canvas, e, refs: refs, box: box, style: style, ink: ink, paper: paper, accent: accent, size: size)
         // A finger's handles: one knob on a caret, one at each end of a selection.

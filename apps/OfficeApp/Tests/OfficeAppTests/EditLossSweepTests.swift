@@ -68,7 +68,7 @@ final class EditLossSweepTests: XCTestCase {
         let isWord = kindName == "docx", isSlides = kindName == "pptx"
         var files = try FileManager.default.contentsOfDirectory(atPath: dir).filter { $0.hasSuffix("." + kindName) }.sorted()
         if let m = env["STARLING_SWEEP_MAX"].flatMap({ Int($0) }) { files = Array(files.prefix(m)) }
-        let variants = isWord ? ["base", "body", "cell", "header"] : isSlides ? ["base", "text", "move"] : ["base", "value", "fill"]
+        let variants = isWord ? ["base", "body", "cell", "header"] : isSlides ? ["base", "text", "move"] : ["base", "value", "fill", "rows"]
         // per variant: name -> (docs, instances); delta = loss beyond the base loss of the same doc
         var docsLost: [String: [String: Int]] = [:], inst: [String: [String: Int]] = [:]
         var docsDelta: [String: [String: Int]] = [:], instDelta: [String: [String: Int]] = [:]
@@ -145,6 +145,7 @@ final class EditLossSweepTests: XCTestCase {
                             let a = CellAddress(row: 0, col: 0)
                             c.select(a)
                             if v == "value" { c.setInputs([(a, "12345")], sheet: si); did = true }
+                            else if v == "rows" { c.insert(.rows, at: 0); did = true }
                             else { c.setStyle({ $0.fill = 0xFFAA00 }, range: CellRange(a)); did = true }
                         }
                     }

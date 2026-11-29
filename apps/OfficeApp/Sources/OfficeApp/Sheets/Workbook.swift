@@ -176,6 +176,50 @@ struct RichRun: Hashable, Sendable {
     var color: UInt32? = nil
     /// 1 raised (superscript), -1 lowered (subscript).
     var script = 0
+    /// The file's own `<rPr>`, written back while this run's font is as read (a split keeps it on both halves).
+    var rPr: String? = nil
+
+    /// The run's font with its text left out: two characters with equal formats join into one run.
+    var format: RichRun { var f = self; f.text = ""; return f }
+}
+
+extension RichRun {
+    /// A cell's style with this run's font laid over it.
+    func applied(to st: CellStyle) -> CellStyle {
+        var s = st
+        if let b = bold { s.bold = b }
+        if let i = italic { s.italic = i }
+        if let u = underline, u != s.underline { s.underline = u }
+        if let k = strike { s.strike = k }
+        if let z = size { s.fontSize = z }
+        if let f = fontName { s.fontName = f }
+        if let c = color { s.color = c }
+        if script != 0 { s.script = script }
+        return s
+    }
+
+    /// The run format a style's font gives: every property, as Excel writes a run it formatted.
+    static func font(of st: CellStyle, book: Workbook) -> RichRun {
+        RichRun(text: "", bold: st.bold, italic: st.italic, underline: st.underline, strike: st.strike, size: book.fontSize(st),
+                fontName: book.fontName(st), color: st.color, script: st.script)
+    }
+
+    /// The two styles differ in nothing but their fonts' bold, italic, underline, strike, size, face, colour and raising.
+    static func onlyFontDiffers(_ a: CellStyle, _ b: CellStyle) -> Bool {
+        var x = b
+        x.bold = a.bold; x.italic = a.italic; x.underline = a.underline; x.doubleUnderline = a.doubleUnderline; x.accounting = a.accounting
+        x.strike = a.strike; x.fontSize = a.fontSize; x.fontName = a.fontName; x.color = a.color; x.script = a.script
+        return x == a
+    }
+}
+
+/// A cell's rich string: its runs (nil: drawn in the cell's font) and, while it is as read, the file's own `<si>` XML (run
+/// properties, phonetic guides and all). Held by the cell, so it moves, sorts, copies and undoes with it; it is the cell's only
+/// while the cell's value is still `.text(text)`.
+struct RichText: Hashable, Sendable {
+    var text: String
+    var runs: [RichRun]?
+    var xml: String?
 }
 
 /// The fields a cell rarely has, read only by save, the formula bar and a few editing paths: kept apart so copying a Cell (every read of
@@ -186,10 +230,13 @@ final class CellExtra: @unchecked Sendable {
     let rawFormula: String?
     let spillRange: CellRange?
     let keptAttrs: [String: String]
-    init(input: String? = nil, arrayRef: String? = nil, rawFormula: String? = nil, spillRange: CellRange? = nil, keptAttrs: [String: String] = [:]) {
+    let rich: RichText?
+    init(input: String? = nil, arrayRef: String? = nil, rawFormula: String? = nil, spillRange: CellRange? = nil, keptAttrs: [String: String] = [:],
+         rich: RichText? = nil) {
         self.input = input; self.arrayRef = arrayRef; self.rawFormula = rawFormula; self.spillRange = spillRange; self.keptAttrs = keptAttrs
+        self.rich = rich
     }
-    var isBlank: Bool { input == nil && arrayRef == nil && rawFormula == nil && spillRange == nil && keptAttrs.isEmpty }
+    var isBlank: Bool { input == nil && arrayRef == nil && rawFormula == nil && spillRange == nil && keptAttrs.isEmpty && rich == nil }
 }
 
 struct Cell: Sendable {
@@ -255,19 +302,36 @@ struct Cell: Sendable {
         get { _x?.keptAttrs ?? [:] }
         set { _set(keptAttrs: newValue) }
     }
+    /// Its rich string, as stored (it may be stale: `richText` checks it against the value).
+    var rich: RichText? {
+        get { _x?.rich }
+        set { _set(rich: .some(newValue)) }
+    }
+    /// Its rich string while it is still the cell's text.
+    var richText: RichText? {
+        guard let r = _x?.rich, case .text(let t) = value, t == r.text, formula == nil else { return nil }
+        return r
+    }
+    /// Its runs while they are still the cell's text, drawn as such when there are two or more and one has a font of its own.
+    var richRuns: [RichRun]? {
+        guard let t = richText, let r = t.runs, r.count > 1, r.map(\.text).joined() == t.text,
+              r.contains(where: { $0.bold != nil || $0.italic != nil || $0.size != nil || $0.fontName != nil || $0.color != nil }) else { return nil }
+        return r
+    }
 
     private mutating func _set(input: String?? = nil, arrayRef: String?? = nil, rawFormula: String?? = nil, spillRange: CellRange?? = nil,
-                               keptAttrs: [String: String]? = nil) {
+                               keptAttrs: [String: String]? = nil, rich: RichText?? = nil) {
         let o = _x
         let n = CellExtra(input: input ?? o?.input, arrayRef: arrayRef ?? o?.arrayRef, rawFormula: rawFormula ?? o?.rawFormula,
-                          spillRange: spillRange ?? o?.spillRange, keptAttrs: keptAttrs ?? o?.keptAttrs ?? [:])
+                          spillRange: spillRange ?? o?.spillRange, keptAttrs: keptAttrs ?? o?.keptAttrs ?? [:], rich: rich ?? o?.rich)
         _x = n.isBlank ? nil : n
     }
 
     init(input: String? = "", formula: FormulaExpr? = nil, value: CellValue = .empty, style: Int = 0, cached: CellValue? = nil,
-         arrayRef: String? = nil, rawFormula: String? = nil, dynamic: Bool = false, spillRange: CellRange? = nil, keptAttrs: [String: String] = [:]) {
+         arrayRef: String? = nil, rawFormula: String? = nil, dynamic: Bool = false, spillRange: CellRange? = nil, keptAttrs: [String: String] = [:],
+         rich: RichText? = nil) {
         self.formula = formula; self.value = value; self.style = style; self.cached = cached; self.dynamic = dynamic
-        let x = CellExtra(input: input, arrayRef: arrayRef, rawFormula: rawFormula, spillRange: spillRange, keptAttrs: keptAttrs)
+        let x = CellExtra(input: input, arrayRef: arrayRef, rawFormula: rawFormula, spillRange: spillRange, keptAttrs: keptAttrs, rich: rich)
         self._x = x.isBlank ? nil : x
     }
 
@@ -416,11 +480,6 @@ final class Worksheet {
     /// file has it, is kept (45544's "Number of Hires⁽¹⁾" header rows).
     /// Rows of turned text (`CellStyle.rotation`) likewise.
     var scriptRows: Set<Int> = []
-    /// Cells holding a rich string, as its runs. Drawn so only while their
-    /// text is still the cell's (an edit leaves them behind).
-    var richText: [CellAddress: [RichRun]] = [:]
-    /// A rich string's own XML (its runs' properties, phonetic guides) with the plain text it held: written back as read while the cell's text is still that.
-    var richRaw: [CellAddress: (text: String, xml: String)] = [:]
     /// A formatted row's span as the file gave it (`spans`): the columns
     /// in it the file has no cell for. Excel makes them cells in the row's
     /// format, and a fill or border there prints (FormatConditionTests'
@@ -531,8 +590,6 @@ final class Worksheet {
         s.selectionFreeze = selectionFreeze
         s.hasView = hasView
         s.scriptRows = scriptRows
-        s.richText = richText
-        s.richRaw = richRaw
         s.rowSpanGaps = rowSpanGaps
         s.hiddenColRuns = hiddenColRuns
         s.hiddenRunChars = hiddenRunChars
