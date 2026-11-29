@@ -50,6 +50,19 @@ public final class OfficeTextChecker {
     public func misspelledRanges(in text: String) -> [Range<Int>] {
         guard let language = language(for: text) else { return [] }
         lastLanguage = language
+        return ranges(in: text, language: language)
+    }
+
+    /// `text` checked in the language the document gives it (Review > Language); none when the system has no dictionary
+    /// for it, as Word checks nothing it has no proofing tools for. Nil: the language is guessed as above.
+    public func misspelledRanges(in text: String, language tag: String?) -> [Range<Int>] {
+        guard let tag else { return misspelledRanges(in: text) }
+        guard let language = Self.match(tag, in: available) else { return [] }
+        lastLanguage = language
+        return ranges(in: text, language: language)
+    }
+
+    private func ranges(in text: String, language: String) -> [Range<Int>] {
         let ns = text as NSString
         var out: [Range<Int>] = []
         var at = 0

@@ -451,7 +451,10 @@ final class Ribbon: StatelessWidget {
                 session.onToggleRestrictEditing?()
             },
         ])
-        return [proofing, comments, tracking, changes, protect]
+        let language = Chrome.group("Language", fluent, [
+            Chrome.big(FluentSystemIcons.translate, "Language", fluent) { [session] in session.onLanguageDialog?() },
+        ])
+        return [proofing, language, comments, tracking, changes, protect]
     }
 
     // MARK: Home

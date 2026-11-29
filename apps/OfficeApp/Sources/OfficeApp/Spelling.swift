@@ -14,6 +14,7 @@ final class UIKitSpellChecker: RichSpellChecker {
     private let _checker = OfficeTextChecker()
     var version: Int { _checker.version }
     func misspelledRanges(in text: String) -> [Range<Int>] { _checker.misspelledRanges(in: text) }
+    func misspelledRanges(in text: String, language: String?) -> [Range<Int>] { _checker.misspelledRanges(in: text, language: language) }
     func suggestions(for word: String) -> [String] { _checker.suggestions(for: word) }
     func ignore(_ word: String) { _checker.ignore(word) }
     func learn(_ word: String) { _checker.learn(word) }
@@ -49,13 +50,25 @@ final class CocoaSpellChecker: RichSpellChecker {
         _language = _checker.language()
     }
 
-    func misspelledRanges(in text: String) -> [Range<Int>] {
+    func misspelledRanges(in text: String) -> [Range<Int>] { _ranges(text, _language) }
+
+    /// `text` in the document's language for it (Review > Language): none when the Mac has no dictionary for it.
+    func misspelledRanges(in text: String, language: String?) -> [Range<Int>] {
+        guard let language else { return _ranges(text, _language) }
+        let t = language.replacingOccurrences(of: "-", with: "_"), all = _checker.availableLanguages
+        let code = String(t.prefix(while: { $0 != "_" })).lowercased()
+        guard let found = all.first(where: { $0.caseInsensitiveCompare(t) == .orderedSame })
+                ?? all.first(where: { $0.lowercased() == code || $0.lowercased().hasPrefix(code + "_") }) else { return [] }
+        return _ranges(text, found)
+    }
+
+    private func _ranges(_ text: String, _ language: String) -> [Range<Int>] {
         let ns = text as NSString
         var out: [Range<Int>] = []
         var at = 0
         while at < ns.length {
             var count = 0
-            let r = _checker.checkSpelling(of: text, startingAt: at, language: _language, wrap: false,
+            let r = _checker.checkSpelling(of: text, startingAt: at, language: language, wrap: false,
                                            inSpellDocumentWithTag: _tag, wordCount: &count)
             if r.location == NSNotFound || r.length == 0 { break }
             out.append(r.location ..< r.location + r.length)

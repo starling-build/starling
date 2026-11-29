@@ -141,6 +141,7 @@ final class OfficeShellState: State<StatefulWidget> {
     var _adjustIndentsOpen = false
     private var _commentOpen = false
     private var _dateTimeOpen = false
+    private var _languageOpen = false
     private var _dropCapOpen = false
     private var _fieldOpen = false
     private var _bookmarkOpen = false, _crossReferenceOpen = false, _captionOpen = false
@@ -666,6 +667,11 @@ final class OfficeShellState: State<StatefulWidget> {
             guard let self else { return }
             self.controller.breakUndoCoalescing()
             self.setState { self._dateTimeOpen = true }
+        }
+        session.onLanguageDialog = { [weak self] in
+            guard let self else { return }
+            self.controller.breakUndoCoalescing()
+            self.setState { self._languageOpen = true }
         }
         session.onPropertiesDialog = { [weak self] in
             guard let self else { return }
@@ -2120,7 +2126,7 @@ final class OfficeShellState: State<StatefulWidget> {
             if _shortcutsOpen { return false }   // the dialog's own Esc closes it
             if LinkCard.link(caret: _cardLink, hover: _hoverCard, dismissed: _cardDismissed) != nil { setState { _cardDismissed = true }; return true }
             if _listSymbolPick != nil { setState { _listSymbolPick = nil }; return true }
-            if _paragraphOpen || _tablePropsOpen || _fontOpen || _insertTableOpen || _splitCellOpen || _contentsOpen || _noteOptionsOpen || _convertTextTable != nil || _formulaOpen || _equationOpen || _sortTable != nil || _bordersOpen || _pictureDialog != nil || _linkDialogOpen || _numberingValueOpen || _multilevelOpen || _listStyleOpen || _adjustIndentsOpen || _commentOpen || _dateTimeOpen || _dropCapOpen || _fieldOpen || _bookmarkOpen || _crossReferenceOpen || _captionOpen || _pageDesign != nil || _propertiesOpen || _listFormatOpen != nil || _newStyleOpen || _pasteSpecialData != nil { return false }   // the dialog's own Esc closes it
+            if _paragraphOpen || _tablePropsOpen || _fontOpen || _insertTableOpen || _splitCellOpen || _contentsOpen || _noteOptionsOpen || _convertTextTable != nil || _formulaOpen || _equationOpen || _sortTable != nil || _bordersOpen || _pictureDialog != nil || _linkDialogOpen || _numberingValueOpen || _multilevelOpen || _listStyleOpen || _adjustIndentsOpen || _commentOpen || _dateTimeOpen || _languageOpen || _dropCapOpen || _fieldOpen || _bookmarkOpen || _crossReferenceOpen || _captionOpen || _pageDesign != nil || _propertiesOpen || _listFormatOpen != nil || _newStyleOpen || _pasteSpecialData != nil { return false }   // the dialog's own Esc closes it
             if _headerFooterOpen { setState { _headerFooterOpen = false }; return true }
             if _findOpen { setState { _findOpen = false }; _editorFocus.requestFocus(); return true }
             if _backstage != nil { setState { _backstage = nil }; return true }
@@ -2932,6 +2938,24 @@ final class OfficeShellState: State<StatefulWidget> {
                     },
                     onCancel: { [weak self] in
                         self?.setState { self?._dropCapOpen = false }
+                        self?._editorFocus.requestFocus()
+                    })),
+            ])
+        }
+        if _languageOpen {
+            let cur = controller.currentCharStyle
+            return Stack(children: [
+                window,
+                Positioned(left: 0, top: 0, right: 0, bottom: 0, child: LanguageDialog(
+                    language: cur.language, noProof: cur.noProof,
+                    onOK: { [weak self] language, noProof in
+                        guard let self else { return }
+                        self.controller.setLanguage(language, noProof: noProof)
+                        self.setState { self._languageOpen = false }
+                        self._editorFocus.requestFocus()
+                    },
+                    onCancel: { [weak self] in
+                        self?.setState { self?._languageOpen = false }
                         self?._editorFocus.requestFocus()
                     })),
             ])
