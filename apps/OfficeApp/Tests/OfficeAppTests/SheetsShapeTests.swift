@@ -32,6 +32,34 @@ final class SheetsShapeTests: XCTestCase {
         XCTAssertTrue(s.tailArrow)
     }
 
+    /// A shape the file placed by one corner and a size, or by a fixed position, then moved: it is saved
+    /// corner to corner where it now is, never dropped.
+    func testAMovedOneCellOrFixedShapeIsKept() throws {
+        let sp = "<xdr:sp macro=\"\" textlink=\"\"><xdr:nvSpPr><xdr:cNvPr id=\"2\" name=\"Oval 1\"/><xdr:cNvSpPr/></xdr:nvSpPr>"
+            + "<xdr:spPr><a:prstGeom prst=\"ellipse\"><a:avLst/></a:prstGeom></xdr:spPr></xdr:sp><xdr:clientData/>"
+        let raws = [
+            "<xdr:oneCellAnchor><xdr:from><xdr:col>1</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>1</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from>"
+                + "<xdr:ext cx=\"914400\" cy=\"914400\"/>\(sp)</xdr:oneCellAnchor>",
+            "<xdr:absoluteAnchor><xdr:pos x=\"0\" y=\"0\"/><xdr:ext cx=\"914400\" cy=\"914400\"/>\(sp)</xdr:absoluteAnchor>",
+        ]
+        let anchors: [SheetAnchor] = [.oneCell(from: SheetMarker(col: 1, colOff: 0, row: 1, rowOff: 0), width: 72, height: 72),
+                                      .absolute(x: 0, y: 0, width: 72, height: 72)]
+        for (raw, anchor) in zip(raws, anchors) {
+            let c = WorkbookController()
+            c.load(Workbook(sheets: [Worksheet(name: "S")]))
+            let shape = SheetShape(geometry: "ellipse", fill: nil, line: nil, lineWidth: 1)
+            c.sheet.drawings.append(SheetDrawing(name: "Oval 1", anchor: anchor, kind: .shape(shape), raw: raw, rawAnchor: anchor))
+            c.setDrawingFrame(0, x: 200, y: 100, width: 72, height: 72)
+            let back = WorkbookController(); back.load(try Xlsx.read(try Xlsx.write(c.book)))
+            XCTAssertEqual(back.sheet.drawings.count, 1, raw)
+            guard let d = back.sheet.drawings.first, case .shape(let s) = d.kind else { XCTFail("no shape"); continue }
+            XCTAssertEqual(s.geometry, "ellipse")
+            let f = back.sheet.frame(d.anchor)
+            XCTAssertEqual(f.x, 200, accuracy: 1); XCTAssertEqual(f.y, 100, accuracy: 1)
+            XCTAssertEqual(f.width, 72, accuracy: 1)
+        }
+    }
+
     func testGroupPlacesChildrenByItsChildSpace() throws {
         // A group 2in by 1in whose child space runs 1000…3000 by 500…1500:
         // a child at (1000,500) 1000×500 fills the group's left half.

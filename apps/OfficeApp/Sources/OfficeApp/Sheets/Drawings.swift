@@ -732,12 +732,29 @@ extension SheetDrawingsXML {
     /// it is not a corner-to-corner anchor.
     static func _patchMarkers(_ raw: String, _ from: SheetMarker, _ to: SheetMarker) -> String? {
         let tag = raw.dropFirst().prefix { !" >\n\t\r/".contains($0) }
-        guard tag.hasSuffix("twoCellAnchor") else { return nil }
         let prefix = tag.containsSubstring(":") ? String(tag.split(separator: ":")[0]) + ":" : ""
         func marker(_ name: String, _ m: SheetMarker) -> String {
             "<\(prefix)\(name)><\(prefix)col>\(m.col)</\(prefix)col><\(prefix)colOff>\(Int((m.colOff * emuPerPt).rounded()))</\(prefix)colOff>"
                 + "<\(prefix)row>\(m.row)</\(prefix)row><\(prefix)rowOff>\(Int((m.rowOff * emuPerPt).rounded()))</\(prefix)rowOff></\(prefix)\(name)>"
         }
+        if tag.hasSuffix("oneCellAnchor") || tag.hasSuffix("absoluteAnchor") {
+            // Moved: corner to corner now, still moving (oneCell) or staying put (absolute) as the file had it.
+            // Its own placing elements (from + ext, or pos + ext) go; the content after them stays as read.
+            guard let open = raw.findRange(of: ">"), let close = raw.findRange(of: "</\(tag)>") else { return nil }
+            var body = String(raw[open.upperBound ..< close.lowerBound])
+            for name in tag.hasSuffix("oneCellAnchor") ? ["from", "ext"] : ["pos", "ext"] {
+                guard let a = body.findRange(of: "<\(prefix)\(name)") else { return nil }
+                let end: Range<String.Index>?
+                if let gt = body.findRange(of: ">", in: a.upperBound ..< body.endIndex),
+                   body[body.index(before: gt.lowerBound)] == "/" { end = gt }
+                else { end = body.findRange(of: "</\(prefix)\(name)>", in: a.upperBound ..< body.endIndex) }
+                guard let end else { return nil }
+                body.removeSubrange(a.lowerBound ..< end.upperBound)
+            }
+            let editAs = tag.hasSuffix("oneCellAnchor") ? "oneCell" : "absolute"
+            return "<\(prefix)twoCellAnchor editAs=\"\(editAs)\">" + marker("from", from) + marker("to", to) + body + "</\(prefix)twoCellAnchor>"
+        }
+        guard tag.hasSuffix("twoCellAnchor") else { return nil }
         var s = raw
         for (name, m) in [("from", from), ("to", to)] {
             guard let a = s.findRange(of: "<\(prefix)\(name)>"), let b = s.findRange(of: "</\(prefix)\(name)>", in: a.upperBound ..< s.endIndex) else { return nil }
