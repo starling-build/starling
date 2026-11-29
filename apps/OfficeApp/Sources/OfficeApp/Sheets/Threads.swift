@@ -166,6 +166,19 @@ extension WorkbookController {
         return p.id
     }
 
+    /// A thread as its hover card shows it: the top comment's author as the heading, then its words, each reply after
+    /// it under its own author's name.
+    func threadCard(_ t: SheetThread) -> (heading: String?, text: String) {
+        guard let top = t.top else { return (nil, "") }
+        let name = personName(top.personId)
+        var text = top.text
+        for c in t.comments.dropFirst() {
+            let who = personName(c.personId)
+            text += "\n\n" + (who.isEmpty ? "" : who + ":\n") + c.text
+        }
+        return (name.isEmpty ? nil : name + ":", text)
+    }
+
     func personName(_ id: String) -> String { book.persons.first { $0.id == id }?.displayName ?? "" }
 
     /// Review > New Comment: a thread on the cell, or (on a thread) a reply to it. A cell with a note takes no comment, as in Excel.
