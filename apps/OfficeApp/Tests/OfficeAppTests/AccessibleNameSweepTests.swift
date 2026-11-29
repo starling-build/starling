@@ -91,7 +91,7 @@ final class AccessibleNameSweepTests: XCTestCase {
         var hooks = HyperlinkHooks(apply: { _, _, _, _ in "" })
         hooks.places = [HyperlinkPlace(id: "h", title: "Intro", kind: "Heading")]
         let find = FindHooks(findNext: { _, _, _ in "" }, replace: { _, _, _ in "" }, replaceAll: { _, _, _ in "" })
-        let print = PrintHooks(unit: "Pages", total: 3, current: 1, outputs: [], print: { _, _ in "" })
+        let print = PrintHooks(unit: "Pages", total: 3, current: 1, outputs: [], print: { _, _, _ in "" })
         let dialogs: [(String, Widget)] = [
             ("Hyperlink", HyperlinkDialog(hooks: hooks, onClose: {})),
             ("Find", FindReplaceDialog(initialQuery: "", hooks: find, onClose: {})),

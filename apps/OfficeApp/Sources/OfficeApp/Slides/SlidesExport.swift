@@ -10,21 +10,112 @@ import Foundation
 /// show would), each drawn by SlidePainter into a recorded picture scaled so
 /// the page is the slide's own size in PDF points.
 enum SlidesPdf {
-    @MainActor
-    /// What a print makes of the chosen slides: the slides, a notes page for each, or handouts (six to a page).
-    enum Output: Int { case slides, notes, handouts }
+    /// What a print makes of the chosen slides, as PowerPoint's Print Layout lists them: the slides, a notes page
+    /// for each, the outline (titles and body text), or handouts of 1, 2, 3, 4, 6 or 9 slides to a page, the
+    /// 4, 6 and 9 in rows (horizontal) or in columns (vertical).
+    enum Output: Equatable {
+        case slides, notes, outline
+        case handouts(Int, vertical: Bool)
 
-    // On the main actor: after its first await a nonisolated async function resumes on a worker thread with a
-    // 512 KB stack, and laying a slide out at twenty pixels a point overflowed it (a SIGBUS in the print test).
-    @MainActor
-    static func write(_ deck: DeckController, cache: SlideTextCache, to path: String, title: String,
-                      slides only: [Int]? = nil, output: Output = .slides, notesTheme: RichTextTheme? = nil,
-                      deliver: ((Data) -> Void)? = nil) async -> Bool {
-        // Pictures decode off the paint path; every one is waited for
-        // first, or the page would record the grey placeholder.
+        /// The Print dialog's list, in PowerPoint's order and words.
+        static let choices: [(label: String, output: Output)] = [
+            ("Full Page Slides", .slides), ("Notes Pages", .notes), ("Outline", .outline),
+            ("Handouts: 1 Slide", .handouts(1, vertical: false)), ("Handouts: 2 Slides", .handouts(2, vertical: false)),
+            ("Handouts: 3 Slides", .handouts(3, vertical: false)),
+            ("Handouts: 4 Slides Horizontal", .handouts(4, vertical: false)), ("Handouts: 4 Slides Vertical", .handouts(4, vertical: true)),
+            ("Handouts: 6 Slides Horizontal", .handouts(6, vertical: false)), ("Handouts: 6 Slides Vertical", .handouts(6, vertical: true)),
+            ("Handouts: 9 Slides Horizontal", .handouts(9, vertical: false)), ("Handouts: 9 Slides Vertical", .handouts(9, vertical: true)),
+        ]
+    }
+
+    /// The handout slots on a `page`, as PowerPoint prints them (test/lab/print1): the rows split the band
+    /// from 46.875 to 673.125 pt evenly with each slide centred in its row; one column is 480 pt wide at
+    /// 30 pt, two are 221.4 pt at 37.8 and 280.8, three 140.4 pt at 37.8, 199.8 and 361.8 (a 21.6 pt gap).
+    /// Rows fill first, or with `vertical` columns; three to a page sit in the left column, the note lines
+    /// in the right.
+    static func handoutSlots(_ count: Int, vertical: Bool, page: Size, slide: Size) -> [Rect] {
+        let (cols, rows): (Int, Int) = switch count {
+        case 1: (1, 1)
+        case 2: (1, 2)
+        case 3: (2, 3)
+        case 4: (2, 2)
+        case 6: (2, 3)
+        default: (3, 3)
+        }
+        let top = 46.875 * page.height / 720, band = page.height - 2 * top
+        let margin = cols == 1 ? 30.0 : 37.8, gap = 21.6
+        let cw = (page.width - 2 * margin - Double(cols - 1) * gap) / Double(cols)
+        let ch = band / Double(rows)
+        let k = min(cw / slide.width, ch / slide.height)
+        let w = slide.width * k, h = slide.height * k
+        var out: [Rect] = []
+        for i in 0 ..< count {
+            let (c, r) = count == 3 ? (0, i) : vertical ? (i / rows, i % rows) : (i % cols, i / cols)
+            let x = margin + Double(c) * (cw + gap) + (cw - w) / 2, y = top + Double(r) * ch + (ch - h) / 2
+            out.append(Rect.fromLTWH(x, y, w, h))
+        }
+        return out
+    }
+
+    /// The note lines beside a three-to-a-page slot: seven black 0.96 pt rules 17.76 pt apart from the slot's
+    /// top, across the right column (PowerPoint's, test/lab/print1/word-win/h3.pdf).
+    static func handoutLines(_ slot: Rect, page: Size) -> [(Offset, Offset)] {
+        let x0 = page.width - 37.8 - 221.4, x1 = page.width - 37.8
+        return (1 ... 7).map { k in
+            let y = slot.top + 17.76 * Double(k)
+            return (Offset(x0, y), Offset(x1, y))
+        }
+    }
+
+    /// The notes master's slide image and body frames, from the deck's notes master when it has them, or
+    /// the 7.5 x 10 in page's defaults (the master this app writes).
+    static func notesFrames(_ deck: DeckController) -> (image: Rect, body: Rect) {
+        var image = Rect.fromLTWH(54, 90, 432, 243), body = Rect.fromLTWH(54, 346.5, 432, 283.5)
+        guard let package = deck.package,
+              let name = package.parts.keys.sorted().first(where: { $0.hasPrefix("ppt/notesMasters/") && $0.hasSuffix(".xml") }),
+              let data = package.parts[name], let tree = MiniXML.parse(Array(data)) else { return (image, body) }
+        for sp in tree.descendants("p:sp") {
+            guard let type = sp.descendant("p:ph")?["type"], let xfrm = sp.first("p:spPr")?.first("a:xfrm"),
+                  let off = xfrm.first("a:off"), let ext = xfrm.first("a:ext"),
+                  let x = Double(off["x"] ?? ""), let y = Double(off["y"] ?? ""),
+                  let cx = Double(ext["cx"] ?? ""), let cy = Double(ext["cy"] ?? "") else { continue }
+            let r = Rect.fromLTWH(x / 12700, y / 12700, cx / 12700, cy / 12700)
+            if type == "sldImg" { image = r } else if type == "body" { body = r }
+        }
+        return (image, body)
+    }
+
+    /// Today as the handout and outline pages' header shows it (11/28/2026).
+    static func headerDate(_ date: Date = Date()) -> String {
+        let c = Calendar.current.dateComponents([.year, .month, .day], from: date)
+        return "\(c.month ?? 1)/\(c.day ?? 1)/\(c.year ?? 2000)"
+    }
+
+    /// One line of black text at `x` (or ending there, `right`) on `baseline`.
+    static func text(_ canvas: NativeCanvas, _ s: String, family: String, size: Double, bold: Bool, x: Double, baseline: Double,
+                     right: Bool = false) {
+        guard !s.isEmpty else { return }
+        let tp = TextPainter(text: TextSpan(text: s, style: Flutter.TextStyle(color: Color(0xFF00_0000), fontSize: size,
+                                                                               fontWeight: bold ? .bold : .normal, fontFamily: family)),
+                             textDirection: .ltr)
+        tp.layout()
+        tp.paint(canvas, Offset(right ? x - tp.width : x, baseline - tp.computeDistanceToActualBaseline(.alphabetic)))
+        tp.dispose()
+    }
+
+    /// The handout and outline pages' header and footer: today's date at the top right and the page number at
+    /// the bottom right, Aptos 12, both ending 7.3 pt in from the edge (baselines 14.6 and 713.2 on 720).
+    static func headerFooter(_ canvas: NativeCanvas, page: Int, width: Double, height: Double) {
+        let family = OfficeFonts.substitute("Aptos"), right = width - 7.3
+        text(canvas, headerDate(), family: family, size: 12, bold: false, x: right, baseline: 14.6, right: true)
+        text(canvas, "\(page)", family: family, size: 12, bold: false, x: right, baseline: height - 6.8, right: true)
+    }
+
+    /// Every picture the slides draw (backgrounds, shapes, the layout's and master's, picture fills and
+    /// bullets), to be decoded before a page records them.
+    static func pictures(of slides: [Slide]) -> [ImageAttachment] {
         var images: [ImageAttachment] = []
-        let chosen: [Slide] = only.map { $0.filter { deck.slides.indices.contains($0 - 1) }.map { deck.slides[$0 - 1] } } ?? deck.slides
-        for slide in chosen {
+        for slide in slides {
             if let i = slide.background?.image { images.append(i) }
             if let i = slide.inheritedBackground?.image { images.append(i) }
             // (The layout's and master's shapes too, picture fills and all:
@@ -41,7 +132,53 @@ enum SlidesPdf {
                 }
             }
         }
-        await cache.preload(images)
+        return images
+    }
+
+    /// File > Export as pictures: every slide (hidden ones too, as PowerPoint exports them) as SlideN.PNG or
+    /// SlideN.JPG, each handed to `save` (name and bytes), at 220 pixels an inch (a 13.333 in slide is 2933 x 1650). Returns how many
+    /// were written.
+    @MainActor
+    static func writePictures(_ deck: DeckController, cache: SlideTextCache, jpeg: Bool,
+                              save: (String, Data) -> Bool) async -> Int {
+        await cache.preload(pictures(of: deck.slides))
+        let size = deck.slideSize
+        let (w, h) = pictureSize(size)
+        var written = 0
+        for (i, slide) in deck.slides.enumerated() {
+            let recorder = NativePictureRecorder()
+            let canvas = NativeCanvas(recorder: recorder, cullRect: Rect.fromLTWH(0, 0, Double(w), Double(h)))
+            let painter = SlidePainter(slide: slide, theme: deck.theme, slideSize: size, revision: deck.revision, cache: cache,
+                                       placeholders: false)
+            painter.paint(canvas, Size(Double(w), Double(h)))
+            guard let image = recorder.endRecording().toImageSync(width: w, height: h) else { continue }
+            let raw = try? image.toByteData(format: .rawStraightRgba)
+            image.dispose()
+            guard let raw, raw.count >= w * h * 4 else { continue }
+            let px = [UInt8](raw)
+            let data = jpeg ? JpegEncoder.encode(px, width: w, height: h, quality: 90) : MediaPoster.encode(px, width: w, height: h)
+            if save("Slide\(i + 1)." + (jpeg ? "JPG" : "PNG"), data) { written += 1 }
+        }
+        return written
+    }
+
+    /// A slide's picture size in pixels: 220 an inch, rounded.
+    static func pictureSize(_ slide: Size) -> (Int, Int) {
+        (Int((slide.width * 220 / 72).rounded()), Int((slide.height * 220 / 72).rounded()))
+    }
+
+    // On the main actor: after its first await a nonisolated async function resumes on a worker thread with a
+    // 512 KB stack, and laying a slide out at twenty pixels a point overflowed it (a SIGBUS in the print test).
+    @MainActor
+    static func write(_ deck: DeckController, cache: SlideTextCache, to path: String, title: String,
+                      slides only: [Int]? = nil, output: Output = .slides, hidden: Bool = false, notesTheme: RichTextTheme? = nil,
+                      deliver: ((Data) -> Void)? = nil) async -> Bool {
+        // Pictures decode off the paint path; every one is waited for
+        // first, or the page would record the grey placeholder.
+        // Hidden slides print only when asked (PowerPoint's Print Hidden Slides), in every layout.
+        let chosen: [Slide] = (only.map { $0.filter { deck.slides.indices.contains($0 - 1) }.map { deck.slides[$0 - 1] } } ?? deck.slides)
+            .filter { hidden || !$0.hidden }
+        await cache.preload(pictures(of: chosen))
         let size = deck.slideSize
         var pages: [PdfDocument.Page] = []
         // (A text shadow's blur is in the PDF's units, points; see below.)
@@ -62,50 +199,99 @@ enum SlidesPdf {
         }
         switch output {
         case .slides:
-            for slide in chosen where !slide.hidden {
+            for slide in chosen {
                 let recorder = NativePictureRecorder()
                 let canvas = NativeCanvas(recorder: recorder, cullRect: Rect.fromLTWH(0, 0, size.width, size.height))
                 draw(slide, canvas, scale: 1)
                 pages.append(PdfDocument.Page(picture: recorder.endRecording(), width: size.width, height: size.height))
             }
         case .notes:
-            // A notes page: the slide at the top, its notes below (7.5 × 10 in, as PowerPoint's).
+            // A notes page (7.5 x 10 in): the slide and its notes in the notes master's frames, no header.
             let pw = 540.0, ph = 720.0
-            let tw = 432.0, th = tw * size.height / size.width
+            let frames = notesFrames(deck)
             for slide in chosen {
                 let recorder = NativePictureRecorder()
                 let canvas = NativeCanvas(recorder: recorder, cullRect: Rect.fromLTWH(0, 0, pw, ph))
+                let k = min(frames.image.width / size.width, frames.image.height / size.height)
                 canvas.save()
-                canvas.translate(54, 54)
-                draw(slide, canvas, scale: tw / size.width)
+                canvas.translate(frames.image.left + (frames.image.width - size.width * k) / 2,
+                                 frames.image.top + (frames.image.height - size.height * k) / 2)
+                draw(slide, canvas, scale: k)
                 canvas.restore()
                 if let theme = notesTheme, !slide.notes.document.paragraphs.allSatisfy({ $0.text.isEmpty }) {
-                    let box = SlideShape(id: 1, name: "Notes", kind: .textBox, frame: Rect.fromLTWH(54, 54 + th + 36, tw, ph - (54 + th + 36) - 54),
-                                         text: slide.notes, textTheme: theme)
+                    let box = SlideShape(id: 1, name: "Notes", kind: .textBox, frame: frames.body, text: slide.notes, textTheme: theme)
                     SlidePainter.paintShape(box, canvas, pxPerPt: 1, cache: cache, theme: deck.theme, text: true, placeholders: false)
                 }
                 pages.append(PdfDocument.Page(picture: recorder.endRecording(), width: pw, height: ph))
             }
-        case .handouts:
-            // Six to a page, two across and three down, each with its number.
+        case .outline:
+            // The outline (PowerPoint's, test/lab/print1/word-win/outline.pdf): each slide's number in Segoe UI 9
+            // at 69.3 pt and its title in Segoe UI 10 bold at 94.3 on one baseline, its body lines below, 16 pt
+            // to the first and 14.6 between, 19.9 on to the next title; the first title's baseline at 77.4.
             let pw = 540.0, ph = 720.0
-            let tw = 216.0, th = tw * size.height / size.width
-            let gapY = (ph - 2 * 54 - 3 * th) / 2
-            for start in stride(from: 0, to: chosen.count, by: 6) {
+            let family = OfficeFonts.substitute("Segoe UI")
+            let first = 77.4, bottom = ph - 46.875
+            var recorder = NativePictureRecorder()
+            var canvas = NativeCanvas(recorder: recorder, cullRect: Rect.fromLTWH(0, 0, pw, ph))
+            var y = first
+            var started = false
+            func finish() {
+                headerFooter(canvas, page: pages.count + 1, width: pw, height: ph)
+                pages.append(PdfDocument.Page(picture: recorder.endRecording(), width: pw, height: ph))
+                recorder = NativePictureRecorder()
+                canvas = NativeCanvas(recorder: recorder, cullRect: Rect.fromLTWH(0, 0, pw, ph))
+                y = first
+                started = false
+            }
+            for slide in chosen {
+                guard let n = deck.slides.firstIndex(where: { $0 === slide }) else { continue }
+                let entry = DeckController.outlineEntry(slide)
+                if started { y += 19.9 }
+                if y > bottom { finish() }
+                text(canvas, "\(n + 1)", family: family, size: 9, bold: false, x: 69.3, baseline: y)
+                text(canvas, entry.title, family: family, size: 9.96, bold: true, x: 94.3, baseline: y)
+                started = true
+                for (i, line) in entry.body.enumerated() {
+                    y += i == 0 ? 16 : 14.6
+                    if y > bottom { finish(); started = true }
+                    text(canvas, line.text, family: family, size: 9.96, bold: false, x: 94.3 + Double(max(0, line.level - 1)) * 18, baseline: y)
+                }
+            }
+            headerFooter(canvas, page: pages.count + 1, width: pw, height: ph)
+            pages.append(PdfDocument.Page(picture: recorder.endRecording(), width: pw, height: ph))
+        case .handouts(let count, let vertical):
+            // Handouts: `count` slides to a page in their slots, unframed (PowerPoint's Frame Slides is off),
+            // three to a page with note lines beside them; the date at the top and the page number at the foot.
+            let pw = 540.0, ph = 720.0
+            let slots = handoutSlots(count, vertical: vertical, page: Size(pw, ph), slide: size)
+            let rule = Paint()
+            rule.style = .stroke
+            rule.strokeWidth = 0.96
+            rule.color = Color(0xFF00_0000)
+            let white = Paint()
+            white.color = Color(0xFFFF_FFFF)
+            for start in stride(from: 0, to: chosen.count, by: count) {
                 let recorder = NativePictureRecorder()
                 let canvas = NativeCanvas(recorder: recorder, cullRect: Rect.fromLTWH(0, 0, pw, ph))
-                for (n, slide) in chosen[start ..< min(start + 6, chosen.count)].enumerated() {
+                for (n, slide) in chosen[start ..< min(start + count, chosen.count)].enumerated() {
+                    let r = slots[n]
+                    canvas.drawRect(r, white)
                     canvas.save()
-                    canvas.translate(54 + Double(n % 2) * (tw + 54), 54 + Double(n / 2) * (th + max(0, gapY)))
-                    draw(slide, canvas, scale: tw / size.width)
+                    canvas.translate(r.left, r.top)
+                    draw(slide, canvas, scale: r.width / size.width)
                     canvas.restore()
+                    if count == 3 {
+                        for (a, b) in handoutLines(r, page: Size(pw, ph)) { canvas.drawLine(a, b, rule) }
+                    }
                 }
+                headerFooter(canvas, page: pages.count + 1, width: pw, height: ph)
                 pages.append(PdfDocument.Page(picture: recorder.endRecording(), width: pw, height: ph))
             }
         }
         return PdfDocument.write(to: path, pages: pages, title: title, author: PdfExport.authorName(), rewrite: { data in
             let smooth = smoothPictures(data)
-            let exact = exactPageSize(smooth ?? data, width: size.width, height: size.height)
+            // (Only a page of the slide's own size: notes, outline and handout pages are the paper's.)
+            let exact = output == .slides ? exactPageSize(smooth ?? data, width: size.width, height: size.height) : nil
             return exact ?? smooth
         }, deliver: deliver)
     }
