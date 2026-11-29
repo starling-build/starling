@@ -1,7 +1,7 @@
 // Copyright the Starling authors
 // SPDX-License-Identifier: Apache-2.0
 
-// A table's own filter arrows (iPad check, f135-table.xlsx: a table with an autoFilter showed none), and a new
+// A table's own filter arrows, Data > Filter in a table, its sorts and rule filters (iPad check, f135-table.xlsx: a table with an autoFilter showed none), and a new
 // threaded comment shown as its thread, never as its legacy "tc={id}" note.
 
 import XCTest
@@ -39,6 +39,89 @@ final class SheetsTableFilterTests: XCTestCase {
         let c = table()
         let back = try Xlsx.read(try Xlsx.write(c.book))
         XCTAssertEqual(back.sheets[0].tables.first?.filterButtons, true)
+    }
+
+    private func tablePart(_ c: WorkbookController) throws -> String {
+        String(decoding: try XCTUnwrap(try Zip.read(try Xlsx.write(c.book)).first { $0.name == "xl/tables/table1.xml" }).data, as: UTF8.self)
+    }
+
+    func testDataFilterInATableTogglesTheTablesArrows() throws {
+        let c = table()
+        c.select(a("A2"))
+        XCTAssertTrue(c.filterIsOn)
+        XCTAssertTrue(c.setTableFilter(0, pos: 0, allowed: ["Pear"]))
+        c.toggleAutoFilter()                                  // off: no second, sheet filter; the table's rows show
+        XCTAssertNil(c.sheet.autoFilter)
+        XCTAssertFalse(c.sheet.tables[0].filterButtons)
+        XCTAssertFalse(c.filterIsOn)
+        XCTAssertTrue(c.sheet.filteredRows.isEmpty)
+        XCTAssertFalse(try tablePart(c).containsSubstring("<autoFilter"))
+        c.toggleAutoFilter()                                  // on again
+        XCTAssertNil(c.sheet.autoFilter)
+        XCTAssertTrue(c.sheet.tables[0].filterButtons)
+        XCTAssertTrue(try tablePart(c).containsSubstring("<autoFilter ref=\"A1:B4\"/>"))
+        c.undo(); c.undo()
+        XCTAssertTrue(c.sheet.tables[0].filterButtons)
+        XCTAssertEqual(c.sheet.filteredRows, [1, 3])
+    }
+
+    func testTableNumberFilterIsSavedAsExcelWritesIt() throws {
+        let c = table()
+        XCTAssertNil(c.setFilterRule(col: 1, .compare(FilterCondition(op: "greaterThan", value: "4"), and: false, nil), table: 0))
+        XCTAssertNil(c.sheet.autoFilter)
+        XCTAssertEqual(c.sheet.filteredRows, [1])            // Qty 3 hides
+        let xml = try tablePart(c)
+        XCTAssertTrue(xml.containsSubstring("<autoFilter ref=\"A1:B4\"><filterColumn colId=\"1\"><customFilters><customFilter operator=\"greaterThan\" val=\"4\"/></customFilters></filterColumn></autoFilter>"))
+        let back = try Xlsx.read(try Xlsx.write(c.book))
+        XCTAssertEqual(back.sheets[0].tables[0].rules[1], .compare(FilterCondition(op: "greaterThan", value: "4"), and: false, nil))
+        XCTAssertTrue(back.sheets[0].tables[0].filtersModelled)
+        XCTAssertEqual(back.sheets[0].filteredRows, [1])
+        c.undo()
+        XCTAssertTrue(c.sheet.filteredRows.isEmpty)
+        XCTAssertNil(c.sheet.tables[0].rules[1])
+        // Top 1 and a list filter together.
+        XCTAssertNil(c.setFilterRule(col: 1, .top(top: true, percent: false, count: 1), table: 0))
+        XCTAssertEqual(c.sheet.filteredRows, [1, 2])
+        XCTAssertTrue(try tablePart(c).containsSubstring("<top10 val=\"1\" filterVal=\"7\"/>"))
+    }
+
+    func testTableSortIsUndoableAndRecordedInThePart() throws {
+        let c = table()
+        c.sortFilter(col: 1, ascending: false, table: 0)
+        XCTAssertEqual(c.sheet.cells[a("B2")]?.input, "7")
+        XCTAssertEqual(c.sheet.cells[a("A3")]?.input, "Pear")
+        XCTAssertNil(c.sheet.autoFilter)
+        let xml = try tablePart(c)
+        // As Excel writes a table's sort: after its autoFilter, the data rows, each key from the header row.
+        XCTAssertTrue(xml.containsSubstring("<autoFilter ref=\"A1:B4\"/><sortState ref=\"A2:B4\"><sortCondition descending=\"1\" ref=\"B1:B4\"/></sortState><tableColumns"))
+        c.undo()
+        XCTAssertEqual(c.sheet.cells[a("B2")]?.input, "3")
+        XCTAssertNil(c.sheet.tables[0].sortState)
+        // Sort by Colour: the yellow cell first.
+        var st = c.book.style(0); st.fill = 0xFFFF00
+        c.sheet.cells[a("A3")]?.style = c.book.styleIndex(st)
+        XCTAssertEqual(c.filterColors(col: 0, fill: true, table: 0), [0xFFFF00])
+        c.sortFilterByColor(col: 0, fill: true, rgb: 0xFFFF00, table: 0)
+        XCTAssertEqual(c.sheet.cells[a("A2")]?.input, "Pear")
+        XCTAssertTrue(try tablePart(c).containsSubstring("sortBy=\"cellColor\" ref=\"A1:A4\""))
+    }
+
+    func testHiddenButtonsStayHidden() throws {
+        let c = table()
+        var entries = try Zip.read(try Xlsx.write(c.book))
+        let i = try XCTUnwrap(entries.firstIndex { $0.name == "xl/tables/table1.xml" })
+        let xml = String(decoding: entries[i].data, as: UTF8.self)
+            .replacingAll("<autoFilter ref=\"A1:B4\"/>", with: "<autoFilter ref=\"A1:B4\"><filterColumn colId=\"1\" hiddenButton=\"1\"/></autoFilter>")
+        entries[i] = ZipEntry(name: entries[i].name, data: Data(xml.utf8))
+        let c2 = WorkbookController()
+        c2.load(try Xlsx.read(try Zip.write(entries)))
+        let t = c2.sheet.tables[0]
+        XCTAssertTrue(t.filtersModelled)
+        XCTAssertEqual(t.hiddenButtons, [1])
+        XCTAssertNotNil(c2.tableFilterButton(at: a("A1")))
+        XCTAssertNil(c2.tableFilterButton(at: a("B1")))      // no arrow on Qty
+        XCTAssertTrue(c2.setTableFilter(0, pos: 0, allowed: ["Apple"]))
+        XCTAssertTrue(try tablePart(c2).containsSubstring("<filterColumn colId=\"1\" hiddenButton=\"1\"/>"))
     }
 
     func testANewCommentIsNotANote() {

@@ -121,7 +121,7 @@ final class SheetsShellState: State<StatefulWidget> {
     /// Insert Slicers (nil inside) or a slicer's settings (its name); nil: closed.
     private var _slicerOpen: String?? = nil
     private var _pivotOpen = false
-    private var _filterOpen: (col: Int, kind: String)?
+    private var _filterOpen: (col: Int, kind: String, table: Int?)?
     private let _tabProbes = SheetTabProbes()
     private var _tabDrag: (from: Int, x: Double, moved: Bool)? = nil
     /// Sheet whose Tab Color or Move or Copy dialog is open.
@@ -620,8 +620,8 @@ final class SheetsShellState: State<StatefulWidget> {
             if !wb.book.externals.isEmpty { setState { _linksOpen = true } }
         case .slicerSettings:
             if let n = wb.selectedSlicer { setState { _slicerOpen = .some(n) } }
-        case .columnFilter(let col, let kind):
-            setState { _filterOpen = (col, kind) }
+        case .columnFilter(let col, let kind, let table):
+            setState { _filterOpen = (col, kind, table) }
         case .nameManager:
             setState { _namesOpen = true }
         case .formatCells(let tab):
@@ -1637,7 +1637,7 @@ final class SheetsShellState: State<StatefulWidget> {
         }
         if let open = _filterOpen {
             return Stack(children: [window, Positioned(left: 0, top: 0, right: 0, bottom: 0, child: FilterDialog(
-                controller: wb, col: open.col, kind: open.kind, onClose: { [weak self] in
+                controller: wb, col: open.col, kind: open.kind, table: open.table, onClose: { [weak self] in
                     self?.setState { self?._filterOpen = nil }
                     self?._grid?.focus.requestFocus()
                 }))])

@@ -163,9 +163,9 @@ enum Xlsx {
                         ws.objects[i].anchor = ws.anchor(x: x, y: y, width: w, height: h)
                     }
                 }
-                ws.tables = TablesXML.read(sheetPath: path, parts: parts, sheet: sheetRoots[path])
+                ws.tables = TablesXML.read(sheetPath: path, parts: parts, sheet: sheetRoots[path], book: book)
                 // Rows hidden inside a table its own filter filters are the filter's: clearing it shows them.
-                for t in ws.tables where !t.filters.isEmpty || !t.filtersModelled {
+                for t in ws.tables where t.isFiltered || !t.filtersModelled {
                     let top = t.ref.top + (t.headerRow ? 1 : 0), bottom = t.ref.bottom - (t.totalsRow ? 1 : 0)
                     for r in ws.hiddenRows where r >= top && r <= bottom {
                         ws.hiddenRows.remove(r); ws.filteredRows.insert(r)
@@ -259,36 +259,47 @@ enum Xlsx {
             if let raw, let r = AutoFilter.sortStateRange(raw) { af.sortState = String(raw[r]) } else { modelled = false }
         }
         for fc in node.kids("filterColumn") {
-            guard let id = Int(fc["colId"] ?? ""), fc.children.count == 1, let body = fc.children.first else { modelled = false; continue }
-            let col = range.left + id
-            switch body.name {
-            case "filters":
-                guard fc.kids("filters").count == 1, body.kids("dateGroupItem").isEmpty else { modelled = false; continue }
-                var allowed = Set(body.kids("filter").compactMap { $0["val"] })
-                if body["blank"] == "1" { allowed.insert("") }
-                af.columns[col] = allowed
-            case "customFilters":
-                let cs = body.kids("customFilter").map { FilterCondition(op: $0["operator"] ?? "equal", value: $0["val"] ?? "") }
-                guard (1 ... 2).contains(cs.count) else { modelled = false; continue }
-                af.rules[col] = .compare(cs[0], and: body["and"] == "1", cs.count > 1 ? cs[1] : nil)
-            case "top10":
-                guard let n = Int(body["val"] ?? ""), n >= 1 else { modelled = false; continue }
-                af.rules[col] = .top(top: body["top"] != "0", percent: body["percent"] == "1", count: n)
-            case "dynamicFilter":
-                let t = body["type"] ?? ""
-                if t == "aboveAverage" || t == "belowAverage" { af.rules[col] = .average(above: t == "aboveAverage") }
-                else if FilterRule.periods.contains(t) { af.rules[col] = .period(t) }
-                else { modelled = false }
-            case "colorFilter":
-                let fill = body["cellColor"] != "0"
-                guard let i = Int(body["dxfId"] ?? ""), i >= 0, i < book.dxfs.count,
-                      let rgb = fill ? book.dxfs[i].fill : book.dxfs[i].color else { modelled = false; continue }
-                af.rules[col] = .color(fill: fill, rgb & 0xFFFFFF)
-            default: modelled = false
+            guard let id = Int(fc["colId"] ?? "") else { modelled = false; continue }
+            switch _readFilterColumn(fc, book: book) {
+            case .list(let allowed)?: af.columns[range.left + id] = allowed
+            case .rule(let rule)?: af.rules[range.left + id] = rule
+            case nil: modelled = false
             }
         }
         if !modelled { af.raw = raw }
         return af
+    }
+
+    enum FilterColumnRead { case list(Set<String>), rule(FilterRule) }
+
+    /// One `filterColumn`'s filter, nil when it is of a kind not modelled here (or has no colour book to name).
+    static func _readFilterColumn(_ fc: XNode, book: Workbook?) -> FilterColumnRead? {
+        guard fc.children.count == 1, let body = fc.children.first else { return nil }
+        switch body.name {
+        case "filters":
+            guard body.kids("dateGroupItem").isEmpty,
+                  body.children.allSatisfy({ $0.name == "filter" || $0.name.hasSuffix(":filter") }) else { return nil }
+            var allowed = Set(body.kids("filter").compactMap { $0["val"] })
+            if body["blank"] == "1" { allowed.insert("") }
+            return .list(allowed)
+        case "customFilters":
+            let cs = body.kids("customFilter").map { FilterCondition(op: $0["operator"] ?? "equal", value: $0["val"] ?? "") }
+            guard (1 ... 2).contains(cs.count) else { return nil }
+            return .rule(.compare(cs[0], and: body["and"] == "1", cs.count > 1 ? cs[1] : nil))
+        case "top10":
+            guard let n = Int(body["val"] ?? ""), n >= 1 else { return nil }
+            return .rule(.top(top: body["top"] != "0", percent: body["percent"] == "1", count: n))
+        case "dynamicFilter":
+            let t = body["type"] ?? ""
+            if t == "aboveAverage" || t == "belowAverage" { return .rule(.average(above: t == "aboveAverage")) }
+            return FilterRule.periods.contains(t) ? .rule(.period(t)) : nil
+        case "colorFilter":
+            let fill = body["cellColor"] != "0"
+            guard let book, let i = Int(body["dxfId"] ?? ""), i >= 0, i < book.dxfs.count,
+                  let rgb = fill ? book.dxfs[i].fill : book.dxfs[i].color else { return nil }
+            return .rule(.color(fill: fill, rgb & 0xFFFFFF))
+        default: return nil
+        }
     }
 
     /// OFFICE_XLSX_SCAN=0 reads every sheet row as a tree again (A/B switch).
@@ -1239,7 +1250,10 @@ enum Xlsx {
                 // (Every table part written gets its type, a kept one too: a file whose types leave a table out is
                 // refused outright by Excel, and saving it must not keep it so.)
                 newTableTypes.append(("/" + t.path, "application/vnd.openxmlformats-officedocument.spreadsheetml.table+xml"))
-                generated[t.path] = TablesXML.write(t, original: original, header: { col in
+                let filter = book.tableAutoFilter(ws, t).map { af in
+                    _autoFilterXML(af, book: book, cutoffs: _topCutoffs(af, ws), hidden: Set(t.hiddenButtons.map { t.ref.left + $0 }))
+                }
+                generated[t.path] = TablesXML.write(t, original: original, filter: filter, header: { col in
                     let v = ws.value(CellAddress(row: t.ref.top, col: col))
                     return NumberFormat.display(v, book.style(ws.cells[CellAddress(row: t.ref.top, col: col)]?.style ?? 0).numberFormat,
                                                 width: 255).text
@@ -1677,14 +1691,7 @@ enum Xlsx {
             generated["mergeCells"] = "<mergeCells count=\"\(ws.merges.count)\">" + ws.merges.map { "<mergeCell ref=\"\($0.a1)\"/>" }.joined() + "</mergeCells>"
         }
         if let af = ws.autoFilter {
-            var cutoffs: [Int: Double] = [:]
-            for (col, rule) in af.rules {
-                guard case .top(let top, let percent, let n) = rule, af.range.rows > 1 else { continue }
-                let nums = (af.range.top + 1 ... af.range.bottom).compactMap { ws.value(CellAddress(row: $0, col: col)).number }
-                    .sorted(by: top ? { $0 > $1 } : { $0 < $1 })
-                if !nums.isEmpty { cutoffs[col] = nums[min(percent ? max(1, nums.count * n / 100) : n, nums.count) - 1] }
-            }
-            generated["autoFilter"] = af.raw ?? _autoFilterXML(af, book: book, cutoffs: cutoffs)
+            generated["autoFilter"] = af.raw ?? _autoFilterXML(af, book: book, cutoffs: _topCutoffs(af, ws))
         }
         var kept: [String: [String]] = [:]
         for (name, text) in ws.keptElements {
@@ -1704,11 +1711,26 @@ enum Xlsx {
         return "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n" + root + body + "</\(rootName)>"
     }
 
-    private static func _autoFilterXML(_ af: AutoFilter, book: Workbook, cutoffs: [Int: Double] = [:]) -> String {
-        guard af.isActive else { return "<autoFilter ref=\"\(af.range.a1)\"" + (af.sortState.map { ">" + $0 + "</autoFilter>" } ?? "/>") }
+    /// The value each top-10 rule stops at (Excel writes it as `filterVal`).
+    static func _topCutoffs(_ af: AutoFilter, _ ws: Worksheet) -> [Int: Double] {
+        var cutoffs: [Int: Double] = [:]
+        for (col, rule) in af.rules {
+            guard case .top(let top, let percent, let n) = rule, af.range.rows > 1 else { continue }
+            let nums = (af.range.top + 1 ... af.range.bottom).compactMap { ws.value(CellAddress(row: $0, col: col)).number }
+                .sorted(by: top ? { $0 > $1 } : { $0 < $1 })
+            if !nums.isEmpty { cutoffs[col] = nums[min(percent ? max(1, nums.count * n / 100) : n, nums.count) - 1] }
+        }
+        return cutoffs
+    }
+
+    /// `hidden`: the columns whose arrow is hidden (a table's `hiddenButton`).
+    static func _autoFilterXML(_ af: AutoFilter, book: Workbook, cutoffs: [Int: Double] = [:], hidden: Set<Int> = []) -> String {
+        guard af.isActive || !hidden.isEmpty else { return "<autoFilter ref=\"\(af.range.a1)\"" + (af.sortState.map { ">" + $0 + "</autoFilter>" } ?? "/>") }
         var s = "<autoFilter ref=\"\(af.range.a1)\">"
-        for col in Set(af.columns.keys).union(af.rules.keys).sorted() {
-            s += "<filterColumn colId=\"\(col - af.range.left)\">"
+        for col in Set(af.columns.keys).union(af.rules.keys).union(hidden).sorted() {
+            let hide = hidden.contains(col) ? " hiddenButton=\"1\"" : ""
+            guard af.columns[col] != nil || af.rules[col] != nil else { s += "<filterColumn colId=\"\(col - af.range.left)\"\(hide)/>"; continue }
+            s += "<filterColumn colId=\"\(col - af.range.left)\"\(hide)>"
             if let allowed = af.columns[col] {
                 s += "<filters" + (allowed.contains("") ? " blank=\"1\"" : "")
                 let vals = allowed.filter { !$0.isEmpty }.sorted()

@@ -47,9 +47,17 @@ struct SheetTable: Equatable, Sendable {
     /// not modelled (custom, top 10, colour): it is then kept as written and not changed here.
     var filters: [Int: Set<String>] = [:]
     var filtersModelled = true
+    /// Its comparison, top 10, average, date and colour filters (X-DA-2), by position; a column has a list or a rule.
+    var rules: [Int: FilterRule] = [:]
+    /// Columns whose arrow Excel hides (`hiddenButton="1"`), by position.
+    var hiddenButtons: Set<Int> = []
+    /// The last sort of its data, as the `<sortState>` Excel writes in the part after `autoFilter`.
+    var sortState: String? = nil
     /// The header row shows filter arrows: the part has an `autoFilter` (a table made here has one, as Excel's do).
     var filterButtons = true
-    /// The filter changed here: its `filterColumn`s are written again on save.
+    /// Whether any column is filtered.
+    var isFiltered: Bool { !filters.isEmpty || !rules.isEmpty }
+    /// The filter or its sort changed here: its `autoFilter` and `sortState` are written again on save.
     var filtersEdited = false
     /// Made here, with no part in the file yet.
     var isNew: Bool { path.isEmpty }
@@ -57,7 +65,7 @@ struct SheetTable: Equatable, Sendable {
 
 enum TablesXML {
     /// The tables a sheet's `tableParts` name.
-    static func read(sheetPath: String, parts: [String: Data], sheet: XNode? = nil) -> [SheetTable] {
+    static func read(sheetPath: String, parts: [String: Data], sheet: XNode? = nil, book: Workbook? = nil) -> [SheetTable] {
         guard let sheet = sheet ?? parts[sheetPath].flatMap({ XNode.parse($0) }) else { return [] }
         let rels = SheetDrawingsXML._relTargets(parts, of: sheetPath)
         return (sheet.child("tableParts")?.kids("tablePart") ?? []).compactMap { tp in
@@ -78,11 +86,17 @@ enum TablesXML {
             t.id = Int(root["id"] ?? "")
             t.filterButtons = root.child("autoFilter") != nil
             for fc in root.child("autoFilter")?.kids("filterColumn") ?? [] {
-                guard let pos = Int(fc["colId"] ?? ""), fc.children.count == 1, let f = fc.child("filters"),
-                      f.children.allSatisfy({ $0.name == "filter" || $0.name.hasSuffix(":filter") }) else { t.filtersModelled = false; continue }
-                var allowed = Set(f.kids("filter").compactMap { $0["val"] })
-                if f["blank"] == "1" { allowed.insert("") }
-                t.filters[pos] = allowed
+                guard let pos = Int(fc["colId"] ?? "") else { t.filtersModelled = false; continue }
+                if fc["hiddenButton"] == "1" || fc["showButton"] == "0" { t.hiddenButtons.insert(pos) }
+                if fc.children.isEmpty, t.hiddenButtons.contains(pos) { continue }
+                switch Xlsx._readFilterColumn(fc, book: book) {
+                case .list(let allowed)?: t.filters[pos] = allowed
+                case .rule(let rule)?: t.rules[pos] = rule
+                case nil: t.filtersModelled = false
+                }
+            }
+            if root.child("sortState") != nil, let data = parts[path] {
+                t.sortState = RawXML.split([UInt8](data)).children.first { $0.name == "sortState" }?.text
             }
             return t
         }
@@ -90,18 +104,32 @@ enum TablesXML {
 
     /// The part for a table, from the file's text: its ranges, and its
     /// column list rebuilt with names from the header cells.
-    static func write(_ t: SheetTable, original: Data, header: (Int) -> String) -> Data {
+    /// `filter` is the `autoFilter` element for the table's filter as it is now (`SheetTable.filtersEdited`).
+    static func write(_ t: SheetTable, original: Data, filter: String? = nil, header: (Int) -> String) -> Data {
         var xml = String(decoding: original, as: UTF8.self)
-        // ref on the root and on its autoFilter (the first two `ref="…"`);
-        // the filter stops above the totals row, as Excel writes it.
+        // ref on the root and on its autoFilter; the filter stops above the totals row, as Excel writes it.
         var filterRef = t.ref
         if t.totalsRow, filterRef.bottom > filterRef.top { filterRef.bottom -= 1 }
-        var at = xml.startIndex
-        for which in 0 ..< 2 {
-            guard let a = xml.findRange(of: " ref=\"", in: at ..< xml.endIndex),
-                  let b = xml.findRange(of: "\"", in: a.upperBound ..< xml.endIndex) else { break }
-            xml.replaceSubrange(a.upperBound ..< b.lowerBound, with: which == 0 ? t.ref.a1 : filterRef.a1)
-            at = xml.findRange(of: "\"", in: a.upperBound ..< xml.endIndex)?.upperBound ?? xml.endIndex
+        func setRef(after start: String.Index, _ ref: CellRange) {
+            guard let a = xml.findRange(of: " ref=\"", in: start ..< xml.endIndex),
+                  let b = xml.findRange(of: "\"", in: a.upperBound ..< xml.endIndex) else { return }
+            xml.replaceSubrange(a.upperBound ..< b.lowerBound, with: ref.a1)
+        }
+        if let r = xml.findRange(of: "<table ") { setRef(after: r.lowerBound, t.ref) }
+        let filterAt = _element(xml, "autoFilter")
+        if !t.filterButtons || !t.headerRow {
+            // Data > Filter turned off: the part has no autoFilter.
+            if let g = filterAt { xml.removeSubrange(g) }
+        } else if t.filtersEdited && t.filtersModelled, let filter {
+            if let g = filterAt { xml.replaceSubrange(g, with: filter) } else { _insertBeforeColumns(&xml, filter) }
+        } else if let g = filterAt {
+            setRef(after: g.lowerBound, filterRef)
+        } else {
+            _insertBeforeColumns(&xml, "<autoFilter ref=\"\(filterRef.a1)\"/>")
+        }
+        if t.filtersEdited {
+            while let g = _element(xml, "sortState") { xml.removeSubrange(g) }
+            if let s = t.sortState { _insertBeforeColumns(&xml, s) }
         }
         guard let a = xml.findRange(of: "<tableColumns"), let b = xml.findRange(of: "</tableColumns>") else { return Data(xml.utf8) }
         let block = String(xml[a.lowerBound ..< b.upperBound])
@@ -152,12 +180,10 @@ enum TablesXML {
         xml.replaceSubrange(a.lowerBound ..< b.upperBound,
                             with: _setAttr(start, "count", "\(t.columnIds.count)") + cols + "</tableColumns>")
         // Filters by column position no longer line up when columns moved.
-        if t.columnIds.contains(where: { $0 == nil }) || byId.count != t.columnIds.count {
-            while let f = xml.findRange(of: "<filterColumn"), let e = xml.findRange(of: "</filterColumn>", in: f.upperBound ..< xml.endIndex) {
-                xml.removeSubrange(f.lowerBound ..< e.upperBound)
-            }
+        // (A filter edited here was moved with its columns and written fresh.)
+        if !(t.filtersEdited && t.filtersModelled), t.columnIds.contains(where: { $0 == nil }) || byId.count != t.columnIds.count {
+            while let g = _element(xml, "filterColumn") { xml.removeSubrange(g) }
         }
-        if t.filtersEdited && t.filtersModelled { xml = _writeFilters(xml, t.filters) }
         if t.edited {
             if let r = xml.findRange(of: "<table "), let e = xml.findRange(of: ">", in: r.upperBound ..< xml.endIndex) {
                 var tag = String(xml[r.lowerBound ..< e.upperBound])
@@ -176,35 +202,23 @@ enum TablesXML {
         return Data(xml.utf8)
     }
 
-    /// The table's own filter put back as `filters`: its `filterColumn`s replaced, by position, each a list of the
-    /// texts let through (blanks as `blank="1"`).
-    static func _writeFilters(_ text: String, _ filters: [Int: Set<String>]) -> String {
-        var xml = text
-        while let f = xml.findRange(of: "<filterColumn") {
-            let selfClosed = xml.findRange(of: ">", in: f.upperBound ..< xml.endIndex).map { xml[xml.index(before: $0.lowerBound)] == "/" } ?? true
-            if !selfClosed, let e = xml.findRange(of: "</filterColumn>", in: f.upperBound ..< xml.endIndex) {
-                xml.removeSubrange(f.lowerBound ..< e.upperBound)
-            } else if let e = xml.findRange(of: "/>", in: f.upperBound ..< xml.endIndex) {
-                xml.removeSubrange(f.lowerBound ..< e.upperBound)
-            } else { break }
+    /// Where an element (`<name …/>` or `<name …>…</name>`) is in the part's text.
+    static func _element(_ xml: String, _ name: String) -> Range<String.Index>? {
+        var from = xml.startIndex
+        while let a = xml.findRange(of: "<" + name, in: from ..< xml.endIndex) {
+            from = a.upperBound
+            guard a.upperBound < xml.endIndex, " />\n\t\r".contains(xml[a.upperBound]),
+                  let gt = xml.findRange(of: ">", in: a.upperBound ..< xml.endIndex) else { continue }
+            if xml[xml.index(before: gt.lowerBound)] == "/" { return a.lowerBound ..< gt.upperBound }
+            guard let e = xml.findRange(of: "</" + name + ">", in: gt.upperBound ..< xml.endIndex) else { return nil }
+            return a.lowerBound ..< e.upperBound
         }
-        guard let a = xml.findRange(of: "<autoFilter"), let gt = xml.findRange(of: ">", in: a.upperBound ..< xml.endIndex) else { return xml }
-        var cols = ""
-        for pos in filters.keys.sorted() {
-            let allowed = filters[pos] ?? []
-            cols += "<filterColumn colId=\"\(pos)\"><filters\(allowed.contains("") ? " blank=\"1\"" : "")>"
-            for v in allowed.filter({ !$0.isEmpty }).sorted() { cols += "<filter val=\"\(Xlsx._esc(v))\"/>" }
-            cols += "</filters></filterColumn>"
-        }
-        if cols.isEmpty { return xml }
-        if xml[xml.index(before: gt.lowerBound)] == "/" {
-            // <autoFilter …/> opened up to take the columns.
-            let slash = xml.index(before: gt.lowerBound)
-            xml.replaceSubrange(slash ..< gt.upperBound, with: ">" + cols + "</autoFilter>")
-        } else {
-            xml.insert(contentsOf: cols, at: gt.upperBound)
-        }
-        return xml
+        return nil
+    }
+
+    /// Put an element in the table before its `tableColumns` (autoFilter, then sortState, come first in the schema).
+    static func _insertBeforeColumns(_ xml: inout String, _ el: String) {
+        if let c = xml.findRange(of: "<tableColumns") { xml.insert(contentsOf: el, at: c.lowerBound) }
     }
 
     /// The part for a table made here: its ranges, columns and style are

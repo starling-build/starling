@@ -98,8 +98,12 @@ final class FilterPanelState: State<StatefulWidget> {
         let c = _w.controller
         let col = _w.col
         let table = _table
-        let filtered = table.map { c.sheet.tables[$0.0].filters[$0.1] != nil }
+        let filtered = table.map { c.sheet.tables[$0.0].filters[$0.1] != nil || c.sheet.tables[$0.0].rules[$0.1] != nil }
             ?? (c.sheet.autoFilter?.columns[col] != nil || c.sheet.autoFilter?.rules[col] != nil)
+        let ti = table?.0
+        // (A table filter of a kind not modelled here is kept as written, not changed.)
+        let modelled = table.map { c.sheet.tables[$0.0].filtersModelled } ?? true
+        let fills = Array(c.filterColors(col: col, fill: true, table: ti).prefix(4))
         let header = CellAddress.columnName(col)
         let top = table.map { c.sheet.tables[$0.0].ref.top } ?? c.sheet.autoFilter?.range.top ?? 0
         let title = c.filterText(CellAddress(row: top, col: col))
@@ -129,19 +133,27 @@ final class FilterPanelState: State<StatefulWidget> {
                     content: Text(v.isEmpty ? "(Blanks)" : v, maxLines: 1)))
             })
         }
+        var sorts: [Widget] = [
+            action(FluentSystemIcons.sort, "Sort A to Z") { c.sortFilter(col: col, ascending: true, table: ti) },
+            action(FluentSystemIcons.sort, "Sort Z to A") { c.sortFilter(col: col, ascending: false, table: ti) },
+        ]
+        for rgb in fills {
+            // Sort by Colour: one line per fill in the column, putting its cells first.
+            let swatch = SizedBox(width: 16, height: 16, child: ColoredBox(color: Color(Int64(0xFF00_0000 | (rgb & 0xFFFFFF)))))
+            sorts.append(FlyoutListTile(onPressed: { c.sortFilterByColor(col: col, fill: true, rgb: rgb, table: ti); close() },
+                                        icon: swatch, text: Text("Sort by Colour"), margin: EdgeInsets(left: 0, top: 0, right: 0, bottom: 1)))
+        }
         return FlyoutContent(
-            child: SizedBox(width: 260, height: nil, child: Column(mainAxisSize: .min, crossAxisAlignment: .stretch, children: [
-                action(FluentSystemIcons.sort, "Sort A to Z", enabled: table == nil) { c.sortFilter(col: col, ascending: true) },
-                action(FluentSystemIcons.sort, "Sort Z to A", enabled: table == nil) { c.sortFilter(col: col, ascending: false) },
+            child: SizedBox(width: 260, height: nil, child: Column(mainAxisSize: .min, crossAxisAlignment: .stretch, children: sorts + [
                 Padding(padding: EdgeInsets(left: 0, top: 4, right: 0, bottom: 4),
                         child: SizedBox(width: nil, height: 1, child: ColoredBox(color: fluent.resources.dividerStrokeColorDefault))),
                 action(FluentSystemIcons.close, "Clear Filter From \(name)", enabled: filtered) {
                     if let (ti, pos) = table { c.setTableFilter(ti, pos: pos, allowed: nil) } else { c.setFilter(col: col, allowed: nil) }
                 },
-                action(FluentSystemIcons.grid, "Number Filters…", enabled: table == nil) { c.onCommand?(.columnFilter(col: col, kind: "Number")) },
-                action(FluentSystemIcons.grid, "Text Filters…", enabled: table == nil) { c.onCommand?(.columnFilter(col: col, kind: "Text")) },
-                action(FluentSystemIcons.grid, "Date Filters…", enabled: table == nil) { c.onCommand?(.columnFilter(col: col, kind: "Date")) },
-                action(FluentSystemIcons.paintBrush, "Filter by Colour…", enabled: table == nil) { c.onCommand?(.columnFilter(col: col, kind: "Colour")) },
+                action(FluentSystemIcons.grid, "Number Filters…", enabled: modelled) { c.onCommand?(.columnFilter(col: col, kind: "Number", table: ti)) },
+                action(FluentSystemIcons.grid, "Text Filters…", enabled: modelled) { c.onCommand?(.columnFilter(col: col, kind: "Text", table: ti)) },
+                action(FluentSystemIcons.grid, "Date Filters…", enabled: modelled) { c.onCommand?(.columnFilter(col: col, kind: "Date", table: ti)) },
+                action(FluentSystemIcons.paintBrush, "Filter by Colour…", enabled: modelled) { c.onCommand?(.columnFilter(col: col, kind: "Colour", table: ti)) },
                 Chrome.gap(6),
                 SizedBox(width: nil, height: Chrome.fieldHeight, child: FluentTextBox(
                     controller: _search, placeholderText: "Search",

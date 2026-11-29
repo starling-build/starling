@@ -3549,15 +3549,16 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
         }
         // Filter dropdowns: ▾, or a funnel on a column that filters.
         // The sheet's filter, then each table's own (its header row, when its part has an autoFilter).
-        var arrows: [(row: Int, cols: ClosedRange<Int>, on: (Int) -> Bool)] = []
+        var arrows: [(row: Int, cols: ClosedRange<Int>, on: (Int) -> Bool, hidden: (Int) -> Bool)] = []
         if let af = ws.autoFilter {
-            arrows.append((af.range.top, af.range.left ... af.range.right, { af.columns[$0] != nil || af.rules[$0] != nil }))
+            arrows.append((af.range.top, af.range.left ... af.range.right, { af.columns[$0] != nil || af.rules[$0] != nil }, { _ in false }))
         }
         for t in ws.tables where t.headerRow && t.filterButtons {
-            arrows.append((t.ref.top, t.ref.left ... t.ref.right, { t.filters[$0 - t.ref.left] != nil }))
+            arrows.append((t.ref.top, t.ref.left ... t.ref.right, { t.filters[$0 - t.ref.left] != nil || t.rules[$0 - t.ref.left] != nil },
+                           { t.hiddenButtons.contains($0 - t.ref.left) }))
         }
         for af in arrows where !printing && rs.contains(af.row) {
-            for col in cs where af.cols.contains(col) {
+            for col in cs where af.cols.contains(col) && !af.hidden(col) {
                 let b = filterButton(CellAddress(row: af.row, col: col))
                 guard b.width >= 6 else { continue }
                 let box = Rect.fromLTRB(b.left.rounded() + 0.5, b.top.rounded() + 0.5, b.right.rounded() - 0.5, b.bottom.rounded() - 0.5)

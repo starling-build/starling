@@ -53,7 +53,7 @@ enum SheetCommand {
     case editLinks                 // Data → Edit Links: the workbooks this one links to
     case slicerSettings            // Slicer → Slicer Settings: the selected slicer's caption, header, sorting… (one dialog)
     case tableDialog               // Insert → Table: create one, or the options of the table at the cell
-    case columnFilter(col: Int, kind: String)   // a filter dropdown's Number/Text/Date/Colour Filters…
+    case columnFilter(col: Int, kind: String, table: Int? = nil)   // a filter dropdown's Number/Text/Date/Colour Filters…
     case nameManager               // Formulas → Name Manager
     case formatCells(tab: Int)     // Home → Borders → More Borders… (the Format Cells dialog on a tab)
     case moreColors(fill: Bool)    // Home → Fill Color / Font Color → More Colors… (a colour by hex or RGB)
@@ -728,7 +728,7 @@ extension Ribbon {
             Chrome.small(FluentSystemIcons.sort, "Sort A to Z", fluent) { wb.sortSelection(ascending: true) },
             Chrome.small(FluentSystemIcons.sort, "Sort Z to A", fluent) { wb.sortSelection(ascending: false) },
             Chrome.small(FluentSystemIcons.sort, "Sort…", fluent) { wb.onCommand?(.sortDialog) },
-        ]), Chrome.bigToggle(FluentSystemIcons.grid, "Filter", wb.sheet.autoFilter != nil, fluent) { wb.toggleAutoFilter() },
+        ]), Chrome.bigToggle(FluentSystemIcons.grid, "Filter", wb.filterIsOn, fluent) { wb.toggleAutoFilter() },
         Chrome.rows([
             Chrome.small(FluentSystemIcons.close, "Clear", fluent) { wb.clearFilters() },
             Chrome.small(FluentSystemIcons.refresh, "Reapply", fluent) { wb.structural { wb.reapplyFilter() } },

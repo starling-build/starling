@@ -156,13 +156,22 @@ extension WorkbookController {
                     for (pos, allowed) in table.filters { if let c = moved(r.left + pos) { out[c - lo] = allowed } }
                     if out != table.filters { table.filters = out; table.filtersEdited = true }
                 }
+                if !table.rules.isEmpty {
+                    var out: [Int: FilterRule] = [:]
+                    for (pos, rule) in table.rules { if let c = moved(r.left + pos) { out[c - lo] = rule } }
+                    if out != table.rules { table.rules = out; table.filtersEdited = true }
+                }
+                if !table.hiddenButtons.isEmpty {
+                    let out = Set(table.hiddenButtons.compactMap { moved(r.left + $0).map { $0 - lo } })
+                    if out != table.hiddenButtons { table.hiddenButtons = out; table.filtersEdited = true }
+                }
             }
             table.ref = axis == .rows ? CellRange(top: lo, left: r.left, bottom: hi, right: r.right)
                                       : CellRange(top: r.top, left: lo, bottom: r.bottom, right: hi)
             if table != ws.tables[t] { table.edited = true; ws.tables[t] = table }
         }
         for t in gone.reversed() { ws.removedTables.append(ws.tables.remove(at: t)) }
-        if ws.tables.contains(where: { !$0.filters.isEmpty }) { ws.filteredRows.formUnion(book.tableFilteredRows(ws)) }
+        if ws.tables.contains(where: { $0.isFiltered }) { ws.filteredRows.formUnion(book.tableFilteredRows(ws)) }
         // Notes go with their cells; one whose cell was deleted goes too.
         for n in ws.notes.indices {
             guard let a = ws.notes[n].at else { continue }

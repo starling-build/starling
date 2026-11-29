@@ -41,6 +41,8 @@ extension WorkbookController {
     /// Data → Filter (⌘⇧L): on for the table around the selection, or off.
     func toggleAutoFilter() {
         if refuses("autoFilter") { return }
+        // In a table, the table's own arrows (a sheet filter cannot overlap a table).
+        if let ti = selectedTable { toggleTableFilter(ti); return }
         if sheet.autoFilter != nil {
             structural {
                 sheet.autoFilter = nil
@@ -119,13 +121,24 @@ extension WorkbookController {
 
     /// Sort the filter's data by one column; the filter is then re-run, so
     /// what is hidden still matches what the dropdowns say.
-    func sortFilter(col: Int, ascending: Bool) {
+    func sortFilter(col: Int, ascending: Bool, table: Int? = nil) {
+        sortFilter(SortKey(col: col, ascending: ascending), table: table)
+    }
+
+    /// Sort by Color from a filter menu: cells of `rgb` (fill, or font colour) first.
+    func sortFilterByColor(col: Int, fill: Bool, rgb: UInt32, table: Int? = nil) {
+        sortFilter(SortKey(col: col, on: fill ? .cellColor : .fontColor, color: rgb), table: table)
+    }
+
+    /// Sort the filter's (or `table`'s) data by one key; the filter is then re-run.
+    func sortFilter(_ key: SortKey, table: Int? = nil) {
+        if let ti = table { sortTable(ti, key: key); return }
         if refuses("sort") { return }
         guard let af = sheet.autoFilter, af.range.rows > 2 else { return }
         let data = CellRange(top: af.range.top + 1, left: af.range.left, bottom: _filterBottom(af), right: af.range.right)
         structural {
-            sortRows(data, key: col, ascending: ascending)
-            _noteSortState(data, keys: [SortKey(col: col, ascending: ascending)], byColumns: false, caseSensitive: false)
+            sortRows(data, keys: [key])
+            _noteSortState(data, keys: [key], byColumns: false, caseSensitive: false)
             reapplyFilter()
         }
     }
