@@ -275,6 +275,16 @@ public final class TextInputConnection {
         TextInputChannel.send("TextInput.show", nil)
     }
 
+    /// A fresh session with the plugin, as a change of keyboard kind makes one: the client set again, the field's value
+    /// sent and the keyboard shown. The platform's own copy of the text is dropped with it, so nothing it still held of
+    /// a field just committed can come back as an edit (iPad: a cell committed by done, text cell to text cell).
+    public func restart() {
+        guard _attached else { return }
+        TextInputChannel.send("TextInput.setClient", [_clientId, TextInputChannel.config(multiline: _multiline, number: _number)])
+        sync(force: true)
+        TextInputChannel.send("TextInput.show", nil)
+    }
+
     /// Ask the plugin to be the responder again (a click; see
     /// RichTextInputConnection.show).
     public func show() {
