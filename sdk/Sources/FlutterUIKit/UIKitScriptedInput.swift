@@ -151,20 +151,7 @@ enum UIKitScriptedInput {
             report("type view \(v) \"\(p[3])\" (text client \(TextInputChannel.activeClient))")
             // An editor attached to the text-input plugin takes its text from the plugin, not from key events
             // (RichEditable declines characters then), so play the plugin: the editing state with the text inserted.
-            if TextInputChannel.activeClient >= 0, var st = TextInputChannel.lastEditingState {
-                let text = (st["text"] as? String) ?? ""
-                let u16 = Array(text.utf16)
-                let a = min(u16.count, max(0, st["selectionBase"] as? Int ?? u16.count))
-                let b = min(u16.count, max(0, st["selectionExtent"] as? Int ?? u16.count))
-                let lo = min(a, b), hi = max(a, b)
-                let ins = Array(s.utf16)
-                let out = String(decoding: Array(u16[..<lo]) + ins + Array(u16[hi...]), as: UTF16.self)
-                st["text"] = out; st["selectionBase"] = lo + ins.count; st["selectionExtent"] = lo + ins.count
-                let body: [String: Any] = ["method": "TextInputClient.updateEditingState", "args": [TextInputChannel.activeClient, st]]
-                if let data = try? JSONSerialization.data(withJSONObject: body) {
-                    MainActor.assumeIsolated { channelBuffers.push(TextInputChannel.name, data) { _ in } }
-                }
-            } else {
+            if !TextInputChannel.playTyping(s) {
                 for ch in s {
                     if ch == "\n" { key(0xFF0D, nil) } else { key(Int64(ch.unicodeScalars.first!.value), String(ch)) }
                 }

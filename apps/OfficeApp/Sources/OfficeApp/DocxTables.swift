@@ -527,17 +527,31 @@ extension DocxFormat {
     /// Declarations for the Word prefixes `xml` uses (in a name or an `mc:Choice Requires`) that `declared` does not
     /// declares (a local declaration on one element does not cover another). Word refuses the whole file over one undeclared prefix.
     static func _undeclaredPrefixes(_ xml: String, declared: String) -> String {
-        var requires = Set<String>()
-        var at = xml.startIndex
-        while let r = xml.rangeOfSubstring("Requires=\"", in: at ..< xml.endIndex),
-              let e = xml.rangeOfSubstring("\"", in: r.upperBound ..< xml.endIndex) {
-            for t in xml[r.upperBound ..< e.lowerBound].split(separator: " ") { requires.insert(String(t)) }
-            at = e.upperBound
+        // One pass over the bytes: the prefixes that follow a "<" or a space, and the words of every Requires="...".
+        // (Twenty searches of a whole long body, one per prefix, held the main thread for seconds at every AutoSave.)
+        var used = Set<String>()
+        let bytes = Array(xml.utf8), n = bytes.count
+        let requires = Array("Requires=\"".utf8)
+        func name(_ b: UInt8) -> Bool { (b >= 0x30 && b <= 0x39) || (b >= 0x41 && b <= 0x5A) || (b >= 0x61 && b <= 0x7A) }
+        var i = 0
+        while i < n {
+            let b = bytes[i]
+            if b == 0x3C || b == 0x20 {
+                var j = i + 1
+                while j < n, name(bytes[j]) { j += 1 }
+                if j > i + 1, j < n, bytes[j] == 0x3A { used.insert(String(decoding: bytes[i + 1 ..< j], as: UTF8.self)) }
+            } else if b == 0x52, i + requires.count <= n, bytes[i ..< i + requires.count].elementsEqual(requires) {
+                var j = i + requires.count
+                let s = j
+                while j < n, bytes[j] != 0x22 { j += 1 }
+                guard j < n else { break }
+                for t in bytes[s ..< j].split(separator: 0x20) { used.insert(String(decoding: t, as: UTF8.self)) }
+                i = j
+            }
+            i += 1
         }
         var out = ""
-        for (p, uri) in _wordPrefixURIs where !declared.containsSubstring("xmlns:\(p)=") {
-            if requires.contains(p) || xml.containsSubstring("<\(p):") || xml.containsSubstring(" \(p):") { out += " xmlns:\(p)=\"\(uri)\"" }
-        }
+        for (p, uri) in _wordPrefixURIs where !declared.containsSubstring("xmlns:\(p)=") && used.contains(p) { out += " xmlns:\(p)=\"\(uri)\"" }
         return out
     }
 
@@ -2211,7 +2225,12 @@ extension DocxFormat {
             for w in twips { xml += "<w:gridCol w:w=\"\(w)\"/>" }
             xml += "</w:tblGrid>"
             let refs = members.compactMap(\.cell)
+            // Each row's candidates, in file order: the cells starting in it and those merged down into it. Looking a
+            // cell up by scanning the whole table took a save of bug65649 (480 rows) to 100 seconds.
+            var byRow: [Int: [Int]] = [:]
+            for (i, ref) in refs.enumerated() { for r in ref.row ..< ref.row + max(1, ref.rowSpan) { byRow[r, default: []].append(i) } }
             for r in 0 ..< rows {
+                let here = byRow[r] ?? []
                 var trPr = ""
                 // (Schema order: the columns left empty before the rest.)
                 let skipped = min(style.rowsGridBefore[r] ?? 0, cols)
@@ -2226,12 +2245,12 @@ extension DocxFormat {
                 // shorter than the grid (145 of bug65649's 480 rows are,
                 // and drawing's), and padding one with an empty cell adds a
                 // paragraph the file never had.
-                let rowEnd = refs.filter { $0.covers(row: r, column: $0.column) }.map { $0.column + $0.span }.max() ?? cols
+                let rowEnd = here.lazy.map { refs[$0] }.filter { $0.covers(row: r, column: $0.column) }.map { $0.column + $0.span }.max() ?? cols
                 var c = skipped
                 while c < rowEnd {
                     // A cell from a row above spanning into this row: a
                     // continuation cell, empty, marked vMerge.
-                    if let above = refs.first(where: { $0.row < r && $0.rowSpan > 1 && $0.covers(row: r, column: c) }) {
+                    if let above = here.lazy.map({ refs[$0] }).first(where: { $0.row < r && $0.rowSpan > 1 && $0.covers(row: r, column: c) }) {
                         let span = min(cols - c, above.span)
                         let w = twips[c ..< c + span].reduce(0, +)
                         xml += "<w:tc><w:tcPr>" + tcW(w)
@@ -2247,7 +2266,7 @@ extension DocxFormat {
                         c += span
                         continue
                     }
-                    let cell = (start ..< end).filter { doc.paragraphs[$0].cell?.row == r && doc.paragraphs[$0].cell?.column == c }
+                    let cell = here.filter { refs[$0].row == r && refs[$0].column == c }.map { start + $0 }
                     let ref = cell.first.flatMap { doc.paragraphs[$0].cell }
                     let span = min(cols - c, max(1, ref?.span ?? 1))
                     let w = twips[c ..< c + span].reduce(0, +)

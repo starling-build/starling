@@ -140,6 +140,31 @@ public enum TextInputChannel {
         #endif
     }
 
+    /// For test drivers: play the plugin typing `text` over the selection of the attached client (the editing
+    /// state with the text in, as `TextInputClient.updateEditingState`). False when no client is attached.
+    /// The plugin keeps the state it sent and the client takes it without echoing it back, so it becomes
+    /// `lastEditingState`: from the state the client last sent, each key would replace the one before.
+    public static func playTyping(_ text: String) -> Bool {
+        #if os(WASI)
+        return false
+        #else
+        guard activeClient >= 0, var st = lastEditingState else { return false }
+        let u16 = Array(((st["text"] as? String) ?? "").utf16)
+        let a = min(u16.count, max(0, st["selectionBase"] as? Int ?? u16.count))
+        let b = min(u16.count, max(0, st["selectionExtent"] as? Int ?? u16.count))
+        let lo = min(a, b), hi = max(a, b)
+        let ins = Array(text.utf16)
+        st["text"] = String(decoding: Array(u16[..<lo]) + ins + Array(u16[hi...]), as: UTF16.self)
+        st["selectionBase"] = lo + ins.count; st["selectionExtent"] = lo + ins.count
+        lastEditingState = st
+        let body: [String: Any] = ["method": "TextInputClient.updateEditingState", "args": [activeClient, st]]
+        if let data = try? JSONSerialization.data(withJSONObject: body) {
+            MainActor.assumeIsolated { channelBuffers.push(name, data) { _ in } }
+        }
+        return true
+        #endif
+    }
+
     /// A decoded message: its method and the client id and payload of a
     /// `TextInputClient.*` call, or nil for anything else.
     public static func decode(_ data: Data?) -> (method: String, client: Int, payload: Any?)? {

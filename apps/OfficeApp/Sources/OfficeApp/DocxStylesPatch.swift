@@ -9,6 +9,12 @@ extension DocxFormat {
     static func _patchedStyles(original: String, generated: String, doc: RichDocument, usedIn: String = "") -> String? {
         guard let root = XNode.parse(Data(original.utf8)), root.name == "w:styles",
               let gen = XNode.parse(Data(generated.utf8)) else { return nil }
+        // Whether the saved text names a style (`"id"` in it): every run of text between two neighbouring quotes, gathered
+        // in one pass. Searching the whole body once per style held AutoSave on bug65649 for ten seconds.
+        var quoted = Set<String>()
+        let pieces = Array(usedIn.utf8).split(separator: 0x22, omittingEmptySubsequences: false)
+        if pieces.count > 2 { for q in pieces[1 ..< pieces.count - 1] { quoted.insert(String(decoding: q, as: UTF8.self)) } }
+        func used(_ id: String) -> Bool { quoted.contains(id) }
         let sheet = doc.styles
         var snapshot: [String: RichNamedStyle] = [:]
         for s in doc.styleSnapshot { snapshot[s.id] = s }
@@ -97,9 +103,9 @@ extension DocxFormat {
             if snapshot[entry.id] == nil {
                 // A built-in the sheet always carries is not the user's; it goes in only when the text uses it.
                 let builtIn = RichStyleSheet.word[entry.id] != nil
-                if let g = genById[entry.id], !builtIn || usedIn.containsSubstring("\"\(entry.id)\"") { add(g) }
+                if let g = genById[entry.id], !builtIn || used(entry.id) { add(g) }
             } else if let src = doc.styleSource[entry.id], src != entry.id, !present.contains(entry.id), present.contains(src),
-                      usedIn.containsSubstring("\"\(entry.id)\"") {
+                      used(entry.id) {
                 let shim = XNode(name: "w:style", attrs: ["w:type": "paragraph", "w:styleId": entry.id])
                 shim.children = [XNode(name: "w:name", attrs: ["w:val": "\(entry.id) \(src)"]),
                                  XNode(name: "w:basedOn", attrs: ["w:val": src])]
@@ -114,7 +120,7 @@ extension DocxFormat {
             guard let id = n["w:styleId"], !present.contains(id), !names.contains(nameOf(n)) else { continue }
             if doc.styleAliases[id] != nil { continue }
             // Only a style the saved text actually refers to; the writer's whole built-in set is not the user's.
-            guard usedIn.containsSubstring("\"\(id)\"") else { continue }
+            guard used(id) else { continue }
             add(n)
         }
         root.children = out
