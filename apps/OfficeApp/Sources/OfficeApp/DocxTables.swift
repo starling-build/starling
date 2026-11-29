@@ -702,7 +702,8 @@ extension DocxFormat {
         var stack = [node]
         while let n = stack.popLast() {
             if let i = n.name.firstIndex(of: ":") { prefixes.insert(String(n.name[..<i])) }
-            for (k, v) in n.attrs {
+            // In name order: the attribute table's own order changes from run to run, and so would the rels.
+            for (k, v) in n.attrs.sorted(by: { $0.key < $1.key }) {
                 if let i = k.firstIndex(of: ":"), !k.hasPrefix("xmlns:") { prefixes.insert(String(k[..<i])) }
                 if k == "Requires" || k == "mc:Ignorable" { for t in v.split(separator: " ") { prefixes.insert(String(t)) } }
                 guard _relationshipAttributes.contains(k), let rel = notes.rels[v],

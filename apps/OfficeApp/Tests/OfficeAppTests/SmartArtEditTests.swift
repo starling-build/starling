@@ -47,6 +47,14 @@ final class SmartArtEditTests: XCTestCase {
         XCTAssertEqual(nodes.subtracting(hit_).map { id in doc.outline.first { $0.id == id }!.text.joined() }, [], "node not drawn")
     }
 
+    /// The same deck saves to the same bytes every time: a kept diagram's links (dm, lo, qs, cs) went into the
+    /// slide's rels in whatever order the attribute table gave them, so 72 corpus decks saved differently each run.
+    func testAKeptDiagramSavesTheSameRelsEachTime() throws {
+        let (deck, _) = try open("SmartArt.pptx")
+        let first = try XCTUnwrap(try parts(try Pptx.write(deck))["ppt/slides/_rels/slide1.xml.rels"])
+        for _ in 0 ..< 12 { XCTAssertEqual(try parts(try Pptx.write(deck))["ppt/slides/_rels/slide1.xml.rels"], first) }
+    }
+
     func testTypingIntoANodeIsSavedInTheDiagramsData() throws {
         let (deck, shape) = try open("lo-tdf132302_SmartArt_rightArrow.pptx")
         let id = try XCTUnwrap(shape.opaque?.diagram?.outline.first?.id)

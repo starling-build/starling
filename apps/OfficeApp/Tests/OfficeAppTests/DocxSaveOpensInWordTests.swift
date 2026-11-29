@@ -185,9 +185,8 @@ final class DocxSaveOpensInWordTests: XCTestCase {
         XCTAssertTrue(doc.contains("<w:jc w:val=\"center\"/><w:pPrChange"), "the change sits last in w:pPr: \(doc)")
     }
 
-    /// A SmartArt diagram's drawing part is named only from its data part (dsp:dataModelExt relId): the save
-    /// dropped the part and its relationship, and the data named an id that no longer existed (xa gv-3db26).
-    func testDiagramDrawingPartIsKeptAndItsIdFollows() throws {
+    /// A document holding one SmartArt diagram (data, layout, style, colours and drawing parts), saved.
+    private func _diagramResave() throws -> [ZipEntry] {
         let dgm = "http://schemas.openxmlformats.org/drawingml/2006/diagram"
         let body = "<w:p><w:r><w:drawing><wp:inline><wp:extent cx=\"1270000\" cy=\"635000\"/><wp:docPr id=\"1\" name=\"D\"/><a:graphic xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\"><a:graphicData uri=\"\(dgm)\"><dgm:relIds xmlns:dgm=\"\(dgm)\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" r:dm=\"rIdD1\" r:lo=\"rIdD2\" r:qs=\"rIdD3\" r:cs=\"rIdD4\"/></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>"
         let data = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><dgm:dataModel xmlns:dgm=\"\(dgm)\" xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\"><dgm:ptLst/><dgm:extLst><a:ext uri=\"http://schemas.microsoft.com/office/drawing/2008/diagram\"><dsp:dataModelExt xmlns:dsp=\"http://schemas.microsoft.com/office/drawing/2008/diagram\" relId=\"rIdD5\" minVer=\"http://schemas.openxmlformats.org/drawingml/2006/diagram\"/></a:ext></dgm:extLst></dgm:dataModel>"
@@ -197,9 +196,22 @@ final class DocxSaveOpensInWordTests: XCTestCase {
         let rels = "<Relationship Id=\"rIdD1\" Type=\"\(od)diagramData\" Target=\"diagrams/data1.xml\"/><Relationship Id=\"rIdD2\" Type=\"\(od)diagramLayout\" Target=\"diagrams/layout1.xml\"/><Relationship Id=\"rIdD3\" Type=\"\(od)diagramQuickStyle\" Target=\"diagrams/quickStyle1.xml\"/><Relationship Id=\"rIdD4\" Type=\"\(od)diagramColors\" Target=\"diagrams/colors1.xml\"/><Relationship Id=\"rIdD5\" Type=\"http://schemas.microsoft.com/office/2007/relationships/diagramDrawing\" Target=\"diagrams/drawing1.xml\"/>"
         let ct = "application/vnd.openxmlformats-officedocument.drawingml.diagram"
         let types = "<Override PartName=\"/word/diagrams/data1.xml\" ContentType=\"\(ct)Data+xml\"/><Override PartName=\"/word/diagrams/layout1.xml\" ContentType=\"\(ct)Layout+xml\"/><Override PartName=\"/word/diagrams/quickStyle1.xml\" ContentType=\"\(ct)Style+xml\"/><Override PartName=\"/word/diagrams/colors1.xml\" ContentType=\"\(ct)Colors+xml\"/><Override PartName=\"/word/diagrams/drawing1.xml\" ContentType=\"application/vnd.ms-office.drawingml.diagramDrawing+xml\"/>"
-        let saved = try resave(body, extra: [("word/diagrams/data1.xml", data), ("word/diagrams/layout1.xml", plain("layoutDef")),
+        return try resave(body, extra: [("word/diagrams/data1.xml", data), ("word/diagrams/layout1.xml", plain("layoutDef")),
                                              ("word/diagrams/quickStyle1.xml", plain("styleDef")), ("word/diagrams/colors1.xml", plain("colorsDef")),
                                              ("word/diagrams/drawing1.xml", drawing)], rels: rels, types: types)
+    }
+
+    /// Saving the same document twice writes the same bytes: a kept diagram's links (dm, lo, qs, cs) went into
+    /// the rels in whatever order the attribute table gave them, so five SmartArt docs saved differently each run.
+    func testADiagramSavesTheSameBytesEachTime() throws {
+        let first = try XCTUnwrap(text(try _diagramResave(), "word/_rels/document.xml.rels"))
+        for _ in 0 ..< 12 { XCTAssertEqual(try XCTUnwrap(text(try _diagramResave(), "word/_rels/document.xml.rels")), first) }
+    }
+
+    /// A SmartArt diagram's drawing part is named only from its data part (dsp:dataModelExt relId): the save
+    /// dropped the part and its relationship, and the data named an id that no longer existed (xa gv-3db26).
+    func testDiagramDrawingPartIsKeptAndItsIdFollows() throws {
+        let saved = try _diagramResave()
         XCTAssertNotNil(text(saved, "word/diagrams/drawing1.xml"), "drawing part dropped")
         let docRels = try XCTUnwrap(text(saved, "word/_rels/document.xml.rels"))
         let drawingID = try XCTUnwrap(grab(docRels, #"Id="([^"]+)"[^>]*diagramDrawing"#).first, docRels)

@@ -2026,7 +2026,8 @@ private struct SlideXML {
         /// Remaps `n`'s references; true when `n` should be dropped.
         func remap(_ n: XNode) -> Bool {
             var dead = false
-            for (k, v) in n.attrs where k.hasPrefix("r:") {
+            // In name order: the attribute table's own order changes from run to run, and so would the rels.
+            for (k, v) in n.attrs.sorted(by: { $0.key < $1.key }) where k.hasPrefix("r:") {
                 guard let r = sourceRels.first(where: { $0.id == v }) else { continue }
                 if r.external {
                     n.attrs[k] = _rel(r.type, r.target, external: true, preferred: v)
