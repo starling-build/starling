@@ -135,12 +135,25 @@ extension Ribbon {
                     },
                 ]),
             ]),
+            Chrome.group("Edit Theme", fluent, [
+                Chrome.menuButton(FluentSystemIcons.paintBrush, "Themes", "Themes", fluent, items: DeckTheme.presets.map { t in
+                    MenuFlyoutItem(text: Text(t.name), leading: deck.theme.name == t.name
+                                   ? Icon(FluentSystemIcons.check, size: Chrome.iconSize, color: fluent.resources.textFillColorPrimary) : nil,
+                                   onPressed: { deck.applyTheme(t) })
+                }),
+            ]),
             Chrome.group("Background", fluent, [Chrome.rows([
+                Chrome.row([
+                    Chrome.menuButton(FluentSystemIcons.paintBrush, "Colors", "Theme colours", fluent, items: _colorSetItems(deck, fluent)),
+                    Chrome.menuButton(FluentSystemIcons.textFont, "Fonts", "Theme fonts", fluent, items: _fontSetItems(deck, fluent)),
+                ]),
+                Chrome.menuButton(FluentSystemIcons.paintBrush, "Background Styles", "Background Styles", fluent, items: _backgroundItems(deck, fluent)),
                 Chrome.small(FluentSystemIcons.image, "Hide Background Graphics", fluent, enabled: role?.kind == .layout,
                              checked: role?.kind == .layout && deck.currentSlide.hideMasterShapes) {
                     deck.setHideBackgroundGraphics(!deck.currentSlide.hideMasterShapes)
                 },
             ])]),
+            Chrome.group("Size", fluent, [_slideSizeMenu(deck, fluent)]),
             Chrome.group("Close", fluent, [
                 Chrome.big(FluentSystemIcons.close, "Close Master View", fluent) { [session] in session.onMasterView?(false) },
             ]),
@@ -518,8 +531,8 @@ extension Ribbon {
         }
     }
 
-    private func _design(_ deck: DeckController, _ fluent: FluentThemeData) -> [Widget] {
-        let wide = abs(deck.slideSize.width / deck.slideSize.height - 16.0 / 9.0) < 0.01
+    /// Design > Format Background's menu (and Slide Master > Background Styles).
+    private func _backgroundItems(_ deck: DeckController, _ fluent: FluentThemeData) -> [MenuFlyoutItemBase] {
         let palette = Self.shapeColors(deck.theme)
         var background: [MenuFlyoutItemBase] = [
             MenuFlyoutItem(text: Text("Format Background…"), onPressed: { [session] in session.onFormatBackground?() }),
@@ -548,6 +561,27 @@ extension Ribbon {
                 deck.setBackground(deck.currentSlide.background, all: true)
             }),
         ]
+        return background
+    }
+
+    /// Design > Slide Size (and Slide Master > Slide Size).
+    private func _slideSizeMenu(_ deck: DeckController, _ fluent: FluentThemeData) -> Widget {
+        let wide = abs(deck.slideSize.width / deck.slideSize.height - 16.0 / 9.0) < 0.01
+        return Chrome.menuButton(FluentSystemIcons.pageFit, "Slide Size", "Slide Size", fluent, items: [
+            MenuFlyoutItem(text: Text("Standard (4:3)"),
+                           leading: Icon(wide ? FluentSystemIcons.onePage : FluentSystemIcons.check,
+                                         size: Chrome.iconSize, color: fluent.resources.textFillColorPrimary),
+                           onPressed: { [session] in session.onSlideSize?(Size(720, 540)) }),
+            MenuFlyoutItem(text: Text("Widescreen (16:9)"),
+                           leading: Icon(wide ? FluentSystemIcons.check : FluentSystemIcons.onePage,
+                                         size: Chrome.iconSize, color: fluent.resources.textFillColorPrimary),
+                           onPressed: { [session] in session.onSlideSize?(Size(960, 540)) }),
+            MenuFlyoutItem(text: Text("Custom Slide Size…"), onPressed: { [session] in session.onSlideSize?(nil) }),
+        ])
+    }
+
+    private func _design(_ deck: DeckController, _ fluent: FluentThemeData) -> [Widget] {
+        let background = _backgroundItems(deck, fluent)
         return [
             Chrome.group("Themes", fluent, DeckTheme.presets.map { t in
                 _themeTile(t, on: deck.theme.name == t.name, fluent) { deck.applyTheme(t) }
@@ -560,17 +594,7 @@ extension Ribbon {
                 Chrome.menuButton(FluentSystemIcons.paintBrush, "Format Background", "Slide background", fluent, items: background),
             ])]),
             Chrome.group("Size", fluent, [
-                Chrome.menuButton(FluentSystemIcons.pageFit, "Slide Size", "Slide Size", fluent, items: [
-                    MenuFlyoutItem(text: Text("Standard (4:3)"),
-                                   leading: Icon(wide ? FluentSystemIcons.onePage : FluentSystemIcons.check,
-                                                 size: Chrome.iconSize, color: fluent.resources.textFillColorPrimary),
-                                   onPressed: { [session] in session.onSlideSize?(Size(720, 540)) }),
-                    MenuFlyoutItem(text: Text("Widescreen (16:9)"),
-                                   leading: Icon(wide ? FluentSystemIcons.check : FluentSystemIcons.onePage,
-                                                 size: Chrome.iconSize, color: fluent.resources.textFillColorPrimary),
-                                   onPressed: { [session] in session.onSlideSize?(Size(960, 540)) }),
-                    MenuFlyoutItem(text: Text("Custom Slide Size…"), onPressed: { [session] in session.onSlideSize?(nil) }),
-                ]),
+                _slideSizeMenu(deck, fluent),
             ]),
         ]
     }

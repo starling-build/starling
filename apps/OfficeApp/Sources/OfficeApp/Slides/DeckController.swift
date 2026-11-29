@@ -544,6 +544,7 @@ final class DeckController: ChangeNotifier {
     /// `kind` is the `p:sldSz type` of the size PowerPoint's list names (`screen4x3`, `A4`, ..., "" for Widescreen or
     /// Custom); nil leaves the file's own while the size is unchanged.
     func setSlideSize(_ size: Size, scaling: SlideScaling = .ensureFit, kind: String? = nil) {
+        if inMasterView { outsideMasterView { self.setSlideSize(size, scaling: scaling, kind: kind) }; return }
         if size == slideSize {
             guard let kind, kind != slideSizeKind else { return }
             _checkpoint()
@@ -559,6 +560,7 @@ final class DeckController: ChangeNotifier {
 
     /// The Slide Size dialog's OK: the size, its kind and Number slides from, one undo step.
     func setSlideSize(_ c: SlideSizeChoice) {
+        if inMasterView { outsideMasterView { self.setSlideSize(c) }; return }
         let first = min(max(c.firstSlideNum, 0), 9999)
         guard c.size != slideSize || c.kind != slideSizeKind || first != firstSlideNum else { return }
         _checkpoint()
@@ -3266,6 +3268,7 @@ final class DeckController: ChangeNotifier {
     /// one's, and text that simply followed the old theme follows this one.
     /// A deck read from a file keeps its own masters and layouts; its theme part is recoloured.
     func applyTheme(_ new: DeckTheme) {
+        if inMasterView { outsideMasterView { self.applyTheme(new) }; return }
         _checkpoint()
         let old = theme
         theme = new

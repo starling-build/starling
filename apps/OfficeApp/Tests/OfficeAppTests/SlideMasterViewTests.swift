@@ -621,4 +621,63 @@ final class SlideMasterViewTests: XCTestCase {
         let idx = phs.compactMap { $0["idx"] }
         XCTAssertEqual(Set(idx).count, idx.count)
     }
+
+    // Themes, Colors, Fonts and Slide Size on the Slide Master tab change the whole deck, as in PowerPoint:
+    // the theme part and the slide size reach the file, and the view stays open on the same page.
+    func testThemeFromMasterViewReachesFile() throws {
+        let d = try _deck()
+        try d.enterMasterView()
+        d.select(1)
+        let slate = DeckTheme.presets.first { $0.name == "Slate" }!
+        d.applyTheme(slate)
+        XCTAssertTrue(d.inMasterView)
+        XCTAssertEqual(d.current, 1)
+        try d.closeMasterView()
+        XCTAssertEqual(d.theme.headingFont, slate.headingFont)
+        let (_, p) = try _reopen(d)
+        let theme = p.parts.keys.first { $0.hasPrefix("ppt/theme/theme") }.flatMap { p.parts[$0] }.map { String(decoding: $0, as: UTF8.self) } ?? ""
+        XCTAssertTrue(theme.containsSubstring(slate.headingFont), "theme part keeps the old fonts")
+        _checkXML(p)
+        // The slides take the theme too, as when it is picked in Normal view. (A reopened deck may write its
+        // attributes in another order, so the parsed XML is compared.)
+        func canon(_ n: XNode) -> String {
+            "<\(n.name) \(n.attrs.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: " "))>\(n.text)"
+                + n.children.map(canon).joined() + "</>"
+        }
+        let n = try _deck()
+        n.applyTheme(slate)
+        let (_, pn) = try _reopen(n)
+        let slides = pn.parts.keys.filter { $0.hasPrefix("ppt/slides/slide") && $0.hasSuffix(".xml") }
+        XCTAssertFalse(slides.isEmpty)
+        for k in slides {
+            XCTAssertEqual(p.parts[k].flatMap { XNode.parse($0) }.map(canon), pn.parts[k].flatMap { XNode.parse($0) }.map(canon), k)
+        }
+    }
+
+    func testSlideSizeFromMasterViewMatchesNormalView() throws {
+        let a = try _deck(), b = try _deck()
+        try a.enterMasterView()
+        a.setSlideSize(Size(720, 540))
+        XCTAssertTrue(a.inMasterView)
+        try a.closeMasterView()
+        b.setSlideSize(Size(720, 540))
+        let (_, pa) = try _reopen(a), (_, pb) = try _reopen(b)
+        let pres = String(decoding: pa.parts["ppt/presentation.xml"] ?? Data(), as: UTF8.self)
+        XCTAssertTrue(pres.containsSubstring("cx=\"9144000\" cy=\"6858000\""), "sldSz not written")
+        // Masters and layouts scaled once, exactly as the same change made in Normal view. (Master view
+        // writes an edited page in its own form, so the positions and sizes are compared, not the bytes.)
+        func boxes(_ p: PptxPackage, _ k: String) -> [String] {
+            guard let x = p.parts[k].flatMap({ XNode.parse($0) }) else { return [] }
+            var out: [String] = []
+            func walk(_ n: XNode) {
+                if n.name == "a:off" || n.name == "a:ext" { out.append("\(n.name) \(n["x"] ?? n["cx"] ?? "") \(n["y"] ?? n["cy"] ?? "")") }
+                n.children.forEach(walk)
+            }
+            walk(x)
+            return out
+        }
+        let layouts = pa.parts.keys.filter { $0.hasPrefix("ppt/slideLayouts/slideLayout") && $0.hasSuffix(".xml") }
+        XCTAssertFalse(layouts.isEmpty)
+        for k in layouts { XCTAssertEqual(boxes(pa, k), boxes(pb, k), k) }
+    }
 }
