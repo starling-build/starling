@@ -10,7 +10,7 @@ final class SheetsRichTextTests: XCTestCase {
     static let rich = "<si><r><rPr><b/><u val=\"double\"/><sz val=\"14\"/><color theme=\"4\"/><rFont val=\"Calibri\"/><family val=\"2\"/><scheme val=\"minor\"/></rPr><t xml:space=\"preserve\">Bold </t></r>"
         + "<r><rPr><i/><vertAlign val=\"superscript\"/><rFont val=\"Calibri\"/></rPr><t>sup</t></r><rPh sb=\"0\" eb=\"2\"><t>ふり</t></rPh><phoneticPr fontId=\"1\" type=\"Hiragana\"/></si>"
 
-    static func book(strings: String? = nil) throws -> Data {
+    static func book(strings: String? = nil, styles: String? = nil) throws -> Data {
         func e(_ n: String, _ s: String) -> ZipEntry { ZipEntry(name: n, data: Data(("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n" + s).utf8)) }
         let ns = "xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\""
         let r = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
@@ -21,7 +21,7 @@ final class SheetsRichTextTests: XCTestCase {
             e("xl/_rels/workbook.xml.rels", "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"\(r)/worksheet\" Target=\"worksheets/sheet1.xml\"/><Relationship Id=\"rId2\" Type=\"\(r)/sharedStrings\" Target=\"sharedStrings.xml\"/></Relationships>"),
             e("xl/worksheets/sheet1.xml", "<worksheet \(ns)><sheetData><row r=\"1\"><c r=\"A1\" t=\"s\"><v>0</v></c><c r=\"B1\" t=\"s\"><v>1</v></c><c r=\"C1\" t=\"s\"><v>0</v></c></row></sheetData></worksheet>"),
             e("xl/sharedStrings.xml", "<sst \(ns) count=\"3\" uniqueCount=\"2\">\(strings ?? (rich + "<si><t>plain</t></si>"))</sst>"),
-        ])
+        ] + (styles.map { [e("xl/styles.xml", "<styleSheet \(ns)>\($0)</styleSheet>")] } ?? []))
     }
 
     func sst(_ data: Data) throws -> String {
@@ -193,6 +193,37 @@ final class SheetsRichTextTests: XCTestCase {
         let s = try sst(try Xlsx.write(c.book))
         XCTAssertTrue(s.containsSubstring("<u val=\"double\"/><sz val=\"14\"/><color theme=\"4\"/>"), "the file's own run properties: \(s)")
         XCTAssertTrue(s.containsSubstring("<t>sup!</t>"), s)
+    }
+
+    /// A run restyled in the editor keeps the family, charset, scheme and theme colour of the font it was made from,
+    /// whether that is the run's own `rPr` or the cell's `<font>`, while its face and colour are unchanged.
+    func testARunRestyledInTheEditorKeepsItsFontsFamilyAndScheme() throws {
+        let strings = "<si><r><rPr><sz val=\"14\"/><color theme=\"4\"/><rFont val=\"Calibri\"/><family val=\"2\"/><charset val=\"128\"/><scheme val=\"minor\"/></rPr><t>Run</t></r>"
+            + "<r><t>Cell</t></r></si><si><t>x</t></si>"
+        let styles = "<fonts count=\"1\"><font><sz val=\"11\"/><color theme=\"1\"/><name val=\"Calibri\"/><family val=\"2\"/><charset val=\"134\"/><scheme val=\"minor\"/></font></fonts>"
+            + "<fills count=\"1\"><fill><patternFill patternType=\"none\"/></fill></fills><borders count=\"1\"><border/></borders>"
+            + "<cellStyleXfs count=\"1\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\"/></cellStyleXfs>"
+            + "<cellXfs count=\"1\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\"/></cellXfs>"
+        let c = WorkbookController()
+        c.load(try Xlsx.read(try Self.book(strings: strings, styles: styles)))
+        c.select(CellAddress("A1")!)
+        let g = try grid(c)
+        g.beginEdit()
+        select(g, 1 ..< 5)
+        XCTAssertTrue(c.toggleStyle(\.italic))
+        XCTAssertTrue(g.commitEdit())
+        let runs = try XCTUnwrap(c.sheet.cells[CellAddress("A1")!]?.richRuns)
+        XCTAssertEqual(runs.map(\.text), ["R", "un", "Ce", "ll"])
+        let s = try sst(try Xlsx.write(c.book))
+        XCTAssertTrue(s.containsSubstring("<r><rPr><i/><sz val=\"14\"/><color theme=\"4\"/><rFont val=\"Calibri\"/><family val=\"2\"/><charset val=\"128\"/><scheme val=\"minor\"/></rPr><t>un</t></r>"), s)
+        XCTAssertTrue(s.containsSubstring("<r><rPr><i/><sz val=\"11\"/><color theme=\"1\"/><rFont val=\"Calibri\"/><family val=\"2\"/><charset val=\"134\"/><scheme val=\"minor\"/></rPr><t>Ce</t></r>"), s)
+        // A changed face takes none of the old one's family, charset or scheme.
+        g.beginEdit()
+        select(g, 0 ..< 1)
+        c.setStyle { $0.fontName = "Arial" }
+        XCTAssertTrue(g.commitEdit())
+        let t = try sst(try Xlsx.write(c.book))
+        XCTAssertTrue(t.containsSubstring("<rFont val=\"Arial\"/></rPr><t>R</t>"), t)
     }
 
     func testAFillWhileEditingGoesOnTheCell() throws {

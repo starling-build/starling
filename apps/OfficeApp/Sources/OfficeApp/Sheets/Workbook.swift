@@ -178,6 +178,32 @@ struct RichRun: Hashable, Sendable {
     var script = 0
     /// The file's own `<rPr>`, written back while this run's font is as read (a split keeps it on both halves).
     var rPr: String? = nil
+    /// The font a run restyled in the editor was made from (the file's `rPr`, or the cell's `<font>`): what the change
+    /// left alone (the family, charset and scheme while the face is the same, a theme colour while the colour is) is
+    /// written as the file had it, as a cell format derived from another keeps them.
+    var origin: Origin? = nil
+
+    struct Origin: Hashable, Sendable {
+        var fontName: String?
+        var color: UInt32?
+        /// The elements as written: `color`, `family`, `charset`, `scheme`.
+        var color_: String? = nil, family: String? = nil, charset: String? = nil, scheme: String? = nil
+
+        /// The kept elements of a font element (`<rPr>` or `<font>`) whose face and colour read as given.
+        init?(xml: String?, fontName: String?, color: UInt32?) {
+            guard let xml else { return nil }
+            self.fontName = fontName; self.color = color
+            for (name, text) in RawXML.split(Array(xml.utf8)).children {
+                switch name {
+                case "color": color_ = text
+                case "family": family = text
+                case "charset": charset = text
+                case "scheme": scheme = text
+                default: break
+                }
+            }
+        }
+    }
 
     /// The run's font with its text left out: two characters with equal formats join into one run.
     var format: RichRun { var f = self; f.text = ""; return f }

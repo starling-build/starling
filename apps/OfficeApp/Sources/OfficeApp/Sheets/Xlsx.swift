@@ -1938,11 +1938,17 @@ enum Xlsx {
                 if run.underline == true { pr += "<u/>" }
                 if run.script != 0 { pr += "<vertAlign val=\"\(run.script > 0 ? "superscript" : "subscript")\"/>" }
                 if let z = run.size { pr += "<sz val=\"\(_num(z))\"/>" }
-                if let c = run.color {
-                    let hex = String(c & 0xFFFFFF, radix: 16, uppercase: true)
-                    pr += "<color rgb=\"FF\(String(repeating: "0", count: max(0, 6 - hex.count)))\(hex)\"/>"
+                let o = run.origin
+                if let o, o.color == run.color, let kept = o.color_ { pr += kept } else if let c = run.color {
+                    do {
+                        let hex = String(c & 0xFFFFFF, radix: 16, uppercase: true)
+                        pr += "<color rgb=\"FF\(String(repeating: "0", count: max(0, 6 - hex.count)))\(hex)\"/>"
+                    }
                 }
-                if let f = run.fontName { pr += "<rFont val=\"\(_esc(f))\"/>" }
+                if let f = run.fontName {
+                    pr += "<rFont val=\"\(_esc(f))\"/>"
+                    if let o, o.fontName == f { pr += (o.family ?? "") + (o.charset ?? "") + (o.scheme ?? "") }
+                }
                 if !pr.isEmpty { out += "<rPr>\(pr)</rPr>" }
             }
             let t = run.text
