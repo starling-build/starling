@@ -44,6 +44,8 @@ static void* g_key_user = NULL;
 
 // Defined below, next to the note on why the folding happens here at all.
 static NSString* FlUIKitApplyControl(NSString* text);
+// Defined below, with the view that keeps hardware keys flowing when no text is focused.
+static void FlUIKitClaimHardwareKeys(void);
 
 // MARK: - The first responder
 
@@ -282,6 +284,7 @@ static NSString* FlUIKitApplyControl(NSString* text);
 }
 - (void)tapDismiss {
   [self resignFirstResponder];
+  FlUIKitClaimHardwareKeys();
 }
 
 @end
@@ -322,6 +325,72 @@ static NSString* FlUIKitApplyControl(NSString* text) {
   }
 }
 
+// MARK: - The hardware-key responder
+
+// A HARDWARE key reaches the engine only if some responder in the Flutter
+// view's chain is first: UIKit hands a UIPress to the first responder and walks
+// up from there, and with no first responder at all it never reaches
+// FlutterViewController's pressesBegan:. The key-input view above holds the
+// responder only while the on-screen keyboard is up, so a screen with no text
+// focus (a slide show: G, Esc, the arrows) got no keys from a Magic Keyboard.
+// This view is the stand-in: like the key-input view it sits inside the
+// Flutter view, zero-sized, and can become first responder, but it does not
+// adopt UIKeyInput, so holding the responder raises no keyboard.
+@interface FlUIKitHardKeyView : UIView
+@end
+
+static FlUIKitHardKeyView* g_hard_view = NULL;
+
+// Who is first responder now: the nil-targeted action lands on it.
+static UIResponder* g_found_responder = nil;
+@interface UIResponder (FlUIKitFirstResponder)
+- (void)fluikit_findFirstResponder:(id)sender;
+@end
+@implementation UIResponder (FlUIKitFirstResponder)
+- (void)fluikit_findFirstResponder:(id)sender {
+  g_found_responder = self;
+}
+@end
+
+static UIResponder* FlUIKitCurrentFirstResponder(void) {
+  g_found_responder = nil;
+  [[UIApplication sharedApplication] sendAction:@selector(fluikit_findFirstResponder:)
+                                             to:nil
+                                           from:nil
+                                       forEvent:nil];
+  UIResponder* r = g_found_responder;
+  g_found_responder = nil;
+  return r;
+}
+
+// Takes the responder for hardware keys, but only when nobody holds it: never
+// from the key-input view, and never from a UIKit control or sheet that took it.
+static void FlUIKitClaimHardwareKeys(void) {
+  dispatch_async(dispatch_get_main_queue(), ^{
+    if (g_hard_view == NULL || g_hard_view.window == nil) {
+      return;
+    }
+    if (FlUIKitCurrentFirstResponder() == nil) {
+      [g_hard_view becomeFirstResponder];
+    }
+  });
+}
+
+@implementation FlUIKitHardKeyView
+
+- (BOOL)canBecomeFirstResponder {
+  return YES;
+}
+
+- (void)didMoveToWindow {
+  [super didMoveToWindow];
+  if (self.window != nil) {
+    FlUIKitClaimHardwareKeys();
+  }
+}
+
+@end
+
 // MARK: - C entry points
 
 static FlUIKitKeyInputView* g_key_view = NULL;
@@ -334,6 +403,9 @@ void fluikit_keyboard_attach(void* flutter_view) {
   FlUIKitKeyInputView* view = [[FlUIKitKeyInputView alloc] initWithFrame:CGRectZero];
   [host addSubview:view];
   g_key_view = view;
+  FlUIKitHardKeyView* hard = [[FlUIKitHardKeyView alloc] initWithFrame:CGRectZero];
+  g_hard_view = hard;
+  [host addSubview:hard];
 }
 
 void fluikit_keyboard_set_callback(FlUIKitKeyCallback cb, void* user) {
@@ -351,6 +423,7 @@ void fluikit_keyboard_hide(void) {
   if (g_key_view != NULL) {
     [g_key_view resignFirstResponder];
   }
+  FlUIKitClaimHardwareKeys();
 }
 
 bool fluikit_keyboard_visible(void) {

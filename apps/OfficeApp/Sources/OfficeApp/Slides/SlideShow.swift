@@ -61,6 +61,10 @@ final class SlideShowState: State<StatefulWidget>, TickerProvider {
     private let _touch = TouchMenuTrigger()
     private var _touchStart: Offset?
     private(set) var _controlsShown = false
+    /// Whether a finger drives this show (an iPad, or any touch seen in it): then a button stays in the corner that
+    /// raises the controls. A hold or a second finger raises them too, but nothing on screen says so, and with the pen
+    /// in hand a hold draws a dot: without the button a finger could not put the pen down or end the show.
+    private(set) var _sawTouch = PaneArrangement.isTouchDevice
     private var _controlsOpenedByThisTouch = false
     private var _controlsGeneration = 0
     private var _assetRevision = 0
@@ -360,10 +364,11 @@ final class SlideShowState: State<StatefulWidget>, TickerProvider {
     }
 
     private func _touchControls(_ context: any BuildContext) -> Widget {
-        let fluent = FluentTheme.of(context)
+        let fluent = FluentTheme.maybeOf(context) ?? OfficeAppearance.theme(.light)
         func gap() -> Widget { SizedBox(width: 8, height: nil, child: nil) }
         func pill(_ text: String, _ action: @escaping () -> Void) -> Widget {
-            SizedBox(width: nil, height: 44, child: Button(onPressed: action, child: Text(text)))
+            SizedBox(key: ValueKey("show-bar-\(text)"), width: nil, height: 44,
+                     child: ConstrainedBox(constraints: BoxConstraints(minWidth: 44), child: Button(onPressed: action, child: Text(text))))
         }
         var row: [Widget] = [
             pill("Back") { [weak self] in self?._previous(); self?._showControls(fromHold: false) },
@@ -388,6 +393,32 @@ final class SlideShowState: State<StatefulWidget>, TickerProvider {
             child: Padding(padding: EdgeInsets(left: 10, top: 8, right: 10, bottom: 8), child: Row(mainAxisSize: .min, children: row))))))
     }
 
+    /// The button a finger always has (bottom left, 44 points): it raises the controls, or puts them away. It names the
+    /// tool in hand, so a finger that armed the pen sees how to put it down.
+    private func _touchHandle(_ context: any BuildContext) -> Widget {
+        let fluent = FluentTheme.maybeOf(context) ?? OfficeAppearance.theme(.light)
+        let name: String? = switch _tool {
+        case .arrow: nil
+        case .laser: "Laser"
+        case .pen: "Pen"
+        case .highlighter: "Highlighter"
+        case .eraser: "Eraser"
+        }
+        let label = Text(name.map { "\u{2022}\u{2022}\u{2022}  \($0)" } ?? "\u{2022}\u{2022}\u{2022}",
+                         style: TextStyle(color: fluent.resources.textFillColorPrimary, fontSize: 15))
+        return Positioned(left: 16, top: nil, right: nil, bottom: 16, child: Semantics(
+            label: "Show controls", button: true, child: GestureDetector(
+            onTap: { [weak self] in
+                guard let self else { return }
+                if self._controlsShown { self._hideControls() } else { self._showControls(fromHold: false) }
+            }, behavior: .opaque,
+            child: ConstrainedBox(key: ValueKey("show-controls"), constraints: BoxConstraints(minWidth: 44, minHeight: 44, maxHeight: 44),
+                child: DecoratedBox(decoration: BoxDecoration(color: OfficeAppearance.surface(fluent).withValues(alpha: 0.8),
+                                                              border: Border.all(color: fluent.resources.controlStrokeColorDefault, width: 1),
+                                                              borderRadius: BorderRadius.circular(22)),
+                    child: Padding(padding: EdgeInsets(left: 12, top: 0, right: 12, bottom: 0), child: Center(widthFactor: 1, child: label)))))))
+    }
+
     /// "Zoom": pressed, the next click zooms in there; while zoomed it reads "Zoom Out" and shows the whole slide again.
     private func _zoomButton(height: Double, after: @escaping () -> Void = {}) -> Widget {
         let press: () -> Void = { [weak self] in
@@ -396,7 +427,8 @@ final class SlideShowState: State<StatefulWidget>, TickerProvider {
             after()
         }
         let text = Text(_zoom > 1 ? "Zoom Out" : "Zoom")
-        return SizedBox(width: nil, height: height, child: _zoomPicking ? FilledButton(onPressed: press, child: text) : Button(onPressed: press, child: text))
+        return SizedBox(key: ValueKey("show-bar-Zoom"), width: nil, height: height, child: ConstrainedBox(constraints: BoxConstraints(minWidth: 44),
+            child: _zoomPicking ? FilledButton(onPressed: press, child: text) : Button(onPressed: press, child: text)))
     }
 
     /// Laser, Pen, Highlighter, Eraser (the one in hand drawn filled; pressing it again puts it down) and the pen's colours.
@@ -407,20 +439,23 @@ final class SlideShowState: State<StatefulWidget>, TickerProvider {
                 self.setTool(self._tool == t ? .arrow : t)
                 after()
             }
-            return Padding(padding: EdgeInsets(left: 0, top: 0, right: 6, bottom: 0), child: SizedBox(width: nil, height: height,
-                child: _tool == t ? FilledButton(onPressed: press, child: Text(name)) : Button(onPressed: press, child: Text(name))))
+            return Padding(padding: EdgeInsets(left: 0, top: 0, right: 6, bottom: 0), child: SizedBox(key: ValueKey("show-bar-\(name)"), width: nil, height: height,
+                child: ConstrainedBox(constraints: BoxConstraints(minWidth: 44),
+                    child: _tool == t ? FilledButton(onPressed: press, child: Text(name)) : Button(onPressed: press, child: Text(name)))))
         }
         var out = [tool("Laser", .laser), tool("Pen", .pen), tool("Highlighter", .highlighter), tool("Eraser", .eraser)]
         for (name, color) in ShowInkStroke.penColors {
             let chosen = _tool == .pen && _penColor == color
+            // A 24-point dot to see, in a target a finger can hit: as tall as the bar's buttons, and never under 44.
+            let target = max(44, height)
             out.append(Semantics(label: "\(name) pen", button: true, child: GestureDetector(
-                onTap: { [weak self] in self?.setPenColor(color); after() },
-                child: Padding(padding: EdgeInsets(left: 2, top: 0, right: 2, bottom: 0), child: SizedBox(width: 24, height: 24, child: DecoratedBox(
+                onTap: { [weak self] in self?.setPenColor(color); after() }, behavior: .opaque,
+                child: SizedBox(key: ValueKey("show-pen-\(name)"), width: target, height: target, child: Center(child: SizedBox(width: 24, height: 24, child: DecoratedBox(
                     decoration: BoxDecoration(color: color, border: Border.all(color: chosen ? Color(0xFFFFFFFF) : Color(0xFF808080), width: chosen ? 3 : 1),
-                                              borderRadius: BorderRadius.circular(12)), child: SizedBox(expand: ())))))))
+                                              borderRadius: BorderRadius.circular(12)), child: SizedBox(expand: ()))))))))
         }
         if _ink.values.contains(where: { !$0.isEmpty }) {
-            out.append(Padding(padding: EdgeInsets(left: 6, top: 0, right: 0, bottom: 0), child: SizedBox(width: nil, height: height,
+            out.append(Padding(padding: EdgeInsets(left: 6, top: 0, right: 0, bottom: 0), child: SizedBox(key: ValueKey("show-bar-Erase All on Slide"), width: nil, height: height,
                 child: Button(onPressed: { [weak self] in self?.eraseSlideInk(); after() }, child: Text("Erase All on Slide")))))
         }
         return out
@@ -1316,6 +1351,7 @@ final class SlideShowState: State<StatefulWidget>, TickerProvider {
 
     private func _onDown(_ e: PointerDownEvent) {
         self._focus.requestFocus()
+        if e.kind == .touch, !self._sawTouch { self.setState { self._sawTouch = true } }
         if self._askingInk { return }
         let local = self._local(e.position)
         if self._tool.draws, e.buttons & kSecondaryMouseButton == 0, let (p, size) = local {
@@ -1462,6 +1498,7 @@ final class SlideShowState: State<StatefulWidget>, TickerProvider {
         }
         if _picking, !_w.presenter { layers.append(_pickerOverlay()) }
         if _controlsShown, !_w.presenter, !_picking { layers.append(_touchControls(context)) }
+        if _sawTouch, !_w.presenter, !_w.landing, !_picking, !_askingInk, !_w.rehearse { layers.append(_touchHandle(context)) }
         if _w.rehearse { layers.append(_rehearseBar(context)) }
         if _askingInk { layers.append(Positioned(left: 0, top: 0, right: 0, bottom: 0, child: ColoredBox(color: Color(0x80000000), child: _inkQuestion(context)))) }
         // The show covers the editor: the keyboard and a screen reader stay in the show until it ends.

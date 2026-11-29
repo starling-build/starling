@@ -1,0 +1,13 @@
+# Slides show on the iPad (S-SS-1 follow-up): a finger can always reach the controls, and a hardware keyboard drives the show.
+# By hand on the iPad (no script driver there yet). A new deck with three slides, Play from the start.
+#
+# 1. Tap once: the show goes on, and a round "•••" button appears in the bottom-left corner.
+# 2. Tap the button: the bar comes up (Back, End Show, Next, All Slides, Zoom, Laser, Pen, Highlighter, Eraser, colours).
+#    Every button and colour dot takes a finger easily (44 points or more); a tap just beside a colour dot still picks it.
+# 3. Tap Pen. The corner button now reads "•••  Pen". Draw with one finger: ink, no step.
+# 4. Tap the corner button: the bar comes up and no dot is drawn. Tap Pen again: the pen is put down (button reads "•••").
+# 5. Tap the corner button, then End Show: the show asks whether to keep the ink, then ends.
+# 6. With a Magic Keyboard attached and NO text box being edited: start the show, press G (the slide picker), the arrows
+#    (move in the picker), Enter (go), Right/Left (next/back), Esc (ends the show). Before the fix none of these arrived.
+# 7. After the show, click into a text box and type on the hardware keyboard: typing still works, and the on-screen
+#    keyboard comes and goes as before.

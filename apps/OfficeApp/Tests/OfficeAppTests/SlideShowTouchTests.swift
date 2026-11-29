@@ -80,4 +80,72 @@ final class SlideShowTouchTests: XCTestCase {
         XCTAssertEqual(state._at, 0, "a right click goes back")
         XCTAssertFalse(state._controlsShown)
     }
+
+    private func strokes(_ state: SlideShowState) -> Int { state._ink.values.reduce(0) { $0 + $1.count } }
+
+    /// Every target the bar and the corner button offer a finger, by key, with its size.
+    private func targets(_ ui: WidgetTester) -> [(String, Size)] {
+        ui.elements().compactMap { e in
+            guard let id = (e.widget.key as? ValueKey<String>)?.value,
+                  id.hasPrefix("show-bar-") || id.hasPrefix("show-pen-") || id == "show-controls",
+                  let box = e.findRenderObject() as? RenderBox, box.hasSize else { return nil }
+            return (id, box.size)
+        }
+    }
+
+    /// iPad: with the pen in hand a hold draws a dot and only a second finger raised the controls, so nothing on screen
+    /// told a finger how to put the pen down or end the show. A button in the corner now does, and names the tool in hand.
+    func testWithThePenInHandAFingerHasAButtonToPutItDownAndEndTheShow() throws {
+        var ended = false
+        let (ui, state) = try show { ended = true }
+        ui.tap(at: Offset(50, 50), kind: .touch)
+        XCTAssertEqual(state._at, 1)
+        let handle = try XCTUnwrap(ui.centre(id: "show-controls"), "a finger on the show leaves a button in the corner")
+        state.setTool(.pen); ui.pump()
+        XCTAssertTrue(ui.has(text: "\u{2022}\u{2022}\u{2022}  Pen"), "the button names the tool in hand")
+        ui.drag(from: Offset(300, 200), to: Offset(400, 260), kind: .touch)
+        XCTAssertEqual(strokes(state), 1, "one finger draws")
+        ui.tap(at: handle, kind: .touch); ui.pump()
+        XCTAssertTrue(state._controlsShown, "the button raises the controls with the pen in hand")
+        XCTAssertEqual(strokes(state), 1, "and draws nothing")
+        ui.tap(at: try XCTUnwrap(ui.centre(id: "show-bar-Pen")), kind: .touch); ui.pump()
+        XCTAssertEqual(state._tool, .arrow, "Pen pressed again puts the pen down")
+        ui.tap(at: try XCTUnwrap(ui.centre(id: "show-bar-End Show")), kind: .touch); ui.pump()
+        XCTAssertTrue(state._askingInk || ended, "End Show is a finger's way out (with ink drawn, it first asks whether to keep it)")
+    }
+
+    func testTheButtonPutsTheControlsAwayAgainAndAMouseOnlyShowNeverShowsIt() throws {
+        let (ui, state) = try show()
+        ui.tap(at: Offset(50, 50), kind: .mouse)
+        XCTAssertFalse(ui.has(id: "show-controls"), "a show driven by a mouse keeps a clean screen")
+        ui.tap(at: Offset(50, 50), kind: .touch)
+        let handle = try XCTUnwrap(ui.centre(id: "show-controls"))
+        ui.tap(at: handle, kind: .touch); ui.pump()
+        XCTAssertTrue(state._controlsShown)
+        let at = state._at
+        ui.tap(at: handle, kind: .touch); ui.pump()
+        XCTAssertFalse(state._controlsShown, "pressed again it puts them away")
+        XCTAssertEqual(state._at, at, "and the press is not a step")
+    }
+
+    /// Apple's smallest target for a finger is 44 points: the pen colours were 24-point dots.
+    func testEveryTargetOnTheBarIsAtLeast44Points() throws {
+        let (ui, state) = try show()
+        ui.tap(at: Offset(50, 50), kind: .touch)
+        state.setTool(.pen); ui.pump()
+        ui.drag(from: Offset(300, 200), to: Offset(400, 260), kind: .touch)
+        ui.tap(at: try XCTUnwrap(ui.centre(id: "show-controls")), kind: .touch); ui.pump()
+        let found = targets(ui)
+        for id in ["show-controls", "show-bar-Back", "show-bar-End Show", "show-bar-Next", "show-bar-All Slides", "show-bar-Zoom", "show-bar-Laser",
+                   "show-bar-Pen", "show-bar-Highlighter", "show-bar-Eraser", "show-bar-Erase All on Slide",
+                   "show-pen-Red", "show-pen-Blue", "show-pen-Green", "show-pen-Black"] {
+            let size = try XCTUnwrap(found.first { $0.0 == id }?.1, "\(id) is on screen")
+            XCTAssertGreaterThanOrEqual(size.width, 44, "\(id) \(size)")
+            XCTAssertGreaterThanOrEqual(size.height, 44, id)
+        }
+        // A finger 18 points off the blue dot's centre (outside the dot, inside the target) still picks blue.
+        let blue = try XCTUnwrap(ui.centre(id: "show-pen-Blue"))
+        ui.tap(at: Offset(blue.dx, blue.dy - 18), kind: .touch); ui.pump()
+        XCTAssertEqual(state._penColor, ShowInkStroke.penColors[1].color)
+    }
 }
