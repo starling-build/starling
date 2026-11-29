@@ -1,30 +1,5 @@
-// W-ST-1: Modify Style's "Based on". The sheet holds each style's look resolved down its chain, so what a
-// style inherits is told apart from what it states itself by value: a property equal to its base's is
-// inherited and follows the base; a different one is the style's own and stays.
-
-extension RichNamedStyle {
-    /// This style moved from base `old` to base `new` (or `old` itself changed into `new`): every look
-    /// property it shares with `old` takes `new`'s value, and its own properties stay.
-    public func rebased(from old: RichNamedStyle, to new: RichNamedStyle) -> RichNamedStyle {
-        var out = self
-        var c = char, p = paragraph
-        func ch<T: Equatable>(_ k: WritableKeyPath<CharStyle, T>) {
-            if c[keyPath: k] == old.char[keyPath: k] { c[keyPath: k] = new.char[keyPath: k] }
-        }
-        func pa<T: Equatable>(_ k: WritableKeyPath<RichParagraphStyle, T>) {
-            if p[keyPath: k] == old.paragraph[keyPath: k] { p[keyPath: k] = new.paragraph[keyPath: k] }
-        }
-        ch(\.fontFamily); ch(\.fontSize); ch(\.bold); ch(\.italic)
-        ch(\.underline); ch(\.underlineKind); ch(\.underlineColor)
-        ch(\.strikethrough); ch(\.doubleStrike); ch(\.color); ch(\.caps); ch(\.smallCaps); ch(\.script)
-        pa(\.alignment); pa(\.indentLeft); pa(\.indentRight); pa(\.firstLineIndent)
-        pa(\.spaceBefore); pa(\.spaceAfter); pa(\.lineSpacing); pa(\.lineHeightPoints); pa(\.lineHeightIsMinimum)
-        pa(\.keepNext); pa(\.keepLines); pa(\.rightToLeft)
-        if c != char { out.char = c }
-        if p != paragraph { out.paragraph = p }
-        return out
-    }
-}
+// W-ST-1: Modify Style's "Based on". What a style states itself stays; the rest comes from its base
+// (RichNamedStyle+Own.swift).
 
 extension RichDocumentController {
     /// Whether style `id` is `base` or reaches it down its Based on chain.
@@ -54,7 +29,9 @@ extension RichDocumentController {
         let newId = base ?? RichNamedStyle.normalId
         guard newId != id, !style(newId, isBasedOn: id), let newBase = document.styles[newId] else { return }
         let oldBase = document.styles[entry.basedOn ?? RichNamedStyle.normalId] ?? newBase
-        var e = entry.rebased(from: oldBase, to: newBase)
+        var e = entry
+        e.own = entry.ownProps(over: oldBase)
+        e = e.overlaid(on: newBase)
         e.basedOn = newId == RichNamedStyle.normalId ? nil : newId
         setStyleEntry(e, coalescing: coalescing)
     }

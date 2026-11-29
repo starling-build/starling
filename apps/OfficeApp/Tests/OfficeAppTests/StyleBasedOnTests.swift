@@ -112,4 +112,111 @@ final class StyleBasedOnTests: XCTestCase {
         state.session.onModifyStyle?(RichNamedStyle.normalId); ui.pump()
         XCTAssertFalse(ui.texts().contains("Based on"), "Normal has no base")
     }
+
+    // Real inheritance: a style keeps what it states even where it matches its base by chance.
+    func testAStyleKeepsWhatItStatesWhenItMatchesItsBase() throws {
+        let c = try mine()
+        c.setStyleBase("Mine", to: RichNamedStyle.headingId(1), coalescing: false)
+        var m = try XCTUnwrap(c.document.styles["Mine"])
+        m.char.fontSize = 11
+        c.setStyleEntry(m)
+        var h1 = try XCTUnwrap(c.document.styles[RichNamedStyle.headingId(1)])
+        h1.char.fontSize = 11
+        c.setStyleEntry(h1)
+        h1.char.fontSize = 20
+        h1.char.fontFamily = "Georgia"
+        c.setStyleEntry(h1)
+        XCTAssertEqual(c.document.styles["Mine"]?.char.fontSize, 11, "its own size stays, though it once matched Heading 1's")
+        XCTAssertEqual(c.document.styles["Mine"]?.char.fontFamily, "Arial")
+        XCTAssertEqual(c.document.styles["Mine"]?.char.bold, h1.char.bold, "what it does not state follows Heading 1")
+    }
+
+    /// Saving writes only what the style states, off switches too, and reading it back keeps that.
+    func testSavingWritesOnlyTheStylesOwnProperties() throws {
+        let c = try mine()
+        c.setStyleBase("Mine", to: RichNamedStyle.headingId(1), coalescing: false)
+        var m = try XCTUnwrap(c.document.styles["Mine"])
+        XCTAssertTrue(m.char.bold, "Heading 1 is bold")
+        m.char.bold = false
+        XCTAssertEqual(m.char.fontSize, c.document.styles[RichNamedStyle.headingId(1)]?.char.fontSize)
+        m.own?.insert(.size)  // it states Heading 1's size itself
+        c.setStyleEntry(m)
+        let data = try DocxFormat.write(c.document, pageSetup: .letter)
+        let xml = String(decoding: try XCTUnwrap(try Zip.read(data).first { $0.name == "word/styles.xml" }).data, as: UTF8.self)
+        let at = try XCTUnwrap(xml.rangeOfSubstring("w:styleId=\"Mine\""))
+        let end = try XCTUnwrap(xml[at.upperBound...].rangeOfSubstring("</w:style>"))
+        let mineXML = String(xml[at.upperBound ..< end.lowerBound])
+        XCTAssertTrue(mineXML.containsSubstring("<w:b w:val=\"0\"/>"), mineXML)
+        XCTAssertTrue(mineXML.containsSubstring("<w:sz "), "the size it states, though Heading 1's")
+        XCTAssertTrue(mineXML.containsSubstring("Arial"))
+        XCTAssertFalse(mineXML.containsSubstring("<w:color"), "nothing it does not state: \(mineXML)")
+        XCTAssertFalse(mineXML.containsSubstring("<w:keepNext"), mineXML)
+        let back = try DocxFormat.read(data).document
+        let b = try XCTUnwrap(back.styles["Mine"])
+        XCTAssertFalse(b.char.bold)
+        XCTAssertEqual(b.own?.contains(.size), true)
+        XCTAssertEqual(b.own?.contains(.color), false)
+        // And so a change to Heading 1's size, read from the file, leaves it.
+        let c2 = RichDocumentController(document: back)
+        var h1 = try XCTUnwrap(c2.document.styles[RichNamedStyle.headingId(1)])
+        let size = h1.char.fontSize
+        h1.char.fontSize = 30
+        h1.char.color = Color(0xFF00_00FF)
+        c2.setStyleEntry(h1)
+        XCTAssertEqual(c2.document.styles["Mine"]?.char.fontSize, size)
+        XCTAssertEqual(c2.document.styles["Mine"]?.char.color, Color(0xFF00_00FF))
+    }
+
+    /// Every built-in style written own-only reads back to the same look. Normal is written as before this
+    /// change (from the document defaults); a size comes back with its complex-script size filled in, and a
+    /// 1.08 line as Word's 259/240.
+    func testBuiltInStylesReadBackTheSame() throws {
+        let doc = RichDocument(paragraphs: [RichParagraph(text: "x")])
+        let back = try DocxFormat.read(try DocxFormat.write(doc, pageSetup: .letter)).document
+        for s in doc.styles.styles where s.id != RichNamedStyle.normalId {
+            guard let r = back.styles[s.id] else { continue }
+            XCTAssertEqual(s.char.fontSize, r.char.fontSize, "\(s.id) size")
+            XCTAssertEqual(s.paragraph.lineSpacing ?? 0, r.paragraph.lineSpacing ?? 0, accuracy: 0.001, "\(s.id) line")
+            for k in StyleProp.allCases where k != .keepNext && k != .size && k != .line {
+                XCTAssertTrue(k.same(s, r), "\(s.id) \(k)")
+            }
+        }
+    }
+
+    /// A changed file style keeps what the file said beyond the edit: only the edited property is rewritten.
+    func testSavingAChangedFileStyleRewritesOnlyTheEdit() throws {
+        let c = try mine()
+        let data = try DocxFormat.write(c.document, pageSetup: .letter)
+        // The file's Mine also says contextual spacing and a theme font, which our model does not carry.
+        let entries = try Zip.read(data).map { e -> ZipEntry in
+            guard e.name == "word/styles.xml" else { return e }
+            var x = String(decoding: e.data, as: UTF8.self)
+            let at = x.rangeOfSubstring("w:styleId=\"Mine\"")!
+            let r = x[at.upperBound...].rangeOfSubstring("<w:rFonts ")!
+            x.replaceSubrange(r, with: "<w:rFonts w:eastAsiaTheme=\"minorEastAsia\" ")
+            let at2 = x.rangeOfSubstring("w:styleId=\"Mine\"")!
+            let p = x[at2.upperBound...].rangeOfSubstring("<w:rPr>")!
+            x.replaceSubrange(p, with: "<w:pPr><w:contextualSpacing/></w:pPr><w:rPr>")
+            return ZipEntry(name: e.name, data: Data(x.utf8))
+        }
+        let back = try DocxFormat.read(try Zip.write(entries)).document
+        let c2 = RichDocumentController(document: back)
+        var m = try XCTUnwrap(c2.document.styles["Mine"])
+        m.char.italic = true
+        m.paragraph.spaceAfter = 18
+        c2.setStyleEntry(m)
+        let out = try DocxFormat.write(c2.document, pageSetup: .letter)
+        let xml = String(decoding: try XCTUnwrap(try Zip.read(out).first { $0.name == "word/styles.xml" }).data, as: UTF8.self)
+        let at = try XCTUnwrap(xml.rangeOfSubstring("w:styleId=\"Mine\""))
+        let end = try XCTUnwrap(xml[at.upperBound...].rangeOfSubstring("</w:style>"))
+        let mineXML = String(xml[at.upperBound ..< end.lowerBound])
+        XCTAssertTrue(mineXML.containsSubstring("<w:contextualSpacing/>"), mineXML)
+        XCTAssertTrue(mineXML.containsSubstring("minorEastAsia"), "the font it did not change: \(mineXML)")
+        XCTAssertTrue(mineXML.containsSubstring("<w:i/>"), mineXML)
+        XCTAssertTrue(mineXML.containsSubstring("w:after=\"360\""), mineXML)
+        let again = try XCTUnwrap(try DocxFormat.read(out).document.styles["Mine"])
+        XCTAssertTrue(again.char.italic)
+        XCTAssertEqual(again.paragraph.spaceAfter, 18)
+        XCTAssertEqual(again.char.fontFamily, "Arial")
+    }
 }

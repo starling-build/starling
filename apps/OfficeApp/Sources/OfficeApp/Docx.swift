@@ -799,6 +799,29 @@ enum DocxFormat {
                 entry.basedOn = base == RichNamedStyle.normalId ? nil : base
                 sheet[ours] = entry
             }
+            // What each style states itself: its own pPr/rPr, and those of the bases between it and the one
+            // the sheet carries (their look is folded into it). A style with no w:basedOn stands on the
+            // document defaults, not Normal: all of its look is its own. And anything else its look differs
+            // from its base in (the numbering indent reset) is its own too.
+            for style in styles.all("w:style") where style["w:type"] == "paragraph" {
+                guard let id = style["w:styleId"], let ours = styleByDocx[id], styleSourceIds[ours] == id,
+                      ours != RichNamedStyle.normalId, var entry = sheet[ours] else { continue }
+                let baseId = entry.basedOn ?? RichNamedStyle.normalId
+                var mine = Set<StyleProp>()
+                var cur: XNode? = style, seen = Set<String>(), rooted = false
+                while let node = cur, let nid = node["w:styleId"], !seen.contains(nid) {
+                    seen.insert(nid)
+                    if nid != id, let o = styleByDocx[nid], styleSourceIds[o] == nid, sheet[o] != nil { rooted = true; break }
+                    mine.formUnion(Self._statedStyleProps(node))
+                    cur = node.first("w:basedOn")?["w:val"].flatMap { paragraphStyles[$0] }
+                }
+                if !rooted { mine = Set(StyleProp.allCases) }
+                if let base = sheet[baseId] {
+                    for k in StyleProp.allCases where !mine.contains(k) && !k.same(entry, base) { mine.insert(k) }
+                }
+                entry.own = mine
+                sheet[ours] = entry
+            }
             // Kept markup (a nested table, a header part) still names the
             // file's ids: drawing.docx's heading 1 is "1", and inside its
             // kept table it fell back to plain text.

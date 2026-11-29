@@ -3101,70 +3101,131 @@ extension DocxFormat {
         out += "<w:styles xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:docDefaults><w:rPrDefault><w:rPr>\(defaultFonts)\(defaultKern)<w:sz w:val=\"\(defaultSize)\"/><w:szCs w:val=\"\(defaultSize)\"/><w:lang w:val=\"en-US\"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr>\(defaultSpacing)</w:pPr></w:pPrDefault></w:docDefaults>"
         // A style's own look, its pPr and rPr. Normal's too: its spacing and fonts are also the defaults, but its alignment,
         // indents, tabs and underline are said only here (they were lost on save, and a changed Normal from a file lost its pPr and rPr).
+        // The base a style is written on (one the sheet no longer has is Normal).
+        func baseId(_ entry: RichNamedStyle) -> String {
+            entry.basedOn.flatMap { sheet[$0] == nil || $0 == entry.id ? nil : $0 } ?? RichNamedStyle.normalId
+        }
         func look(_ entry: RichNamedStyle) -> String {
             let isNormal = entry.id == RichNamedStyle.normalId
+            // What the style states itself (W-ST-1): only that is written, off values included, and Word takes
+            // the rest from its base, as for a style Word wrote. Normal says its whole look.
+            let base = isNormal ? nil : sheet[baseId(entry)]
+            let mine: Set<StyleProp> = isNormal ? Set(StyleProp.allCases) : entry.ownProps(over: base)
+            func onOff(_ on: Bool, _ tag: String) -> String { on ? "<w:\(tag)/>" : "<w:\(tag) w:val=\"0\"/>" }
             var out = "<w:pPr>"
             // Our own headings keep with the next paragraph; a file's say
             // for themselves. (A Taiwanese impeachment text numbers every
             // paragraph as a "heading": kept with the next, Word carried
             // each one's last line over the page, 53 pages for 54.)
-            if fromFile ? entry.paragraph.keepNext : entry.paragraph.heading != nil { out += "<w:keepNext/>" }
-            if fromFile, entry.paragraph.keepLines { out += "<w:keepLines/>" }
+            if isNormal {
+                if fromFile ? entry.paragraph.keepNext : entry.paragraph.heading != nil { out += "<w:keepNext/>" }
+                if fromFile, entry.paragraph.keepLines { out += "<w:keepLines/>" }
+            } else {
+                if !fromFile, entry.paragraph.heading != nil { out += "<w:keepNext/>" }
+                else if mine.contains(.keepNext) { out += onOff(entry.paragraph.keepNext, "keepNext") }
+                if mine.contains(.keepLines) { out += onOff(entry.paragraph.keepLines, "keepLines") }
+            }
             // A style's own rule (the line under a "header" style: the
             // kept header part's paragraphs draw it by their style).
             if let b = entry.paragraph.borders { out += _bordersXML(b) }
             if entry.paragraph.fill == nil, let t = entry.paragraph.fillAttrs, t.hasPrefix("auto#") { out += "<w:shd\(t.dropFirst(5)) w:fill=\"auto\"/>" }
             if let fill = entry.paragraph.fill { out += _paraShdXML(fill, entry.paragraph.fillAttrs) }
-            if entry.paragraph.rightToLeft { out += "<w:bidi/>" }
+            if isNormal { if entry.paragraph.rightToLeft { out += "<w:bidi/>" } }
+            else if mine.contains(.bidi) { out += onOff(entry.paragraph.rightToLeft, "bidi") }
             // The style's tab stops: a header style's centre and right
             // tabs place what the kept header part lays out with them
             // (issue_51265_3's header pictures, 4.2% -> 0.00).
-            out += _tabsXML(entry.paragraph.tabStops, under: isNormal ? [] : normalParagraph.tabStops)
+            out += _tabsXML(entry.paragraph.tabStops, under: base?.paragraph.tabStops ?? [])
             out += _eastAsianSwitchesXML(entry.paragraph)
             // (Normal's spacing is the document default above; said again here, it would lie over a table style's.)
-            if !isNormal { out += _withEastAsian(_spacingXML(entry.paragraph), "w:spacing", _eastAsianSpacing, entry.paragraph) }
+            if !isNormal {
+                let p = entry.paragraph
+                var sp = ""
+                if mine.contains(.before) {
+                    sp += " w:before=\"\(Int((p.spaceBefore * 20).rounded()))\""
+                    if p.spaceBeforeAuto { sp += " w:beforeAutospacing=\"1\"" } else if base?.paragraph.spaceBeforeAuto ?? false { sp += " w:beforeAutospacing=\"0\"" }
+                }
+                if mine.contains(.after) {
+                    sp += " w:after=\"\(Int((p.spaceAfter * 20).rounded()))\""
+                    if p.spaceAfterAuto { sp += " w:afterAutospacing=\"1\"" } else if base?.paragraph.spaceAfterAuto ?? false { sp += " w:afterAutospacing=\"0\"" }
+                }
+                if mine.contains(.line) {
+                    if p.lineCollapsed, p.lineHeightPoints == nil { sp += " w:line=\"0\" w:lineRule=\"auto\"" }
+                    else if let pts = p.lineHeightPoints { sp += " w:line=\"\(Int((pts * 20).rounded()))\" w:lineRule=\"\(p.lineHeightIsMinimum ? "atLeast" : "exact")\"" }
+                    else { sp += " w:line=\"\(Int((p.lineSpacing * 240).rounded()))\" w:lineRule=\"auto\"" }
+                }
+                out += _withEastAsian(sp.isEmpty ? "" : "<w:spacing\(sp)/>", "w:spacing", _eastAsianSpacing, p)
+            }
             var ind = ""
-            if entry.paragraph.indentLeft != 0 { ind += " w:left=\"\(Int(entry.paragraph.indentLeft * 20))\"" }
-            if entry.paragraph.indentRight != 0 { ind += " w:right=\"\(Int(entry.paragraph.indentRight * 20))\"" }
-            if entry.paragraph.firstLineIndent > 0 { ind += " w:firstLine=\"\(Int(entry.paragraph.firstLineIndent * 20))\"" }
-            if entry.paragraph.firstLineIndent < 0 { ind += " w:hanging=\"\(Int(-entry.paragraph.firstLineIndent * 20))\"" }
+            if isNormal {
+                if entry.paragraph.indentLeft != 0 { ind += " w:left=\"\(Int(entry.paragraph.indentLeft * 20))\"" }
+                if entry.paragraph.indentRight != 0 { ind += " w:right=\"\(Int(entry.paragraph.indentRight * 20))\"" }
+            } else {
+                if mine.contains(.indentLeft) { ind += " w:left=\"\(Int(entry.paragraph.indentLeft * 20))\"" }
+                if mine.contains(.indentRight) { ind += " w:right=\"\(Int(entry.paragraph.indentRight * 20))\"" }
+            }
+            if isNormal || mine.contains(.firstLine) {
+                if entry.paragraph.firstLineIndent > 0 { ind += " w:firstLine=\"\(Int(entry.paragraph.firstLineIndent * 20))\"" }
+                if entry.paragraph.firstLineIndent < 0 { ind += " w:hanging=\"\(Int(-entry.paragraph.firstLineIndent * 20))\"" }
+                if !isNormal, entry.paragraph.firstLineIndent == 0 { ind += " w:firstLine=\"0\"" }
+            }
             out += _withEastAsian(ind.isEmpty ? "" : "<w:ind\(ind)/>", "w:ind", _eastAsianIndents, entry.paragraph)
-            switch entry.paragraph.alignment {
-            // (Said, where Normal is not left: a kept footer's paragraphs
-            // have only their style to tell them.)
-            case .left: if normalParagraph.alignment != .left { out += "<w:jc w:val=\"left\"/>" }
-            case .center: out += "<w:jc w:val=\"center\"/>"
-            case .right: out += "<w:jc w:val=\"right\"/>"
-            case .justify: out += "<w:jc w:val=\"\(_esc(entry.paragraph.eastAsian["w:jc"] ?? "both"))\"/>"
+            if isNormal || mine.contains(.align) {
+                switch entry.paragraph.alignment {
+                // (Said, where Normal is not left: a kept footer's paragraphs
+                // have only their style to tell them.)
+                case .left: if !isNormal || normalParagraph.alignment != .left { out += "<w:jc w:val=\"left\"/>" }
+                case .center: out += "<w:jc w:val=\"center\"/>"
+                case .right: out += "<w:jc w:val=\"right\"/>"
+                case .justify: out += "<w:jc w:val=\"\(_esc(entry.paragraph.eastAsian["w:jc"] ?? "both"))\"/>"
+                }
             }
             if let v = entry.paragraph.eastAsian["w:textAlignment"] { out += "<w:textAlignment w:val=\"\(_esc(v))\"/>" }
             if let h = entry.paragraph.heading { out += "<w:outlineLvl w:val=\"\(h - 1)\"/>" }
             out += "</w:pPr><w:rPr>"
-            out += _rFontsXML(entry.char, fileFonts: fileFonts)
-            if entry.char.bold { out += "<w:b/><w:bCs/>" }
-            if entry.char.italic { out += "<w:i/><w:iCs/>" }
-            if entry.char.caps { out += "<w:caps/>" }
-            if entry.char.smallCaps { out += "<w:smallCaps/>" }
+            let c = entry.char
+            if mine.contains(.font) { out += _rFontsXML(c, fileFonts: fileFonts) }
+            if isNormal {
+                if c.bold { out += "<w:b/><w:bCs/>" }
+                if c.italic { out += "<w:i/><w:iCs/>" }
+                if c.caps { out += "<w:caps/>" }
+                if c.smallCaps { out += "<w:smallCaps/>" }
+            } else {
+                if mine.contains(.bold) { out += onOff(c.bold, "b") + onOff(c.bold, "bCs") }
+                if mine.contains(.italic) { out += onOff(c.italic, "i") + onOff(c.italic, "iCs") }
+                if mine.contains(.caps) { out += onOff(c.caps, "caps") }
+                if mine.contains(.smallCaps) { out += onOff(c.smallCaps, "smallCaps") }
+            }
             // A style that hides its text (the HTML form markers Word's
             // importer leaves: bug59058 printed "Top of Form" over a rule
             // above each of its tables).
-            if entry.char.hidden { out += "<w:vanish/>" }
-            if entry.char.underline {
-                out += "<w:u w:val=\"\(_esc(entry.char.underlineKind ?? "single"))\""
-                if let c = entry.char.underlineColor { out += " w:color=\"\(_esc(c))\"" }
-                out += (entry.char.underlineThemeAttrs ?? "") + "/>"
+            if c.hidden { out += "<w:vanish/>" }
+            if mine.contains(.underline) {
+                if c.underline {
+                    out += "<w:u w:val=\"\(_esc(c.underlineKind ?? "single"))\""
+                    if let uc = c.underlineColor { out += " w:color=\"\(_esc(uc))\"" }
+                    out += (c.underlineThemeAttrs ?? "") + "/>"
+                } else if !isNormal { out += "<w:u w:val=\"none\"/>" }
             }
-            if entry.char.strikethrough { out += entry.char.doubleStrike ? "<w:dstrike/>" : "<w:strike/>" }
-            if let em = entry.char.emphasis { out += "<w:em w:val=\"\(em)\"/>" }
-            if let c = entry.char.color { out += "<w:color w:val=\"\(_hex(c))\"/>" }
+            if mine.contains(.strike) {
+                if c.strikethrough { out += c.doubleStrike ? "<w:dstrike/>" : "<w:strike/>" }
+                else if !isNormal { out += "<w:strike w:val=\"0\"/><w:dstrike w:val=\"0\"/>" }
+            }
+            if let em = c.emphasis { out += "<w:em w:val=\"\(em)\"/>" }
+            if mine.contains(.color) {
+                if let col = c.color { out += "<w:color w:val=\"\(_hex(col))\"/>" } else if !isNormal { out += "<w:color w:val=\"auto\"/>" }
+            }
             // The rest of a style's look that its runs lean on: a title
             // style's letter spacing (a Taiwanese impeachment text's
             // heading came back 60pt narrower), kerning, and the kept
             // properties.
-            if let ls = entry.char.letterSpacing, ls != 0 { out += "<w:spacing w:val=\"\(Int((ls * 20).rounded()))\"/>" }
-            if let k = entry.char.kerningFrom { out += "<w:kern w:val=\"\(Int((k * 2).rounded()))\"/>" }
-            if let size = entry.char.fontSize { out += "<w:sz w:val=\"\(Int(size * 2))\"/><w:szCs w:val=\"\(Int(size * 2))\"/>" }
-            if let kept = entry.char.keptXML { out += kept }
+            if let ls = c.letterSpacing, ls != 0 { out += "<w:spacing w:val=\"\(Int((ls * 20).rounded()))\"/>" }
+            if let k = c.kerningFrom { out += "<w:kern w:val=\"\(Int((k * 2).rounded()))\"/>" }
+            if mine.contains(.size), let size = c.fontSize { out += "<w:sz w:val=\"\(Int(size * 2))\"/><w:szCs w:val=\"\(Int(size * 2))\"/>" }
+            if !isNormal, mine.contains(.script) {
+                out += "<w:vertAlign w:val=\"\(c.script == .superscript ? "superscript" : c.script == .subscript ? "subscript" : "baseline")\"/>"
+            }
+            if let kept = c.keptXML { out += kept }
             out += "</w:rPr>"
             return out
         }
@@ -3179,8 +3240,7 @@ extension DocxFormat {
             let name = entry.paragraph.heading.map { "heading \($0)" } ?? entry.name
             out += "<w:style w:type=\"paragraph\" w:styleId=\"\(_esc(entry.id))\"><w:name w:val=\"\(_esc(name))\"/>"
             // Its Based on (a base the sheet no longer has is Normal).
-            let base = entry.basedOn.flatMap { sheet[$0] == nil || $0 == entry.id ? nil : $0 } ?? RichNamedStyle.normalId
-            out += "<w:basedOn w:val=\"\(_esc(base))\"/>"
+            out += "<w:basedOn w:val=\"\(_esc(baseId(entry)))\"/>"
             if let next = entry.next { out += "<w:next w:val=\"\(_esc(next))\"/>" }
             out += "<w:qFormat/>" + look(entry) + "</w:style>"
         }
