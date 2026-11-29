@@ -59,6 +59,56 @@ public enum OfficeNativeShell {
         DispatchQueue.main.async { shells[viewId]?.open(handedOver.removeValue(forKey: url.absoluteString) ?? url) }
     }
 
+    /// Recent documents, newest first: the paths of the originals the user opened (never their working copies, which
+    /// are gone when the window closes). Each is kept with a bookmark, which finds the file again after a move and
+    /// carries the access a file in iCloud Drive or another app's storage needs once its picker is long closed.
+    public static func recentDocuments() -> [String] {
+        Recents.load().map(\.path)
+    }
+
+    /// Opens the recent document `path` in window `viewId`, through its bookmark, as if the user had picked it.
+    public static func openRecent(_ path: String, viewId: Int = 0) {
+        guard let shell = shells[viewId] else { return }
+        guard let entry = Recents.load().first(where: { $0.path == path }) else { return }
+        var stale = false
+        guard let url = try? URL(resolvingBookmarkData: entry.bookmark, options: [], relativeTo: nil,
+                                 bookmarkDataIsStale: &stale),
+              FileManager.default.fileExists(atPath: url.path) else {
+            Recents.forget(path)
+            shell.alert("Could not open \((path as NSString).lastPathComponent)", "It was moved or deleted.")
+            return
+        }
+        shell.open(url)
+    }
+
+    /// The recent list, kept in the app's defaults.
+    fileprivate enum Recents {
+        struct Entry { let path: String; let bookmark: Data }
+        static let key = "OfficeRecentDocuments"
+        static let limit = 20
+
+        static func load() -> [Entry] {
+            let raw = UserDefaults.standard.array(forKey: key) as? [[String: Any]] ?? []
+            return raw.compactMap { d in
+                guard let p = d["path"] as? String, let b = d["bookmark"] as? Data else { return nil }
+                return Entry(path: p, bookmark: b)
+            }
+        }
+
+        static func save(_ entries: [Entry]) {
+            UserDefaults.standard.set(entries.prefix(limit).map { ["path": $0.path, "bookmark": $0.bookmark] as [String: Any] },
+                                      forKey: key)
+        }
+
+        /// `url` was just opened (its security scope is held, so the bookmark can be made now): to the top.
+        static func remember(_ url: URL) {
+            guard let bookmark = try? url.bookmarkData() else { return }
+            save([Entry(path: url.path, bookmark: bookmark)] + load().filter { $0.path != url.path })
+        }
+
+        static func forget(_ path: String) { save(load().filter { $0.path != path }) }
+    }
+
     /// Asks for a new window, showing `url` if there is one. The window is the system's (Stage Manager, Split View):
     /// it arrives later, as a scene.
     public static func openInNewWindow(_ url: URL?) {
@@ -404,6 +454,8 @@ final class OfficeBrowserController: UIDocumentBrowserViewController, UIDocument
             return
         }
         session = EditingSession(original: url, working: working, scoped: scoped)
+        // Before the editor is told: it reads the list when it opens the document.
+        OfficeNativeShell.Recents.remember(url)
         let path = working.path
         if editor.presentingViewController == nil {
             editor.modalPresentationStyle = .fullScreen
@@ -605,7 +657,7 @@ final class OfficeBrowserController: UIDocumentBrowserViewController, UIDocument
         session = nil
     }
 
-    private func alert(_ title: String, _ message: String) {
+    fileprivate func alert(_ title: String, _ message: String) {
         let a = UIAlertController(title: title, message: message, preferredStyle: .alert)
         a.addAction(UIAlertAction(title: "OK", style: .default))
         (presentedViewController ?? self).present(a, animated: true)

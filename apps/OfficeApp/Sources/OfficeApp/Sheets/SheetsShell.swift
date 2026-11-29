@@ -159,7 +159,7 @@ final class SheetsShellState: State<StatefulWidget> {
             #endif
         }
         OfficeFonts.register()
-        _recent = OfficeHost.browserRecent?.names() ?? OfficeRecent.load()
+        _recent = OfficeHost.hostRecent?() ?? OfficeHost.browserRecent?.names() ?? OfficeRecent.load()
         _wire()
         wb.addListener({ [weak self] in self?._changed() }, owner: self)
         _publishToolbar()
@@ -907,6 +907,8 @@ final class SheetsShellState: State<StatefulWidget> {
 
     /// A workbook opened or saved: natively its path goes to the top of Recent; in a tab the list is the page's.
     private func _remember(_ path: String) {
+        // The host's list (the iPad's) holds the original, never the working copy at `path`.
+        if let host = OfficeHost.hostRecent { _recent = host(); return }
         if let browser = OfficeHost.browserRecent { _recent = browser.names(); return }
         _recent = OfficeRecent.remember(path, in: _recent)
     }
@@ -948,6 +950,9 @@ final class SheetsShellState: State<StatefulWidget> {
                 if ext == "csv" {
                     finished((try? Data(Csv.write(self.wb.sheet, book: self.wb.book).utf8)
                         .write(to: URL(fileURLWithPath: path))) != nil)
+                } else if ext == "xlsx" {
+                    self.wb.stashViewState()
+                    finished((try? Xlsx.write(self.wb.book).write(to: URL(fileURLWithPath: path))) != nil)
                 } else {
                     Task { @MainActor [weak self] in
                         guard let self, let grid = self._grid else { finished(false); return }
