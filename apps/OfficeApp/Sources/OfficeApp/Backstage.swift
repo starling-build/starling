@@ -464,6 +464,8 @@ final class Backstage: StatelessWidget {
             ]) : session.kind == .presentation ? Wrap(spacing: 16, runSpacing: 12, children: [
                 _template("PDF (.pdf)", FluentSystemIcons.documentPdf, fluent) { go("pdf") },
                 _template("PowerPoint (.pptx)", FluentSystemIcons.desktop, fluent) { go("pptx") },
+                _template("PNG pictures (.png)", FluentSystemIcons.image, fluent) { go("png") },
+                _template("JPEG pictures (.jpg)", FluentSystemIcons.image, fluent) { go("jpg") },
             ]) : Wrap(spacing: 16, runSpacing: 12, children: [
                 _template("PDF (.pdf)", FluentSystemIcons.documentPdf, fluent) { go("pdf") },
                 _template("Word (.docx)", FluentSystemIcons.document, fluent) { go("docx") },

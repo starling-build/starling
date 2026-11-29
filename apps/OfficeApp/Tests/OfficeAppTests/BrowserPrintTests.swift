@@ -85,7 +85,7 @@ final class BrowserPrintTests: XCTestCase {
         ui.pump()
         let hooks = ui.state(SlidesShellState.self)!._printHooks
         XCTAssertTrue(hooks.hostCanPrint, "Slides offers no Print where the host prints bytes")
-        _ = hooks.print([1], 0)
+        _ = hooks.print([1], 0, false)
         waitForPrint(ui)
         XCTAssertEqual(printed.count, 1, "the host got no PDF of the deck")
         guard let (data, name) = printed.first else { return }
@@ -103,7 +103,7 @@ final class BrowserPrintTests: XCTestCase {
         state._printCounts = [1]
         let hooks = state._printHooks
         XCTAssertTrue(hooks.hostCanPrint, "Sheets offers no Print where the host prints bytes")
-        _ = hooks.print([1], 0)
+        _ = hooks.print([1], 0, false)
         waitForPrint(ui)
         XCTAssertEqual(printed.count, 1, "the host got no PDF of the sheet")
         guard let (data, name) = printed.first else { return }

@@ -1342,14 +1342,21 @@ final class SlidesShellState: State<StatefulWidget> {
     /// PDF or a .pptx copy, beside the deck (or in Documents), named after it.
     private func _export(_ ext: String, share: Bool = false) {
         let base = session.path.map { $0.deletingPathExtension } ?? homeDirectory() + "/Documents/" + session.title.deletingPathExtension
-        let target = base + "." + ext
+        // Pictures (PNG or JPEG) go as a folder named after the deck, one SlideN file a slide.
+        let pictures = ext == "png" || ext == "jpg"
+        let target = pictures ? base : base + "." + ext
         _endEditing()
         #if !os(WASI)
         if let ask = share ? officeScene.shareRequested : officeScene.exportRequested {
             setState { _backstage = nil }
             ask(target.lastPathComponent, { [weak self] path, finished in
                 guard let self else { finished(false); return }
-                if ext == "pptx" {
+                if pictures {
+                    Task { @MainActor [weak self] in
+                        guard let self else { finished(false); return }
+                        finished(await self._writePictures(to: path, jpeg: ext == "jpg") > 0)
+                    }
+                } else if ext == "pptx" {
                     finished((try? Pptx.write(self.deck).write(to: URL(fileURLWithPath: path))) != nil)
                 } else {
                     Task { @MainActor [weak self] in
@@ -1379,6 +1386,15 @@ final class SlidesShellState: State<StatefulWidget> {
             return
         }
         setState { _backstage = nil }
+        if pictures {
+            _flash("Exporting the slides as pictures…")
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                let n = await self._writePictures(to: target, jpeg: ext == "jpg")
+                self._flash(n > 0 ? "Exported \(n) slides to \(target.lastPathComponent)" : "Could not export the slides as pictures")
+            }
+            return
+        }
         _flash("Exporting \(target.lastPathComponent)…")
         Task { @MainActor [weak self] in
             guard let self else { return }
@@ -1387,13 +1403,30 @@ final class SlidesShellState: State<StatefulWidget> {
         }
     }
 
-    /// What the Print dialog asks of the deck: Slides, Notes Pages or
-    /// Handouts, for a page range, with the selected slides as a choice.
+    /// Every slide as a picture, into `folder` (made if needed; on the web each is downloaded). Returns how
+    /// many were written.
+    @MainActor
+    private func _writePictures(to folder: String, jpeg: Bool) async -> Int {
+        #if os(WASI)
+        return await SlidesPdf.writePictures(deck, cache: _cache, jpeg: jpeg) { name, data in
+            WebFiles.download(data, as: name)
+            return true
+        }
+        #else
+        try? FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+        return await SlidesPdf.writePictures(deck, cache: _cache, jpeg: jpeg) { name, data in
+            (try? data.write(to: URL(fileURLWithPath: folder + "/" + name))) != nil
+        }
+        #endif
+    }
+
+    /// What the Print dialog asks of the deck: PowerPoint's print layouts (full slides, notes pages, outline,
+    /// handouts), for a slide range, with the selected slides as a choice and hidden slides left out unless asked.
     var _printHooks: PrintHooks {
         PrintHooks(unit: "Slides", total: max(1, deck.slides.count), current: deck.current + 1,
-                   selection: _selectedSlideNumbers(), outputs: ["Slides", "Notes Pages", "Handouts"],
-                   hostCanPrint: hostCanPrintPDF, print: { [weak self] pages, output in
-                       self?._print(slides: pages, output: output) ?? ""
+                   selection: _selectedSlideNumbers(), outputs: SlidesPdf.Output.choices.map(\.label),
+                   hostCanPrint: hostCanPrintPDF, option: "Print hidden slides", print: { [weak self] pages, output, hidden in
+                       self?._print(slides: pages, output: output, hidden: hidden) ?? ""
                    })
     }
 
@@ -1406,7 +1439,7 @@ final class SlidesShellState: State<StatefulWidget> {
 
     /// File → Print: the chosen slides (or their notes pages, or handouts)
     /// as a PDF, handed to the host's print dialog. Returns the status line.
-    private func _print(slides: [Int], output: Int) -> String {
+    private func _print(slides: [Int], output: Int, hidden: Bool = false) -> String {
         // A host that prints bytes (the browser) gets the PDF itself; one
         // that prints files gets a file in the temporary folder.
         let bytes = hostPrintPDFBytes
@@ -1417,11 +1450,12 @@ final class SlidesShellState: State<StatefulWidget> {
         let path = NSTemporaryDirectory() + "slides-print-\(ProcessInfo.processInfo.processIdentifier).pdf"
         #endif
         let name = session.title.deletingPathExtension + ".pdf"
-        let kind = SlidesPdf.Output(rawValue: output) ?? .slides
+        let choices = SlidesPdf.Output.choices
+        let kind = choices.indices.contains(output) ? choices[output].output : .slides
         Task { @MainActor [weak self] in
             guard let self else { return }
             guard await SlidesPdf.write(self.deck, cache: self._cache, to: path, title: self.session.title,
-                                        slides: slides, output: kind, notesTheme: self._notesTheme,
+                                        slides: slides, output: kind, hidden: hidden, notesTheme: self._notesTheme,
                                         deliver: bytes.map { send in { data in send(data, name) } }) else {
                 self._flash("Could not render the deck for printing")
                 return

@@ -10,14 +10,15 @@ import OfficeText
 /// U-PR-1: the shared Print dialog (page-range logic, and the dialog driven headless).
 final class PrintDialogTests: XCTestCase {
     private var sent: [([Int], Int)] = []
+    private var options: [Bool] = []
     private var closed = 0
 
     private func dialog(total: Int = 10, current: Int = 4, selection: [Int]? = nil, outputs: [String] = [],
-                        host: Bool = true, reply: String = "") -> WidgetTester {
-        sent = []; closed = 0
+                        host: Bool = true, reply: String = "", option: String? = nil) -> WidgetTester {
+        sent = []; options = []; closed = 0
         let hooks = PrintHooks(unit: outputs.isEmpty ? "Pages" : "Slides", total: total, current: current,
-                               selection: selection, outputs: outputs, hostCanPrint: host,
-                               print: { [unowned self] p, o in sent.append((p, o)); return reply })
+                               selection: selection, outputs: outputs, hostCanPrint: host, option: option,
+                               print: { [unowned self] p, o, h in sent.append((p, o)); options.append(h); return reply })
         return WidgetTester(FluentApp(theme: OfficeAppearance.theme(.light), home: PrintDialog(
             hooks: hooks, onClose: { [unowned self] in closed += 1 }), title: "T"), size: Size(1280, 800))
     }
@@ -82,6 +83,17 @@ final class PrintDialogTests: XCTestCase {
         let ui = dialog(outputs: ["Slides", "Notes Pages", "Handouts"])
         ui.tap(text: "Slides"); ui.tap(text: "Handouts"); ui.tap(text: "Print")
         XCTAssertEqual(sent.first?.1, 2)
+    }
+
+    /// Slides' "Print hidden slides" is off until ticked, and goes with the print.
+    func testOptionCheckBoxGoesWithThePrint() {
+        XCTAssertFalse(dialog().has(text: "Print hidden slides"))
+        var ui = dialog(option: "Print hidden slides")
+        ui.tap(text: "Print")
+        XCTAssertEqual(options, [false])
+        ui = dialog(option: "Print hidden slides")
+        ui.tap(text: "Print hidden slides"); ui.tap(text: "Print")
+        XCTAssertEqual(options, [true])
     }
 
     func testNoHostPrintDialogSaysSoAndSendsNothing() {

@@ -54,8 +54,11 @@ struct PrintHooks {
     var outputs: [String] = []
     /// False when the host has no print dialog: Print is off and the dialog says why.
     var hostCanPrint = true
-    /// Print `pages` (1-based, copies already applied) of output `output`; returns the status line.
-    var print: (_ pages: [Int], _ output: Int) -> String
+    /// A check box under the pages (Slides: "Print hidden slides"), or nil for none.
+    var option: String? = nil
+    /// Print `pages` (1-based, copies already applied) of output `output`, with the check box ticked or not;
+    /// returns the status line.
+    var print: (_ pages: [Int], _ output: Int, _ option: Bool) -> String
 }
 
 extension PrintHooks {
@@ -80,6 +83,7 @@ final class PrintDialogState: State<StatefulWidget> {
     private let _copies = TextEditingController()
     private(set) var range = PrintRange.all
     private(set) var output = 0
+    private(set) var option = false
     private(set) var status = ""
 
     override func initState() {
@@ -120,7 +124,7 @@ final class PrintDialogState: State<StatefulWidget> {
         guard h.hostCanPrint else { setState { status = "This host has no print dialog; use File > Export for a PDF" }; return }
         let r = resolve()
         if let e = r.error { setState { status = e }; return }
-        let s = h.print(r.pages, output)
+        let s = h.print(r.pages, output, option)
         // A good print closes the dialog; the hook says what went wrong otherwise.
         if s.isEmpty { _w.onClose() } else { setState { status = s } }
     }
@@ -157,6 +161,11 @@ final class PrintDialogState: State<StatefulWidget> {
                 controller: _pages, onChanged: { [weak self] _ in
                     if self?.range != .custom { self?.setState { self?.range = .custom } }
                 }, onSubmitted: { [weak self] _ in self?.printNow() })))]))
+        if let o = h.option {
+            page.append(SizedBox(width: nil, height: 6, child: nil))
+            page.append(Checkbox(checked: option, onChanged: { [weak self] v in self?.setState { self?.option = v ?? false } },
+                                 content: Text(o, style: fluent.typography.body)))
+        }
         page.append(gap)
         page.append(Row(crossAxisAlignment: .center, children: [label("Copies"),
             SizedBox(width: 70, height: Chrome.fieldHeight, child: PKeyed("print-copies", FluentTextBox(

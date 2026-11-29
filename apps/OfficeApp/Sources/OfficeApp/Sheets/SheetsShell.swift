@@ -1008,7 +1008,7 @@ final class SheetsShellState: State<StatefulWidget> {
         return PrintHooks(unit: "Pages", total: max(1, counts.first ?? 1), current: 1,
                           totals: counts.map { max(1, $0) },
                           outputs: kinds.map(\.label), hostCanPrint: hostCanPrintPDF,
-                          print: { [weak self] pages, output in
+                          print: { [weak self] pages, output, _ in
             guard let self, kinds.indices.contains(output) else { return "Nothing to print" }
             return self._print(kinds[output], pages: pages)
         })

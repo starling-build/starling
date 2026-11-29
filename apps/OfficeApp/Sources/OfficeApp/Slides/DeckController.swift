@@ -946,9 +946,9 @@ final class DeckController: ChangeNotifier {
     // MARK: Outline view
 
     /// The deck as the Outline view lists it: each slide's title and the paragraphs of its body.
-    var outlineEntries: [OutlineEntry] { slides.map { Self._outlineEntry($0) } }
+    var outlineEntries: [OutlineEntry] { slides.map { Self.outlineEntry($0) } }
 
-    private static func _outlineEntry(_ slide: Slide) -> OutlineEntry {
+    static func outlineEntry(_ slide: Slide) -> OutlineEntry {
         let title = slide.shapes.first { $0.role == .title || $0.role == .ctrTitle }
         let body = slide.shapes.first { $0.role == .body || $0.role == .subTitle }
         var entry = OutlineEntry(title: (title?.text?.document.paragraphs.map(\.text) ?? []).joined(separator: " "), slideId: slide.id)

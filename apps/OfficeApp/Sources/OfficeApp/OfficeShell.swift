@@ -917,7 +917,7 @@ final class OfficeShellState: State<StatefulWidget> {
 
     private var _printHooks: PrintHooks {
         PrintHooks(unit: "Pages", total: max(1, session.pageInfo.count), current: session.pageInfo.page,
-                   hostCanPrint: hostCanPrintPDF, print: { [weak self] pages, _ in
+                   hostCanPrint: hostCanPrintPDF, print: { [weak self] pages, _, _ in
                        // Off iOS the work runs at once and its message comes back to the dialog.
                        var result = ""
                        self?._outOfThisBlock { result = self?._print(pages: pages) ?? "" }
