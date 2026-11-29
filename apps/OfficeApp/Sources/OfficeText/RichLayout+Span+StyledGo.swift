@@ -785,6 +785,15 @@ extension _StyledFrame {
                 spans.append(TextSpan(text: "\u{200C}", style: s.copyWith(letterSpacing: (s.letterSpacing ?? 0) - own)))
                 ctx.inserts.append(offset)
             }
+            narrowFamily = run.eastAsiaFontFamily ?? named?.char.eastAsiaFontFamily ?? _normalChar(document)?.eastAsiaFontFamily
+                               ?? run.fontFamily ?? named?.char.fontFamily ?? theme.fontFamily
+            // (Asked once per family, not once per character.)
+            if let known = _narrowQuoteMemo[narrowFamily ?? ""] {
+                narrowQuotes = known
+            } else {
+                narrowQuotes = theme.faceResolver?(narrowFamily, true)?.otherAdvances?[0x201D] != nil
+                _narrowQuoteMemo[narrowFamily ?? ""] = narrowQuotes
+            }
             while i < text.endIndex {
                 ch = shown(text[i])
                 after = text.index(after: i)
@@ -1154,15 +1163,7 @@ extension _StyledFrame {
                 // (Not where the face gives the quote a width of its own
                 // (`otherAdvances`): Arial Unicode MS's are narrow, and Word
                 // sets them so with no blank beside them — zh-0aac9d1a.)
-                narrowFamily = run.eastAsiaFontFamily ?? named?.char.eastAsiaFontFamily ?? _normalChar(document)?.eastAsiaFontFamily
-                                   ?? run.fontFamily ?? named?.char.fontFamily ?? theme.fontFamily
-                // (Asked once per family, not once per character.)
-                if let known = _narrowQuoteMemo[narrowFamily ?? ""] {
-                    narrowQuotes = known
-                } else {
-                    narrowQuotes = theme.faceResolver?(narrowFamily, true)?.otherAdvances?[0x201D] != nil
-                    _narrowQuoteMemo[narrowFamily ?? ""] = narrowQuotes
-                }
+                // (narrowFamily and narrowQuotes: one run, one face, worked out once before the characters.)
                 quote = ea && fullQuotes && (ch == "\u{201C}" || ch == "\u{2018}" || ch == "\u{201D}" || ch == "\u{2019}")
                     && !narrowQuotes
                 // (None where the face's own quote is the em to a hair: Starling
