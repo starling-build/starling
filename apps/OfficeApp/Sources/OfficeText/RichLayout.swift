@@ -17,6 +17,29 @@ import Foundation
 // MARK: - Theme
 
 /// The document defaults a `CharStyle`/`RichParagraphStyle` resolve against.
+private let _kernFaceLock = OfficeLock()
+nonisolated(unsafe) private var _kernFaceMemo: [String: UInt8] = [:]
+/// Bit 1: MS Mincho, MS Gothic, one of their P faces or Kyokasho-tai (faces with no kern pairs); bit 2: Yu Mincho.
+/// (Memoised per name: the text style asked it, lowercasing the name, for every run styled.)
+private func _kernFaceBits(_ name: String) -> UInt8 {
+    _kernFaceLock.lock()
+    if let k = _kernFaceMemo[name] { _kernFaceLock.unlock(); return k }
+    _kernFaceLock.unlock()
+    let l = name.lowercased()
+    var v: UInt8 = 0
+    if ["ms mincho", "ms pmincho", "ms gothic", "ms pgothic", "ｍｓ 明朝", "ｍｓ ｐ明朝", "ｍｓ ゴシック", "ｍｓ ｐゴシック", "kyokashotai"].contains(where: { l.containsSubstring($0) }) { v |= 1 }
+    if l.containsSubstring("yu mincho") || l.containsSubstring("游明朝") { v |= 2 }
+    _kernFaceLock.lock()
+    if _kernFaceMemo.count > 1024 { _kernFaceMemo.removeAll() }
+    _kernFaceMemo[name] = v
+    _kernFaceLock.unlock()
+    return v
+}
+/// Whether a family is MS Mincho, MS Gothic, one of their P faces or Kyokasho-tai.
+func familyIsMSJapanese(_ name: String) -> Bool { _kernFaceBits(name) & 1 != 0 }
+/// Whether a family is Yu Mincho.
+func familyIsYuMincho(_ name: String) -> Bool { _kernFaceBits(name) & 2 != 0 }
+
 public final class RichTextTheme {
     public var fontFamily: String?
     /// Points.
@@ -1243,16 +1266,10 @@ public final class RichTextTheme {
                 // (MS Mincho, Gothic and their P faces carry no kern pairs: the Noto stand-in's kana pairs
                 // (ア before イ, 0.81 pt at 9 pt) shortened cab6d785's cell line, which then held a character
                 // more than Word's.)
-                let msJapanese = wordRules && RichTextTheme.wordWindowsPages && (familyName.map { n in
-                    let l = n.lowercased()
-                    return ["ms mincho", "ms pmincho", "ms gothic", "ms pgothic", "ｍｓ 明朝", "ｍｓ ｐ明朝", "ｍｓ ゴシック", "ｍｓ ｐゴシック", "kyokashotai"].contains { l.containsSubstring($0) }
-                } ?? false)
+                let msJapanese = wordRules && RichTextTheme.wordWindowsPages && (familyName.map(familyIsMSJapanese) ?? false)
                 // (Yu Mincho kerns its own kana pairs, set from `yuMinchoKerns` where the run kerns at its size; the
                 // stand-in's pairs are not its.)
-                let yuMincho = wordRules && RichTextTheme.wordWindowsPages && (familyName.map { n in
-                    let l = n.lowercased()
-                    return l.containsSubstring("yu mincho") || l.containsSubstring("游明朝")
-                } ?? false)
+                let yuMincho = wordRules && RichTextTheme.wordWindowsPages && (familyName.map(familyIsYuMincho) ?? false)
                 if wordRules, msJapanese || yuMincho || !((style.kerningFrom ?? named?.char.kerningFrom ?? normal?.kerningFrom).map { $0 > 0 && size >= $0 } ?? false) {
                     features.append(FontFeature("kern", 0))
                 } else if kernsByRun, let from = style.kerningFrom ?? named?.char.kerningFrom ?? normal?.kerningFrom,
