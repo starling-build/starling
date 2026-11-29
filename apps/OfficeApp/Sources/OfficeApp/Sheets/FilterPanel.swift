@@ -29,11 +29,14 @@ final class _FilterTicks: ChangeNotifier {
 final class FilterPanel: StatefulWidget {
     let controller: WorkbookController
     let col: Int
+    /// A table's arrow (the table's index on the sheet): its own filter, not the sheet's.
+    let table: Int?
     let onClose: () -> Void
 
-    init(controller: WorkbookController, col: Int, onClose: @escaping () -> Void) {
+    init(controller: WorkbookController, col: Int, table: Int? = nil, onClose: @escaping () -> Void) {
         self.controller = controller
         self.col = col
+        self.table = table
         self.onClose = onClose
         super.init()
     }
@@ -51,9 +54,21 @@ final class FilterPanelState: State<StatefulWidget> {
     override func initState() {
         super.initState()
         let c = _w.controller
-        _values = c.filterValues(col: _w.col)
-        let allowed = c.sheet.autoFilter?.columns[_w.col]
+        let allowed: Set<String>?
+        if let (ti, pos) = _table {
+            _values = c.tableFilterValues(ti, pos: pos)
+            allowed = c.sheet.tables[ti].filters[pos]
+        } else {
+            _values = c.filterValues(col: _w.col)
+            allowed = c.sheet.autoFilter?.columns[_w.col]
+        }
         _ticks = _FilterTicks(allowed.map { Set(_values).intersection($0) } ?? Set(_values))
+    }
+
+    /// The table and the column's place in it, for a table's arrow.
+    private var _table: (Int, Int)? {
+        guard let ti = _w.table, _w.controller.sheet.tables.indices.contains(ti) else { return nil }
+        return (ti, _w.col - _w.controller.sheet.tables[ti].ref.left)
     }
 
     override func dispose() {
@@ -73,7 +88,8 @@ final class FilterPanelState: State<StatefulWidget> {
         // default "Select All Search Results").
         var allowed = _query.isEmpty ? _ticks.checked : _ticks.checked.intersection(shown)
         allowed = allowed.intersection(_values)
-        c.setFilter(col: _w.col, allowed: allowed.count == _values.count ? nil : allowed)
+        let picks = allowed.count == _values.count ? nil : allowed
+        if let (ti, pos) = _table { c.setTableFilter(ti, pos: pos, allowed: picks) } else { c.setFilter(col: _w.col, allowed: picks) }
         _w.onClose()
     }
 
@@ -81,9 +97,12 @@ final class FilterPanelState: State<StatefulWidget> {
         let fluent = FluentTheme.of(context)
         let c = _w.controller
         let col = _w.col
-        let filtered = c.sheet.autoFilter?.columns[col] != nil || c.sheet.autoFilter?.rules[col] != nil
+        let table = _table
+        let filtered = table.map { c.sheet.tables[$0.0].filters[$0.1] != nil }
+            ?? (c.sheet.autoFilter?.columns[col] != nil || c.sheet.autoFilter?.rules[col] != nil)
         let header = CellAddress.columnName(col)
-        let title = c.filterText(CellAddress(row: c.sheet.autoFilter?.range.top ?? 0, col: col))
+        let top = table.map { c.sheet.tables[$0.0].ref.top } ?? c.sheet.autoFilter?.range.top ?? 0
+        let title = c.filterText(CellAddress(row: top, col: col))
         let name = title.isEmpty ? "Column \(header)" : "“\(title)”"
         let close = _w.onClose
         func action(_ icon: IconData, _ label: String, enabled: Bool = true, _ run: @escaping () -> Void) -> Widget {
@@ -112,17 +131,17 @@ final class FilterPanelState: State<StatefulWidget> {
         }
         return FlyoutContent(
             child: SizedBox(width: 260, height: nil, child: Column(mainAxisSize: .min, crossAxisAlignment: .stretch, children: [
-                action(FluentSystemIcons.sort, "Sort A to Z") { c.sortFilter(col: col, ascending: true) },
-                action(FluentSystemIcons.sort, "Sort Z to A") { c.sortFilter(col: col, ascending: false) },
+                action(FluentSystemIcons.sort, "Sort A to Z", enabled: table == nil) { c.sortFilter(col: col, ascending: true) },
+                action(FluentSystemIcons.sort, "Sort Z to A", enabled: table == nil) { c.sortFilter(col: col, ascending: false) },
                 Padding(padding: EdgeInsets(left: 0, top: 4, right: 0, bottom: 4),
                         child: SizedBox(width: nil, height: 1, child: ColoredBox(color: fluent.resources.dividerStrokeColorDefault))),
                 action(FluentSystemIcons.close, "Clear Filter From \(name)", enabled: filtered) {
-                    c.setFilter(col: col, allowed: nil)
+                    if let (ti, pos) = table { c.setTableFilter(ti, pos: pos, allowed: nil) } else { c.setFilter(col: col, allowed: nil) }
                 },
-                action(FluentSystemIcons.grid, "Number Filters…") { c.onCommand?(.columnFilter(col: col, kind: "Number")) },
-                action(FluentSystemIcons.grid, "Text Filters…") { c.onCommand?(.columnFilter(col: col, kind: "Text")) },
-                action(FluentSystemIcons.grid, "Date Filters…") { c.onCommand?(.columnFilter(col: col, kind: "Date")) },
-                action(FluentSystemIcons.paintBrush, "Filter by Colour…") { c.onCommand?(.columnFilter(col: col, kind: "Colour")) },
+                action(FluentSystemIcons.grid, "Number Filters…", enabled: table == nil) { c.onCommand?(.columnFilter(col: col, kind: "Number")) },
+                action(FluentSystemIcons.grid, "Text Filters…", enabled: table == nil) { c.onCommand?(.columnFilter(col: col, kind: "Text")) },
+                action(FluentSystemIcons.grid, "Date Filters…", enabled: table == nil) { c.onCommand?(.columnFilter(col: col, kind: "Date")) },
+                action(FluentSystemIcons.paintBrush, "Filter by Colour…", enabled: table == nil) { c.onCommand?(.columnFilter(col: col, kind: "Colour")) },
                 Chrome.gap(6),
                 SizedBox(width: nil, height: Chrome.fieldHeight, child: FluentTextBox(
                     controller: _search, placeholderText: "Search",

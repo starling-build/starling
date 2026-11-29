@@ -47,6 +47,8 @@ struct SheetTable: Equatable, Sendable {
     /// not modelled (custom, top 10, colour): it is then kept as written and not changed here.
     var filters: [Int: Set<String>] = [:]
     var filtersModelled = true
+    /// The header row shows filter arrows: the part has an `autoFilter` (a table made here has one, as Excel's do).
+    var filterButtons = true
     /// The filter changed here: its `filterColumn`s are written again on save.
     var filtersEdited = false
     /// Made here, with no part in the file yet.
@@ -74,6 +76,7 @@ enum TablesXML {
             t.name = root["displayName"] ?? root["name"] ?? ""
             t.columnNames = root.child("tableColumns")?.kids("tableColumn").map { $0["name"] ?? "" } ?? []
             t.id = Int(root["id"] ?? "")
+            t.filterButtons = root.child("autoFilter") != nil
             for fc in root.child("autoFilter")?.kids("filterColumn") ?? [] {
                 guard let pos = Int(fc["colId"] ?? ""), fc.children.count == 1, let f = fc.child("filters"),
                       f.children.allSatisfy({ $0.name == "filter" || $0.name.hasSuffix(":filter") }) else { t.filtersModelled = false; continue }

@@ -1400,7 +1400,7 @@ final class SheetsShellState: State<StatefulWidget> {
                 onShortcut: { [weak self] letter, chords in self?._shortcut(letter, chords) ?? false },
                 onStatus: { [weak self] m in self?._flash(m) },
                 onContextMenu: { [weak self] point, area in self?._showContextMenu(at: point, area) },
-                onFilterMenu: { [weak self] point, col in self?._showFilterMenu(at: point, col: col) },
+                onFilterMenu: { [weak self] point, col, table in self?._showFilterMenu(at: point, col: col, table: table) },
                 onListMenu: { [weak self] point, cell, choices in self?._showListMenu(at: point, cell: cell, choices) },
                 onPasteOptions: { [weak self] point in self?._showPasteOptions(at: point) },
                 onZoom: { [weak self] f in self?.setState { self?._zoom = max(0.25, min(4, (self?._zoom ?? 1) * f)) } }))),
@@ -1943,7 +1943,7 @@ final class SheetsShellState: State<StatefulWidget> {
         _ = grid.commitEdit()
         let menu = _noteFlyout
         let point = grid.globalTopRight(of: a)
-        let initial = wb.note(at: a)?.body ?? ""
+        let initial = wb.plainNote(at: a)?.body ?? ""
         menu.showFlyout(in: context, at: point) { [weak self] _ in
             NoteEditor(initial: initial, onSave: { text in
                 menu.closeFlyout()
@@ -2050,12 +2050,12 @@ final class SheetsShellState: State<StatefulWidget> {
 
     // MARK: Filters
 
-    private func _showFilterMenu(at point: Offset, col: Int) {
+    private func _showFilterMenu(at point: Offset, col: Int, table: Int? = nil) {
         guard let context else { return }
         let menu = _filterMenu
         menu.showFlyout(in: context, at: point) { [weak self] _ in
             guard let self else { return SizedBox(width: 0, height: 0, child: nil) }
-            return FilterPanel(controller: self.wb, col: col, onClose: { [weak self] in
+            return FilterPanel(controller: self.wb, col: col, table: table, onClose: { [weak self] in
                 menu.closeFlyout()
                 self?._grid?.focus.requestFocus()
             })
@@ -2125,7 +2125,7 @@ final class SheetsShellState: State<StatefulWidget> {
         item("Format Cells…") { [weak self] in self?._openFormatCells() }
         if case .cells = area {
             sep()
-            let has = c.note(at: c.active) != nil
+            let has = c.plainNote(at: c.active) != nil
             item(has ? "Edit Note" : "New Note") { [weak self] in self?._editNote(at: c.active) }
             if has { item("Delete Note") { c.deleteNote(at: c.active) } }
             sep()

@@ -399,6 +399,9 @@ enum NotesXML {
 
 extension WorkbookController {
     func note(at a: CellAddress) -> SheetNote? { sheet.notes.first { $0.at == a } }
+    /// The cell's note as Review's New/Edit Note sees it: a threaded comment (kept with a legacy note for older Excel)
+    /// is not one, so it offers no Edit Note for it.
+    func plainNote(at a: CellAddress) -> SheetNote? { note(at: a).flatMap { $0.thread == nil ? $0 : nil } }
 
     /// Review → New Note / Edit Note: the note's words (without the author
     /// line, which a new one gets from the user's name, as Excel's do).

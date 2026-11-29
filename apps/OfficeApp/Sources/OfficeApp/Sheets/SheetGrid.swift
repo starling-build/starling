@@ -121,7 +121,8 @@ final class SheetGrid: StatefulWidget {
     /// moved under it (when it was not already inside).
     let onContextMenu: (Offset, GridMenuArea) -> Void
     /// A filter dropdown was pressed: where to open its menu (global), and the column.
-    let onFilterMenu: (Offset, Int) -> Void
+    /// A filter arrow tapped: where, its column, and the table it belongs to (nil: the sheet's filter).
+    let onFilterMenu: (Offset, Int, Int?) -> Void
     /// A validation list's arrow was pressed: where (global), the cell, its choices.
     let onListMenu: (Offset, CellAddress, [String]) -> Void
     /// The Paste Options button was pressed: where to open its menu (global).
@@ -134,7 +135,7 @@ final class SheetGrid: StatefulWidget {
          onShortcut: @escaping (Character, KeyChordTracker) -> Bool,
          onStatus: @escaping (String) -> Void,
          onContextMenu: @escaping (Offset, GridMenuArea) -> Void = { _, _ in },
-         onFilterMenu: @escaping (Offset, Int) -> Void = { _, _ in },
+         onFilterMenu: @escaping (Offset, Int, Int?) -> Void = { _, _, _ in },
          onListMenu: @escaping (Offset, CellAddress, [String]) -> Void = { _, _, _ in },
          onPasteOptions: @escaping (Offset) -> Void = { _ in },
          onZoom: @escaping (Double) -> Void = { _ in }) {
@@ -2206,7 +2207,14 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
             commitEdit()
             let b = filterButton(a)
             let origin = _box?.localToGlobal(_screen(Offset(b.left, b.bottom))) ?? Offset(b.left, b.bottom)
-            _w.onFilterMenu(origin, a.col)
+            _w.onFilterMenu(origin, a.col, nil)
+            return
+        }
+        if let (ti, _) = c.tableFilterButton(at: a), filterButton(a).inflate(1).contains(p) {
+            commitEdit()
+            let b = filterButton(a)
+            let origin = _box?.localToGlobal(_screen(Offset(b.left, b.bottom))) ?? Offset(b.left, b.bottom)
+            _w.onFilterMenu(origin, a.col, ti)
             return
         }
         // The fill handle: the small square at the selection's corner (none on several ranges).
@@ -2695,6 +2703,8 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
                 heading = note.author + ":"
             }
         }
+        // A threaded comment shows as its thread (the people's names), never as its legacy note ("tc={id}").
+        if let t = note.thread { (heading, text) = controller.threadCard(t) }
         let author = heading.map { texts.painter($0, head, maxWidth: width - pad * 2) }
         let tp = texts.painter(text.trimmingWhitespace(), body, maxWidth: width - pad * 2)
         let height = pad * 2 + (author?.height ?? 0) + tp.height
@@ -3538,9 +3548,17 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
             if b.right, m.map({ (flip ? $0.left : $0.right) == a.col }) ?? true { line("right", Offset(rr, t), Offset(rr, bt), inward: Offset(-1, 0)) }
         }
         // Filter dropdowns: ▾, or a funnel on a column that filters.
-        if !printing, let af = ws.autoFilter, rs.contains(af.range.top) {
-            for col in cs where col >= af.range.left && col <= af.range.right {
-                let b = filterButton(CellAddress(row: af.range.top, col: col))
+        // The sheet's filter, then each table's own (its header row, when its part has an autoFilter).
+        var arrows: [(row: Int, cols: ClosedRange<Int>, on: (Int) -> Bool)] = []
+        if let af = ws.autoFilter {
+            arrows.append((af.range.top, af.range.left ... af.range.right, { af.columns[$0] != nil || af.rules[$0] != nil }))
+        }
+        for t in ws.tables where t.headerRow && t.filterButtons {
+            arrows.append((t.ref.top, t.ref.left ... t.ref.right, { t.filters[$0 - t.ref.left] != nil }))
+        }
+        for af in arrows where !printing && rs.contains(af.row) {
+            for col in cs where af.cols.contains(col) {
+                let b = filterButton(CellAddress(row: af.row, col: col))
                 guard b.width >= 6 else { continue }
                 let box = Rect.fromLTRB(b.left.rounded() + 0.5, b.top.rounded() + 0.5, b.right.rounded() - 0.5, b.bottom.rounded() - 0.5)
                 p.color = colors.paper
@@ -3550,7 +3568,7 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
                 let cx = box.center.dx, cy = box.center.dy, u = box.width / 16
                 let glyph = Path()
                 p.color = colors.ink
-                if af.columns[col] != nil || af.rules[col] != nil {
+                if af.on(col) {
                     // A funnel: a wide triangle over a short stem.
                     glyph.moveTo(cx - 5 * u, cy - 4 * u)
                     glyph.lineTo(cx + 5 * u, cy - 4 * u)

@@ -705,9 +705,11 @@ extension Ribbon {
     }
 
     private func _notesGroup(_ wb: WorkbookController, _ fluent: FluentThemeData) -> Widget {
-        let has = wb.note(at: wb.active) != nil
+        let has = wb.plainNote(at: wb.active) != nil
         return Chrome.group("Notes", fluent, [
-            Chrome.big(FluentSystemIcons.comment, has ? "Edit Note" : "New Note", fluent) { wb.onCommand?(.editNote) },
+            // (A cell takes a note or a comment, not both: on a comment's cell there is no note to make.)
+            Chrome.big(FluentSystemIcons.comment, has ? "Edit Note" : "New Note", fluent,
+                       enabled: wb.thread(at: wb.active) == nil) { wb.onCommand?(.editNote) },
             Chrome.rows([
                 Chrome.small(FluentSystemIcons.delete, "Delete", fluent) { wb.deleteNote(at: wb.active) },
                 Chrome.small(FluentSystemIcons.chevronUp, "Previous", fluent) { wb.goToNote(-1) },
