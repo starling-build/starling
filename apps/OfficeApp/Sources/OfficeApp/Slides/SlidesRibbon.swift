@@ -110,6 +110,12 @@ extension Ribbon {
         func ph(_ text: String, _ type: String) -> MenuFlyoutItemBase {
             MenuFlyoutItem(text: Text(text), onPressed: { deck.insertMasterPlaceholder(type) })
         }
+        // Master Layout on a master: a present placeholder is ticked and greyed, a missing one can be put back.
+        func masterPh(_ text: String, _ type: String) -> MenuFlyoutItemBase {
+            let has = deck.masterHasPlaceholder(type)
+            return MenuFlyoutItem(text: Text(text), leading: has ? Icon(FluentSystemIcons.check, size: Chrome.iconSize, color: fluent.resources.textFillColorDisabled) : nil,
+                                  onPressed: has ? nil : { deck.restoreMasterPlaceholder(type) })
+        }
         return [
             Chrome.group("Edit Master", fluent, [
                 Chrome.big(FluentSystemIcons.documentAdd, "Insert Slide Master", fluent) { deck.insertSlideMaster() },
@@ -122,6 +128,9 @@ extension Ribbon {
                 Chrome.small(FluentSystemIcons.pin, "Preserve", fluent, checked: deck.masterPreserved) { deck.setMasterPreserve(!deck.masterPreserved) },
             ]),
             Chrome.group("Master Layout", fluent, [
+                Chrome.menuButton(FluentSystemIcons.onePage, "Master Layout", "Master Layout", fluent, items: [
+                    masterPh("Title", "title"), masterPh("Text", "body"), masterPh("Date", "dt"), masterPh("Slide number", "sldNum"), masterPh("Footer", "ftr"),
+                ], enabled: role?.kind == .master),
                 Chrome.menuButton(FluentSystemIcons.document, "Insert Placeholder", "Insert Placeholder", fluent, items: [
                     ph("Content", "obj"), ph("Content (Vertical)", "objVert"), ph("Text", "body"), ph("Text (Vertical)", "bodyVert"),
                     ph("Picture", "pic"), ph("Chart", "chart"), ph("Table", "tbl"), ph("SmartArt", "dgm"), ph("Media", "media"),

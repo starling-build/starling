@@ -604,6 +604,17 @@ extension DeckController {
         _changed()
     }
 
+    /// Master Layout (on a master page): whether the master has its title, text, date, footer or number
+    /// placeholder. PowerPoint's dialog shows each present one ticked and greyed, and puts a missing one back.
+    func masterHasPlaceholder(_ type: String) -> Bool {
+        masterPage?.kind == .master && currentSlide.shapes.contains { $0.phType == type || (type == "title" && $0.phType == "ctrTitle") }
+    }
+
+    func restoreMasterPlaceholder(_ type: String) {
+        guard inMasterView, masterPage?.kind == .master, !masterHasPlaceholder(type) else { return }
+        insertMasterPlaceholder(type)
+    }
+
     /// Preserve: whether the current master stays in the file when no slide uses it.
     var masterPreserved: Bool {
         guard let role = masterPage else { return false }
