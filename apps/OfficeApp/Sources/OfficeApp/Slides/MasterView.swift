@@ -236,6 +236,23 @@ extension DeckController {
         edits += 1
     }
 
+    /// A change to the whole deck made from Master view (Themes, Colors, Fonts, Slide Size): the view is written
+    /// back, the change made to the deck, and the view opened again on the same page, so the masters, layouts
+    /// and slides all take it, as in PowerPoint. (Made in the view alone, the deck's theme part and slide size
+    /// would stay as they were.)
+    func outsideMasterView(_ change: () -> Void) {
+        guard inMasterView else { change(); return }
+        let page = current
+        do {
+            try closeMasterView()
+            change()
+            try enterMasterView()
+            select(min(page, slides.count - 1))
+        } catch {
+            change()
+        }
+    }
+
     /// The deck as a file with the view's pages written into their masters and layouts.
     func masterViewBytes() throws -> Data {
         guard let view = masterView, let source = package else { throw Pptx.ReadError.notAPresentation }
