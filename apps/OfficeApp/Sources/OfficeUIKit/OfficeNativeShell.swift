@@ -37,6 +37,10 @@ public enum OfficeNativeShell {
     /// `viewId` is the window (the Flutter view) the document is for.
     public static var onOpenDocument: ((String, Int) -> Void)?
 
+    /// The editor of window `viewId` starts to slide in (false) or has finished (true): the app waits for the
+    /// slide to finish before a long read, since the frames drawn while it slides are not all shown.
+    public static var onEditorShown: ((Int, Bool) -> Void)?
+
     /// Writes an empty document of `kind` ("document", "presentation",
     /// "workbook") to `path`; false if the app could not.
     public static var makeBlank: ((String, String) -> Bool)?
@@ -467,9 +471,11 @@ final class OfficeBrowserController: UIDocumentBrowserViewController, UIDocument
             // handed again once the view is in the window (the next turn of
             // the run loop, as the slide starts) and once it is on screen.
             // A second handing of the same file is only a frame (OfficeRoot).
+            OfficeNativeShell.onEditorShown?(viewId, false)
             OfficeNativeShell.onOpenDocument?(path, viewId)
             DispatchQueue.main.async { OfficeNativeShell.onOpenDocument?(path, self.viewId) }
             present(editor, animated: true) {
+                OfficeNativeShell.onEditorShown?(self.viewId, true)
                 self.toolbar.attach()
                 self.editMenu.attach()
                 self.attachPictureDrop()

@@ -1137,6 +1137,7 @@ final class OfficeShellState: State<StatefulWidget> {
     /// that draws the ribbon's groups: a new ribbon spends its first frames unseen while it measures them, and a read
     /// started before they drew left the ribbon body empty while it ran (the iPad's first open, two frames were not
     /// enough). A window whose ribbon is folded away waits two frames; one whose ribbon never comes, a second's worth.
+    /// Where the host slides the editor in (the iPad), all of that waits for the slide to finish.
     private func _openAfterTheRibbon(_ path: String) {
         controller.awaitingLoad = true
         session.titleOverride = path.lastPathComponent
@@ -1156,17 +1157,22 @@ final class OfficeShellState: State<StatefulWidget> {
             self.controller.awaitingLoad = false
             self.session.titleOverride = nil
         }
-        var frames = _ribbonCollapsed ? 2 : 60
-        func count(_: Duration) {
-            frames -= 1
-            if done { return }
-            if frames <= 0 { HostOpenLog.line("read after the frame count: no ribbon row came"); read(); return }
+        // (And where the host slides the editor in, not before the slide has finished: the iPad's frames drawn during
+        // it were built and never shown, and the read held the screen on a ribbon with no groups for 1.7 s.)
+        officeScene.afterTheEditorIsOnScreen { [weak self] in
+            guard let self, !done else { return }
+            var frames = self._ribbonCollapsed ? 2 : 60
+            func count(_: Duration) {
+                frames -= 1
+                if done { return }
+                if frames <= 0 { HostOpenLog.line("read after the frame count: no ribbon row came"); read(); return }
+                FrameCallbackScheduler.shared.addPostFrameCallback(count)
+                PlatformDispatcher.instance.scheduleFrame()
+            }
             FrameCallbackScheduler.shared.addPostFrameCallback(count)
             PlatformDispatcher.instance.scheduleFrame()
+            if !self._ribbonCollapsed { RibbonFit.afterARowIsDrawn(read) }
         }
-        FrameCallbackScheduler.shared.addPostFrameCallback(count)
-        PlatformDispatcher.instance.scheduleFrame()
-        if !_ribbonCollapsed { RibbonFit.afterARowIsDrawn(read) }
     }
 
     private func _open(_ path: String) {
