@@ -113,7 +113,7 @@ final class FormatCellsDialogState: State<StatefulWidget> {
 
     /// A check box in a row of them: each gets its own column, so a label never runs into the next box.
     private func _rowCheck(_ id: String, _ label: String, _ on: Bool, _ set: @escaping (inout CellFormatEdit.Values, Bool) -> Void) -> Widget {
-        SizedBox(width: 130, child: _check(id, label, on, set))
+        SizedBox(width: Chrome.labelWidth(130), child: _check(id, label, on, set))
     }
 
     /// Picking a ready-made format also fills the code box, so it can be edited from there.
@@ -136,7 +136,7 @@ final class FormatCellsDialogState: State<StatefulWidget> {
         return _column([
             Text("Category", style: fluent.typography.bodyStrong),
             Wrap(spacing: 4, runSpacing: 2, children: FormatCellsDialog.numberFormats.map { name, c in
-                SizedBox(width: 140, child: _choice("fc-num-\(name)", name, selected: code == c) { [weak self] in self?._pickFormat(c) })
+                SizedBox(width: Chrome.labelWidth(140), child: _choice("fc-num-\(name)", name, selected: code == c) { [weak self] in self?._pickFormat(c) })
             }),
             Row(children: [
                 SizedBox(width: 90, child: Text("Format code")),
@@ -172,7 +172,7 @@ final class FormatCellsDialogState: State<StatefulWidget> {
                 _choice("fc-h-Justify", "Justify", selected: values.justify) { [weak self] in self?._set { $0.hAlign = .left; $0.justify = true; $0.wrap = true } },
             ]),
             Row(children: [
-                SizedBox(width: 60, child: Text("Indent")),
+                SizedBox(width: Chrome.labelWidth(60), child: Text("Indent")),
                 SizedBox(key: ValueKey("fc-indent-less"), width: nil, height: Chrome.tap(28), child: FlatButton(child: Text("−"), checked: false, width: Chrome.tap(32), height: Chrome.tap(28), action: { [weak self] in self?._indent(-1) })),
                 SizedBox(width: 40, child: Center(child: Text("\(values.indent)"))),
                 SizedBox(key: ValueKey("fc-indent-more"), width: nil, height: Chrome.tap(28), child: FlatButton(child: Text("+"), checked: false, width: Chrome.tap(32), height: Chrome.tap(28), action: { [weak self] in self?._indent(1) })),
@@ -190,14 +190,14 @@ final class FormatCellsDialogState: State<StatefulWidget> {
     private func _fontPage(_ fluent: FluentThemeData) -> Widget {
         _column([
             Row(children: [
-                SizedBox(width: 60, child: Text("Font")),
+                SizedBox(width: Chrome.labelWidth(60), child: Text("Font")),
                 SizedBox(key: ValueKey("fc-font-name"), width: 200, height: Chrome.fieldHeight, child: FluentTextBox(controller: _fontName, onChanged: { [weak self] t in
                     self?._set { $0.fontName = t.isEmpty ? nil : t }
                 })),
             ]),
             SizedBox(height: FormatCellsDialog.fieldGap),
             Row(children: [
-                SizedBox(width: 60, child: Text("Size")),
+                SizedBox(width: Chrome.labelWidth(60), child: Text("Size")),
                 SizedBox(key: ValueKey("fc-font-size"), width: 80, height: Chrome.fieldHeight, child: FluentTextBox(controller: _fontSize, onChanged: { [weak self] t in
                     // (Text that is not a size leaves the size as it was.)
                     if let z = Double(t), z > 0, z < 410 { self?._set { $0.fontSize = z } } else if t.isEmpty { self?._set { $0.fontSize = nil } }
@@ -208,7 +208,7 @@ final class FormatCellsDialogState: State<StatefulWidget> {
                 _rowCheck("fc-bold", "Bold", values.bold) { $0.bold = $1 },
                 _rowCheck("fc-italic", "Italic", values.italic) { $0.italic = $1 },
             ]),
-            Row(children: [
+            Wrap(children: [
                 // Excel's Effects: Strikethrough, Superscript, Subscript. The two scripts are exclusive,
                 // so ticking one clears the other.
                 _rowCheck("fc-strike", "Strikethrough", values.strike) { $0.strike = $1 },
@@ -246,7 +246,7 @@ final class FormatCellsDialogState: State<StatefulWidget> {
             ]),
             Text("Line style", style: fluent.typography.bodyStrong),
             Wrap(spacing: 4, runSpacing: 4, children: FormatCellsDialog.lineKinds.map { name, kind in
-                SizedBox(width: 90, height: Chrome.tap(28), child: _choice("fc-line-\(name)", name, selected: values.lineKind == kind) { [weak self] in
+                SizedBox(width: Chrome.labelWidth(90), height: Chrome.tap(28), child: _choice("fc-line-\(name)", name, selected: values.lineKind == kind) { [weak self] in
                     self?._set { $0.lineKind = kind }
                 })
             }),

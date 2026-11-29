@@ -616,7 +616,8 @@ final class SlideCanvasState: State<StatefulWidget> {
     /// The bar of 44 pt buttons over a selected shape on touch: Duplicate, Delete, and More (the shape's whole menu). It sits
     /// above the rotate handle, or below the shape when there is no room above.
     private func _touchActions(_ shape: SlideShape, ox: Double, oy: Double, px: Double, fluent: FluentThemeData) -> Widget {
-        let buttonW = 96.0, h = 44.0, w = buttonW * 2 + 56
+        let k = SystemDisplay.current.chromeTextScale   // the labels grow with the system text size, and so do their buttons
+        let buttonW = 96.0 * k, moreW = 56.0 * k, h = 44.0, w = buttonW * 2 + moreW
         let top = Self._framePoint(shape, 0.5, 0), bottom = Self._framePoint(shape, 0.5, 1)
         let cx = ox + top.dx * px
         var y = oy + top.dy * px - Self.touchLift - h - 28
@@ -633,7 +634,7 @@ final class SlideCanvasState: State<StatefulWidget> {
             child: Row(children: [
                 button("touch-duplicate", "Duplicate", buttonW) { [weak self] in self?.deck.duplicateSelection() },
                 button("touch-delete", "Delete", buttonW) { [weak self] in self?.deck.deleteSelection() },
-                button("touch-more", "…", 56) { [weak self] in
+                button("touch-more", "…", moreW) { [weak self] in
                     guard let self else { return }
                     let at = self.screenPoint(Offset((cx - ox) / px, (y + h - oy) / px))
                     self._w.onContextMenu?(at, shape)

@@ -135,7 +135,8 @@ final class DialogShellState: State<StatefulWidget> {
         func button(_ b: Widget) -> Widget { touch ? SizedBox(width: nil, height: 44, child: b) : b }
         var children: [Widget] = [Semantics(label: _w.title, header: true, container: true, excludeSemantics: true, child: Text(_w.title, style: fluent.typography.subtitle)), SizedBox(width: nil, height: 12, child: nil)]
         if tabs.count > 1 {
-            children.append(Row(children: tabs.enumerated().map { i, tab in
+            // The tabs wrap to a second line rather than run off the card (larger text, a narrow window).
+            children.append(Wrap(children: tabs.enumerated().map { i, tab in
                 Padding(padding: EdgeInsets(left: 0, top: 0, right: 8, bottom: 4), child: FlatButton(
                     child: Padding(padding: EdgeInsets(left: 8, top: 0, right: 8, bottom: 0),
                                    child: Text(tab.title, style: i == index ? fluent.typography.bodyStrong : fluent.typography.body)),
@@ -157,7 +158,8 @@ final class DialogShellState: State<StatefulWidget> {
         // On a touch device the dialog is a sheet: it rises from the bottom edge, flush with the soft keyboard (or the
         // screen), with rounded top corners and no margin below; elsewhere it is a card in the middle of the window.
         let radius = touch ? BorderRadius.vertical(top: Radius(circular: 14), bottom: Radius.zero) : BorderRadius.circular(8)
-        let panel = SizedBox(width: min(_w.width, viewWidth - 32), height: nil, child: DecoratedBox(
+        // The card widens with the system text size, as its labels do, up to the window.
+        let panel = SizedBox(width: min(_w.width * SystemDisplay.current.chromeTextScale, viewWidth - 32), height: nil, child: DecoratedBox(
             decoration: BoxDecoration(color: OfficeAppearance.surface(fluent),
                                       border: Border.all(color: fluent.resources.controlStrokeColorDefault, width: 1),
                                       borderRadius: radius,

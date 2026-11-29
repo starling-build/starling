@@ -7,7 +7,7 @@ import OfficeText
 /// U-TOUCH-1: on a touch-first device (an iPad) every target in the ribbon, the title row, the status bar, menus
 /// and dialogs is at least 44 pt on both sides (Apple's minimum), laid out for fingers rather than scaled; under a
 /// pointer nothing moves.
-final class TouchTargetTests: XCTestCase {
+class TouchTargetTests: XCTestCase {
     static let minimum = DisplaySettings.touchTarget
     static let tabs = ["Home", "Insert", "Design", "Layout", "Transitions", "Animations", "Slide Show", "References", "Review", "View",
                        "Formulas", "Data"]
@@ -59,6 +59,36 @@ final class TouchTargetTests: XCTestCase {
         return out
     }
 
+    /// Each overflowing Row or Column, as "row|column by N at x,y: first text inside".
+    func overflows(_ ui: WidgetTester) -> [String] {
+        ui.overflowingFlexElements().compactMap { (e, f, overflow) -> String? in
+            guard f.attached, f.hasSize else { return nil }
+            var first = ""
+            func visit(_ x: Element) { if first.isEmpty, let t = x.widget as? Text { first = t.data ?? "" }; if first.isEmpty { x.visitChildElements(visit) } }
+            e.visitChildElements(visit)
+            let o = f.localToGlobal(Offset(0, 0))
+            return "\(f.direction == .horizontal ? "row" : "column") by \(Int(overflow.rounded(.up))) at \(Int(o.dx)),\(Int(o.dy)): \(first)"
+        }
+    }
+
+    /// Every label cut short: a paragraph whose text does not fit its own box (clipped, faded or ellipsized), or a
+    /// Flex that overflows. A label may wrap; it may not lose letters.
+    func clipped(_ ui: WidgetTester, inside areas: [Rect]? = nil) -> [String] {
+        var out: [String] = []
+        for e in ui.elements() {
+            guard let p = (e as? RenderObjectElement)?.renderObject as? RenderParagraph, p.attached, p.hasSize, !p.debugNeedsLayout else { continue }
+            // A text field's own text scrolls inside it (a long reference, a typed value): that is not a cut label.
+            if e.findAncestorWidgetOfExactType(FluentTextBox.self) != nil { continue }
+            let o = p.localToGlobal(Offset(0, 0))
+            if let areas, !areas.contains(where: { $0.contains(Offset(o.dx + p.size.width / 2, o.dy + p.size.height / 2)) }) { continue }
+            let t = p.textSize
+            if p.didExceedMaxLines || t.width > p.size.width + 0.5 || t.height > p.size.height + 0.5 {
+                out.append("\"\(p.text.toPlainText())\" \(Int(t.width))x\(Int(t.height)) in \(Int(p.size.width))x\(Int(p.size.height))")
+            }
+        }
+        return out
+    }
+
     /// Every ribbon tab of one app: what is too small, by tab.
     func ribbonSweep(_ home: Widget, _ size: Size = Size(1366, 1024)) -> [String] {
         let ui = app(home, size)
@@ -70,7 +100,8 @@ final class TouchTargetTests: XCTestCase {
             let areas = chrome(ui)
             XCTAssertGreaterThanOrEqual(areas.count, 3, "title row, ribbon and status bar")
             bad += small(ui, inside: areas).map { "\(t): \($0)" }
-            XCTAssertEqual(ui.overflowingFlexes(), 0, "\(t) overflows")
+            bad += clipped(ui, inside: areas).map { "\(t): clipped \($0)" }
+            bad += overflows(ui).map { "\(t): overflows \($0)" }
         }
         XCTAssertGreaterThan(seen, 5, "the sweep must open the tabs")
         return Array(Set(bad)).sorted()
@@ -100,11 +131,12 @@ final class TouchTargetTests: XCTestCase {
                 let o = b.localToGlobal(Offset(b.size.width / 2, b.size.height / 2))
                 return ribbon.contains { $0.contains(o) } ? (w.name ?? w.tip ?? "?", o) : nil
             }
-            let before = Set(small(ui))
+            let before = Set(small(ui)), beforeClipped = Set(clipped(ui))
             for (name, at) in buttons {
                 ui.tap(at: at); ui.pump()
                 opened += 1
                 for s in small(ui) where !before.contains(s) { bad.insert("\(t) > \(name): \(s)") }
+                for s in clipped(ui) where !beforeClipped.contains(s) { bad.insert("\(t) > \(name): clipped \(s)") }
                 ui.press(.escape); ui.pump()
             }
         }
@@ -132,7 +164,8 @@ final class TouchTargetTests: XCTestCase {
             let areas = dialogs(ui)
             guard !areas.isEmpty else { bad.append("\(name): did not open"); continue }
             bad += small(ui, inside: areas).map { "\(name): \($0)" }
-            if ui.overflowingFlexes() > 0 { bad.append("\(name): overflows") }
+            bad += clipped(ui, inside: areas).map { "\(name): clipped \($0)" }
+            bad += overflows(ui).map { "\(name): overflows \($0)" }
             for _ in 0 ..< 3 where !dialogs(ui).isEmpty { ui.press(.escape); ui.pump() }
         }
         return bad
@@ -259,5 +292,16 @@ final class TouchTargetTests: XCTestCase {
         let pointer = try slideHandles(touch: false)
         XCTAssertGreaterThanOrEqual(pointer.count, 8)
         XCTAssertTrue(pointer.allSatisfy { $0 < 20 }, "the Mac keeps its small handles: \(pointer)")
+    }
+}
+
+/// The same sweeps with the iPad's text size at 1.5x (Dynamic Type's larger sizes): the chrome grows with its
+/// labels, keeps 44 pt targets, and cuts no label short.
+final class LargeTextTouchTests: TouchTargetTests {
+    override func setUp() { super.setUp(); SystemDisplay.update(DisplaySettings(textScale: 1.5, touchFirst: true)) }
+
+    /// The sweeps above run here at 1.5x (Linux finds inherited tests only in a class that declares one itself).
+    func testTheChromeTextIsLarger() {
+        XCTAssertEqual(OfficeAppearance.theme(.light).typography.body?.fontSize ?? 0, 13 * 1.5, accuracy: 0.01)
     }
 }
