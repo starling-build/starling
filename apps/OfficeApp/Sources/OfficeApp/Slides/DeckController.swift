@@ -438,6 +438,13 @@ final class DeckController: ChangeNotifier {
         stepViewZoom(dy < 0 ? 1 : -1)
     }
 
+    /// A pinch or two-finger pan on the canvas: the scale (nil for fit) and pan it leaves. View state: no undo.
+    func setTouchView(scale: Double?, pan: Offset) {
+        guard scale != viewScale || pan != viewPan else { return }
+        viewScale = scale; viewPan = pan
+        notifyListeners()
+    }
+
     func panView(dx: Double, dy: Double) {
         guard viewScale != nil else { return }
         viewPan = Offset(viewPan.dx + dx, viewPan.dy + dy)

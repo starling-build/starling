@@ -364,7 +364,18 @@ final class SlideCanvasState: State<StatefulWidget> {
             onPointerDown: { [weak self] e in
                 guard let self else { return }
                 if self._eyedrop(e) { return }
-                if e.kind == .touch { self._touchSeen = true }
+                if e.kind == .touch {
+                    self._touchSeen = true
+                    // Fingers over text count for a pinch, a pan or a twist as they do anywhere on the slide; the
+                    // second one ends the typing the first began. (Its two-finger tap menu is the text's own.)
+                    self._trackFinger(e)
+                    if self._fingers.count == 2 {
+                        FocusManager.instance.focusedNode?.unfocus()
+                        self._w.onEdit(nil)
+                        self._beginTwist()
+                        return
+                    }
+                }
                 // A shape picked to draw is drawn wherever the drag starts, over a placeholder's text too (Mac job 121).
                 if self._w.active !== shape, self._beginDraw(e) { return }
                 if e.buttons & kSecondaryMouseButton != 0, let menu = self._w.onContextMenu {
@@ -388,8 +399,13 @@ final class SlideCanvasState: State<StatefulWidget> {
                 self._w.onEdit(shape)
             },
             // (Only a drawing drag: anything else here is the text's own.)
-            onPointerMove: { [weak self] e in if self?._drawing == true { self?._pointerMove(e) } },
-            onPointerUp: { [weak self] e in if self?._drawing == true { self?._pointerUp(e) } },
+            onPointerMove: { [weak self] e in
+                if self?._drawing == true || self?._pair != nil { self?._pointerMove(e) }
+                else if self?._fingers[e.pointer] != nil { self?._fingers[e.pointer] = e.position }
+            },
+            onPointerUp: { [weak self] e in
+                if self?._drawing == true || self?._pair != nil { self?._pointerUp(e) } else { self?._fingers[e.pointer] = nil }
+            },
             behavior: .translucent,
             child: RichEditable(
                 key: ValueKey(shape.id),
@@ -557,7 +573,7 @@ final class SlideCanvasState: State<StatefulWidget> {
                                                self.deck.beginFrameEdit()
                                            }))
                 // What a finger reaches for with a shape selected, beside its handles: no keyboard to Cmd+D with.
-                if _touchSeen, _drag == nil, _twist == nil, _w.active !== shape {
+                if _touchSeen, _drag == nil, _twist == nil, _pair == nil, _w.active !== shape {
                     children.append(_touchActions(shape, ox: ox, oy: oy, px: px, fluent: fluent))
                 }
             }
@@ -780,52 +796,97 @@ final class SlideCanvasState: State<StatefulWidget> {
                                         fromCentre: m.contains(.control))
     }
 
-    // MARK: Two-finger twist
+    // MARK: Two fingers: twist, pinch, pan
 
-    /// Where each finger on the canvas is (touch only), for the twist that turns the selected shape.
+    /// Where each finger on the canvas is (touch only): two of them turn the selected shape, pinch the view, or pan it.
     private var _fingers: [Int: Offset] = [:]
     private var _twist: (shape: SlideShape, startAngle: Double, startRotation: Double, last: Double, total: Double, began: Bool)? = nil
+    /// Two fingers down: where they started (canvas-local), and whether they have become a pinch/pan of the view.
+    private var _pair: (dist: Double, mid: Offset, px: Double, ox: Double, oy: Double, viewing: Bool)? = nil
     /// How far the fingers must turn before it is a twist and not a two-finger tap that wobbled.
     private static let twistStart = 5.0
+    /// How far the fingers must spread (a share of their distance) or travel together (px) before the view follows them.
+    private static let pinchStart = 0.08, panStart = 10.0
 
     private func _trackFinger(_ e: PointerDownEvent) {
         if e.kind == .touch { _fingers[e.pointer] = e.position }
     }
 
-    private func _fingerAngle() -> Double? {
+    private func _two() -> (Offset, Offset)? {
         guard _fingers.count == 2 else { return nil }
-        let two = _fingers.sorted { $0.key < $1.key }.map(\.value)
-        return atan2(two[1].dy - two[0].dy, two[1].dx - two[0].dx) * 180 / .pi
+        let two = _fingers.sorted { $0.key < $1.key }.map { _box?.globalToLocal($0.value) ?? $0.value }
+        return (two[0], two[1])
     }
 
-    /// A second finger landed: with one shape selected (not a line), the two fingers turning is a rotation of it.
+    private func _fingerAngle() -> Double? {
+        guard let (a, b) = _two() else { return nil }
+        return atan2(b.dy - a.dy, b.dx - a.dx) * 180 / .pi
+    }
+
+    /// A second finger landed. What the first one began stops where it is: a move ends, a marquee is dropped.
+    /// With one shape selected (not a line), the fingers turning are a rotation of it; spreading or travelling
+    /// together they zoom and pan the view, as on PowerPoint for iPad.
     private func _beginTwist() {
-        guard _twist == nil, let angle = _fingerAngle(), deck.selection.count == 1, let shape = deck.selection.first,
-              shape.preset?.isLine != true, !shape.isElbow else { return }
-        // The first finger may have begun a move: it ends where it is.
-        if case .move(_, _, _, _, let moved)? = _drag, moved { deck.endFrameEdit() }
+        guard _pair == nil, let (a, b) = _two() else { return }
+        switch _drag {
+        case .move(_, _, _, _, let moved)?: if moved { deck.endFrameEdit() }
+        case .marquee?: deck.selectShapes(_marqueeBase)
+        default: break
+        }
         _drag = nil
         _pressGeneration &+= 1
+        _pair = ((b - a).distance, Offset((a.dx + b.dx) / 2, (a.dy + b.dy) / 2), _px, _ox, _oy, false)
+        guard let angle = _fingerAngle(), deck.selection.count == 1, let shape = deck.selection.first,
+              shape.preset?.isLine != true, !shape.isElbow else { return }
         _twist = (shape, angle, shape.rotation, angle, 0, false)
     }
 
-    /// The fingers moved: turn the shape by the angle between them. True while a twist is on, so the move drags nothing.
+    /// The fingers moved: turn the shape, or zoom and pan the view keeping the slide point between the fingers
+    /// under them. True while two fingers are down, so the move drags nothing.
     private func _updateTwist() -> Bool {
-        guard var t = _twist, let angle = _fingerAngle() else { return _twist != nil }
-        var step = angle - t.last
-        if step > 180 { step -= 360 } else if step < -180 { step += 360 }
-        t.last = angle
-        t.total += step
-        if !t.began {
-            guard abs(t.total) > Self.twistStart else { _twist = t; return true }
-            t.began = true
-            _twoFinger.cancel()
-            deck.beginFrameEdit()
+        guard var pair = _pair else { return false }
+        guard let (a, b) = _two() else { return true }
+        let dist = (b - a).distance, mid = Offset((a.dx + b.dx) / 2, (a.dy + b.dy) / 2)
+        if var t = _twist, !pair.viewing, let angle = _fingerAngle() {
+            var step = angle - t.last
+            if step > 180 { step -= 360 } else if step < -180 { step += 360 }
+            t.last = angle
+            t.total += step
+            if t.began || abs(t.total) > Self.twistStart {
+                if !t.began {
+                    t.began = true
+                    _twoFinger.cancel()
+                    deck.beginFrameEdit()
+                }
+                var r = t.startRotation + t.total
+                for target in stride(from: -360.0, through: 360, by: 90) where abs(r - target) < 3 { r = target }
+                deck.setRotationLive(t.shape, r)
+                _twist = t
+                return true
+            }
+            _twist = t
         }
-        var r = t.startRotation + t.total
-        for target in stride(from: -360.0, through: 360, by: 90) where abs(r - target) < 3 { r = target }
-        deck.setRotationLive(t.shape, r)
-        _twist = t
+        if !pair.viewing {
+            guard pair.dist > 0, abs(dist / pair.dist - 1) > Self.pinchStart || (mid - pair.mid).distance > Self.panStart
+            else { return true }
+            pair.viewing = true
+            _pair = pair
+            _twist = nil
+            _twoFinger.cancel()
+        }
+        guard pair.dist > 0, pair.px > 0 else { return true }
+        let fit = deck.viewFitScale
+        var px = pair.px * dist / pair.dist
+        px = max(10 * DeckController.pxPerPercent, min(400 * DeckController.pxPerPercent, px))
+        // The slide point that was under the fingers' midpoint stays under it.
+        let q = Offset((pair.mid.dx - pair.ox) / pair.px, (pair.mid.dy - pair.oy) / pair.px)
+        let w = (deck.slideSize.width * px).rounded(), h = (deck.slideSize.height * px).rounded()
+        let pan = Offset(mid.dx - q.dx * px - (_area.width - w) / 2, mid.dy - q.dy * px - (_area.height - h) / 2)
+        let panX = max(0, (w - _area.width) / 2 + 32), panY = max(0, (h - _area.height) / 2 + 32)
+        // Within a few percent of fit, and not panned off it, the view snaps back to fit.
+        let nearFit = fit > 0 && abs(px / fit - 1) < 0.03
+        deck.setTouchView(scale: nearFit ? nil : px,
+                          pan: nearFit ? .zero : Offset(max(-panX, min(panX, pan.dx)), max(-panY, min(panY, pan.dy))))
         return true
     }
 
@@ -1018,9 +1079,14 @@ final class SlideCanvasState: State<StatefulWidget> {
         Self._log("up \(e.position)")
         _twoFinger.up(e.pointer)
         _fingers[e.pointer] = nil
-        if let twist = _twist {
-            _twist = nil
-            if twist.began { deck.endFrameEdit() }
+        if _pair != nil {
+            // The gesture ends with the first finger up; the other finger's lift then ends nothing.
+            if _fingers.isEmpty { _pair = nil }
+            if let twist = _twist {
+                _twist = nil
+                if twist.began { deck.endFrameEdit() }
+            }
+            _drag = nil
             return
         }
         _pressGeneration &+= 1
