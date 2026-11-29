@@ -43,12 +43,15 @@ final class PicturePick: NSObject, PHPickerViewControllerDelegate, UIDocumentPic
         do {
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             let ext = (name as NSString).pathExtension.lowercased()
-            if media != nil || ["png", "jpg", "jpeg", "gif", "bmp", "webp"].contains(ext) {
+            // (A photo whose EXIF turns it, an iPhone's as a rule, is redrawn upright: see `upright`.)
+            let turned = ["jpg", "jpeg"].contains(ext) && media == nil
+                ? UIImage(contentsOfFile: url.path).flatMap { $0.imageOrientation == .up ? nil : $0 } : nil
+            if turned == nil, media != nil || ["png", "jpg", "jpeg", "gif", "bmp", "webp"].contains(ext) {
                 let to = dir.appendingPathComponent(name)
                 try FileManager.default.copyItem(at: url, to: to)
                 return to.path
             }
-            guard let image = UIImage(contentsOfFile: url.path), let jpeg = image.jpegData(compressionQuality: 0.92) else { return nil }
+            guard let image = turned ?? UIImage(contentsOfFile: url.path), let jpeg = upright(image).jpegData(compressionQuality: 0.92) else { return nil }
             let to = dir.appendingPathComponent(((name as NSString).deletingPathExtension) + ".jpg")
             try jpeg.write(to: to)
             return to.path
@@ -87,10 +90,20 @@ final class PicturePick: NSObject, PHPickerViewControllerDelegate, UIDocumentPic
 
     func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) { end(nil) }
 
-    // The camera: the photo comes back as an image, saved as a JPEG (orientation baked in).
+    /// The image redrawn with its pixels upright. `jpegData` alone keeps the sensor's pixels and writes the turn as an
+    /// EXIF orientation, which the editors' decoder does not apply (a photo showed upside down); the shared insert
+    /// code turns such a JPEG too (PictureOrientation), this is the native way on the iPad.
+    private func upright(_ image: UIImage) -> UIImage {
+        guard image.imageOrientation != .up else { return image }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = image.scale
+        return UIGraphicsImageRenderer(size: image.size, format: format).image { _ in image.draw(at: .zero) }
+    }
+
+    // The camera: the photo comes back as an image, saved upright as a JPEG.
     func imagePickerController(_ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
         picker.dismiss(animated: true)
-        guard let image = info[.originalImage] as? UIImage, let jpeg = image.jpegData(compressionQuality: 0.92) else { end(nil); return }
+        guard let image = info[.originalImage] as? UIImage, let jpeg = upright(image).jpegData(compressionQuality: 0.92) else { end(nil); return }
         do {
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             let to = dir.appendingPathComponent("Photo.jpg")
