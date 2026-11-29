@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import XCTest
+import FlutterSwiftBridge
 import Flutter
 @testable import OfficeApp
 
@@ -178,6 +179,24 @@ final class SheetsRichTextTests: XCTestCase {
         c.undo()
         XCTAssertNil(c.sheet.cells[CellAddress("A1")!]?.richRuns)
         XCTAssertEqual(c.sheet.cells[CellAddress("A1")!]?.value, .text("Hello world"))
+    }
+
+    /// A click in a cell being edited measures each run in its own size, as the editor draws it.
+    func testTheEditorMeasuresEachRunInItsOwnSize() throws {
+        let c = WorkbookController()
+        c.setInput("Hello world", at: CellAddress("A1")!)
+        c.select(CellAddress("A1")!)
+        let g = try grid(c)
+        g.beginEdit()
+        let style = g._textStyle(c.style(at: CellAddress("A1")!), color: nil, ink: Color(0xFF000000))
+        let plain = g._textWidth(try XCTUnwrap(g.edit), 5, style)
+        select(g, 0 ..< 5)
+        c.setStyle { $0.fontSize = 44 }
+        let e = try XCTUnwrap(g.edit)
+        XCTAssertGreaterThan(g._textWidth(e, 5, style), plain * 3, "\"Hello\" is 44 pt now, four times as wide")
+        XCTAssertEqual(g._textWidth(e, 7, style) - g._textWidth(e, 5, style),
+                       g.texts.painter(" w", style).width, accuracy: 0.01,
+                       "the rest keeps the cell's size")
     }
 
     func testTypingInARichCellKeepsItsRunsFonts() throws {
