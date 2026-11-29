@@ -274,8 +274,11 @@ struct ReadShape: Equatable {
     var linkExtras: LinkExtras?
     /// A preset's adjust values (`a:avLst`): its yellow handles. A change is patched into the shape's own `a:prstGeom`.
     var adjusts: [String: Double]
+    /// WordArt's Transform (`a:prstTxWarp`). A change is patched into the shape's own `a:bodyPr`.
+    var warp: TextWarp?
 
     init(_ s: ShapeState) {
+        warp = s.warp
         link = s.link; linkTip = s.linkTip; hoverLink = s.hoverLink; hoverLinkTip = s.hoverLinkTip; linkExtras = s.linkExtras; adjusts = s.adjusts
         altText = s.altText; altTitle = s.altTitle
         name = s.name; kind = s.kind; frame = s.frame; rotation = s.rotation; flipH = s.flipH; flipV = s.flipV; aspectLock = s.aspectLock
@@ -305,7 +308,7 @@ struct ReadShape: Equatable {
         a.fill = b.fill; a.fillScheme = b.fillScheme; a.outlineScheme = b.outlineScheme; a.outline = b.outline; a.outlineWidth = b.outlineWidth
         a.anchor = b.anchor; a.insets = b.insets; a.autofit = b.autofit; a.fontScale = b.fontScale
         a.name = b.name; a.link = b.link; a.linkTip = b.linkTip; a.hoverLink = b.hoverLink; a.hoverLinkTip = b.hoverLinkTip; a.linkExtras = b.linkExtras; a.altText = b.altText; a.altTitle = b.altTitle
-        a.adjusts = b.adjusts
+        a.adjusts = b.adjusts; a.warp = b.warp
         return a == b
     }
 
@@ -696,6 +699,31 @@ struct RunLook: Equatable {
     var outlineJoin: String? = nil
 
     var isPlain: Bool { fill == nil && !noFill && outline == nil }
+
+    /// The look of the character at UTF-16 `offset` of paragraph `paragraph`, from a shape's `looks`. Where the looks no
+    /// longer cover the text (typed into since they were read) the text keeps the shape's look if it has only one.
+    static func at(_ offset: Int, paragraph: Int, in looks: [[RunLook]]) -> RunLook? {
+        if paragraph < looks.count {
+            var end = 0
+            for l in looks[paragraph] {
+                end += l.length
+                if offset < end { return l.isPlain ? nil : l }
+            }
+        }
+        return uniform(looks)
+    }
+
+    /// The one look every run of `looks` has, nil where they differ or have none.
+    static func uniform(_ looks: [[RunLook]]) -> RunLook? {
+        var one: RunLook?
+        for l in looks.joined() {
+            var k = l
+            k.length = 0
+            if let o = one, o != k { return nil }
+            one = k
+        }
+        return one?.isPlain == false ? one : nil
+    }
 }
 
 enum TextAnchor: String {

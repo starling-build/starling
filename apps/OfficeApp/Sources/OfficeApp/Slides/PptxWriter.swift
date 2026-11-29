@@ -1779,6 +1779,11 @@ private struct SlideXML {
                     body.children.removeAll { ["a:normAutofit", "a:noAutofit", "a:spAutoFit"].contains($0.name) }
                     body.children.append(contentsOf: _fragment(fit))
                 }
+                // (Transform: the text's shape, the body's first child.)
+                if read.warp != s.warp {
+                    body.children.removeAll { $0.name == "a:prstTxWarp" }
+                    if let w = s.warp { body.children.insert(contentsOf: _fragment(w.xml), at: 0) }
+                }
             }
         }
     }
@@ -2171,7 +2176,7 @@ enum PptxText {
     static func paragraphs(_ doc: RichDocument, defaults s: ShapeState, field: SlideField? = nil) -> String {
         var out = ""
         var pendingField = field
-        for p in doc.paragraphs {
+        for (paraIndex, p) in doc.paragraphs.enumerated() {
             let st = p.style
             var pPr = ""
             switch st.alignment {
@@ -2210,8 +2215,8 @@ enum PptxText {
                 let end = min(utf16.count, offset + run.length)
                 guard end > offset else { offset = end; continue }
                 let text = String(decoding: utf16[offset ..< end], as: UTF16.self)
+                let rPr = _rPr(run.style, s, tag: "a:rPr", level: st.listLevel, look: RunLook.at(offset, paragraph: paraIndex, in: s.runLooks))
                 offset = end
-                let rPr = _rPr(run.style, s, tag: "a:rPr", level: st.listLevel)
                 let pieces = text.components(separatedBy: "\n")
                 for (i, piece) in pieces.enumerated() {
                     if i > 0 { out += "<a:br>\(rPr)</a:br>" }
@@ -2225,12 +2230,13 @@ enum PptxText {
                     }
                 }
             }
-            out += _rPr(p.runs.last?.style ?? CharStyle(), s, tag: "a:endParaRPr", level: st.listLevel) + "</a:p>"
+            out += _rPr(p.runs.last?.style ?? CharStyle(), s, tag: "a:endParaRPr", level: st.listLevel,
+                        look: RunLook.at(max(0, offset - 1), paragraph: paraIndex, in: s.runLooks)) + "</a:p>"
         }
         return out
     }
 
-    private static func _rPr(_ c: CharStyle, _ s: ShapeState, tag: String, level: Int = 0) -> String {
+    private static func _rPr(_ c: CharStyle, _ s: ShapeState, tag: String, level: Int = 0, look: RunLook? = nil) -> String {
         let size = c.fontSize ?? s.size
         let inherit = s.inherits
         var a = " lang=\"en-US\""
@@ -2254,19 +2260,40 @@ enum PptxText {
         let color = c.link != nil && c.color != nil && c.color == PptxText.hlink ? s.color : c.color ?? s.color
         let font = PptxXML.escape(c.fontFamily ?? s.font ?? "Calibri", attribute: true)
         var shadow = ""
-        if let sh = c.shadow {
+        if let sh = c.shadow, sh.glow {
+            shadow = SlideXML._glowXML(sh.blur, sh.color)
+        } else if let sh = c.shadow {
             let dist = Int((hypot(sh.dx, sh.dy) * Pptx.emu).rounded())
             var deg = atan2(sh.dy, sh.dx) * 180 / .pi
             if deg < 0 { deg += 360 }
             let alpha = sh.color.alpha < 255 ? "<a:alpha val=\"\(PptxText.alphaVal(sh.color.alpha))\"/>" : ""
-            shadow = "<a:effectLst><a:outerShdw blurRad=\"\(Int((sh.blur * Pptx.emu).rounded()))\" dist=\"\(dist)\" dir=\"\(Int((deg * 60000).rounded()))\" algn=\"tl\">"
-                + "<a:srgbClr val=\"\(hex(sh.color))\">\(alpha)</a:srgbClr></a:outerShdw></a:effectLst>"
+            shadow = "<a:outerShdw blurRad=\"\(Int((sh.blur * Pptx.emu).rounded()))\" dist=\"\(dist)\" dir=\"\(Int((deg * 60000).rounded()))\" algn=\"tl\">"
+                + "<a:srgbClr val=\"\(hex(sh.color))\">\(alpha)</a:srgbClr></a:outerShdw>"
         }
+        // (A reflection of the text is held on the shape and written on every run: the effects in the list's order.)
+        if let r = s.reflection, r.onText { shadow += SlideXML._reflectionXML(r) }
+        if !shadow.isEmpty { shadow = "<a:effectLst>\(shadow)</a:effectLst>" }
         let highlight = c.highlight.map { "<a:highlight><a:srgbClr val=\"\(hex($0))\"/></a:highlight>" } ?? ""
         let click = tag == "a:endParaRPr" ? "" : (links?.xml(click: c.link, c.linkTip, hover: c.hoverLink, c.hoverLinkTip) ?? "")
-        let fill = inherit != nil && c.color == nil ? "" : "<a:solidFill><a:srgbClr val=\"\(hex(color))\"/></a:solidFill>"
+        var fill = inherit != nil && c.color == nil ? "" : "<a:solidFill><a:srgbClr val=\"\(hex(color))\"/></a:solidFill>"
+        var line = ""
+        if let look {
+            // (WordArt's letters: an outline, then a gradient or no fill in place of the colour; `a:ln` comes first.)
+            if let o = look.outline {
+                let dash = look.outlineDash.map { "<a:prstDash val=\"\($0)\"/>" } ?? ""
+                let join = look.outlineJoin.map { $0 == "miter" ? "<a:miter lim=\"800000\"/>" : "<a:\($0)/>" } ?? ""
+                line = "<a:ln w=\"\(Int((look.outlineWidth * Pptx.emu).rounded()))\"\(look.outlineRound ? " cap=\"rnd\"" : "")>"
+                    + "<a:solidFill><a:srgbClr val=\"\(hex(o))\"/></a:solidFill>\(dash)\(join)</a:ln>"
+            }
+            if look.noFill {
+                fill = "<a:noFill/>"
+            } else if let f = look.fill, f.stops.count >= 2, f.image == nil {
+                let stops = f.stops.map { "<a:gs pos=\"\(Int(($0.position * 100000).rounded()))\"><a:srgbClr val=\"\(hex($0.color))\">\($0.color.alpha < 255 ? "<a:alpha val=\"\(PptxText.alphaVal($0.color.alpha))\"/>" : "")</a:srgbClr></a:gs>" }.joined()
+                fill = "<a:gradFill><a:gsLst>\(stops)</a:gsLst><a:lin ang=\"\(Int((f.angle * 60000).rounded()))\" scaled=\"0\"/></a:gradFill>"
+            }
+        }
         let faces = inherit != nil && c.fontFamily == nil ? "" : "<a:latin typeface=\"\(font)\"/><a:cs typeface=\"\(font)\"/>"
-        return "<\(tag)\(a)>\(fill)\(shadow)\(highlight)\(faces)\(click)</\(tag)>"
+        return "<\(tag)\(a)>\(line)\(fill)\(shadow)\(highlight)\(faces)\(click)</\(tag)>"
     }
 
     /// Notes: plain paragraphs, no looks.
@@ -2352,12 +2379,12 @@ extension SlideXML {
         return String(repeating: "0", count: max(0, 6 - rgb.count)) + rgb
     }
 
-    private static func _glowXML(_ r: Double, _ c: Color) -> String {
+    fileprivate static func _glowXML(_ r: Double, _ c: Color) -> String {
         let alpha = c.alpha < 255 ? "<a:alpha val=\"\(PptxText.alphaVal(c.alpha))\"/>" : ""
         return "<a:glow rad=\"\(Int((r * Pptx.emu).rounded()))\"><a:srgbClr val=\"\(_hex(c))\">\(alpha)</a:srgbClr></a:glow>"
     }
 
-    private static func _reflectionXML(_ r: Reflection) -> String {
+    fileprivate static func _reflectionXML(_ r: Reflection) -> String {
         func pct(_ v: Double) -> Int { Int((v * 100000).rounded()) }
         return "<a:reflection blurRad=\"\(Int((r.blur * Pptx.emu).rounded()))\" stA=\"\(pct(r.startAlpha))\" "
             + "endA=\"\(pct(r.endAlpha))\" endPos=\"\(pct(r.endPos))\" dist=\"\(Int((r.dist * Pptx.emu).rounded()))\" "
