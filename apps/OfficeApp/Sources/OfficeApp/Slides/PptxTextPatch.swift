@@ -301,6 +301,8 @@ enum PptxTextPatch {
         x.fontSize = o.fontSize; x.complexFontSize = o.complexFontSize; x.color = o.color; x.fontFamily = o.fontFamily; x.highlight = o.highlight
         x.script = o.script; x.caps = o.caps; x.smallCaps = o.smallCaps; x.letterSpacing = o.letterSpacing
         x.link = o.link; x.linkTip = o.linkTip; x.hoverLink = o.hoverLink; x.hoverLinkTip = o.hoverLinkTip
+        // A slide has one size for every script (`sz`): the complex-script size Home > Font Size sets beside it is Word's alone.
+        x.complexFontSize = o.complexFontSize
         return x
     }
 
