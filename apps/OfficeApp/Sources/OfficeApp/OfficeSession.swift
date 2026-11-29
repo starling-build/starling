@@ -142,7 +142,9 @@ final class OfficeSession {
               let image = id.map({ controller.document.paragraphs[i].inlineImages[$0] }) ?? controller.document.paragraphs[i].image else { return .pictureFormat }
         // W-TB-5: a table nested in a cell is a table, not a shape (its block has no size of its own to show).
         if id == nil, isNestedTableBlock(i) { return .tableLayout }
-        return image.outline != nil || image.textBox != nil ? .shapeFormat : .pictureFormat
+        // A drawn shape (`wps:wsp`) is a shape even with no outline of its own (a new oval).
+        let drawn = image.sourceXML?.containsSubstring("<wps:wsp") == true
+        return image.outline != nil || image.textBox != nil || drawn ? .shapeFormat : .pictureFormat
     }
     var imageTab: RibbonTab { imageTab(at: summary.imageIndex, inline: summary.inlineImageID) }
     /// The object at paragraph `index` (or set in its line as `id`) is a picture: what Crop, Fit Picture to Width, Original

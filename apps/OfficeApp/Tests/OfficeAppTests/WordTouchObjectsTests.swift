@@ -120,6 +120,50 @@ final class WordTouchObjectsTests: XCTestCase {
         XCTAssertEqual(shapes(), 1, "one undo brings it back")
     }
 
+    /// A cut or copied picture comes back whole with the plain Paste, at the caret, even when the clipboard hands it
+    /// back without its text (the iPad's drops an empty string), and in the empty table cell the caret is in; a word
+    /// selected is replaced by it, not just deleted.
+    func testAPlainPasteBringsACutPictureBackAtTheCaretInATableCell() throws {
+        let c = RichDocumentController(document: RichDocument(paragraphs: [RichParagraph(text: "one two")]))
+        c.clipboardCodec = OfficeClipboardCodec()
+        c.moveTo(RichPosition(paragraph: 0, offset: 7), extend: false)
+        c.paste(data: ClipboardData(text: nil, png: MediaPoster.png(video: false)))
+        let pic = try XCTUnwrap(c.document.paragraphs.firstIndex { $0.image != nil })
+        let id = try XCTUnwrap(c.document.paragraphs[pic].image).data
+        c.selectImage(at: pic)
+        let cut = try XCTUnwrap(c.cutSelectionData())
+        XCTAssertTrue(c.document.paragraphs.allSatisfy { $0.image == nil }, "cut, it goes")
+        // As the iPad hands it back: no text at all.
+        let back = ClipboardData(text: nil, rtf: cut.rtf, html: cut.html, png: cut.png)
+        c.moveTo(RichPosition(paragraph: c.document.paragraphs.count - 1, offset: 0), extend: false)
+        c.insertTable(rows: 2, columns: 2)
+        let cell = try XCTUnwrap(c.document.paragraphs.indices.first { c.document.paragraphs[$0].cell != nil })
+        c.moveTo(RichPosition(paragraph: cell, offset: 0), extend: false)
+        let where_ = c.document.paragraphs[cell].cell
+        c.paste(data: back)
+        let k = try XCTUnwrap(c.document.paragraphs.firstIndex { $0.image != nil }, "pasted back")
+        XCTAssertEqual(c.document.paragraphs[k].image?.data, id, "the same picture")
+        XCTAssertEqual(c.document.paragraphs[k].cell, where_, "in the cell the caret was in")
+        XCTAssertEqual(c.selectedImageIndex, k, "and selected")
+        c.undo()
+        // A word selected: replaced by the picture. And a shape (no picture of its own) has text the clipboard keeps.
+        c.moveTo(RichPosition(paragraph: 0, offset: 0), extend: false)
+        c.moveTo(RichPosition(paragraph: 0, offset: 3), extend: true)
+        c.paste(data: ClipboardData(text: cut.text, png: nil))
+        XCTAssertEqual(c.document.paragraphs.filter { $0.image != nil }.count, 1, "the word replaced by the picture")
+        XCTAssertEqual(cut.text, RichDocumentController.objectClipText)
+    }
+
+    /// A drawn shape, an oval with no outline of its own too, gets Shape Format, not Picture Format.
+    func testADrawnOvalGetsShapeFormat() throws {
+        let session = OfficeSession()
+        let c = session.controller
+        c.pendingShape = { x, y, w, h in TextBoxInsert.makeShape(preset: "ellipse", width: w, height: h, number: 1, page: (x, y)) }
+        _ = c.placePendingShape(x: 20, y: 20, width: 100, height: 60, at: RichPosition(paragraph: 0, offset: 0))
+        let shape = try XCTUnwrap(c.document.paragraphs.firstIndex { $0.image?.float != nil })
+        XCTAssertEqual(session.imageTab(at: shape), .shapeFormat)
+    }
+
     /// Crop, Fit Picture to Width, Original Size, Change Picture and the aspect lock are a picture's menu items only:
     /// a shape, text box or SmartArt offers none of them.
     func testOnlyAPictureOffersThePictureItems() throws {
