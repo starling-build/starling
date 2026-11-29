@@ -297,7 +297,8 @@ enum PptxTextPatch {
     private static func neutral(_ c: CharStyle, like o: CharStyle) -> CharStyle {
         var x = c
         x.bold = o.bold; x.italic = o.italic; x.underline = o.underline; x.strikethrough = o.strikethrough
-        x.fontSize = o.fontSize; x.color = o.color; x.fontFamily = o.fontFamily; x.highlight = o.highlight
+        // A slide's sz is every script's size: the complex-script size Home > Font Size sets with it (W-CH-1) is not a change of its own.
+        x.fontSize = o.fontSize; x.complexFontSize = o.complexFontSize; x.color = o.color; x.fontFamily = o.fontFamily; x.highlight = o.highlight
         x.script = o.script; x.caps = o.caps; x.smallCaps = o.smallCaps; x.letterSpacing = o.letterSpacing
         x.link = o.link; x.linkTip = o.linkTip; x.hoverLink = o.hoverLink; x.hoverLinkTip = o.hoverLinkTip
         return x

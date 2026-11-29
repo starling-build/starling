@@ -1795,10 +1795,13 @@ final class OfficeShellState: State<StatefulWidget> {
     private func _showContextMenu(at point: Offset) {
         let c = controller
         let menu = ContextMenuBuilder()
+        // Restrict Editing: text commands only where text can go (a form's field), formatting and structure only
+        // where formatting is allowed, as the touch edit menu does.
+        let takesText = c.selectionTakesText, formats = c.selectionTakesFormatting
         func item(_ text: String, enabled: Bool = true, _ action: @escaping () -> Void) { menu.item(text, enabled: enabled, action) }
         func sep() { menu.separator() }
         // A misspelled word under the click: its corrections first, as Word.
-        if let checker = _spelling, let bad = _misspelledWord() {
+        if takesText, let checker = _spelling, let bad = _misspelledWord() {
             let pos = (paragraph: bad.paragraph, offset: bad.range.lowerBound)
             do {
                 let r = bad.range, word = bad.word
@@ -1827,17 +1830,19 @@ final class OfficeShellState: State<StatefulWidget> {
         }
         if let link = c.currentLink {
             item("Open Link") { [weak self] in self?._followLink(link) }
-            item("Edit Link…") { [weak self] in self?._openLink() }
-            item("Remove Link") { c.setLink(nil) }
+            if formats {
+                item("Edit Link…") { [weak self] in self?._openLink() }
+                item("Remove Link") { c.setLink(nil) }
+            }
             sep()
         }
         // A list item: Word's numbering commands, as on its right-click menu.
-        if c.isNumberedItem {
+        if formats, c.isNumberedItem {
             item("Restart at 1") { c.restartNumbering() }
             item("Continue Numbering", enabled: c.canContinueNumbering) { c.continueNumbering() }
             item("Set Numbering Value…") { [weak self] in self?.session.onNumberingValueDialog?() }
         }
-        if c.currentListIndents != nil {
+        if formats, c.currentListIndents != nil {
             item("Adjust List Indents…") { [weak self] in
                 guard let self else { return }
                 self.controller.breakUndoCoalescing()
@@ -1846,18 +1851,24 @@ final class OfficeShellState: State<StatefulWidget> {
             sep()
         }
         let has = c.hasSelection
-        item("Cut", enabled: has) { if let d = c.cutSelectionData() { Clipboard.setData(d) } }
+        if takesText { item("Cut", enabled: has) { if let d = c.cutSelectionData() { Clipboard.setData(d) } } }
         item("Copy", enabled: has) { if let d = c.copySelectionData() { Clipboard.setData(d) } }
-        item("Paste") { [weak self] in self?._paste(plain: false) }
-        item("Paste: Merge Formatting") { [weak self] in self?._paste(mode: .mergeFormatting) }
-        item("Paste: Keep Text Only") { [weak self] in self?._paste(mode: .textOnly) }
-        item("Paste: Picture") { [weak self] in self?._paste(mode: .picture) }
-        sep()
-        menu.miniButton(FluentSystemIcons.textBold, "Bold", on: c.selectionAll { $0.bold }) { c.toggleBold() }
-        menu.miniButton(FluentSystemIcons.textItalic, "Italic", on: c.selectionAll { $0.italic }) { c.toggleItalic() }
-        menu.miniButton(FluentSystemIcons.textUnderline, "Underline", on: c.selectionAll { $0.underline }) { c.toggleUnderline() }
-        if c.currentLink == nil { item("Link…") { [weak self] in self?._openLink() } }
-        if let i = c.selectedImageIndex, let image = c.document.paragraphs[i].image {
+        if takesText {
+            item("Paste") { [weak self] in self?._paste(plain: false) }
+            if formats {
+                item("Paste: Merge Formatting") { [weak self] in self?._paste(mode: .mergeFormatting) }
+                item("Paste: Keep Text Only") { [weak self] in self?._paste(mode: .textOnly) }
+                item("Paste: Picture") { [weak self] in self?._paste(mode: .picture) }
+            }
+        }
+        if formats {
+            sep()
+            menu.miniButton(FluentSystemIcons.textBold, "Bold", on: c.selectionAll { $0.bold }) { c.toggleBold() }
+            menu.miniButton(FluentSystemIcons.textItalic, "Italic", on: c.selectionAll { $0.italic }) { c.toggleItalic() }
+            menu.miniButton(FluentSystemIcons.textUnderline, "Underline", on: c.selectionAll { $0.underline }) { c.toggleUnderline() }
+            if c.currentLink == nil { item("Link…") { [weak self] in self?._openLink() } }
+        }
+        if formats, let i = c.selectedImageIndex, let image = c.document.paragraphs[i].image {
             sep()
             item("Fit Picture to Width") { [weak self] in
                 guard let self else { return }
@@ -1870,7 +1881,7 @@ final class OfficeShellState: State<StatefulWidget> {
             item(c.pictureAspectLock ? "Unlock Aspect Ratio" : "Lock Aspect Ratio") { [weak self] in self?.session.onToggleAspectLock?() }
             item("Delete Picture") { c.deleteForward() }
         }
-        if c.isInCell {
+        if formats, c.isInCell {
             sep()
             item("Insert Row Above") { c.insertRow(below: false) }
             item("Insert Row Below") { c.insertRow(below: true) }
