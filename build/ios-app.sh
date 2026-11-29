@@ -133,6 +133,7 @@ $(doctype "Word Document" org.openxmlformats.wordprocessingml.document public.rt
   <key>LSSupportsOpeningDocumentsInPlace</key> <true/>
   <key>UIFileSharingEnabled</key>              <true/>
   <key>UISupportsDocumentBrowser</key>         <true/>
+  <key>NSCameraUsageDescription</key>          <string>Take a photo to insert as a picture.</string>
   <key>UISupportedInterfaceOrientations~ipad</key>
   <array>
     <string>UIInterfaceOrientationPortrait</string>

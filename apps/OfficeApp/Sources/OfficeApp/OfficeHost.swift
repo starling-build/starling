@@ -68,10 +68,21 @@ final class OfficeScene {
     /// picture panel stays.
     var pictureRequested: ((_ done: @escaping (String?) -> Void) -> Void)?
 
+    /// The host's own way to pick a video (`video`) or a sound clip: `done` gets a readable copy's path, nil if
+    /// cancelled. Set by a host that has one (the iPad); nil elsewhere.
+    var mediaRequested: ((_ video: Bool, _ done: @escaping (String?) -> Void) -> Void)?
+
     /// A picture was dragged onto the window: the open editor puts it in the document as Insert > Picture would.
     /// Set by the editor while it is mounted, withdrawn on dispose.
     private(set) var pictureDropped: ((String) -> Void)?
     private var dropOwner: ObjectIdentifier?
+    /// A video or sound clip was dragged onto the window: set by an editor that plays them (Slides) while mounted.
+    private(set) var mediaDropped: ((String) -> Void)?
+    private var mediaDropOwner: ObjectIdentifier?
+    func setMediaDrop(_ handler: ((String) -> Void)?, owner: AnyObject) {
+        if let handler { mediaDropped = handler; mediaDropOwner = ObjectIdentifier(owner) }
+        else if mediaDropOwner == ObjectIdentifier(owner) { mediaDropped = nil; mediaDropOwner = nil }
+    }
     func setPictureDrop(_ handler: ((String) -> Void)?, owner: AnyObject) {
         if let handler { pictureDropped = handler; dropOwner = ObjectIdentifier(owner) }
         else if dropOwner == ObjectIdentifier(owner) { pictureDropped = nil; dropOwner = nil }
