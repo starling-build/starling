@@ -1206,7 +1206,7 @@ struct PptxReader {
                 notes: notes, shapes: shapes, layoutPart: layoutPart,
                 backgroundXML: bg.map(PptxXML.serialize), background: bgFill, inheritedBackground: inherited,
                 sourcePart: part,
-                transition: Self._transition(slide),
+                transition: Self._transition(slide, package: package, part: part),
                 timingXML: slide.first("p:timing").map(PptxXML.serialize),
                 footerFrames: footerFrames, animations: animations, sourceAnimations: sourceAnimations, sourceNotes: notes))
         }
@@ -1546,7 +1546,7 @@ struct PptxReader {
 
     /// `p:transition`, plain or inside `mc:AlternateContent` (PowerPoint
     /// 2010+ writes the timing in p14 there, with a plain fallback).
-    static func _transition(_ slide: XNode) -> SlideTransition {
+    static func _transition(_ slide: XNode, package: PptxPackage? = nil, part: String = "") -> SlideTransition {
         var t = SlideTransition()
         let ac = slide.first("mc:AlternateContent")
         guard let node = slide.first("p:transition") ?? ac?.first("mc:Choice")?.first("p:transition")
@@ -1563,6 +1563,18 @@ struct PptxReader {
         case "p:pull": t.kind = .pull
         case "p:split": t.kind = .split
         case "p:zoom": t.kind = .zoom
+        case "p:cut": t.kind = .cut
+        case "p:dissolve": t.kind = .dissolve
+        case "p:randomBar": t.kind = .randomBars
+        case "p:blinds": t.kind = .blinds
+        case "p:checker": t.kind = .checkerboard
+        case "p:comb": t.kind = .comb
+        case "p:strips": t.kind = .strips
+        case "p:circle": t.kind = .shape; t.outline = .circle
+        case "p:diamond": t.kind = .shape; t.outline = .diamond
+        case "p:plus": t.kind = .shape; t.outline = .plus
+        case "p:wheel": t.kind = .wheel
+        case "p:newsflash": t.kind = .newsflash
         default:
             t.kind = .fade
             t.raw = PptxXML.serialize(ac ?? node)
@@ -1570,6 +1582,26 @@ struct PptxReader {
         if let d = effect?["dir"].flatMap(SlideTransition.Direction.init(rawValue:)) { t.direction = d }
         if t.kind == .split { t.vertical = effect?["orient"] == "vert"; t.inward = effect?["dir"] == "in" }
         if t.kind == .zoom { t.zoomIn = effect?["dir"] != "out" }
+        let truthy = { (v: String?) in v == "1" || v == "true" }
+        if t.kind == .fade || t.kind == .cut { t.throughBlack = truthy(effect?["thruBlk"]) }
+        // Bars, blinds, checkerboard and comb: `dir` names the orientation (Random Bars default vertical, the rest across).
+        if [.randomBars, .blinds, .checkerboard, .comb].contains(t.kind) {
+            t.vertical = (effect?["dir"] ?? (t.kind == .randomBars ? "vert" : "horz")) == "vert"
+        }
+        if t.kind == .strips { t.corner = effect?["dir"].flatMap(SlideTransition.Corner.init(rawValue:)) ?? .leftUp }
+        if t.kind == .wheel { t.spokes = effect?["spokes"].flatMap(Int.init) ?? 4 }
+        // Its sound, or stopping the one playing.
+        if let snd = node.first("p:sndAc") {
+            t.stopSound = snd.first("p:endSnd") != nil
+            if let st = snd.first("p:stSnd") {
+                t.loopSound = truthy(st["loop"])
+                if let s = st.first("p:snd"), let rid = s["r:embed"], let package,
+                   let rel = package.rels(part).first(where: { $0.id == rid }), !rel.external, let data = package.parts[rel.target] {
+                    t.sound = ActionSound(name: s["name"] ?? "sound.wav", data: data)
+                }
+            }
+        }
+        t.sourceSound = t.soundSettings
         t.advanceOnClick = node["advClick"] != "0"
         t.advanceAfter = node["advTm"].flatMap(Double.init).map { $0 / 1000 }
         if t.raw == nil {

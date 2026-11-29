@@ -116,6 +116,7 @@ final class SlideShowState: State<StatefulWidget>, TickerProvider {
     private(set) var _viewed: [Int] = []
     private var _hoverKey: String? = nil
     private var _actionPlayer: MediaPlayer? = nil
+    private var _soundGeneration = 0
     private(set) var actionSoundsPlayed: [String] = []
     private(set) var _highlight: Rect? = nil
     private var _highlightGeneration = 0
@@ -326,6 +327,14 @@ final class SlideShowState: State<StatefulWidget>, TickerProvider {
         } else {
             _from = nil
             _controller.value = 1
+        }
+        // The transition's sound starts with it (or stops the sound playing).
+        if animate, t < _order.count {
+            if transition.stopSound { _stopActionSound() }
+            if let sound = transition.sound {
+                _stopActionSound()
+                _playActionSound(sound, loop: transition.loopSound)
+            }
         }
         setState {
             _at = t
@@ -1004,8 +1013,9 @@ final class SlideShowState: State<StatefulWidget>, TickerProvider {
         _ = _act(l, extra: a.extras?.hover, rect: a.rect)
     }
 
-    private func _playActionSound(_ sound: ActionSound) {
+    private func _playActionSound(_ sound: ActionSound, loop: Bool = false) {
         actionSoundsPlayed.append(sound.name)
+        _soundGeneration += 1
         #if !os(WASI)
         guard let player = makeMediaPlayer() else { return }
         #if os(iOS)
@@ -1020,10 +1030,24 @@ final class SlideShowState: State<StatefulWidget>, TickerProvider {
         _actionPlayer = player
         player.open(url: file.absoluteString)
         player.play()
+        if loop { _loopSound(_soundGeneration) }
         #endif
     }
 
+    /// A looping transition sound: started again each time it ends, until another sound starts or it is stopped.
+    private func _loopSound(_ generation: Int) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+            guard let self, self.mounted, self._soundGeneration == generation, let player = self._actionPlayer else { return }
+            if player.status == .ended {
+                player.seek(to: 0)
+                player.play()
+            }
+            self._loopSound(generation)
+        }
+    }
+
     private func _stopActionSound() {
+        _soundGeneration += 1
         _actionPlayer?.stop()
         _actionPlayer = nil
     }
@@ -1693,6 +1717,47 @@ private final class _ShowPainter: CustomPainter {
             canvas.clipRect(reveal)
             draw(current, at: .zero)
             canvas.restore()
+        case .fade where current.transition.throughBlack:
+            // Out to black over the first half, in from black over the second.
+            let fade = Paint()
+            fade.color = Color(Int(((t < 0.5 ? 1 - 2 * t : 2 * t - 1) * 255).rounded()) << 24)
+            canvas.saveLayer(box, fade)
+            draw(t < 0.5 ? previous : current, at: .zero)
+            canvas.restore()
+        case .cut:
+            // At once; through black, a moment of black first.
+            if !current.transition.throughBlack || t >= 0.5 { draw(current, at: .zero) }
+        case .dissolve, .randomBars, .blinds, .checkerboard, .comb, .strips, .shape, .wheel:
+            draw(previous, at: .zero)
+            if kind == .comb {
+                // Teeth of the new slide sliding in from both sides, alternately.
+                let tr = current.transition, n = 8
+                for i in 0..<n {
+                    let sign: Double = i % 2 == 0 ? 1 : -1
+                    let band = tr.vertical
+                        ? Rect.fromLTWH(box.left + w * Double(i) / Double(n), box.top, w / Double(n), h)
+                        : Rect.fromLTWH(box.left, box.top + h * Double(i) / Double(n), w, h / Double(n))
+                    canvas.save()
+                    canvas.clipRect(band)
+                    draw(current, at: tr.vertical ? Offset(0, sign * h * (1 - t)) : Offset(sign * w * (1 - t), 0))
+                    canvas.restore()
+                }
+            } else {
+                canvas.save()
+                canvas.clipPath(Self.revealPath(current.transition, box: box, progress: t))
+                draw(current, at: .zero)
+                canvas.restore()
+            }
+        case .newsflash:
+            // The new slide spins in from the middle, growing.
+            draw(previous, at: .zero)
+            canvas.save()
+            canvas.translate(box.left + w / 2, box.top + h / 2)
+            canvas.rotate((1 - t) * 4 * .pi)
+            canvas.scale(max(t, 0.001), max(t, 0.001))
+            canvas.translate(-(box.left + w / 2), -(box.top + h / 2))
+            draw(current, at: .zero)
+            canvas.restore()
         default:
             draw(previous, at: .zero)
             let fade = Paint()
@@ -1702,6 +1767,90 @@ private final class _ShowPainter: CustomPainter {
             canvas.restore()
         }
         canvas.restore()
+    }
+
+    /// Where the new slide shows `progress` of the way through a transition that reveals it in place
+    /// (dissolve, bars, blinds, checkerboard, strips, shape, wheel), in the view's points.
+    static func revealPath(_ tr: SlideTransition, box: Rect, progress t: Double) -> Path {
+        let path = Path()
+        let w = box.width, h = box.height, cx = box.left + w / 2, cy = box.top + h / 2
+        func rect(_ r: Rect) {
+            path.addPolygon([Offset(r.left, r.top), Offset(r.right, r.top), Offset(r.right, r.bottom), Offset(r.left, r.bottom)], true)
+        }
+        // A fixed scatter, the same every run: when each cell or bar of a dissolve comes in.
+        func order(_ i: Int) -> Double {
+            var x = UInt32(truncatingIfNeeded: i &* 2654435761 &+ 0x9E3779B9)
+            x ^= x >> 15; x = x &* 2246822519; x ^= x >> 13
+            return Double(x % 10000) / 10000
+        }
+        switch tr.kind {
+        case .dissolve:
+            let cols = 48, rows = max(1, Int((Double(cols) * h / max(w, 1)).rounded()))
+            for r in 0..<rows { for c in 0..<cols where order(r * cols + c) < t {
+                rect(Rect.fromLTWH(box.left + w * Double(c) / Double(cols), box.top + h * Double(r) / Double(rows),
+                                   w / Double(cols) + 0.5, h / Double(rows) + 0.5))
+            } }
+        case .randomBars:
+            let n = 120
+            for i in 0..<n where order(i) < t {
+                rect(tr.vertical ? Rect.fromLTWH(box.left + w * Double(i) / Double(n), box.top, w / Double(n) + 0.5, h)
+                                 : Rect.fromLTWH(box.left, box.top + h * Double(i) / Double(n), w, h / Double(n) + 0.5))
+            }
+        case .blinds:
+            let n = 6
+            for i in 0..<n {
+                rect(tr.vertical ? Rect.fromLTWH(box.left + w * Double(i) / Double(n), box.top, w / Double(n) * t, h)
+                                 : Rect.fromLTWH(box.left, box.top + h * Double(i) / Double(n), w, h / Double(n) * t))
+            }
+        case .checkerboard:
+            // Squares across (or down), every other one a half-square behind, each wiping in its direction.
+            let side = (tr.vertical ? w : h) / 8
+            let across = Int(((tr.vertical ? h : w) / side).rounded(.up)) + 1
+            for row in 0..<8 {
+                for col in 0..<across {
+                    let lag = row % 2 == 0 ? 0 : side / 2
+                    let start = Double(col) * side - lag
+                    let shown = max(0, min(side, (Double(across) * side) * t - Double(col) * side))
+                    guard shown > 0 else { continue }
+                    rect(tr.vertical ? Rect.fromLTWH(box.left + Double(row) * side, box.top + start, side, shown)
+                                     : Rect.fromLTWH(box.left + start, box.top + Double(row) * side, shown, side))
+                }
+            }
+        case .strips:
+            // A diagonal edge from the corner opposite the one the stripes head to.
+            let reach = (w + h) * t
+            let fromRight = tr.corner == .leftUp || tr.corner == .leftDown
+            let fromBottom = tr.corner == .leftUp || tr.corner == .rightUp
+            let x0 = fromRight ? box.right : box.left, y0 = fromBottom ? box.bottom : box.top
+            let sx: Double = fromRight ? -1 : 1, sy: Double = fromBottom ? -1 : 1
+            path.addPolygon([Offset(x0, y0), Offset(x0 + sx * reach, y0), Offset(x0, y0 + sy * reach)], true)
+        case .shape:
+            switch tr.outline {
+            case .circle:
+                let r = t * (w * w + h * h).squareRoot() / 2
+                path.addOval(Rect.fromLTRB(cx - r, cy - r, cx + r, cy + r))
+            case .diamond:
+                path.addPolygon([Offset(cx, cy - h * t), Offset(cx + w * t, cy), Offset(cx, cy + h * t), Offset(cx - w * t, cy)], true)
+            case .plus:
+                rect(Rect.fromLTRB(box.left, cy - h / 2 * t, box.right, cy + h / 2 * t))
+                rect(Rect.fromLTRB(cx - w / 2 * t, box.top, cx + w / 2 * t, box.bottom))
+            }
+        case .wheel:
+            // Each spoke sweeps clockwise from twelve o'clock, all together.
+            let n = max(1, tr.spokes), r = (w * w + h * h).squareRoot()
+            for k in 0..<n {
+                let a0 = -Double.pi / 2 + 2 * .pi * Double(k) / Double(n), sweep = 2 * .pi / Double(n) * t
+                var points = [Offset(cx, cy)]
+                for j in 0...24 {
+                    let a = a0 + sweep * Double(j) / 24
+                    points.append(Offset(cx + r * cos(a), cy + r * sin(a)))
+                }
+                path.addPolygon(points, true)
+            }
+        default:
+            rect(box)
+        }
+        return path
     }
 
     override func shouldRepaint(_ oldDelegate: CustomPainter) -> Bool {

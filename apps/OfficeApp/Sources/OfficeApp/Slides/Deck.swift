@@ -489,8 +489,15 @@ struct ShapePreset: RawRepresentable, Hashable {
 
 /// How a slide comes on in the show.
 struct SlideTransition: Equatable {
-    enum Kind: String, CaseIterable { case none, fade, push, wipe, cover, pull, split, zoom }
+    enum Kind: String, CaseIterable {
+        case none, fade, push, wipe, cover, pull, split, zoom
+        case cut, dissolve, randomBars, blinds, checkerboard, comb, strips, shape, wheel, newsflash
+    }
     enum Direction: String { case left = "l", right = "r", up = "u", down = "d" }
+    /// Strips: the corner the stripes head to (`dir` lu, ru, ld, rd).
+    enum Corner: String, CaseIterable { case leftUp = "lu", rightUp = "ru", leftDown = "ld", rightDown = "rd" }
+    /// Shape: the outline the new slide opens in (`p:circle`, `p:diamond`, `p:plus`).
+    enum Outline: String, CaseIterable { case circle, diamond, plus }
 
     var kind: Kind = .none
     /// Where the new slide comes from (push, wipe, cover): PresentationML's
@@ -503,6 +510,18 @@ struct SlideTransition: Equatable {
     var inward = false
     /// Zoom: in (the new slide grows from the middle) or out.
     var zoomIn = true
+    /// Fade and Cut: through black (`thruBlk`) rather than straight to the new slide.
+    var throughBlack = false
+    var corner: Corner = .leftUp
+    var outline: Outline = .circle
+    /// Wheel: its spokes (1, 2, 3, 4 or 8).
+    var spokes = 4
+    /// Sound: played as the transition starts (`p:sndAc/p:stSnd`, looped until the next sound with `loop`),
+    /// or the sound playing stopped (`p:endSnd`). `sourceSound` is the sound as read.
+    var sound: ActionSound? = nil
+    var loopSound = false
+    var stopSound = false
+    var sourceSound: String? = nil
     /// Advance Slide: on a click or key (`advClick`, default on), and by
     /// itself after this many seconds (`advTm`), when set.
     var advanceOnClick = true
@@ -518,9 +537,14 @@ struct SlideTransition: Equatable {
     var sourceSettings: String? = nil
 
     /// The settings a change here can touch (Advance Slide aside: written into a kept transition).
-    var settings: String { "\(kind)|\(direction)|\(duration)|\(vertical)|\(inward)|\(zoomIn)" }
+    var settings: String {
+        "\(kind)|\(direction)|\(duration)|\(vertical)|\(inward)|\(zoomIn)|\(throughBlack)|\(corner)|\(outline)|\(spokes)"
+    }
+    /// The sound settings, to tell an edited sound from the one read.
+    var soundSettings: String { "\(sound?.name ?? "")|\(sound?.data.count ?? 0)|\(sound?.data.hashValue ?? 0)|\(loopSound)|\(stopSound)" }
+    var soundChanged: Bool { (sourceSound ?? "|0|0|false|false") != soundSettings }
     /// What to write back as read, if anything: an undrawn transition always, any other while unchanged.
-    var kept: String? { raw ?? (sourceSettings == settings ? source : nil) }
+    var kept: String? { raw ?? (sourceSettings == settings && !soundChanged ? source : nil) }
 
     var name: String {
         switch kind {
@@ -532,6 +556,16 @@ struct SlideTransition: Equatable {
         case .pull: return "Uncover"
         case .split: return "Split"
         case .zoom: return "Zoom"
+        case .cut: return "Cut"
+        case .dissolve: return "Dissolve"
+        case .randomBars: return "Random Bars"
+        case .blinds: return "Blinds"
+        case .checkerboard: return "Checkerboard"
+        case .comb: return "Comb"
+        case .strips: return "Strips"
+        case .shape: return "Shape"
+        case .wheel: return "Wheel"
+        case .newsflash: return "Newsflash"
         }
     }
 }

@@ -561,18 +561,31 @@ extension Ribbon {
 
     private func _transitions(_ deck: DeckController, _ fluent: FluentThemeData) -> [Widget] {
         let t = deck.currentSlide.transition
-        let icons: [SlideTransition.Kind: IconData] = [.none: FluentSystemIcons.close, .fade: FluentSystemIcons.brightness,
-                                                       .push: FluentSystemIcons.forward, .wipe: FluentSystemIcons.textClearFormatting,
-                                                       .cover: FluentSystemIcons.onePage, .pull: FluentSystemIcons.onePage,
-                                                       .split: FluentSystemIcons.window, .zoom: FluentSystemIcons.desktop]
-        let kinds: [Widget] = SlideTransition.Kind.allCases.map { kind in
+        let icons: [SlideTransition.Kind: IconData] = [
+            .none: FluentSystemIcons.close, .fade: FluentSystemIcons.brightness, .push: FluentSystemIcons.forward,
+            .wipe: FluentSystemIcons.textClearFormatting, .cover: FluentSystemIcons.onePage, .pull: FluentSystemIcons.onePage,
+            .split: FluentSystemIcons.columns, .zoom: FluentSystemIcons.zoomIn, .cut: FluentSystemIcons.cut,
+            .dissolve: FluentSystemIcons.grid, .randomBars: FluentSystemIcons.lineSpacing, .blinds: FluentSystemIcons.alignJustify,
+            .checkerboard: FluentSystemIcons.table, .comb: FluentSystemIcons.columns, .strips: FluentSystemIcons.textClearFormatting,
+            .shape: FluentSystemIcons.shapes, .wheel: FluentSystemIcons.clock, .newsflash: FluentSystemIcons.refresh,
+        ]
+        // PowerPoint's gallery: the subtle ones on the ribbon, the exciting ones under More.
+        let subtle: [SlideTransition.Kind] = [.none, .fade, .push, .wipe, .split, .cut, .randomBars, .shape, .pull, .cover]
+        let exciting = SlideTransition.Kind.allCases.filter { !subtle.contains($0) }
+        let ink = fluent.resources.textFillColorPrimary
+        let kinds: [Widget] = subtle.map { kind in
             Chrome.bigToggle(icons[kind] ?? FluentSystemIcons.onePage, SlideTransition(kind: kind).name,
                              t.kind == kind && t.raw == nil, fluent) { deck.setTransition(kind) }
-        }
+        } + [Chrome.menuButton(FluentSystemIcons.moreHorizontal, "More", "Exciting transitions", fluent, items: exciting.map { kind in
+            MenuFlyoutItem(text: Text(SlideTransition(kind: kind).name),
+                           leading: Icon(t.kind == kind && t.raw == nil ? FluentSystemIcons.check : icons[kind] ?? FluentSystemIcons.onePage,
+                                         size: Chrome.iconSize, color: ink),
+                           onPressed: { deck.setTransition(kind) })
+        })]
         func option(_ name: String, _ on: Bool, _ act: @escaping () -> Void) -> MenuFlyoutItem {
             MenuFlyoutItem(text: Text(name),
                            leading: Icon(on ? FluentSystemIcons.check : FluentSystemIcons.forward, size: Chrome.iconSize,
-                                         color: fluent.resources.textFillColorPrimary),
+                                         color: ink),
                            onPressed: act)
         }
         let directions: [(String, SlideTransition.Direction)] = [
@@ -590,9 +603,40 @@ extension Ribbon {
         case .zoom:
             options = [option("In", t.zoomIn) { deck.setTransition(zoomIn: true) },
                        option("Out", !t.zoomIn) { deck.setTransition(zoomIn: false) }]
-        case .none, .fade:
+        case .fade, .cut:
+            options = [option(t.kind == .fade ? "Smoothly" : "Cut", !t.throughBlack) { deck.editTransition { $0.throughBlack = false } },
+                       option("Through Black", t.throughBlack) { deck.editTransition { $0.throughBlack = true } }]
+        case .randomBars, .blinds, .checkerboard, .comb:
+            options = [option("Vertical", t.vertical) { deck.setTransition(vertical: true) },
+                       option("Horizontal", !t.vertical) { deck.setTransition(vertical: false) }]
+        case .strips:
+            let corners: [(String, SlideTransition.Corner)] = [("Left Down", .leftDown), ("Left Up", .leftUp),
+                                                                ("Right Down", .rightDown), ("Right Up", .rightUp)]
+            options = corners.map { name, c in option(name, t.corner == c) { deck.editTransition { $0.corner = c } } }
+        case .shape:
+            options = SlideTransition.Outline.allCases.map { o in
+                option(o.rawValue.prefix(1).uppercased() + o.rawValue.dropFirst(), t.outline == o) { deck.editTransition { $0.outline = o } }
+            }
+        case .wheel:
+            options = [1, 2, 3, 4, 8].map { n in
+                option(n == 1 ? "1 Spoke" : "\(n) Spokes", t.spokes == n) { deck.editTransition { $0.spokes = n } }
+            }
+        case .none, .dissolve, .newsflash:
             options = []
         }
+        // Sound: none, stop the one playing, or a sound file (looped until the next sound when chosen).
+        let sounds: [MenuFlyoutItemBase] = [
+            option("[No Sound]", t.sound == nil && !t.stopSound) {
+                deck.editTransition(effect: false) { $0.sound = nil; $0.stopSound = false; $0.loopSound = false }
+            },
+            option("[Stop Previous Sound]", t.stopSound) {
+                deck.editTransition(effect: false) { $0.sound = nil; $0.stopSound = true; $0.loopSound = false }
+            },
+        ] + (t.sound.map { s in [option(s.name, true) {}] as [MenuFlyoutItemBase] } ?? []) + [
+            option("Other Sound...", false) { [session] in session.onTransitionSound?() },
+            MenuFlyoutSeparator(),
+            option("Loop Until Next Sound", t.loopSound) { deck.editTransition(effect: false) { $0.loopSound.toggle() } },
+        ]
         let after = t.advanceAfter
         return [
             Chrome.group("Transition to This Slide", fluent, kinds + [
@@ -607,6 +651,8 @@ extension Ribbon {
                                shown: ChartPainter.label(t.duration, percent: false) + " s") { v in
                     deck.setTransition(duration: v / 100)
                 },
+                Chrome.menuButton(FluentSystemIcons.volume, "Sound", "Sound: \(t.sound?.name ?? (t.stopSound ? "[Stop Previous Sound]" : "[No Sound]"))",
+                                  fluent, items: sounds),
                 Chrome.small(FluentSystemIcons.copy, "Apply To All", fluent) { deck.setTransition(all: true) },
             ])]),
             Chrome.group("Advance Slide", fluent, [Chrome.rows([
