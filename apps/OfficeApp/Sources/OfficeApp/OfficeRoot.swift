@@ -12,10 +12,15 @@ import Foundation
 final class OfficeRoot: StatefulWidget {
     let initialPath: String?
     let initialKind: DocumentKind
+    /// The host owns the file browser and hands this window its files (the iPad): with none yet, the window waits on
+    /// the "Opening…" page rather than showing the welcome document, which would be the first thing seen when the
+    /// editor comes up for a file.
+    let hostHandsFiles: Bool
 
-    init(initialPath: String?, kind: DocumentKind = .document) {
+    init(initialPath: String?, kind: DocumentKind = .document, hostHandsFiles: Bool = false) {
         self.initialPath = initialPath
         self.initialKind = kind
+        self.hostHandsFiles = hostHandsFiles
         super.init()
     }
 
@@ -138,7 +143,8 @@ private final class _OfficeRootState: State<StatefulWidget> {
             self.setState { self._site = dir; self._editSiteOnOpen = startEditing; self._generation += 1 }
         }
         switch _kind {
-        case .document: home = OfficeShell(initialPath: _path, startBlank: _generation > 0 && _path == nil, startHome: _returnToHome, onSwitch: onSwitch, onOpenSite: onOpenSite)
+        case .document: home = OfficeShell(initialPath: _path, startBlank: _generation > 0 && _path == nil, startHome: _returnToHome,
+                                         awaitingFile: (widget as! OfficeRoot).hostHandsFiles && _generation == 0 && _path == nil, onSwitch: onSwitch, onOpenSite: onOpenSite)
         case .presentation: home = SlidesShell(initialPath: _path, startBlank: _generation > 0 && _path == nil, onSwitch: onSwitch)
         case .workbook: home = SheetsShell(initialPath: _path, onSwitch: onSwitch)
         }

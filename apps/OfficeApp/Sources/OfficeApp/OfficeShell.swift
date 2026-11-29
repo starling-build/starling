@@ -23,6 +23,9 @@ final class OfficeShell: StatefulWidget {
     /// copy: the window came here from Slides' "Blank document".
     let startBlank: Bool
     let startHome: Bool
+    /// The host is about to hand this window a file (the iPad's browser): the editor shows the "Opening…" page until
+    /// it does, never the welcome document.
+    let awaitingFile: Bool
     /// A document owned by something other than a file (a wiki page):
     /// opened as given, saved back to its owner, closed to its owner.
     let hosted: HostedDocument?
@@ -30,11 +33,13 @@ final class OfficeShell: StatefulWidget {
     /// its reader (OfficeRoot).
     let onOpenSite: ((String, Bool) -> Void)?
 
-    init(initialPath: String?, startBlank: Bool = false, startHome: Bool = false, hosted: HostedDocument? = nil,
+    init(initialPath: String?, startBlank: Bool = false, startHome: Bool = false, awaitingFile: Bool = false,
+         hosted: HostedDocument? = nil,
          onSwitch: ((DocumentKind, String?) -> Void)? = nil, onOpenSite: ((String, Bool) -> Void)? = nil) {
         self.initialPath = initialPath
         self.startBlank = startBlank
         self.startHome = startHome
+        self.awaitingFile = awaitingFile
         self.hosted = hosted
         self.onSwitch = onSwitch
         self.onOpenSite = onOpenSite
@@ -262,14 +267,22 @@ final class OfficeShellState: State<StatefulWidget> {
             if let data = PickedFile.take(path) { _open(path, data: data, handle: PickedFile.takenHandle) }
             else if DocumentKind.kind(forPath: path) == .document {
                 // Read after the first frame: the window shows an empty page and "Opening…" at once, not the last
-                // document (on an iPad, the welcome one) for as long as a long file takes to read.
+                // document (on an iPad, the welcome one) for as long as a long file takes to read. The page is the
+                // editor's "Opening…" one, under the file's name, from that first frame.
+                controller.awaitingLoad = true
+                session.titleOverride = path.lastPathComponent
                 _flash("Opening \(path.lastPathComponent)…")
                 FrameCallbackScheduler.shared.addPostFrameCallback { [weak self] _ in
                     guard let self, self.mounted else { return }
                     self._open(path)
+                    // (Read or not: a file that does not read leaves the empty document, under no borrowed name.)
+                    self.controller.awaitingLoad = false
+                    self.session.titleOverride = nil
                 }
                 PlatformDispatcher.instance.scheduleFrame()
             } else { _open(path) }
+        } else if (widget as! OfficeShell).awaitingFile {
+            controller.awaitingLoad = true
         } else if (widget as! OfficeShell).startBlank {
             controller.load(WordDesign.blank(defaultLine: OfficeSettings.string(WordDesign.defaultKey)))
         } else if let row = OfficeHost.browserRecovery?.take("docx"),

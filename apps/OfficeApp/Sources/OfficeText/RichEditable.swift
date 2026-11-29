@@ -847,7 +847,7 @@ public final class RichEditableState: State<StatefulWidget> {
     }
 
     /// The page while the first layout runs: blank paper the width of the first page and how far the layout is.
-    private func _paintOpening(_ canvas: any Canvas, _ size: Size) {
+    private func _paintOpening(_ canvas: any Canvas, _ size: Size, fraction: Double) {
         if let bg = _w.backgroundColor {
             let paint = Paint()
             paint.color = bg
@@ -863,7 +863,7 @@ public final class RichEditableState: State<StatefulWidget> {
         paper.color = _w.pageColor
         paper.style = .fill
         canvas.drawRect(Rect.fromLTWH(left, _w.padding.top, pageW, pageH), paper)
-        let percent = Int((_layout.laidOutFraction * 100).rounded(.down))
+        let percent = Int((fraction * 100).rounded(.down))
         let tp = TextPainter(text: TextSpan(text: "Opening… \(percent)%", style: TextStyle(color: Color(0xFF6B6B6B), fontSize: 12 * px)),
                              textDirection: .ltr)
         tp.layout(minWidth: 0, maxWidth: pageW)
@@ -2385,8 +2385,12 @@ public final class RichEditableState: State<StatefulWidget> {
             _layout.width = contentWidth
         }
         _layout.hiddenFrameID = _w.hiddenFrameID
+        if _controller.awaitingLoad {
+            _paintOpening(canvas, size, fraction: 0)
+            return
+        }
         if opening, !_syncLayoutSliced() {
-            _paintOpening(canvas, size)
+            _paintOpening(canvas, size, fraction: _layout.laidOutFraction)
             return
         }
         _syncLayout()
