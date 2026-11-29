@@ -29,6 +29,11 @@ final class ContextMenuBuilder {
         items.append(MenuFlyoutItem(text: Text(text), onPressed: enabled ? action : nil))
     }
 
+    /// A row that opens `items` beside it (Wrap Text, Bring to Front).
+    func submenu(_ text: String, _ items: [MenuFlyoutItemBase]) {
+        self.items.append(MenuFlyoutSubItem(text: Text(text), items: items))
+    }
+
     func separator() {
         if !items.isEmpty, !(items.last is MenuFlyoutSeparator) { items.append(MenuFlyoutSeparator()) }
     }

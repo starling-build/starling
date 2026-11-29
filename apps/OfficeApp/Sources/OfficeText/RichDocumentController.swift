@@ -471,6 +471,11 @@ public final class RichDocumentController: ChangeNotifier {
     /// The last rich fragment copied from THIS controller, so an in-app paste
     /// keeps its formatting while the system clipboard only carries text.
     public private(set) var copiedFragment: [RichParagraph]?
+    /// The text put on the clipboard with `copiedFragment`: a paste whose text is this is our own copy.
+    var _copiedText: String?
+    /// The clipboard text of a copied object (picture, shape, chart, diagram), which has no text of its own: a
+    /// clipboard drops an empty string (the iPad's does), and the paste could then not know the object as ours.
+    public static let objectClipText = "\u{FFFC}"
 
     /// Editing is refused when set (a viewer, a locked document).
     /// Whether dragging a picture's handles, and its Width and Height boxes, keep the picture's proportions. On by
@@ -1188,6 +1193,7 @@ public final class RichDocumentController: ChangeNotifier {
                 let i = selection.focus.paragraph
                 var added = RichParagraph()
                 added.style.markRevision = _insertionMark()
+                added.cell = document.paragraphs[i].cell  // still in the picture's table cell
                 perform(.insertParagraphs(at: i + 1, [added]))
                 _setCaret(RichPosition(paragraph: i + 1, offset: 0))
             }
@@ -1296,6 +1302,7 @@ public final class RichDocumentController: ChangeNotifier {
         if document.paragraphs[pos.paragraph].isImage {
             var added = RichParagraph()
             added.style.markRevision = _insertionMark()
+            added.cell = document.paragraphs[pos.paragraph].cell  // still in the picture's table cell
             perform(.insertParagraphs(at: pos.paragraph + 1, [added]))
             _setCaret(RichPosition(paragraph: pos.paragraph + 1, offset: 0))
             return
@@ -1344,12 +1351,30 @@ public final class RichDocumentController: ChangeNotifier {
                 let i = selection.focus.paragraph
                 var added = RichParagraph()
                 added.style.markRevision = _insertionMark()
+                added.cell = document.paragraphs[i].cell  // still in the picture's table cell
                 perform(.insertParagraphs(at: i + 1, [added]))
                 _setCaret(RichPosition(paragraph: i + 1, offset: 0))
             }
             var fragment = fragment
             let mark = _insertionMark()
             var pos = selection.focus
+            if fragment.count == 1, fragment[0].isImage {
+                // A copied object (a picture, shape, chart or diagram in its own paragraph) pastes whole, in its own
+                // paragraph at the caret, and is selected, as Word does.
+                let length = document.paragraphs[pos.paragraph].length
+                if pos.offset > 0, pos.offset < length {
+                    perform(.splitParagraph(pos, tailStyle: document.paragraphs[pos.paragraph].style))
+                }
+                let at = pos.offset > 0 ? pos.paragraph + 1 : pos.paragraph
+                var para = fragment[0]
+                if let mark { para.style.markRevision = mark }
+                // In the table cell the caret is in (or out of every table), wherever it was copied from.
+                para.cell = document.paragraphs[pos.paragraph].cell
+                para.keptTable = nil
+                perform(.insertParagraphs(at: at, [para]))
+                _setCaret(RichPosition(paragraph: at, offset: 0))
+                return
+            }
             if smart, fragment.count == 1, !fragment[0].isImage {
                 let pad = _smartPad(fragment[0].text, at: pos)
                 // The added spaces are the destination's, not the fragment's
@@ -1523,6 +1548,11 @@ public final class RichDocumentController: ChangeNotifier {
     /// frame and handles only, as Word does (no caret beside it).
     public var showsCaret: Bool { selection.isCollapsed && selectedImageIndex == nil }
 
+    /// A click or tap that stays put on the picture paragraph already selected: its index and the point in the picture's
+    /// own points from its top left. The host takes it (true) where the object has parts of its own to click into, as a
+    /// SmartArt's nodes are; false leaves the click to the editor.
+    public var onSelectedObjectClick: ((Int, Offset) -> Bool)? = nil
+
     /// Put the caret on picture paragraph `index`, which selects it.
     public func selectImage(at index: Int) {
         guard index < document.paragraphs.count, document.paragraphs[index].isImage else { return }
@@ -1631,6 +1661,78 @@ public final class RichDocumentController: ChangeNotifier {
         return true
     }
 
+    /// Turn the floating object at `index` to `degrees` clockwise about its centre (its rotate handle), one undo step.
+    /// Its size stays the unturned one. An object in line with the text turns by quarters only (`rotatePicture`): false.
+    @discardableResult
+    public func setRotation(at index: Int, degrees: Double) -> Bool {
+        guard index < document.paragraphs.count, let old = document.paragraphs[index].image, old.float != nil else { return false }
+        let d = degrees.truncatingRemainder(dividingBy: 360)
+        let turn = d < 0 ? d + 360 : d
+        guard abs(turn - objectRotation(at: index)) > 0.001 else { return false }
+        // A shape, text box or group is drawn from its markup: the turn goes there, and the object is read afresh from it.
+        if let xml = old.sourceXML, Self._isDrawnShape(xml) {
+            guard let turned = Self.drawingWithTurn(xml, turn), let reader = Self.shapeReader,
+                  var new = reader(old, turned, document.keptParts) else { return false }
+            new.width = old.width
+            new.height = old.height
+            new.float = old.float
+            edit { perform(.setImage(index, old: old, new: new)) }
+            return true
+        }
+        var new = old
+        new.rotation = turn
+        edit { perform(.setImage(index, old: old, new: new)) }
+        return true
+    }
+
+    /// Reads a shape, text box or group afresh from changed markup (`xml`), with its relationships and the document's kept
+    /// parts; nil when it reads as nothing. Set by the app (the file reader lives there).
+    public nonisolated(unsafe) static var shapeReader: ((ImageAttachment, String, [String: Data]) -> ImageAttachment?)? = nil
+
+    /// The turn of the floating object at `index` in degrees clockwise: a picture's own, a shape's or group's from its markup.
+    public func objectRotation(at index: Int) -> Double {
+        guard index < document.paragraphs.count, let image = document.paragraphs[index].image else { return 0 }
+        guard let xml = image.sourceXML, Self._isDrawnShape(xml), let r = Self._turnedXfrm(xml) else { return image.rotation }
+        let tag = String(xml[r])
+        guard let a = tag.rangeOfSubstring(" rot=\"", in: tag.startIndex ..< tag.endIndex),
+              let e = tag.rangeOfSubstring("\"", in: a.upperBound ..< tag.endIndex),
+              let rot = Double(tag[a.upperBound ..< e.lowerBound]) else { return 0 }
+        let d = (rot / 60000).truncatingRemainder(dividingBy: 360)
+        return d < 0 ? d + 360 : d
+    }
+
+    /// Whether `xml` is a drawn shape, text box or group (DrawingML `wps`/`wpg`), not a picture, chart or diagram frame.
+    static func _isDrawnShape(_ xml: String) -> Bool {
+        (xml.containsSubstring("<wps:spPr") || xml.containsSubstring("<wpg:grpSpPr")) && !xml.containsSubstring("<pic:spPr")
+            && !xml.containsSubstring("drawingml/2006/chart") && !xml.containsSubstring("drawingml/2006/diagram")
+    }
+
+    /// The opening tag (without its `>`) of the object's own `a:xfrm`: the first under the shape's or group's properties.
+    static func _turnedXfrm(_ xml: String) -> Range<String.Index>? {
+        let whole = xml.startIndex ..< xml.endIndex
+        let owners = ["<wps:spPr", "<wpg:grpSpPr"].compactMap { xml.rangeOfSubstring($0, in: whole) }
+        guard let owner = owners.min(by: { $0.lowerBound < $1.lowerBound }),
+              let open = xml.rangeOfSubstring("<a:xfrm", in: owner.upperBound ..< xml.endIndex),
+              let close = xml.rangeOfSubstring(">", in: open.upperBound ..< xml.endIndex) else { return nil }
+        return open.lowerBound ..< close.lowerBound
+    }
+
+    /// A shape's or group's markup `xml` turned to `degrees` clockwise (`rot` dropped for none); nil when it has no `a:xfrm`.
+    public static func drawingWithTurn(_ xml: String, _ degrees: Double) -> String? {
+        guard let r = _turnedXfrm(xml) else { return nil }
+        var tag = String(xml[r])
+        let selfClosing = tag.hasSuffix("/")
+        if selfClosing { tag.removeLast() }
+        if let a = tag.rangeOfSubstring(" rot=\"", in: tag.startIndex ..< tag.endIndex),
+           let e = tag.rangeOfSubstring("\"", in: a.upperBound ..< tag.endIndex) {
+            tag.removeSubrange(a.lowerBound ..< e.upperBound)
+        }
+        let turned = Int(((degrees.truncatingRemainder(dividingBy: 360) + 360).truncatingRemainder(dividingBy: 360) * 60000).rounded())
+        if turned != 0 { tag += " rot=\"\(turned)\"" }
+        if selfClosing { tag += "/" }
+        return String(xml[xml.startIndex ..< r.lowerBound]) + tag + String(xml[r.upperBound...])
+    }
+
     /// Swap the pixels of the picture at `index` (or its inline picture `id`) for `data`, one undo step. The picture keeps its
     /// width and its alternative text; its height follows the new picture's shape so nothing is stretched. The old
     /// picture's own markup (crop, effects) is dropped, as a replacement starts afresh. A floating picture is not replaced
@@ -1699,14 +1801,20 @@ public final class RichDocumentController: ChangeNotifier {
             if hasSelection { _deleteSelectionOps() }
             let pos = selection.focus
             let para = document.paragraphs[pos.paragraph]
+            // The picture goes in the table cell the caret is in.
+            func picture(_ style: RichParagraphStyle? = nil) -> RichParagraph {
+                var p = style.map { RichParagraph(image: image, style: $0) } ?? RichParagraph(image: image)
+                p.cell = para.cell
+                return p
+            }
             if para.isImage {
-                perform(.insertParagraphs(at: pos.paragraph + 1, [RichParagraph(image: image)]))
+                perform(.insertParagraphs(at: pos.paragraph + 1, [picture()]))
                 _setCaret(RichPosition(paragraph: pos.paragraph + 1, offset: 0))
                 return
             }
             if para.text.isEmpty {
                 // An empty paragraph becomes the picture; a fresh one follows.
-                perform(.insertParagraphs(at: pos.paragraph, [RichParagraph(image: image, style: para.style)]))
+                perform(.insertParagraphs(at: pos.paragraph, [picture(para.style)]))
                 _setCaret(RichPosition(paragraph: pos.paragraph + 1, offset: 0))
                 return
             }
@@ -1715,9 +1823,11 @@ public final class RichDocumentController: ChangeNotifier {
             if pos.offset < para.length {
                 perform(.splitParagraph(pos, tailStyle: tailStyle))
             } else {
-                perform(.insertParagraphs(at: pos.paragraph + 1, [RichParagraph(style: tailStyle)]))
+                var tail = RichParagraph(style: tailStyle)
+                tail.cell = para.cell
+                perform(.insertParagraphs(at: pos.paragraph + 1, [tail]))
             }
-            perform(.insertParagraphs(at: pos.paragraph + 1, [RichParagraph(image: image)]))
+            perform(.insertParagraphs(at: pos.paragraph + 1, [picture()]))
             _setCaret(RichPosition(paragraph: pos.paragraph + 2, offset: 0))
         }
     }
@@ -5714,7 +5824,9 @@ public final class RichDocumentController: ChangeNotifier {
         guard hasSelection else { return nil }
         let fragment = document.fragment(selection)
         copiedFragment = fragment
-        return fragment.map(\.text).joined(separator: "\n")
+        let text = fragment.map(\.text).joined(separator: "\n")
+        _copiedText = text
+        return text
     }
 
     public func cutSelection() -> String? {
@@ -5728,8 +5840,7 @@ public final class RichDocumentController: ChangeNotifier {
     /// rich fragment; otherwise plain text.
     public func paste(text: String) {
         guard !_selectionLocked() else { return }
-        if let fragment = copiedFragment,
-           fragment.map(\.text).joined(separator: "\n") == text {
+        if let fragment = _ownCopy(ClipboardData(text: text)) {
             insertFragment(fragment)
         } else {
             insertText(text)
@@ -5750,10 +5861,14 @@ public final class RichDocumentController: ChangeNotifier {
     /// The selection as clipboard data with every flavour the codec makes,
     /// plus the picture itself when the selection is exactly one.
     public func copySelectionData() -> ClipboardData? {
-        guard hasSelection else { return nil }
-        let fragment = document.fragment(selection)
+        // A selected object (a picture, shape, chart or diagram in its own paragraph) is copied whole, as Word does.
+        let object = hasSelection ? nil : selectedImageIndex
+        guard hasSelection || object != nil else { return nil }
+        let fragment = object.map { [document.paragraphs[$0]] } ?? document.fragment(selection)
         copiedFragment = fragment
-        let text = fragment.map(\.text).joined(separator: "\n")
+        var text = fragment.map(\.text).joined(separator: "\n")
+        if object != nil, text.isEmpty { text = Self.objectClipText }
+        _copiedText = text
         var data = ClipboardData(text: text)
         if let codec = clipboardCodec {
             data = codec.encode(fragment, styles: document.styles, text: text)
@@ -5767,7 +5882,10 @@ public final class RichDocumentController: ChangeNotifier {
     public func cutSelectionData() -> ClipboardData? {
         guard !_selectionLocked() else { return nil }
         guard let data = copySelectionData() else { return nil }
-        guard hasSelection else { return data }
+        guard hasSelection else {
+            if selectedImageIndex != nil { deleteForward() }
+            return data
+        }
         edit {
             _deleteSelectionOps()
             _tidySpacesAtCaret()
@@ -5823,7 +5941,7 @@ public final class RichDocumentController: ChangeNotifier {
             paste(data: ClipboardData(text: nil, png: png))
         case .mergeFormatting:
             var fragment: [RichParagraph]?
-            if let text = data.text, let own = copiedFragment, own.map(\.text).joined(separator: "\n") == text {
+            if let own = _ownCopy(data) {
                 fragment = own
             } else if let codec = clipboardCodec, let decoded = codec.decode(data), !decoded.isEmpty {
                 fragment = decoded
@@ -5844,11 +5962,20 @@ public final class RichDocumentController: ChangeNotifier {
         }
     }
 
+    /// Our own last copy when `data` is what it put on the clipboard: the same text, or for a copied picture the same
+    /// picture (a clipboard may hand back the picture without the text).
+    func _ownCopy(_ data: ClipboardData) -> [RichParagraph]? {
+        guard let fragment = copiedFragment else { return nil }
+        if let text = data.text, text == _copiedText { return fragment }
+        if fragment.count == 1, let image = fragment[0].image, let png = data.png, png == image.data,
+           (data.text ?? "").isEmpty || data.text == _copiedText { return fragment }
+        return nil
+    }
+
     /// Paste clipboard data: our own last copy as the fragment, else the
     /// richest flavour the codec reads, else a picture, else the text.
     public func paste(data: ClipboardData) {
-        if let text = data.text, let fragment = copiedFragment,
-           fragment.map(\.text).joined(separator: "\n") == text {
+        if let fragment = _ownCopy(data) {
             insertFragment(fragment, smart: true)
             return
         }
