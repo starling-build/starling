@@ -127,6 +127,41 @@ final class WordTouchFormsTests: XCTestCase {
         XCTAssertTrue(ui.texts().contains("Papaya"), "the list is open \(sent)")
     }
 
+    /// The long-press (and right-click) menu under forms protection: in a field, Cut, Copy and Paste, no formatting;
+    /// outside one, Copy only.
+    func testLongPressMenuUnderFormsProtection() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("touch-cm-\(getpid())").path
+        try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(atPath: dir) }
+        let path = dir + "/form.docx"
+        try DocxTests._protectedFormDocx().write(to: URL(fileURLWithPath: path))
+        let ui = WidgetTester(FluentApp(theme: OfficeAppearance.theme(.light), home: OfficeShell(initialPath: path),
+                                        title: "T"), size: Size(1180, 820))
+        defer { ui.dispose() }
+        settle(ui)
+        let st = try XCTUnwrap(ui.state(RichEditableState.self))
+        let box = try XCTUnwrap(ui.elements().first { $0.widget is RichEditable }?.findRenderObject() as? RenderBox)
+        func menu(at pos: RichPosition) throws -> Set<String> {
+            let r = try XCTUnwrap(st.caretRectOnScreen(pos))
+            // The ribbon has its own Cut, Paste and Copy: the menu's labels are those that show up more often
+            // once it is open.
+            func counts() -> [String: Int] { (ui.texts() + ui.tips()).reduce(into: [:]) { $0[$1, default: 0] += 1 } }
+            let before = counts()
+            ui.click(at: box.localToGlobal(Offset(r.left, r.top + r.height / 2)), buttons: kSecondaryButton, kind: .mouse)
+            settle(ui)
+            let shown = Set(counts().filter { $0.value > before[$0.key, default: 0] }.keys)
+            XCTAssertTrue(shown.contains("Select All"), "the menu is open: \(shown)")
+            ui.press(.escape); settle(ui)
+            return shown
+        }
+        let field = try menu(at: RichPosition(paragraph: 1, offset: 8))
+        XCTAssertTrue(field.isSuperset(of: ["Cut", "Copy", "Paste"]), "\(field)")
+        XCTAssertTrue(field.isDisjoint(with: ["Bold", "Italic", "Underline", "Link…", "Paste: Keep Text Only"]), "\(field)")
+        let body = try menu(at: RichPosition(paragraph: 0, offset: 3))
+        XCTAssertTrue(body.contains("Copy"), "\(body)")
+        XCTAssertTrue(body.isDisjoint(with: ["Cut", "Paste", "Bold", "Link…", "Paste: Keep Text Only"]), "\(body)")
+    }
+
     func testEditMenuUnderFormsProtection() throws {
         let c = RichDocumentController(document: try form())
         let scene = OfficeScene()
