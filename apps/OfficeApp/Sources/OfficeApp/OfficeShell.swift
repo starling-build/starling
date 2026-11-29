@@ -1133,25 +1133,35 @@ final class OfficeShellState: State<StatefulWidget> {
     }
 
     /// A Word file read once the window shows the "Opening…" page under the file's name, with its ribbon: not the last
-    /// document (on an iPad, the welcome one) for as long as a long file takes to read. The read waits two frames: a
-    /// new ribbon draws its first unseen while it measures its groups, and a read after that frame left the ribbon
-    /// empty while it ran.
+    /// document (on an iPad, the welcome one) for as long as a long file takes to read. The read waits for the frame
+    /// that draws the ribbon's groups: a new ribbon spends its first frames unseen while it measures them, and a read
+    /// started before they drew left the ribbon body empty while it ran (the iPad's first open, two frames were not
+    /// enough). A window whose ribbon is folded away waits two frames; one whose ribbon never comes, a second's worth.
     private func _openAfterTheRibbon(_ path: String) {
         controller.awaitingLoad = true
         session.titleOverride = path.lastPathComponent
         _flash("Opening \(path.lastPathComponent)…")
-        FrameCallbackScheduler.shared.addPostFrameCallback { [weak self] _ in
+        var done = false
+        let read: () -> Void = { [weak self] in
+            guard !done else { return }
+            done = true
             guard let self, self.mounted else { return }
-            FrameCallbackScheduler.shared.addPostFrameCallback { [weak self] _ in
-                guard let self, self.mounted else { return }
-                self._open(path)
-                // (Read or not: a file that does not read leaves the empty document, under no borrowed name.)
-                self.controller.awaitingLoad = false
-                self.session.titleOverride = nil
-            }
+            self._open(path)
+            // (Read or not: a file that does not read leaves the empty document, under no borrowed name.)
+            self.controller.awaitingLoad = false
+            self.session.titleOverride = nil
+        }
+        var frames = _ribbonCollapsed ? 2 : 60
+        func count(_: Duration) {
+            frames -= 1
+            if done { return }
+            if frames <= 0 { read(); return }
+            FrameCallbackScheduler.shared.addPostFrameCallback(count)
             PlatformDispatcher.instance.scheduleFrame()
         }
+        FrameCallbackScheduler.shared.addPostFrameCallback(count)
         PlatformDispatcher.instance.scheduleFrame()
+        if !_ribbonCollapsed { RibbonFit.afterARowIsDrawn(read) }
     }
 
     private func _open(_ path: String) {

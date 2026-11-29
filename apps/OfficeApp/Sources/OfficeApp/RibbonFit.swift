@@ -204,6 +204,42 @@ final class RibbonFit: StatefulWidget {
     /// The levels a group goes through as the room runs out.
     static let levelCount = 3
 
+    /// The ribbons whose row of groups is built to fit (not only the unseen measuring pass), and who waits for one.
+    nonisolated(unsafe) private static var _shownRows = Set<ObjectIdentifier>()
+    nonisolated(unsafe) private static var _waiting: [() -> Void] = []
+
+    /// Runs `then` once a ribbon's row has been drawn: two frames on if one is built to fit now, or else two frames
+    /// after it is first built. A long read started before that leaves the ribbon body empty while it runs (the
+    /// iPad's first open: the tabs drew, the groups only after the read).
+    static func afterARowIsDrawn(_ then: @escaping () -> Void) {
+        _waiting.append(then)
+        if !_shownRows.isEmpty { _flushAfterAFrame() }
+    }
+
+    fileprivate static func _rowShown(_ id: ObjectIdentifier, _ shown: Bool) {
+        if shown {
+            _shownRows.insert(id)
+            if !_waiting.isEmpty { _flushAfterAFrame() }
+        } else {
+            _shownRows.remove(id)
+        }
+    }
+
+    /// (Two frames: the one that builds the row, and one more, so that the row has been handed on to the screen
+    /// before a long read holds the thread.)
+    private static func _flushAfterAFrame() {
+        FrameCallbackScheduler.shared.addPostFrameCallback { _ in
+            FrameCallbackScheduler.shared.addPostFrameCallback { _ in
+                guard !_shownRows.isEmpty else { return }
+                let now = _waiting
+                _waiting = []
+                for f in now { f() }
+            }
+            PlatformDispatcher.instance.scheduleFrame()
+        }
+        PlatformDispatcher.instance.scheduleFrame()
+    }
+
     /// How far each group gives way for `available` points, given every group's width at each of its levels
     /// (`widths[i][level]`; a widget that is not a group has one level). The rightmost group that still can goes one
     /// level further until the row fits, or nothing can give any more; a step only counts if it makes the group
@@ -247,6 +283,11 @@ private final class _RibbonFitState: State<StatefulWidget> {
 
     private func _isGroup(_ w: Widget) -> Bool { w is RibbonGroup }
 
+    override func dispose() {
+        RibbonFit._rowShown(ObjectIdentifier(self), false)
+        super.dispose()
+    }
+
     /// Forget the measurements when the tab's groups are not the ones that were measured.
     private func _syncSignature() {
         let signature = _groups.map { ($0 as? RibbonGroup)?.label ?? "·" }.joined(separator: "|")
@@ -257,6 +298,7 @@ private final class _RibbonFitState: State<StatefulWidget> {
         _seen = []
         _levels = _groups.map { _ in 0 }
         _ready = false
+        RibbonFit._rowShown(ObjectIdentifier(self), false)
         _measuredAll = false
         _remeasure = false
     }
@@ -291,7 +333,10 @@ private final class _RibbonFitState: State<StatefulWidget> {
         // A widget that is not a group has the one width at every level.
         let widths = _groups.indices.map { i in _isGroup(_groups[i]) ? _widths[i] : [Double](repeating: _widths[i][0], count: RibbonFit.levelCount) }
         let next = RibbonFit.levels(widths: widths, collapsible: _groups.map(_isGroup), available: available)
-        if next != _levels || !_ready { setState { _levels = next; _ready = true } }
+        if next != _levels || !_ready {
+            setState { _levels = next; _ready = true }
+            RibbonFit._rowShown(ObjectIdentifier(self), true)
+        }
     }
 
     override func build(_ context: any BuildContext) -> Widget {
