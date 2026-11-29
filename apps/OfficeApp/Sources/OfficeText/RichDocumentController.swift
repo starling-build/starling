@@ -2612,6 +2612,10 @@ public final class RichDocumentController: ChangeNotifier {
         public var underlineColor: String?
         /// The face for Asian text (`w:rFonts w:eastAsia`); nil leaves it to the style.
         public var eastAsiaFamily: String?
+        /// The face and size for complex-script text (Arabic, Hebrew, Thai, Indic: `w:rFonts w:cs`, `w:szCs`);
+        /// nil leaves them to the style.
+        public var complexFamily: String?
+        public var complexSize: Double?
         public init() {}
         public init(_ s: CharStyle) {
             family = s.fontFamily; size = s.fontSize
@@ -2623,6 +2627,7 @@ public final class RichDocumentController: ChangeNotifier {
             underlineKind = s.underline ? s.underlineKind : nil
             underlineColor = s.underline ? s.underlineColor : nil
             eastAsiaFamily = s.eastAsiaFontFamily
+            complexFamily = s.complexFontFamily; complexSize = s.complexFontSize
         }
     }
 
@@ -2643,15 +2648,44 @@ public final class RichDocumentController: ChangeNotifier {
                 s.underlineThemeAttrs = nil
             }
             s.eastAsiaFontFamily = f.eastAsiaFamily
+            s.complexFontFamily = f.complexFamily; s.complexFontSize = f.complexSize
         }
     }
 
-    public func setFontFamily(_ family: String?) {
-        applyCharStyle { $0.fontFamily = family }
+    /// Home > Font, as Word does it: the face goes to the Latin slots (`w:ascii`, `w:hAnsi`); to the
+    /// complex-script slot (`w:cs`) too when the selection holds complex-script text (or, at a caret, in a
+    /// right-to-left paragraph);
+    /// and to the East Asian slot (`w:eastAsia`) when it is an East Asian face (`eastAsianFace`, which the
+    /// app's font list knows).
+    public func setFontFamily(_ family: String?, eastAsianFace: Bool = false) {
+        if let relay = formatRelay { relay { $0.setFontFamily(family, eastAsianFace: eastAsianFace) }; return }
+        let rtlCaret = selection.isCollapsed && document.paragraphs.indices.contains(selection.focus.paragraph)
+            && document.paragraphs[selection.focus.paragraph].style.rightToLeft
+        // Word picks the slots by what the whole selection holds: any complex-script letter in it, and every run
+        // of it takes the face for its complex script too.
+        let complex = selection.isCollapsed ? rtlCaret : selectedText.unicodeScalars.contains(where: Self.isComplexScript)
+        applyCharStyle { s in
+            s.fontFamily = family
+            s.hAnsiFontFamily = nil; s.hAnsiNamedAsAscii = false
+            if complex { s.complexFontFamily = family }
+            if eastAsianFace { s.eastAsiaFontFamily = family }
+        }
     }
 
+    /// Whether `u` is a letter of a script Word sets from the complex-script slot: Hebrew, Arabic, Syriac,
+    /// Thaana, N'Ko, the Indic scripts, Thai, Lao, Tibetan, Myanmar, Khmer, and the Hebrew and Arabic
+    /// presentation forms.
+    public static func isComplexScript(_ u: Unicode.Scalar) -> Bool {
+        switch u.value {
+        case 0x0590 ... 0x08FF, 0x0900 ... 0x0DFF, 0x0E00 ... 0x0FFF, 0x1000 ... 0x109F, 0x1780 ... 0x17FF,
+             0xFB1D ... 0xFDFF, 0xFE70 ... 0xFEFF: return true
+        default: return false
+        }
+    }
+
+    /// Home > Font Size sets both sizes (`w:sz` and `w:szCs`), as Word's box does.
     public func setFontSize(_ points: Double?) {
-        applyCharStyle { $0.fontSize = points }
+        applyCharStyle { $0.fontSize = points; $0.complexFontSize = points }
     }
 
     /// Step the font size the way Word's Grow/Shrink Font do, relative to
@@ -2665,6 +2699,7 @@ public final class RichDocumentController: ChangeNotifier {
             } else {
                 style.fontSize = steps.last(where: { $0 < current - 0.01 }) ?? max(1, current - 1)
             }
+            style.complexFontSize = style.fontSize
         }
     }
 
