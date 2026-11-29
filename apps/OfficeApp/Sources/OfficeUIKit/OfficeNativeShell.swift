@@ -115,6 +115,10 @@ public enum OfficeNativeShell {
     /// A picture dropped on window `viewId`'s editor: its temporary copy's path. Set by the app, which hands it to the
     /// editor that is open.
     nonisolated(unsafe) public static var onPictureDrop: ((String, Int) -> Void)?
+    /// Whether window `viewId`'s editor takes a video or sound clip dropped on it (Slides does), and the clip's
+    /// temporary copy when one is dropped. Set by the app.
+    nonisolated(unsafe) public static var takesMediaDrop: ((Int) -> Bool)?
+    nonisolated(unsafe) public static var onMediaDrop: ((String, Int) -> Void)?
 
     /// Insert > Picture: the Photo Library or Files, then `done` with a temporary copy's path (nil: cancelled).
     public static func pickPicture(viewId: Int = 0, done: @escaping (String?) -> Void) {
@@ -298,7 +302,10 @@ final class OfficeBrowserController: UIDocumentBrowserViewController, UIDocument
     fileprivate func attachPictureDrop() {
         guard pictureDrop == nil else { return }
         let viewId = viewId
-        let delegate = PictureDropDelegate { path in DispatchQueue.main.async { OfficeNativeShell.onPictureDrop?(path, viewId) } }
+        let delegate = PictureDropDelegate(
+            onPicture: { path in DispatchQueue.main.async { OfficeNativeShell.onPictureDrop?(path, viewId) } },
+            takesMedia: { OfficeNativeShell.takesMediaDrop?(viewId) ?? false },
+            onMedia: { path in DispatchQueue.main.async { OfficeNativeShell.onMediaDrop?(path, viewId) } })
         pictureDrop = delegate
         editor.view.addInteraction(UIDropInteraction(delegate: delegate))
     }

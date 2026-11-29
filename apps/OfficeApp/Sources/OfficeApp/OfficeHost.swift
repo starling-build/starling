@@ -76,6 +76,13 @@ final class OfficeScene {
     /// Set by the editor while it is mounted, withdrawn on dispose.
     private(set) var pictureDropped: ((String) -> Void)?
     private var dropOwner: ObjectIdentifier?
+    /// A video or sound clip was dragged onto the window: set by an editor that plays them (Slides) while mounted.
+    private(set) var mediaDropped: ((String) -> Void)?
+    private var mediaDropOwner: ObjectIdentifier?
+    func setMediaDrop(_ handler: ((String) -> Void)?, owner: AnyObject) {
+        if let handler { mediaDropped = handler; mediaDropOwner = ObjectIdentifier(owner) }
+        else if mediaDropOwner == ObjectIdentifier(owner) { mediaDropped = nil; mediaDropOwner = nil }
+    }
     func setPictureDrop(_ handler: ((String) -> Void)?, owner: AnyObject) {
         if let handler { pictureDropped = handler; dropOwner = ObjectIdentifier(owner) }
         else if dropOwner == ObjectIdentifier(owner) { pictureDropped = nil; dropOwner = nil }

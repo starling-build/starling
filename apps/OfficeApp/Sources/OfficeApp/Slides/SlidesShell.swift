@@ -207,6 +207,9 @@ final class SlidesShellState: State<StatefulWidget> {
         _wire()
         officeScene.registerFlush(owner: self) { [weak self] in self?._autosaveNow() }
         officeScene.setPictureDrop({ [weak self] path in self?._insertPicture(path) }, owner: self)
+        officeScene.setMediaDrop({ [weak self] path in
+            if let data = FileManager.default.contents(atPath: path) { self?._insertMedia(path.lastPathComponent, data: data) }
+        }, owner: self)
         deck.addListener({ [weak self] in self?._deckChanged() }, owner: self)
         _publishToolbar()
         deck.pictureImages = _cache
@@ -284,6 +287,7 @@ final class SlidesShellState: State<StatefulWidget> {
         officeScene.publishToolbar(nil, owner: self)
         officeScene.unregisterFlush(owner: self)
         officeScene.setPictureDrop(nil, owner: self)
+        officeScene.setMediaDrop(nil, owner: self)
         officeScene.setDocumentPath(nil, owner: self)
         deck.removeListeners(owner: self)
         session.controller.removeListeners(owner: self)
