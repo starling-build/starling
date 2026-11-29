@@ -730,4 +730,30 @@ final class SlideMasterViewTests: XCTestCase {
         try d.enterMasterView()
         XCTAssertTrue(d.masterPreserved)
     }
+
+    // Master Layout on a master puts back a deleted footer placeholder, with the master's own frame and look.
+    func testMasterLayoutRestoresPlaceholder() throws {
+        let d = try _deck()
+        try d.enterMasterView()
+        d.select(0)
+        XCTAssertEqual(d.masterPage?.kind, .master)
+        XCTAssertTrue(d.masterHasPlaceholder("ftr"))
+        d.restoreMasterPlaceholder("ftr")
+        XCTAssertEqual(d.currentSlide.shapes.filter { $0.phType == "ftr" }.count, 1, "a present one is not doubled")
+        d.currentSlide.shapes.removeAll { $0.phType == "ftr" }
+        XCTAssertFalse(d.masterHasPlaceholder("ftr"))
+        d.restoreMasterPlaceholder("ftr")
+        XCTAssertTrue(d.masterHasPlaceholder("ftr"))
+        try d.closeMasterView()
+        let (_, p) = try _reopen(d)
+        let m = p.parts.keys.first { $0.hasPrefix("ppt/slideMasters/slideMaster") && $0.hasSuffix(".xml") }!
+        XCTAssertEqual(_phs(p, m).filter { $0["type"] == "ftr" }.count, 1)
+        // A layout page offers nothing.
+        try d.enterMasterView()
+        d.select(1)
+        XCTAssertFalse(d.masterHasPlaceholder("title"))
+        let n = d.currentSlide.shapes.count
+        d.restoreMasterPlaceholder("title")
+        XCTAssertEqual(d.currentSlide.shapes.count, n)
+    }
 }
