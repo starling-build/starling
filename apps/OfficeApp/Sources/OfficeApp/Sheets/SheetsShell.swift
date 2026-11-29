@@ -2126,6 +2126,8 @@ final class SheetsShellState: State<StatefulWidget> {
             item("Fill Down") { c.fillDown() }
             item("Fill Right") { c.fillRight() }
             item("Fill Series…") { [weak self] in self?.setState { self?._seriesOpen = true } }
+            // A finger's grips stretch the selection; this makes the corner one the fill handle for the next drag.
+            if _grid?._touchSeen == true, !c.isMultiRange { item("Drag to Fill") { [weak self] in self?._grid?.beginTouchFill() } }
         }
         item("Clear Contents") { c.clearContents() }
         item("Clear Formats") { c.setStyle { $0 = .plain } }

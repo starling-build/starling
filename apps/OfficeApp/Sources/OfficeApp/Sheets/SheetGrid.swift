@@ -241,7 +241,11 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
     private var _drag: _Drag? = nil
     /// A finger has touched the grid (or the device is touch-first): the fill handle is drawn as a knob a finger can
     /// take, and the drawing handles reach a finger's width.
-    private var _touchSeen = SystemDisplay.current.touchFirst
+    private(set) var _touchSeen = SystemDisplay.current.touchFirst
+    /// Touch: the bottom-right grip is the fill handle for the next drag (the menu's Drag to Fill), as on Excel for the
+    /// iPad; otherwise a finger's two corner grips stretch the selection.
+    private(set) var touchFill = false
+    func beginTouchFill() { touchFill = true; _repaint.notifyListeners() }
     /// A finger went down on a drawing that was not selected: the drawing a tap on release would select (a drag
     /// scrolls instead).
     private var _pendingDrawingTap: Int?
@@ -295,6 +299,8 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
         case pageBreak(isRow: Bool, at: Int, to: Int)
         /// The fill handle: the range it would fill so far.
         case fill(target: CellRange)
+        /// A finger on a corner grip of the selection: the range runs from `anchor`, the opposite corner, to the finger.
+        case selectionGrip(anchor: CellAddress)
         /// Pointing at cells for a formula being typed: where the
         /// reference text starts in the editor, and the anchor cell.
         case point(textStart: Int, anchor: CellAddress)
@@ -784,7 +790,19 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
         // (Rows fitted to wrapped text follow the text: a cell's value or
         // its style changing is no change of the sheet's sizes.)
         if controller.book.styles.contains(where: { $0.wrap }) { _axisCache = nil }
+        if edit == nil { _ime?.setNumber(SheetGridState.takesNumber(controller.sheet.cells[controller.active], book: controller.book)) }
         _repaint.notifyListeners()
+    }
+
+    /// Whether a cell is one a number is typed into, so a touch keyboard opens on its numbers: it holds a number (not a
+    /// formula's), or it is empty and formatted for numbers (a format other than General and text).
+    static func takesNumber(_ cell: Cell?, book: Workbook) -> Bool {
+        guard let cell else { return false }
+        if cell.formula != nil { return false }
+        if cell.value.number != nil { return true }
+        guard cell.value.isEmpty else { return false }
+        let f = book.style(cell.style).numberFormat
+        return f.lowercased() != "general" && f != "@"
     }
 
     // MARK: Geometry
@@ -2225,8 +2243,11 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
         if p.dy < headerHeight && p.dx >= headerWidth {
             let col = self.col(atLocal: p.dx)
             let edgeLeft = colX(col), edgeRight = edgeLeft + cols.size(col)
-            if abs(p.dx - edgeRight) <= 4 || (col > 0 && abs(p.dx - edgeLeft) <= 4) {
-                let target = abs(p.dx - edgeRight) <= 4 ? col : col - 1
+            let nearRight = col == 0 || abs(p.dx - edgeRight) <= abs(p.dx - edgeLeft)
+            let border = nearRight ? col : col - 1
+            let reach = _borderReach(touch: e.kind == .touch, selected: _wholeSelected(.cols, border, c.selection), size: cols.size(border))
+            if abs(p.dx - (nearRight ? edgeRight : edgeLeft)) <= reach {
+                let target = border
                 commitEdit()
                 if _isBorderDoubleClick(.cols, target) { autofit(.cols, target); return }
                 _drag = .resizeColumn(col: target, startX: p.dx, startWidth: cols.size(target))
@@ -2246,7 +2267,7 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
         if p.dx < headerWidth && p.dy >= headerHeight {
             let row = self.row(atLocal: p.dy)
             let edgeBottom = rowY(row) + rows.size(row)
-            if abs(p.dy - edgeBottom) <= 3 {
+            if abs(p.dy - edgeBottom) <= _borderReach(touch: e.kind == .touch, selected: _wholeSelected(.rows, row, c.selection), size: rows.size(row), pointer: 3) {
                 commitEdit()
                 if _isBorderDoubleClick(.rows, row) { autofit(.rows, row); return }
                 _drag = .resizeRow(row: row, startY: p.dy, startHeight: rows.size(row))
@@ -2330,11 +2351,20 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
             _w.onFilterMenu(origin, a.col, ti)
             return
         }
+        // A finger on a corner grip stretches the selection; the bottom-right one fills only after Drag to Fill.
+        let wasTouchFill = touchFill
+        touchFill = false
+        if e.kind == .touch, edit == nil, !c.isMultiRange, !wasTouchFill,
+           let grip = SheetGridState.gripHit(rect(c.selection), p, reach: DisplaySettings.touchTarget / 2) {
+            let s = c.selection
+            _drag = .selectionGrip(anchor: grip == .topLeft ? CellAddress(row: s.bottom, col: s.right) : CellAddress(row: s.top, col: s.left))
+            return
+        }
         // The fill handle: the small square at the selection's corner (none on several ranges).
-        if edit == nil, !c.isMultiRange {
+        if edit == nil, !c.isMultiRange, e.kind != .touch || wasTouchFill {
             let sel = rect(c.selection)
             // A finger takes a bigger target than a mouse.
-            let reach = e.kind == .touch ? 22.0 : 5.0
+            let reach = e.kind == .touch ? DisplaySettings.touchTarget / 2 : 5.0
             if abs(p.dx - sel.right) <= reach && abs(p.dy - sel.bottom) <= reach {
                 let now = Date().timeIntervalSince1970
                 if let last = _lastFillPress, now - last < 0.4 {
@@ -2398,6 +2428,27 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
         _drag = .cells
     }
 
+    /// How far from a header border a press still takes it to resize. A
+    /// finger gets half a touch target on the border of a header that is
+    /// already selected (as Excel on the iPad resizes only a selected column
+    /// or row), never more than half the header, so the header's middle
+    /// still selects; anywhere else a finger reaches no further than a pointer.
+    enum Grip { case topLeft, bottomRight }
+    /// Which corner grip of a selection's frame a finger at `p` is on: the nearer one within `reach` of the point.
+    static func gripHit(_ r: Rect, _ p: Offset, reach: Double) -> Grip? {
+        let tl = (p - Offset(r.left, r.top)).distance, br = (p - Offset(r.right, r.bottom)).distance
+        if br <= reach && br <= tl { return .bottomRight }
+        return tl <= reach ? .topLeft : nil
+    }
+    func _borderReach(touch: Bool, selected: Bool, size: Double, pointer: Double = 4) -> Double {
+        guard touch, selected else { return pointer }
+        return max(pointer, min(DisplaySettings.touchTarget / 2, size / 2))
+    }
+    /// Whether whole columns (or rows) are selected and include `index`.
+    func _wholeSelected(_ axis: WorkbookController.Axis, _ index: Int, _ r: CellRange) -> Bool {
+        axis == .cols ? r.top == 0 && r.bottom == CellAddress.maxRows - 1 && (r.left...r.right).contains(index)
+                      : r.left == 0 && r.right == CellAddress.maxCols - 1 && (r.top...r.bottom).contains(index)
+    }
     /// A finger held in place on a row or column header opens the header's menu, as a right click on it does. A finger that
     /// has dragged (the selection moved on) or lifted (`_longGen` changed) is not holding.
     private func _armHeaderHold(_ global: Offset, _ p: Offset, selection: CellRange) {
@@ -2588,6 +2639,12 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
         case .cells:
             let a = cell(atLocal: p)
             if a != c._extentEnd { c.select(a, extend: true); _autoScroll(p) }
+        case .selectionGrip(let anchor):
+            let r = CellRange(anchor, cell(atLocal: p))
+            if r != c.selection {
+                c.select(range: r, active: r.contains(c.active) ? c.active : CellAddress(row: r.top, col: r.left))
+                _autoScroll(p)
+            }
         case .columns(let anchor):
             let col = self.col(atLocal: p.dx)
             c.select(range: CellRange(top: 0, left: min(anchor, col), bottom: CellAddress.maxRows - 1, right: max(anchor, col)),
@@ -3064,13 +3121,21 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
             frame.strokeWidth = 2
             frame.color = accent
             canvas.drawRect(Rect.fromLTRB(r.left.rounded(), r.top.rounded(), r.right.rounded() - 1, r.bottom.rounded() - 1), frame)
-            // The fill handle.
-            if _touchSeen {
-                let c = Offset(r.right.rounded() - 1, r.bottom.rounded() - 1)
+            // A finger's grips: round ones at two corners that stretch the selection, or after Drag to Fill a square
+            // fill handle at the bottom right.
+            if _touchSeen && touchFill {
+                let k = Offset(r.right.rounded() - 1, r.bottom.rounded() - 1)
                 p.color = paper
-                canvas.drawCircle(c, 8, p)
+                canvas.drawRect(Rect.fromCenter(center: k, width: 16, height: 16), p)
                 p.color = accent
-                canvas.drawCircle(c, 6.5, p)
+                canvas.drawRect(Rect.fromCenter(center: k, width: 12, height: 12), p)
+            } else if _touchSeen {
+                for k in [Offset(r.left.rounded(), r.top.rounded()), Offset(r.right.rounded() - 1, r.bottom.rounded() - 1)] {
+                    p.color = accent
+                    canvas.drawCircle(k, 8, p)
+                    p.color = paper
+                    canvas.drawCircle(k, 5.5, p)
+                }
             } else {
                 p.color = accent
                 canvas.drawRect(Rect.fromLTWH(r.right.rounded() - 4, r.bottom.rounded() - 4, 6, 6), p)
