@@ -61,17 +61,19 @@ final class PicturePick: NSObject, PHPickerViewControllerDelegate, UIDocumentPic
         picker.dismiss(animated: true)
         guard let item = results.first?.itemProvider else { end(nil); return }
         // A video from Photos comes as a QuickTime movie (.mov), which Slides plays and PowerPoint keeps.
-        item.loadFileRepresentation(forTypeIdentifier: (media == nil ? UTType.image : UTType.movie).identifier) { [weak self] url, _ in
-            // The file is the system's, and gone when this block returns: copy it here.
-            guard let self, let url else { self?.end(nil); return }
+        item.loadFileRepresentation(forTypeIdentifier: (media == nil ? UTType.image : UTType.movie).identifier) { url, _ in
+            // The file is the system's, and gone when this block returns: copy it here. The block holds the pick
+            // strongly: it may be the only owner once the picker is gone, and end() lets it go.
+            guard let url else { self.end(nil); return }
             self.end(self.take(url, name: url.lastPathComponent))
         }
     }
 
     /// A picture (or clip) dragged in from another app: the same copy-and-convert as a pick.
     func receive(_ provider: NSItemProvider, type: UTType = .image) {
-        provider.loadFileRepresentation(forTypeIdentifier: type.identifier) { [weak self] url, _ in
-            guard let self, let url else { self?.end(nil); return }
+        provider.loadFileRepresentation(forTypeIdentifier: type.identifier) { url, _ in
+            // Strong on purpose: a drop's pick has no other owner while the file loads.
+            guard let url else { self.end(nil); return }
             self.end(self.take(url, name: url.lastPathComponent))
         }
     }
