@@ -65,22 +65,23 @@ final class ChartSeriesDialogState: State<StatefulWidget> {
         var rows: [Widget] = [
             Row(children: [SizedBox(width: 120, height: nil, child: Text("Name")), SizedBox(width: 8, height: nil, child: nil),
                            SizedBox(width: 170, height: nil, child: Text("Categories")), SizedBox(width: 8, height: nil, child: nil),
-                           SizedBox(width: 170, height: nil, child: Text("Values"))]),
+                           Expanded(child: Text("Values")), SizedBox(width: 78, height: nil, child: nil)]),
             gap(4),
         ]
         for (n, r) in _rows.enumerated() {
             rows.append(Row(children: [
                 box("chartseries-name-\(n)", r.name, 120), SizedBox(width: 8, height: nil, child: nil),
                 box("chartseries-cat-\(n)", r.cat, 170), SizedBox(width: 8, height: nil, child: nil),
-                box("chartseries-val-\(n)", r.val, 170), SizedBox(width: 8, height: nil, child: nil),
-                SizedBox(key: ValueKey("chartseries-remove-\(n)"), width: 70, height: 28, child: FlatButton(
-                    child: Text("Remove"), checked: false, width: 70, height: 28, alignLeft: false,
+                // (the values box takes what is left, so the row fits the dialog's page)
+                Expanded(child: box("chartseries-val-\(n)", r.val, .infinity)), SizedBox(width: 8, height: nil, child: nil),
+                SizedBox(key: ValueKey("chartseries-remove-\(n)"), width: 70, height: Chrome.tap(28), child: FlatButton(
+                    child: Text("Remove"), checked: false, width: 70, height: Chrome.tap(28), alignLeft: false,
                     action: { [weak self] in self?.setState { self?._rows.remove(at: n) } })),
             ]))
             rows.append(gap(6))
         }
-        rows.append(SizedBox(key: ValueKey("chartseries-add"), width: 110, height: 28, child: FlatButton(
-            child: Text("Add series"), checked: false, width: 110, height: 28, alignLeft: false,
+        rows.append(SizedBox(key: ValueKey("chartseries-add"), width: 110, height: Chrome.tap(28), child: FlatButton(
+            child: Text("Add series"), checked: false, width: 110, height: Chrome.tap(28), alignLeft: false,
             action: { [weak self] in
                 guard let self else { return }
                 // A new series reads the column right of the last one's values, over the same rows.

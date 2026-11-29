@@ -239,6 +239,8 @@ enum Chrome {
     /// The device is driven by fingers (see DisplaySettings.touchFirst); widgets with a context read the theme's
     /// minimumTouchTarget instead, which follows it.
     static var touch: Bool { SystemDisplay.current.touchFirst }
+    /// A tap target's side: `pointer` with a mouse, at least a finger's size on a touch-first device.
+    static func tap(_ pointer: Double) -> Double { touch ? max(pointer, DisplaySettings.touchTarget) : pointer }
     /// A tap target at least a finger's size under a touch theme (the content stays where `alignment` puts it inside
     /// the larger box); under a pointer, `child` itself, unchanged.
     static func touchSized(_ fluent: FluentThemeData, alignment: Alignment = Alignment.center, _ child: Widget) -> Widget {

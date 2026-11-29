@@ -55,10 +55,10 @@ final class EditLinksDialogState: State<StatefulWidget> {
             let on = i == chosen, status = n == 0 ? "Not used in a cell" : "Values as saved"
             rows.append(KeyboardRow(label: l.shownName + ", Worksheet, " + status, activate: { [weak self] in self?.choose(i) }, child: GestureDetector(onTap: { [weak self] in self?.choose(i) }, behavior: .opaque, child: ColoredBox(
                 color: on ? fluent.resources.subtleFillColorSecondary : Color(0x00000000),
-                child: Padding(padding: EdgeInsets(left: 0, top: 4, right: 0, bottom: 4), child: Row(children: [
+                child: Chrome.touchSized(fluent, alignment: Alignment.centerLeft, Padding(padding: EdgeInsets(left: 0, top: 4, right: 0, bottom: 4), child: Row(children: [
                     cell(l.shownName.isEmpty ? "(unnamed)" : l.shownName, 240), cell("Worksheet", 80), cell("A", 60),
                     cell(status, 160),
-                ]))))))
+                ])))))))
         }
         if links.indices.contains(chosen) {
             rows += [gap(8), Text("Location: " + links[chosen].target, style: caption)]
