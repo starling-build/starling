@@ -2024,8 +2024,9 @@ extension RichLayout {
         guard p.style.list != nil,
               let xml = p.style.listId.flatMap({ document.listFormats[$0]?[min(max(0, p.style.listLevel), 8)]?.numberRPrXML }) else { return (nil, nil) }
         func attr(_ name: String) -> String? {
-            guard let r = xml.rangeOfSubstring(name + "=\"") else { return nil }
-            return String(xml[r.upperBound...].prefix { $0 != "\"" })
+            // (A byte search: `rangeOfSubstring` here was 3% of laying out a long numbered Chinese document.)
+            guard let r = RichLayout._bytesFind(xml[...], name + "=\"") else { return nil }
+            return String(xml[r.upperBound..<(RichLayout._bytesFind(xml[r.upperBound...], "\"")?.lowerBound ?? xml.endIndex)])
         }
         // (A number of ASCII characters alone is set in the ASCII slot, which
         // a level naming only a high ANSI face leaves to the paragraph's:

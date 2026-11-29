@@ -149,7 +149,7 @@ final class _StyledFrame {
     var jisLatin1: Bool = false
 
     init(_ rl: RichLayout, _ ctx: _SpanCtx, _ rawText: Substring, _ run: CharStyle, base: Int, next: Character?, symbolsShown: Bool) {
-        self.rl = rl; self.ctx = ctx; self.rawText = rawText; self.run = run; self.base = base; self.next = next; self.symbolsShown = symbolsShown
+        self.rl = rl; self.theme = rl.theme; self.ctx = ctx; self.rawText = rawText; self.run = run; self.base = base; self.next = next; self.symbolsShown = symbolsShown
         self.p = ctx.p
         self.index = ctx.index
         self.document = ctx.document
@@ -187,7 +187,9 @@ final class _StyledFrame {
         self.mixedLatinFaces = ctx.mixedLatinFaces
         self.trailingSpaces = ctx.trailingSpaces
     }
-    var theme: RichTextTheme { rl.theme }
+    // (Held, not read through `rl` at each use: `rl` is unowned and the theme's count is kept in a side table, so
+    // each read took the slow retain and release, 6% of laying out bug65649.)
+    let theme: RichTextTheme
     func eastAsianFaceIsLatin(atOffset o: Int) -> Bool { ctx.eastAsianFaceIsLatin(o) }
     func runHinted(atOffset o: Int) -> Bool { ctx.runHinted(o) }
     var paragraphLatinOwner: String? { ctx.paragraphLatinOwnerFn() }

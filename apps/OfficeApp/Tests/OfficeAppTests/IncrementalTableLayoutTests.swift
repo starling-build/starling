@@ -184,5 +184,29 @@ final class IncrementalTableLayoutTests: XCTestCase {
         let tail = xml[xml.firstRange(of: "/>")!.upperBound...]
         XCTAssertEqual(RichLayout._bytesFind(tail, "w:val=\""), tail.firstRange(of: "w:val=\""))
         XCTAssertEqual(RichLayout._cellSide(xml, "top")?.style, "single")
+        XCTAssertEqual(RichLayout._cellSideZero("<w:tcBorders><w:top w:val=\"single\" w:sz=\"0\"/></w:tcBorders>", "top"), true)
+        XCTAssertEqual(RichLayout._cellSideZero(xml, "top"), false)
+        XCTAssertNil(RichLayout._cellSideZero(xml, "left"))
+    }
+
+    /// A list level's number faces, read from its `w:rPr` by the byte search: the Latin face (ASCII, else high ANSI),
+    /// the East Asian one, none where the level names none, and a non-ASCII face name whole.
+    func testAListLevelsNumberFacesAreReadFromItsRunProperties() {
+        func faces(_ rPr: String?) -> (latin: String?, eastAsian: String?) {
+            var p = RichParagraph(text: "item")
+            p.style.list = .bullet; p.style.listId = "3"; p.style.listLevel = 0
+            var doc = RichDocument(paragraphs: [p])
+            var level = ListLevelFormat(text: "\u{25CF}", format: .bullet)
+            level.numberRPrXML = rPr
+            doc.listFormats["3"] = [0: level]
+            return RichLayout(theme: RichTextTheme(fontFamily: OfficeFonts.serif, fontSize: 12), paragraphCount: 1)._levelNumberFonts(doc.paragraphs[0], doc)
+        }
+        let both = faces("<w:rPr><w:rFonts w:ascii=\"Symbol\" w:hAnsi=\"Arial\" w:eastAsia=\"宋体\"/></w:rPr>")
+        XCTAssertEqual(both.latin, "Symbol"); XCTAssertEqual(both.eastAsian, "宋体")
+        let hAnsi = faces("<w:rPr><w:rFonts w:hAnsi=\"Wingdings\"/></w:rPr>")
+        XCTAssertEqual(hAnsi.latin, "Wingdings"); XCTAssertNil(hAnsi.eastAsian)
+        let none = faces("<w:rPr><w:b/></w:rPr>")
+        XCTAssertNil(none.latin); XCTAssertNil(none.eastAsian)
+        XCTAssertNil(faces(nil).latin)
     }
 }

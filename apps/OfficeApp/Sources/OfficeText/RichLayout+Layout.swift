@@ -1161,7 +1161,7 @@ extension RichLayout {
     /// True where the cell's side says `w:sz="0"` outright; nil where it names no such side.
     static func _cellSideZero(_ xml: String?, _ side: String) -> Bool? {
         guard let element = _sideElement(xml, side) else { return nil }
-        return element.firstRange(of: "w:sz=\"0\"") != nil
+        return _bytesFind(element, "w:sz=\"0\"") != nil  // (a byte search: firstRange(of:) was 5% of laying out bug65649)
     }
 
     /// The colour a side's `w:color` says (auto, or none said: nil).
@@ -2672,7 +2672,11 @@ extension RichLayout {
             return _px(RichLayout._ruleRoom(said?.style ?? ts.edgeStyles[tableSide] ?? ts.borderStyle, said?.width ?? max(d.borderWidth ?? table, table)))
         }
         var need = Array(repeating: 0.0, count: widths.count), narrowest = need
-        for (i, p) in document.paragraphs.enumerated() {
+        // (Each paragraph's cell looked at in place, the paragraph copied only for this table's own: copying every one
+        // for every table was 4% of laying out bug65649.)
+        for i in document.paragraphs.indices {
+            guard document.paragraphs[i].cell?.table == table else { continue }
+            let p = document.paragraphs[i]
             guard let c = p.cell, c.table == table, c.span == 1, c.column < widths.count, c.textDirection == .horizontal else { continue }
             let sides = max(c.padding.map { _px($0.left) } ?? ins.left, line(c, "left") / 2)
                 + max(c.padding.map { _px($0.right) } ?? ins.right, line(c, "right") / 2)
