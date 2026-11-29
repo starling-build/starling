@@ -665,7 +665,7 @@ extension Ribbon {
         func styleItem(_ name: String?, _ title: String) -> MenuFlyoutItemBase {
             MenuFlyoutItem(text: Text(name == p.style ? "\(title) ✓" : title),
                            leading: SizedBox(width: 14, height: 14, child: DecoratedBox(decoration: BoxDecoration(
-                               color: Color(0xFF00_0000 | Int(name.map { PivotStyles.swatch($0, theme: theme) } ?? 0xFFFFFF)),
+                               color: Color(Int64(0xFF00_0000) | Int64(name.map { PivotStyles.swatch($0, theme: theme) } ?? 0xFFFFFF)),
                                border: Border.all(color: fluent.resources.controlStrokeColorDefault, width: 1)))),
                            onPressed: { wb.setPivotStyle(sheet: ws, pivot: k) { $0.style = name } })
         }
