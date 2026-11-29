@@ -596,6 +596,8 @@ enum PptxWriter {
         case .shape: effect = "<p:\(t.outline.rawValue)/>"
         case .wheel: effect = "<p:wheel spokes=\"\(t.spokes)\"/>"
         case .newsflash: effect = "<p:newsflash/>"
+        case .wedge: effect = "<p:wedge/>"
+        case .random: effect = "<p:random/>"
         case .push: effect = "<p:push dir=\"\(t.direction.rawValue)\"/>"
         case .wipe: effect = "<p:wipe dir=\"\(t.direction.rawValue)\"/>"
         case .cover: effect = "<p:cover dir=\"\(t.direction.rawValue)\"/>"

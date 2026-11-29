@@ -1576,6 +1576,8 @@ struct PptxReader {
         case "p:plus": t.kind = .shape; t.outline = .plus
         case "p:wheel": t.kind = .wheel
         case "p:newsflash": t.kind = .newsflash
+        case "p:wedge": t.kind = .wedge
+        case "p:random": t.kind = .random
         default:
             t.kind = .fade
             t.raw = PptxXML.serialize(ac ?? node)

@@ -492,6 +492,10 @@ struct SlideTransition: Equatable {
     enum Kind: String, CaseIterable {
         case none, fade, push, wipe, cover, pull, split, zoom
         case cut, dissolve, randomBars, blinds, checkerboard, comb, strips, shape, wheel, newsflash
+        /// Wedge: two edges sweeping down from twelve o'clock; Random: one of the drawn kinds, picked each time it plays.
+        case wedge, random
+        /// What Random picks from: every kind drawn here that moves.
+        static var randomPicks: [Kind] { allCases.filter { $0 != .none && $0 != .random && $0 != .cut } }
     }
     enum Direction: String { case left = "l", right = "r", up = "u", down = "d" }
     /// Strips: the corner the stripes head to (`dir` lu, ru, ld, rd).
@@ -566,6 +570,8 @@ struct SlideTransition: Equatable {
         case .shape: return "Shape"
         case .wheel: return "Wheel"
         case .newsflash: return "Newsflash"
+        case .wedge: return "Wedge"
+        case .random: return "Random"
         }
     }
 }

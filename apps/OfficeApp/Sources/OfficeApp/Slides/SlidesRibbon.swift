@@ -608,6 +608,7 @@ extension Ribbon {
             .dissolve: FluentSystemIcons.grid, .randomBars: FluentSystemIcons.lineSpacing, .blinds: FluentSystemIcons.alignJustify,
             .checkerboard: FluentSystemIcons.table, .comb: FluentSystemIcons.columns, .strips: FluentSystemIcons.textClearFormatting,
             .shape: FluentSystemIcons.shapes, .wheel: FluentSystemIcons.clock, .newsflash: FluentSystemIcons.refresh,
+            .wedge: FluentSystemIcons.chartPie, .random: FluentSystemIcons.grid,
         ]
         // PowerPoint's gallery: the subtle ones on the ribbon, the exciting ones under More.
         let subtle: [SlideTransition.Kind] = [.none, .fade, .push, .wipe, .split, .cut, .randomBars, .shape, .pull, .cover]
@@ -661,7 +662,7 @@ extension Ribbon {
             options = [1, 2, 3, 4, 8].map { n in
                 option(n == 1 ? "1 Spoke" : "\(n) Spokes", t.spokes == n) { deck.editTransition { $0.spokes = n } }
             }
-        case .none, .dissolve, .newsflash:
+        case .none, .dissolve, .newsflash, .wedge, .random:
             options = []
         }
         // Sound: none, stop the one playing, or a sound file (looped until the next sound when chosen).
