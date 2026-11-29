@@ -17,8 +17,13 @@ struct MasterRole: Equatable {
     /// The part the page was read from (a new layout takes its markup from a sibling).
     var part: String
     var name: String
-    /// A layout made in this view: it has no part of its own yet.
+    /// A layout or master made in this view: it has no part of its own yet. (A new master's `master` is a name
+    /// of the view's own, and its `part` the master whose markup it starts from.)
     var fresh = false
+    /// A master's Preserve (`preserve="1"`): PowerPoint keeps it even when no slide uses it.
+    var preserve = false
+    /// A new layout's `type` (nil: a custom layout).
+    var layoutType: String? = nil
 }
 
 struct MasterViewState {
@@ -112,7 +117,8 @@ extension DeckController {
             let layouts = Self._layoutParts(of: m.target, in: base)
             guard let first = layouts.first else { continue }
             addPage(mxml, from: m.target, role: MasterRole(kind: .master, master: m.target, part: m.target,
-                                                           name: mxml.first("p:cSld")?["name"] ?? "Slide Master"), layoutTarget: first)
+                                                           name: mxml.first("p:cSld")?["name"] ?? "Slide Master",
+                                                           preserve: mxml["preserve"] == "1"), layoutTarget: first)
             for l in layouts {
                 guard let lxml = base.xml(l) else { continue }
                 addPage(lxml, from: l, role: MasterRole(kind: .layout, master: m.target, part: l,
@@ -211,7 +217,11 @@ extension DeckController {
 
     /// The layout's `<p:sldLayout …>` start tag with `name` set to `value` (nil: taken off).
     static func _setLayoutRootAttr(_ text: String, _ name: String, _ value: String?) -> String {
-        guard let a = text.rangeOfSubstring("<p:sldLayout"), let e = text.rangeOfSubstring(">", in: a.upperBound ..< text.endIndex) else { return text }
+        _setRootAttr(text, "p:sldLayout", name, value)
+    }
+
+    static func _setRootAttr(_ text: String, _ root: String, _ name: String, _ value: String?) -> String {
+        guard let a = text.rangeOfSubstring("<\(root)"), let e = text.rangeOfSubstring(">", in: a.upperBound ..< text.endIndex) else { return text }
         var tag = String(text[a.lowerBound ..< e.lowerBound])
         let selfClosing = tag.hasSuffix("/")
         if selfClosing { tag.removeLast() }
@@ -275,7 +285,13 @@ extension DeckController {
         }
         // Slide master and layout ids start at 2^31 (ECMA-376 sldMasterId), past a 32-bit Int: Int64 for the web build.
         var nextId: Int64 = max(usedIds.max() ?? 2147483648, 2147483648) + 1
-        var kept: [String: [String]] = [:]       // master -> layout parts, in order
+        var kept: [String: [String]] = [:]       // master (its role's name) -> layout parts, in order
+        var nextMaster = 1, nextTheme = 1
+        for n in q.parts.keys {
+            if let k = Int(n.dropFirst("ppt/slideMasters/slideMaster".count).dropLast(4)), n.hasPrefix("ppt/slideMasters/slideMaster"), n.hasSuffix(".xml") { nextMaster = max(nextMaster, k + 1) }
+            if let k = Int(n.dropFirst("ppt/theme/theme".count).dropLast(4)), n.hasPrefix("ppt/theme/theme"), n.hasSuffix(".xml") { nextTheme = max(nextTheme, k + 1) }
+        }
+        var newMasters: [String] = []
         var keptNames: Set<String> = []
         var mediaCount = 0
 
@@ -350,6 +366,10 @@ extension DeckController {
             if (view.base.xml(role.part)?["showMasterSp"] == "0") != page.hideMasterShapes {
                 out = Self._setLayoutRootAttr(out, "showMasterSp", page.hideMasterShapes ? "0" : nil)
             }
+            // A new layout borrows a sibling's markup, not its kind.
+            if role.fresh, view.base.xml(role.part)?["type"] != role.layoutType {
+                out = Self._setLayoutRootAttr(out, "type", role.layoutType)
+            }
             q.parts[own] = Data(out.utf8)
             q.parts[Pptx.relsPath(own)] = relsData(rels, own)
             kept[role.master, default: []].append(own)
@@ -358,15 +378,39 @@ extension DeckController {
         for (pi, page) in state.slides.enumerated() {
             guard let role = page.masterRole, role.kind == .master else { continue }
             let live = slides[pi]
-            let m = role.master
-            guard let text = view.base.parts[m].map({ String(decoding: $0, as: UTF8.self) }),
+            let key = role.master
+            guard let text = view.base.parts[role.part].map({ String(decoding: $0, as: UTF8.self) }),
                   let pg = PptxWriter.masterPage(page, name: role.name, source: source) else { continue }
-            var (out, rels) = spliced(text, page: pg, ownRels: view.base.rels(m), part: m)
-            out = Self._patchTextStyles(out, now: MasterTextLook.looks(of: live, master: m), was: view.textBaseline, master: m)
-            let oldList = view.base.xml(m)?.first("p:sldLayoutIdLst")?.all("p:sldLayoutId") ?? []
-            let oldRels = view.base.rels(m)
+            // A new master: its own part, a copy of its template's theme, and an entry in the presentation.
+            var m = role.part
+            var ownRels = view.base.rels(m)
+            if role.fresh {
+                m = "ppt/slideMasters/slideMaster\(nextMaster).xml"
+                nextMaster += 1
+                ctParts["Override:" + m] = CT.master
+                q.overrides[m] = CT.master
+                ownRels = ownRels.filter { $0.kind != "slideLayout" }
+                if let t = ownRels.firstIndex(where: { $0.kind == "theme" }), let data = view.base.parts[ownRels[t].target] {
+                    let theme = "ppt/theme/theme\(nextTheme).xml"
+                    nextTheme += 1
+                    q.parts[theme] = data
+                    // Same folder, so its relative targets (a theme picture) hold as they are.
+                    if let r = view.base.parts[Pptx.relsPath(ownRels[t].target)] { q.parts[Pptx.relsPath(theme)] = r }
+                    ctParts["Override:" + theme] = CT.theme
+                    q.overrides[theme] = CT.theme
+                    ownRels[t] = PptxRel(id: ownRels[t].id, type: ownRels[t].type, target: theme, external: false)
+                }
+                newMasters.append(m)
+            }
+            var (out, rels) = spliced(text, page: pg, ownRels: ownRels, part: m)
+            out = Self._patchTextStyles(out, now: MasterTextLook.looks(of: live, master: key), was: role.fresh ? [:] : view.textBaseline, master: key)
+            if (view.base.xml(role.part)?["preserve"] == "1") != role.preserve {
+                out = Self._setRootAttr(out, "p:sldMaster", "preserve", role.preserve ? "1" : nil)
+            }
+            let oldList = role.fresh ? [] : view.base.xml(m)?.first("p:sldLayoutIdLst")?.all("p:sldLayoutId") ?? []
+            let oldRels = role.fresh ? [] : view.base.rels(m)
             var entries = ""
-            let finals = kept[m] ?? []
+            let finals = kept[key] ?? []
             for l in finals {
                 var rid = rels.first { Pptx.resolve($0.target, from: m) == l && $0.type == RT.layout }?.id
                 var idv: Int64? = rid.flatMap { r in oldList.first { $0["r:id"] == r }?["id"].flatMap(Int64.init) }
@@ -396,6 +440,24 @@ extension DeckController {
                 q.parts[Pptx.relsPath(l)] = relsData(lr, l)
             }
         }
+        // New masters join the presentation's master list.
+        if !newMasters.isEmpty, let presPart = Self._presentationPart(q),
+           var pres = q.parts[presPart].map({ String(decoding: $0, as: UTF8.self) }) {
+            var presRels = q.rels(presPart).map { Rel(id: $0.id, type: $0.type, target: $0.external ? $0.target : Pptx.relative($0.target, from: presPart), external: $0.external) }
+            var add = ""
+            for m in newMasters {
+                var k = 1
+                while presRels.contains(where: { $0.id == "rIdMvM\(k)" }) { k += 1 }
+                presRels.append(Rel(id: "rIdMvM\(k)", type: RT.master, target: Pptx.relative(m, from: presPart)))
+                add += "<p:sldMasterId id=\"\(nextId)\" r:id=\"rIdMvM\(k)\"/>"
+                nextId += 1
+            }
+            if let r = pres.rangeOfSubstring("</p:sldMasterIdLst>") {
+                pres = pres.replacingSubrange(r.lowerBound ..< r.lowerBound, with: add)
+                q.parts[presPart] = Data(pres.utf8)
+                q.parts[Pptx.relsPath(presPart)] = relsData(presRels, presPart)
+            }
+        }
         // Slides whose layout went take the first layout of their master.
         for n in q.parts.keys where n.hasPrefix("ppt/slides/slide") && n.hasSuffix(".xml") {
             let rp = Pptx.relsPath(n)
@@ -404,7 +466,8 @@ extension DeckController {
             for g in dropParts where !g.hasSuffix(".rels") {
                 let rel = Pptx.relative(g, from: n)
                 guard text.containsSubstring("Target=\"\(rel)\"") else { continue }
-                let fallback = kept.values.first?.first ?? ""
+                let firstMaster = state.slides.first { $0.masterRole?.kind == .master }?.masterRole?.master ?? ""
+                let fallback = kept[firstMaster]?.first ?? kept.keys.sorted().first.flatMap { kept[$0]?.first } ?? ""
                 text = text.replacingAll("Target=\"\(rel)\"", with: "Target=\"\(Pptx.relative(fallback, from: n))\"")
                 changed = true
             }
@@ -486,6 +549,73 @@ extension DeckController {
     func deleteLayout() {
         guard canDeleteLayout else { return }
         deleteSlide(current)
+    }
+
+    /// Insert Slide Master: a new master after the last, with the title, text and footer placeholders and the
+    /// usual layouts, as PowerPoint's. It starts from the current master's markup and theme, and is preserved
+    /// (PowerPoint turns Preserve on for a master it inserts, so an unused one is not dropped).
+    func insertSlideMaster() {
+        guard inMasterView, let role = masterPage else { return }
+        _checkpoint()
+        let template = role.master
+        let have = Set(slides.compactMap { $0.masterRole?.master })
+        let key = "mv-master-\((1 ... have.count + 1).first { !have.contains("mv-master-\($0)") }!)"
+        let templateLayout = slides.first { $0.masterRole?.master == template && $0.masterRole?.kind == .layout }?.masterRole?.part ?? template
+        let w = slideSize.width, h = slideSize.height
+        let title = Rect.fromLTWH(w * 0.07, h * 0.05, w * 0.86, h * 0.17), content = Rect.fromLTWH(w * 0.07, h * 0.25, w * 0.86, h * 0.6)
+        func footers() -> [SlideShape] {
+            [_masterPlaceholder("dt", "Date Placeholder", Rect.fromLTWH(w * 0.07, h * 0.9, w * 0.22, h * 0.06), size: 12, prompt: "Date"),
+             _masterPlaceholder("ftr", "Footer Placeholder", Rect.fromLTWH(w * 0.3, h * 0.9, w * 0.4, h * 0.06), size: 12, prompt: "Footer"),
+             _masterPlaceholder("sldNum", "Slide Number Placeholder", Rect.fromLTWH(w * 0.71, h * 0.9, w * 0.22, h * 0.06), size: 12, prompt: "‹#›")]
+        }
+        func titlePh() -> SlideShape { _masterPlaceholder("title", "Title", title, size: 40, prompt: "Click to edit Master title style", heading: true) }
+        func body(_ type: String?, _ name: String, _ frame: Rect, idx: String?) -> SlideShape {
+            _masterPlaceholder(type, name, frame, size: 24, prompt: "Click to edit Master text styles", idx: idx)
+        }
+        func page(_ r: MasterRole, _ shapes: [SlideShape]) -> Slide {
+            let slide = Slide(id: _id(), layout: .blank, shapes: shapes, notes: _textController(RichDocument(paragraphs: [RichParagraph(text: "")])))
+            slide.masterRole = r
+            shapes.forEach(_watch)
+            _watch(slide)
+            return slide
+        }
+        let half = (w * 0.86 - w * 0.02) / 2
+        let layouts: [(String, String, [SlideShape])] = [
+            ("Title Slide", "title", [_masterPlaceholder("ctrTitle", "Title", Rect.fromLTWH(w * 0.12, h * 0.16, w * 0.76, h * 0.35), size: 60,
+                                                         prompt: "Click to edit Master title style", heading: true),
+                                      _masterPlaceholder("subTitle", "Subtitle", Rect.fromLTWH(w * 0.12, h * 0.53, w * 0.76, h * 0.24), size: 24,
+                                                         prompt: "Click to edit Master subtitle style", idx: "1")] + footers()),
+            ("Title and Content", "obj", [titlePh(), body(nil, "Content Placeholder", content, idx: "1")] + footers()),
+            ("Section Header", "secHead", [titlePh(), body("body", "Text Placeholder", content, idx: "1")] + footers()),
+            ("Two Content", "twoObj", [titlePh(), body(nil, "Content Placeholder", Rect.fromLTWH(w * 0.07, h * 0.25, half, h * 0.6), idx: "1"),
+                                      body(nil, "Content Placeholder", Rect.fromLTWH(w * 0.09 + half, h * 0.25, half, h * 0.6), idx: "2")] + footers()),
+            ("Title Only", "titleOnly", [titlePh()] + footers()),
+            ("Blank", "blank", footers()),
+        ]
+        var pages = [page(MasterRole(kind: .master, master: key, part: template, name: "Custom Design", fresh: true, preserve: true),
+                          [titlePh(), body("body", "Text Placeholder", content, idx: nil)] + footers())]
+        for (name, type, shapes) in layouts {
+            pages.append(page(MasterRole(kind: .layout, master: key, part: templateLayout, name: name, fresh: true, layoutType: type), shapes))
+        }
+        slides.append(contentsOf: pages)
+        current = slides.count - pages.count
+        selection = []
+        slideSelectionIds = []
+        _changed()
+    }
+
+    /// Preserve: whether the current master stays in the file when no slide uses it.
+    var masterPreserved: Bool {
+        guard let role = masterPage else { return false }
+        return slides.first { $0.masterRole?.kind == .master && $0.masterRole?.master == role.master }?.masterRole?.preserve ?? false
+    }
+
+    func setMasterPreserve(_ on: Bool) {
+        guard inMasterView, let role = masterPage,
+              let i = slides.firstIndex(where: { $0.masterRole?.kind == .master && $0.masterRole?.master == role.master }) else { return }
+        _checkpoint()
+        slides[i].masterRole?.preserve = on
+        _changed()
     }
 
     /// Master Layout's Title check box: whether the current layout has a title placeholder.
@@ -585,7 +715,7 @@ extension DeckController {
         var inherits = InheritedText()
         if let role = masterPage,
            let master = slides.first(where: { $0.masterRole?.kind == .master && $0.masterRole?.master == role.master }) {
-            let want = type == "title" ? "title" : (type == "dt" || type == "ftr" || type == "sldNum") ? type! : "body"
+            let want = type == "title" || type == "ctrTitle" ? "title" : (type == "dt" || type == "ftr" || type == "sldNum") ? type! : "body"
             if let from = master.shapes.first(where: { $0.phType == want }) {
                 // An empty prompt paragraph holds its look in the typing style, as MasterTextLook reads it.
                 let first = from.text?.document.paragraphs.first
@@ -596,7 +726,7 @@ extension DeckController {
         }
         let theme = _textTheme(font: heading ? self.theme.headingFont : self.theme.bodyFont, size: size, color: self.theme.text)
         let doc = RichDocument(paragraphs: [RichParagraph(text: prompt, style: RichParagraphStyle(spaceAfter: 0, lineSpacing: 0.9))])
-        let shape = SlideShape(id: _id(), name: name, kind: .placeholder(type == "title" ? .title : .body), frame: frame,
+        let shape = SlideShape(id: _id(), name: name, kind: .placeholder(type == "title" || type == "ctrTitle" ? .title : .body), frame: frame,
                                text: _textController(doc), textTheme: theme, anchor: .top, prompt: prompt)
         shape.phType = type
         shape.phIdx = idx
