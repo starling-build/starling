@@ -451,6 +451,16 @@ extension Ribbon {
     /// Insert → Pictures; Alt Text once a picture is selected.
     private func _illustrationsGroup(_ wb: WorkbookController, _ fluent: FluentThemeData) -> Widget {
         var items: [Widget] = [Chrome.big(FluentSystemIcons.image, "Pictures", fluent) { wb.onCommand?(.insertPicture) }]
+        // Shapes and Text Box: the next drag on the sheet draws it (a tap, Excel's default size).
+        let shapes = [ShapeGridMenuItem(ink: fluent.resources.textFillColorPrimary, hover: fluent.resources.subtleFillColorSecondary) { preset in
+            wb.pendingShape = (preset.rawValue, false)
+            wb.onCommand?(.status("Drag on the sheet to draw the shape"))
+        } as MenuFlyoutItemBase]
+        items.append(Chrome.menuButton(FluentSystemIcons.shapes, "Shapes", "Insert a shape", fluent, items: shapes))
+        items.append(Chrome.big(FluentSystemIcons.textT, "Text Box", fluent) {
+            wb.pendingShape = ("rect", true)
+            wb.onCommand?(.status("Drag on the sheet to draw the text box"))
+        })
         if let i = wb.selectedDrawing, wb.sheet.drawings.indices.contains(i), wb.sheet.drawings[i].kind != .other {
             items.append(Chrome.big(FluentSystemIcons.image, "Alt Text", fluent) { wb.onCommand?(.altText) })
         }
