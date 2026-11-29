@@ -99,7 +99,7 @@ final class SlidesShellState: State<StatefulWidget> {
     private var _rehearsing = false
     private var _customShowsOpen = false
     /// Add or Rename Section: the dialog's title, the name it starts with and what OK does with it.
-    private var _sectionDialog: (title: String, initial: String, apply: (String) -> Void)? = nil
+    private var _sectionDialog: (title: String, initial: String, apply: (String) -> Void, label: String)? = nil
     /// Paste Special is open on this clipboard (S-ED-1 step 3).
     private var _pasteSpecialData: ClipboardData? = nil
     /// The Paste Options menu's K, U and T while it is open.
@@ -642,7 +642,8 @@ final class SlidesShellState: State<StatefulWidget> {
         }
         session.onLayoutName = { [weak self] in
             guard let self, let role = self.deck.masterPage else { return }
-            self.setState { self._sectionDialog = (role.kind == .master ? "Rename Master" : "Rename Layout", role.name, { [weak self] n in self?.deck.renameMasterPage(n) }) }
+            self.setState { self._sectionDialog = (role.kind == .master ? "Rename Master" : "Rename Layout", role.name, { [weak self] n in self?.deck.renameMasterPage(n) },
+                                                    role.kind == .master ? "Master name:" : "Layout name:") }
         }
         session.onCustomShows = { [weak self] in
             guard let self else { return }
@@ -2324,7 +2325,7 @@ final class SlidesShellState: State<StatefulWidget> {
             return Stack(children: [
                 IgnorePointer(ignoring: true, child: window),
                 Positioned(left: 0, top: 0, right: 0, bottom: 0, child: SectionNameDialog(
-                    title: d.title, initial: d.initial,
+                    title: d.title, initial: d.initial, label: d.label,
                     onOK: { [weak self] n in d.apply(n); self?.setState { self?._sectionDialog = nil } },
                     onCancel: { [weak self] in self?.setState { self?._sectionDialog = nil } })),
             ])
@@ -2546,10 +2547,10 @@ final class SlidesShellState: State<StatefulWidget> {
         let si = section ?? deck.sectionIndex(ofSlide: deck.current)
         if rename {
             guard let si, deck.sections.indices.contains(si) else { return }
-            setState { self._sectionDialog = ("Rename Section", self.deck.sections[si].name, { [weak self] n in self?.deck.renameSection(si, to: n) }) }
+            setState { self._sectionDialog = ("Rename Section", self.deck.sections[si].name, { [weak self] n in self?.deck.renameSection(si, to: n) }, "Section name:") }
         } else {
             let at = deck.current
-            setState { self._sectionDialog = ("Add Section", "Untitled Section", { [weak self] n in self?.deck.addSection(at: at, name: n.isEmpty ? "Untitled Section" : n) }) }
+            setState { self._sectionDialog = ("Add Section", "Untitled Section", { [weak self] n in self?.deck.addSection(at: at, name: n.isEmpty ? "Untitled Section" : n) }, "Section name:") }
         }
     }
 
