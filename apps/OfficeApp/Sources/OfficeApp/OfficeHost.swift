@@ -68,6 +68,10 @@ final class OfficeScene {
     /// picture panel stays.
     var pictureRequested: ((_ done: @escaping (String?) -> Void) -> Void)?
 
+    /// The host's own way to pick a video (`video`) or a sound clip: `done` gets a readable copy's path, nil if
+    /// cancelled. Set by a host that has one (the iPad); nil elsewhere.
+    var mediaRequested: ((_ video: Bool, _ done: @escaping (String?) -> Void) -> Void)?
+
     /// A picture was dragged onto the window: the open editor puts it in the document as Insert > Picture would.
     /// Set by the editor while it is mounted, withdrawn on dispose.
     private(set) var pictureDropped: ((String) -> Void)?
