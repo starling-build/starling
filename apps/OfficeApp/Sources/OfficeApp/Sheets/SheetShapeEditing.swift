@@ -47,9 +47,29 @@ extension SheetGridState {
         _shapeEdit = edit
         c.selectDrawing(i, keepingGroup: false)
         if let typing { text.insertText(typing) }
+        revealShapeEdit()
         // (The editor takes the keyboard when it is built, autofocus; until then the grid hands it the keys.)
         _repaint.notifyListeners()
         return true
+    }
+
+    /// Scroll so the shape being typed in is in sight (its bottom, where the caret starts, when it is taller than the
+    /// view): the iPad's on-screen keyboard shortens the grid, and the shape must not stay hidden behind it.
+    func revealShapeEdit() {
+        let c = controller
+        guard let e = _shapeEdit, c.activeSheet == e.sheet, c.sheet.drawings.indices.contains(e.index) else { return }
+        let r = drawingRect(c.sheet.drawings[e.index].anchor)
+        let top = headerHeight, bottom = size.height, left = rtl ? 0 : headerWidth, right = rtl ? size.width - headerWidth : size.width
+        guard bottom > top, right > left else { return }
+        var dy = 0.0, dx = 0.0
+        if r.bottom > bottom { dy = r.bottom - bottom } else if r.top < top { dy = r.top - top }
+        if r.height > bottom - top, r.bottom > bottom { dy = r.bottom - bottom }
+        if r.right > right { dx = min(r.right - right, r.left - left) } else if r.left < left { dx = r.left - left }
+        if rtl { dx = -dx }
+        guard dx != 0 || dy != 0 else { return }
+        scrollX = max(0, scrollX + dx)
+        scrollY = max(0, scrollY + dy)
+        _repaint.notifyListeners()
     }
 
     /// Typing in a shape ends: what was typed is saved in it.

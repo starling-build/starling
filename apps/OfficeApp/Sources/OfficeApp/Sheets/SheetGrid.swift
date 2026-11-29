@@ -270,6 +270,8 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
     /// X-OB-1: the shape typed in, and the last press on a shape (two within 0.4 s type in it).
     var _shapeEdit: SheetShapeEdit? = nil
     var _lastShapeClick: (index: Int, at: Double)? = nil
+    /// A finger pressed on the shape already selected (alone): if it lifts without moving it, the shape opens for typing.
+    private var _tapTypes: Int? = nil
     /// The noted cell under the pointer: its note shows beside it.
     private var _hoverNote: CellAddress? = nil
     /// The last press on a header border (column or row, and which), for
@@ -796,6 +798,8 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
         // its style changing is no change of the sheet's sizes.)
         if controller.book.styles.contains(where: { $0.wrap }) { _axisCache = nil }
         if edit == nil { _ime?.setNumber(SheetGridState.takesNumber(controller.sheet.cells[controller.active], book: controller.book)) }
+        // A shape that takes text selected: what the keyboard types goes into it, so it is prose (capitals).
+        _ime?.setProse(edit == nil && controller.selectedDrawing.map { controller.shapeText($0) != nil } == true)
         _repaint.notifyListeners()
     }
 
@@ -1655,6 +1659,12 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
                 // The first character typed opens the cell, replacing it,
                 // as it does from the key path.
                 if newValue.text.isEmpty { return }
+                // A shape that takes text selected: the keyboard's first letters open it, as typed keys do.
+                if let d = controller.selectedDrawing, controller.shapeText(d) != nil {
+                    _imeTrace("opens shape \(d) for typing")
+                    beginShapeEdit(d, typing: newValue.text)
+                    return
+                }
                 // The text a done just committed, coming back from the platform: its stale copy, not typing. It would
                 // reopen a cell with it and hide the committed text (iPad, 2026-11-29).
                 if let echo = _doneEcho, echo.text == newValue.text, Date().timeIntervalSince1970 - echo.at < 0.5 {
@@ -2104,7 +2114,10 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
             // Escape lets go of the copied cells first, as Excel's does.
             if c.painterSource != nil { c.cancelFormatPainter(); return true }
             if c.borderDrawMode != nil { c.borderDrawMode = nil; return true }
-            if c.pendingShape != nil { c.pendingShape = nil; if case .newShape? = _drag { _drag = nil }; _repaint.notifyListeners(); return true }
+            if c.pendingShape != nil {
+                c.pendingShape = nil; if case .newShape? = _drag { _drag = nil }
+                c.onCommand?(.status("")); _repaint.notifyListeners(); return true
+            }
             if marquee != nil { marquee = nil; _repaint.notifyListeners(); return true }
             return _w.onShortcut("\u{1B}", _chords)  // the shell closes its find bar
         default:
@@ -2422,6 +2435,9 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
                 c.toggleDrawingPick(hit.index)
                 return
             }
+            // (A finger's second tap on a selected shape types in it, however slow: a finger has no double click to time.)
+            _tapTypes = e.kind == .touch && hit.handle == nil && !picking && c.selectedDrawing == hit.index
+                && c.selectedDrawingIndexes.count <= 1 ? hit.index : nil
             if !Self.drawingPressDrags(touch: e.kind == .touch, wasSelected: wasSelected) {
                 _pendingDrawingPick = picking
                 // A finger on a chart or picture that is not selected scrolls the sheet, as it does anywhere else; a tap
@@ -2898,6 +2914,7 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
                 (w, h) = textBox ? (144, 36) : (72, 72)
             }
             controller.insertShape(preset, textBox: textBox, x: x, y: y, width: w, height: h)
+            controller.onCommand?(.status(""))      // ("Drag on the sheet to draw…" is done with)
             _drag = nil
             _repaint.notifyListeners()
             return
@@ -2917,6 +2934,13 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
                 }
             }
             _groupStart = []
+            let tapped = _tapTypes == index && ws.drawings.indices.contains(index) && ws.drawings[index].anchor == old
+            _tapTypes = nil
+            if tapped, controller.shapeText(index) != nil {
+                _drag = nil
+                beginShapeEdit(index)
+                return
+            }
         }
         switch _drag {
         case .cells?, .columns?, .rows?:
@@ -3187,9 +3211,12 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
             guard let self, self.mounted, s != self.size else { return }
             // The grid got shorter while a cell is typed in (the iPad's on-screen keyboard rose): keep the cell in sight.
             // A cell chosen by finger counts: the keyboard rises with the tap, before anything is typed.
-            let shrank = s.height < self.size.height - 0.5 && (self.isEditing || self._touchSeen)
+            let shrank = s.height < self.size.height - 0.5 && (self.isEditing || self._touchSeen || self._shapeEdit != nil)
             self.size = s
-            if shrank { self.reveal(self.controller.active) }
+            if shrank {
+                // (Typing in a shape: the shape kept in sight, not the cell under it.)
+                if self._shapeEdit != nil { self.revealShapeEdit() } else { self.reveal(self.controller.active) }
+            }
             self._repaint.notifyListeners()
         }, onBox: { [weak self] box in self?._box = box }, child: Stack(children: [Positioned(left: 0, top: 0, right: 0, bottom: 0, child: Listener(
             onPointerDown: { [weak self] e in self?._down(e) },

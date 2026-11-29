@@ -538,7 +538,8 @@ final class SheetsShellState: State<StatefulWidget> {
         case .toggleGridlines:
             wb.toggleGridlines()
         case .status(let m):
-            _flash(m)
+            // An empty message takes the one showing away (a hint whose step is done).
+            if m.isEmpty { _statusGeneration += 1; setState { _status = nil } } else { _flash(m) }
         case .editNote:
             _editNote(at: wb.active)
         case .newComment:

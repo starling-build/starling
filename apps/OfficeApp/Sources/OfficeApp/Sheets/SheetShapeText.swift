@@ -59,8 +59,14 @@ extension WorkbookController {
                 Run(length: s.text.count, style: s.kind == .run ? _charStyle(s.node.first("a:rPr")) : end)
             }
             if runs.isEmpty { runs = [Run(length: 0, style: end)] }
-            var style = RichParagraphStyle.body
-            switch p.first("a:pPr")?["algn"] {
+            // A shape's paragraph has no space around it and single lines unless it says otherwise (not a page's 8 pt
+            // after and 1.08 lines).
+            var style = RichParagraphStyle(spaceAfter: 0, lineSpacing: 1.0)
+            let pPr = p.first("a:pPr")
+            if let v = pPr?.first("a:spcBef")?.first("a:spcPts")?["val"].flatMap(Double.init) { style.spaceBefore = v / 100 }
+            if let v = pPr?.first("a:spcAft")?.first("a:spcPts")?["val"].flatMap(Double.init) { style.spaceAfter = v / 100 }
+            if let v = pPr?.first("a:lnSpc")?.first("a:spcPct")?["val"].flatMap(Double.init) { style.lineSpacing = v / 100_000 }
+            switch pPr?["algn"] {
             case "ctr": style.alignment = .center
             case "r": style.alignment = .right
             case "just", "dist": style.alignment = .justify

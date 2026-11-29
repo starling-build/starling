@@ -257,7 +257,7 @@ public final class TextInputConnection {
         _attached = true
         _multiline = multiline
         TextInputChannel.listen(owner: self, client: _clientId) { [weak self] data in self?._handle(data) }
-        TextInputChannel.send("TextInput.setClient", [_clientId, TextInputChannel.config(multiline: multiline, number: _number)])
+        TextInputChannel.send("TextInput.setClient", [_clientId, TextInputChannel.config(multiline: multiline, prose: _prose, number: _number)])
         sync(force: true)
         TextInputChannel.send("TextInput.show", nil)
     }
@@ -270,7 +270,19 @@ public final class TextInputConnection {
         guard number != _number else { return }
         _number = number
         guard _attached else { return }
-        TextInputChannel.send("TextInput.setClient", [_clientId, TextInputChannel.config(multiline: _multiline, number: number)])
+        TextInputChannel.send("TextInput.setClient", [_clientId, TextInputChannel.config(multiline: _multiline, prose: _prose, number: number)])
+        sync(force: true)
+        TextInputChannel.send("TextInput.show", nil)
+    }
+
+    private var _prose = false
+    /// Whether what is typed now is prose (a sheet's selected shape takes it): an attached connection tells the plugin,
+    /// so a touch keyboard capitalises its sentences and suggests words (iOS only; see `TextInputChannel.config`).
+    public func setProse(_ prose: Bool) {
+        guard prose != _prose else { return }
+        _prose = prose
+        guard _attached else { return }
+        TextInputChannel.send("TextInput.setClient", [_clientId, TextInputChannel.config(multiline: _multiline, prose: prose, number: _number)])
         sync(force: true)
         TextInputChannel.send("TextInput.show", nil)
     }
@@ -280,7 +292,7 @@ public final class TextInputConnection {
     /// a field just committed can come back as an edit (iPad: a cell committed by done, text cell to text cell).
     public func restart() {
         guard _attached else { return }
-        TextInputChannel.send("TextInput.setClient", [_clientId, TextInputChannel.config(multiline: _multiline, number: _number)])
+        TextInputChannel.send("TextInput.setClient", [_clientId, TextInputChannel.config(multiline: _multiline, prose: _prose, number: _number)])
         sync(force: true)
         TextInputChannel.send("TextInput.show", nil)
     }
