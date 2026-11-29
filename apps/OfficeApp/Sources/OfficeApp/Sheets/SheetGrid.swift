@@ -3349,10 +3349,26 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
                 // a page has no pixels to round to.)
                 let l = printing ? r.left : r.left.rounded() - 0.5, rr = printing ? r.right : r.right.rounded() - 0.5
                 let t = printing ? r.top : r.top.rounded() - 0.5, b = printing ? r.bottom : r.bottom.rounded() - 0.5
-                if let c = look.bottom { line.color = Color(Int64(0xFF00_0000) | Int64(c)); canvas.drawLine(Offset(l, b), Offset(rr, b), line) }
-                if let c = look.top { line.color = Color(Int64(0xFF00_0000) | Int64(c)); canvas.drawLine(Offset(l, t), Offset(rr, t), line) }
-                if let c = look.left { line.color = Color(Int64(0xFF00_0000) | Int64(c)); canvas.drawLine(Offset(l, t), Offset(l, b), line) }
-                if let c = look.right { line.color = Color(Int64(0xFF00_0000) | Int64(c)); canvas.drawLine(Offset(rr, t), Offset(rr, b), line) }
+                // Medium and thick as cell borders are (2 and 3 lines' worth); a double one two thin lines, the second inward.
+                func draw(_ c: UInt32?, _ side: Character, _ a: Offset, _ z: Offset, inward: Offset) {
+                    guard let c else { return }
+                    line.color = Color(Int64(0xFF00_0000) | Int64(c))
+                    let w = look.weights[side] ?? 1
+                    line.strokeWidth = Double(w == 4 ? 1 : w) * (printing ? 0.96 : 1)
+                    canvas.drawLine(a, z, line)
+                    if w == 4 { canvas.drawLine(a + inward * 2, z + inward * 2, line) }
+                }
+                // A border the cell (or its neighbour across that edge) sets itself wins over the style's line, as
+                // the cell's own format wins over the table's (ja-c016a9edc0: hair lines under a Medium 4 header, no light rule).
+                func own(_ dr: Int, _ dc: Int) -> CellStyle.Borders {
+                    let n = CellAddress(row: a.row + dr, col: a.col + dc)
+                    return n.row >= 0 && n.col >= 0 ? ws.cells[n].map { book.style($0.style).borders } ?? CellStyle.Borders() : CellStyle.Borders()
+                }
+                let mine = own(0, 0)
+                draw(mine.bottom || own(1, 0).top ? nil : look.bottom, "b", Offset(l, b), Offset(rr, b), inward: Offset(0, -1))
+                draw(mine.top || own(-1, 0).bottom ? nil : look.top, "t", Offset(l, t), Offset(rr, t), inward: Offset(0, 1))
+                draw(mine.left || own(0, -1).right ? nil : look.left, "l", Offset(l, t), Offset(l, b), inward: Offset(1, 0))
+                draw(mine.right || own(0, 1).left ? nil : look.right, "r", Offset(rr, t), Offset(rr, b), inward: Offset(-1, 0))
             }
         }
         // Data bars, under the values.

@@ -1,0 +1,95 @@
+import XCTest
+@testable import OfficeApp
+
+/// The built-in pivot styles (ECMA-376's presetTableStyles), by the parts of a pivot made here.
+final class SheetsPivotStyleTests: XCTestCase {
+    /// Region, Product, Sales over A1:C7, and a pivot of Sales by Region then Product at F1.
+    private func pivot(cols: [Int] = []) -> WorkbookController {
+        let wc = WorkbookController()
+        let rows: [[String]] = [["Region", "Product", "Sales"], ["East", "Pen", "10"], ["West", "Pen", "20"], ["East", "Ink", "5"],
+                                ["East", "Pen", "30"], ["West", "Ink", "8"], ["North", "Pen", "7"]]
+        var inputs: [(CellAddress, String)] = []
+        for (r, row) in rows.enumerated() { for (c, v) in row.enumerated() { inputs.append((CellAddress(row: r, col: c), v)) } }
+        wc.setInputs(inputs)
+        XCTAssertNil(wc.insertPivotTable(source: "Sheet1!A1:C7", rows: cols.isEmpty ? [0, 1] : [0], cols: cols,
+                                         data: [PivotDataField(field: 2, function: .sum)], filters: [],
+                                         origin: CellAddress("F1")!, newSheet: false))
+        return wc
+    }
+    private let theme = Xlsx._themeColors(nil)          // Office 2013: accent1 4472C4
+    /// Accent 1 at the style's tints (Excel's print of PivotStyleLight16 over 5B9BD5 is DDEBF7 and 9BC2E6).
+    private let light = Xlsx._tinted(0x4472C4, 0.79998), rule = Xlsx._tinted(0x4472C4, 0.39998)
+    private func look(_ wc: WorkbookController, _ a: String) -> TableCellLook? {
+        PivotStyles.look(wc.sheet.pivots[0], CellAddress(a)!, theme: theme)
+    }
+
+    func testOuterItemsAreSubheadings() {
+        let wc = pivot()
+        let p = wc.sheet.pivots[0]
+        XCTAssertEqual(p.ref, CellRange("F1:G10"))
+        XCTAssertEqual(p.subheadingRows, [1: 0, 4: 0, 6: 0])        // East, North, West on lines of their own
+    }
+
+    func testLight16() {
+        let wc = pivot()
+        let head = look(wc, "F1")
+        XCTAssertEqual(head?.fill, light); XCTAssertEqual(head?.bold, true); XCTAssertEqual(head?.bottom, rule)
+        let east = look(wc, "F2")
+        XCTAssertEqual(east?.bold, true); XCTAssertEqual(east?.bottom, rule); XCTAssertNil(east?.fill)
+        let ink = look(wc, "F3")
+        XCTAssertEqual(ink?.bold, false); XCTAssertNil(ink?.fill); XCTAssertNil(ink?.bottom)
+        let total = look(wc, "G10")
+        XCTAssertEqual(total?.fill, light); XCTAssertEqual(total?.bold, true); XCTAssertEqual(total?.top, rule)
+        XCTAssertNil(look(wc, "H1"))                       // outside
+    }
+
+    func testBandedRows() {
+        let wc = pivot()
+        wc.sheet.pivots[0].rowStripes = true
+        XCTAssertEqual(look(wc, "G2")?.fill, 0xD9D9D9)     // the first band: white darkened 15%
+        XCTAssertNil(look(wc, "G3")?.fill)                 // the second is plain
+        XCTAssertEqual(look(wc, "G4")?.fill, 0xD9D9D9)
+    }
+
+    func testMediumAndDarkStyles() {
+        let wc = pivot()
+        wc.sheet.pivots[0].style = "PivotStyleMedium9"
+        XCTAssertEqual(look(wc, "F1")?.fill, 0x4472C4); XCTAssertEqual(look(wc, "F1")?.color, 0xFFFFFF)
+        wc.sheet.pivots[0].style = "PivotStyleDark2"
+        XCTAssertNotNil(look(wc, "F1")?.fill)
+        wc.sheet.pivots[0].style = "PivotStyleNoSuchThing"
+        XCTAssertNil(look(wc, "F1"))
+    }
+
+    func testGrandTotalColumn() {
+        let wc = pivot(cols: [1])
+        XCTAssertEqual(wc.sheet.pivots[0].grandTotalColumns, 1)
+        XCTAssertEqual(wc.sheet.pivots[0].ref.right, CellAddress("I1")!.col)
+    }
+
+    func testDesignTabActionsUndo() {
+        let wc = pivot()
+        wc.select(CellAddress("A1")!); XCTAssertNil(wc.activePivot)   // the source, not the pivot
+        wc.select(CellAddress("F2")!)
+        XCTAssertEqual(wc.activePivot, 0)
+        XCTAssertNil(wc.setPivotLayout(sheet: wc.sheet, pivot: 0) { $0.form = .tabular; $0.grandTotalRow = false })
+        XCTAssertEqual(wc.sheet.pivots[0].made?.form, .tabular)
+        XCTAssertFalse(wc.sheet.pivots[0].grandTotalRow)
+        XCTAssertEqual(wc.sheet.pivots[0].labelColumns, 2)
+        wc.setPivotStyle(sheet: wc.sheet, pivot: 0) { $0.style = "PivotStyleDark3"; $0.rowStripes = true }
+        XCTAssertEqual(wc.sheet.pivots[0].style, "PivotStyleDark3")
+        wc.undo()
+        XCTAssertEqual(wc.sheet.pivots[0].style, "PivotStyleLight16"); XCTAssertFalse(wc.sheet.pivots[0].rowStripes)
+        wc.undo()
+        XCTAssertEqual(wc.sheet.pivots[0].made?.form, .compact)
+        XCTAssertTrue(wc.sheet.pivots[0].grandTotalRow)
+    }
+
+    func testGalleryHoldsEveryBuiltInStyle() {
+        XCTAssertEqual(PivotStyles.builtIn("Light").count, 28)
+        XCTAssertEqual(PivotStyles.builtIn("Medium").count, 28)
+        XCTAssertEqual(PivotStyles.builtIn("Dark").count, 28)
+        XCTAssertEqual(PivotStyles.builtIn("Light").first, "PivotStyleLight1")
+        XCTAssertEqual(PivotStyles.swatch("PivotStyleMedium9", theme: theme), 0x4472C4)
+    }
+}

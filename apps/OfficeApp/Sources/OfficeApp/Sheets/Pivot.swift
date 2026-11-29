@@ -66,7 +66,21 @@ struct PivotSpec: Equatable, Sendable {
     /// Items left out (by their shown label), field by field: a slicer's unpicked items. A field here has its items listed in the
     /// file even when nothing is hidden, so a slicer can name them.
     var hidden: [Int: Set<String>] = [:]
+    /// The Design tab's layout: report form, where subtotals go, the grand totals, and blank lines between outer items.
+    var form: PivotForm = .compact
+    var subtotals: PivotSubtotals = .top
+    /// The grand total row at the bottom (`rowGrandTotals`) and the grand total columns at the right (`colGrandTotals`).
+    var grandTotalRow = true
+    var grandTotalColumn = true
+    var blankRows = false
 }
+
+/// Report Layout: compact (one indented label column), outline (a column per row field, each item on a line of its own) or
+/// tabular (a column per row field, an item on its first child's line).
+enum PivotForm: String, Sendable, CaseIterable { case compact, outline, tabular }
+/// Subtotals of the outer row items: on the item's own line, on a line after its items ("East Total"), or none. Tabular form
+/// has no own line, so top means bottom there.
+enum PivotSubtotals: String, Sendable, CaseIterable { case top, bottom, none }
 
 enum PivotDateUnit: String, Sendable, CaseIterable {
     case years, quarters, months
@@ -216,9 +230,19 @@ struct PivotLayout {
     var items: [Int: [PivotItem]] = [:]
     /// Row lines: (depth, item index). Column nodes, left to right: a leaf (every column field chosen) or the
     /// subtotal of an outer item, with the item index chosen at each column field so far.
-    var rowLines: [(depth: Int, item: Int)] = []
+    /// Row items as the file lists them: the kind (nil an item, "default" a subtotal, "blank", "grand"), how many leading
+    /// fields it shares with the line above, and its item indices from there on.
+    var rowItems: [(t: String?, r: Int, x: [Int])] = []
+    /// Lines (from the table's top) that head an outer item's group on a line of their own, and its subtotal lines.
+    /// (Line to the depth of its field.)
+    var subheadingLines: [Int: Int] = [:]
+    var subtotalLines: [Int: Int] = [:]
+    /// Columns of row labels (one in compact form, one per row field in the others).
+    var labelCols = 1
     var colNodes: [(subtotal: Bool, path: [Int])] = []
     var dataNames: [String] = []
+    /// Grand total columns at the right (one per value field, when there are column fields).
+    var grandTotalCols = 0
     var headerRows: Int { firstDataRow }
 }
 
@@ -287,35 +311,58 @@ enum PivotCalc {
         for f in spec.filters { if let i = f.item { recs = recs.filter { key($0[f.field], f.field, spec, src).shown == i } } }
         for (f, h) in spec.hidden where !h.isEmpty { recs = recs.filter { !h.contains(key($0[f], f, spec, src).shown) } }
 
-        // Rows, in the order the table shows them.
-        struct Line { var depth: Int; var item: Int; var label: String; var recs: [[CellValue]] }
+        // Rows, in the order the table shows them: items (an outer item heading its own in compact and outline form, with its
+        // subtotal there when subtotals are at the top), subtotal lines, blank lines, and the grand total.
+        enum Kind { case item, heading, subtotal, blank }
+        struct Line { var kind: Kind; var path: [Int]; var recs: [[CellValue]] }
+        let form = spec.form, n = spec.rows.count
+        let subtotals: PivotSubtotals = form == .tabular && spec.subtotals == .top ? .bottom : spec.subtotals
         var lines: [Line] = []
-        func walk(_ rs: [[CellValue]], _ depth: Int) {
-            let f = spec.rows[depth]
-            let its = out.items[f] ?? []
+        func walk(_ rs: [[CellValue]], _ path: [Int]) {
+            let f = spec.rows[path.count]
             var groups: [PivotItem: [[CellValue]]] = [:]
             for r in rs { groups[key(r[f], f, spec, src), default: []].append(r) }
-            for (k, it) in its.enumerated() {
+            for (k, it) in (out.items[f] ?? []).enumerated() {
                 guard let g = groups[it] else { continue }
-                lines.append(Line(depth: depth, item: k, label: it.shown, recs: g))
-                if depth + 1 < spec.rows.count { walk(g, depth + 1) }
+                let p = path + [k]
+                if p.count == n { lines.append(Line(kind: .item, path: p, recs: g)); continue }
+                if form != .tabular { lines.append(Line(kind: .heading, path: p, recs: g)) }
+                walk(g, p)
+                if subtotals == .bottom { lines.append(Line(kind: .subtotal, path: p, recs: g)) }
+                if spec.blankRows { lines.append(Line(kind: .blank, path: p, recs: [])) }
             }
         }
-        walk(recs, 0)
-        out.rowLines = lines.map { ($0.depth, $0.item) }
+        walk(recs, [])
+        func label(_ path: [Int]) -> String { out.items[spec.rows[path.count - 1]]![path.last!].shown }
+        // The file's row items: each line's item indices after the ones it shares with the line above.
+        var above: [Int] = []
+        for l in lines {
+            var r = 0
+            while r < l.path.count - 1, r < above.count, above[r] == l.path[r] { r += 1 }
+            let t: String? = l.kind == .subtotal ? "default" : l.kind == .blank ? "blank" : nil
+            out.rowItems.append((t, r, Array(l.path[r...])))
+            above = l.path
+        }
 
+        let labelCols = form == .compact ? 1 : n
+        out.labelCols = labelCols
         let pageRows = spec.filters.isEmpty ? 0 : spec.filters.count + 1
         let top = spec.origin.row + pageRows, left = spec.origin.col
+        let rowHeads: [CellValue] = form == .compact ? [.text("Row Labels")] : spec.rows.map { .text(src.headers[$0]) }
         var grid: [[CellValue]] = []
+        var buttons: [(Int, Int)] = []
+        let lead = Array(repeating: CellValue.empty, count: labelCols)
+        // The value columns of a line over `rs`.
+        var values: ([[CellValue]]) -> [CellValue]
         if spec.cols.isEmpty {
             // Several values: Excel puts a "Values" caption row above the headings.
             let several = spec.data.count > 1
             out.firstHeaderRow = 1
             out.firstDataRow = several ? 2 : 1
-            if several { grid.append([.empty, .text("Values")] + Array(repeating: .empty, count: spec.data.count - 1)) }
-            grid.append([.text("Row Labels")] + out.dataNames.map { .text($0) })
-            for l in lines { grid.append([.text(l.label)] + spec.data.map { aggregate(l.recs, $0) }) }
-            grid.append([.text("Grand Total")] + spec.data.map { aggregate(recs, $0) })
+            if several { grid.append(lead + [.text("Values")] + Array(repeating: .empty, count: spec.data.count - 1)) }
+            grid.append(rowHeads + out.dataNames.map { .text($0) })
+            for c in 0 ..< labelCols { buttons.append((grid.count - 1, c)) }
+            values = { rs in spec.data.map { aggregate(rs, $0) } }
         } else {
             // Column fields: a tree like the rows, but an outer item's subtotal comes after its items.
             struct ColNode { var subtotal: Bool; var path: [Int]; var label: String; var recs: [[CellValue]] }
@@ -329,7 +376,7 @@ enum PivotCalc {
                     guard let g = groups[it] else { continue }
                     if depth + 1 < n {
                         walkCols(g, depth + 1, path + [k])
-                        nodes.append(ColNode(subtotal: true, path: path + [k], label: it.shown + " Total", recs: g))
+                        if spec.subtotals != .none { nodes.append(ColNode(subtotal: true, path: path + [k], label: it.shown + " Total", recs: g)) }
                     } else {
                         nodes.append(ColNode(subtotal: false, path: path + [k], label: it.shown, recs: g))
                     }
@@ -342,15 +389,17 @@ enum PivotCalc {
             let headerRows = 1 + n + (several ? 1 : 0)
             out.firstHeaderRow = 1
             out.firstDataRow = headerRows
-            let width = 1 + (nodes.count + 1) * v
+            let width = labelCols + (nodes.count + 1) * v
             func blankRow() -> [CellValue] { Array(repeating: .empty, count: width) }
             var head = (0 ..< headerRows).map { _ in blankRow() }
             head[0][0] = several ? .empty : .text(out.dataNames[0])
-            head[0][1] = .text("Column Labels")
-            head[headerRows - 1][0] = .text("Row Labels")
+            // (Compact form: one "Column Labels" button; the others: a button per column field.)
+            if form == .compact { head[0][labelCols] = .text("Column Labels"); buttons.append((0, labelCols)) }
+            else { for (j, f) in spec.cols.enumerated() { head[0][labelCols + j] = .text(src.headers[f]); buttons.append((0, labelCols + j)) } }
+            for c in 0 ..< labelCols { head[headerRows - 1][c] = rowHeads[c]; buttons.append((headerRows - 1, c)) }
             var seen = Set<[Int]>()
             for (i, nd) in nodes.enumerated() {
-                let c0 = 1 + i * v
+                let c0 = labelCols + i * v
                 // The outer items' labels sit over the first column of their group.
                 for d in 0 ..< n - 1 where !seen.contains(Array(nd.path.prefix(d + 1))) {
                     seen.insert(Array(nd.path.prefix(d + 1)))
@@ -359,11 +408,12 @@ enum PivotCalc {
                 head[1 + (nd.subtotal ? nd.path.count - 1 : n - 1)][c0] = .text(nd.label)
                 if several { for k in 0 ..< v { head[headerRows - 1][c0 + k] = .text(out.dataNames[k]) } }
             }
-            let g0 = 1 + nodes.count * v
+            let g0 = labelCols + nodes.count * v
+            out.grandTotalCols = v
             for k in 0 ..< v { head[1][g0 + k] = .text(several ? "Total " + out.dataNames[k] : "Grand Total") }
             grid += head
-            func line(_ label: String, _ rs: [[CellValue]]) -> [CellValue] {
-                var row: [CellValue] = [.text(label)]
+            values = { rs in
+                var row: [CellValue] = []
                 // (A row and column that no record falls in is blank in Excel, not a 0.)
                 for nd in nodes {
                     let here = rs.filter { r in nd.path.indices.allSatisfy { key(r[spec.cols[$0]], spec.cols[$0], spec, src) == out.items[spec.cols[$0]]![nd.path[$0]] } }
@@ -372,22 +422,42 @@ enum PivotCalc {
                 for k in 0 ..< v { row.append(aggregate(rs, spec.data[k])) }
                 return row
             }
-            for l in lines { grid.append(line(l.label, l.recs)) }
-            grid.append(line("Grand Total", recs))
         }
-        out.firstDataCol = 1
+        let valueCount = values(recs).count
+        // Tabular form shows an outer item on the first line under it; outline and compact on its own line.
+        var shown: [Int] = []
+        for l in lines {
+            var row = lead
+            let d = l.path.count - 1, at = form == .compact ? 0 : d
+            switch l.kind {
+            case .item, .heading:
+                row[at] = .text(label(l.path))
+                if form == .tabular {
+                    for j in 0 ..< d where shown.count <= j || shown[j] != l.path[j] { row[j] = .text(label(Array(l.path.prefix(j + 1)))) }
+                }
+                shown = l.path
+            case .subtotal: row[at] = .text(label(l.path) + " Total")
+            case .blank: break
+            }
+            if l.kind == .heading { out.subheadingLines[grid.count] = d }
+            if l.kind == .subtotal { out.subtotalLines[grid.count] = d }
+            let empty = l.kind == .blank || (l.kind == .heading && subtotals != .top)
+            grid.append(row + (empty ? Array(repeating: .empty, count: valueCount) : values(l.recs)))
+        }
+        grid.append([.text("Grand Total")] + Array(lead.dropFirst()) + values(recs))
+        out.firstDataCol = labelCols
         // Show Values As: replace each data cell by its share of the grand total, its row's total or its column's total.
         if spec.data.contains(where: { $0.showAs != .normal }), grid.count > out.firstDataRow {
             let v = spec.data.count, last = grid.count - 1
-            let g0 = spec.cols.isEmpty ? nil : 1 + out.colNodes.count * v
+            let g0 = spec.cols.isEmpty ? nil : labelCols + out.colNodes.count * v
             let old = grid
             for r in out.firstDataRow ... last {
-                for c in 1 ..< old[r].count {
-                    let k = spec.cols.isEmpty ? c - 1 : (c - 1) % v
+                for c in labelCols ..< old[r].count {
+                    let k = spec.cols.isEmpty ? c - labelCols : (c - labelCols) % v
                     guard k < v, let x = old[r][c].number else { continue }
                     let rowTotal = g0.flatMap { old[r][$0 + k].number }
                     let colTotal = old[last][c].number
-                    let grand = old[last][g0 ?? 1 + k].number
+                    let grand = old[last][g0 ?? labelCols + k].number
                     let den: Double?
                     switch spec.data[k].showAs {
                     case .normal: continue
@@ -399,10 +469,17 @@ enum PivotCalc {
                 }
             }
         }
+        // Grand totals turned off: the row and columns go once the shares above have used them.
+        if spec.grandTotalRow { out.rowItems.append(("grand", 0, [0])) } else { grid.removeLast() }
+        if !spec.cols.isEmpty && !spec.grandTotalColumn {
+            let v = out.grandTotalCols
+            grid = grid.map { Array($0.prefix(max(labelCols, $0.count - v))) }
+            out.grandTotalCols = 0
+        }
         // Per-field number formats.
         for r in out.firstDataRow ..< grid.count {
-            for c in 1 ..< grid[r].count {
-                let v = spec.data.count, k = spec.cols.isEmpty ? c - 1 : (c - 1) % v
+            for c in labelCols ..< grid[r].count {
+                let v = spec.data.count, k = spec.cols.isEmpty ? c - labelCols : (c - labelCols) % v
                 if k < v, let f = spec.data[k].cellFormat { out.formats[CellAddress(row: top + r, col: left + c)] = f }
             }
         }
@@ -419,7 +496,7 @@ enum PivotCalc {
             out.buttons.insert(CellAddress(row: spec.origin.row + k, col: left))
             out.cells[CellAddress(row: spec.origin.row + k, col: left + 1)] = .text(f.item ?? "(All)")
         }
-        for (r, row) in grid.enumerated() { for (c, v) in row.enumerated() where v == .text("Row Labels") || v == .text("Column Labels") { out.buttons.insert(CellAddress(row: top + r, col: left + c)) } }
+        for (r, c) in buttons { out.buttons.insert(CellAddress(row: top + r, col: left + c)) }
         out.location = CellRange(top: top, left: left, bottom: top + grid.count - 1, right: left + width - 1)
         out.whole = CellRange(top: spec.origin.row, left: left, bottom: out.location.bottom, right: max(out.location.right, spec.filters.isEmpty ? 0 : left + 1))
         return out
@@ -519,12 +596,21 @@ enum PivotWriter {
         return s + "</pivotCacheRecords>"
     }
 
-    static func table(_ spec: PivotSpec, _ src: PivotSource, _ lay: PivotLayout, cacheId: Int, style: String) -> String {
+    static func table(_ spec: PivotSpec, _ src: PivotSource, _ lay: PivotLayout, cacheId: Int, style: String, styleInfo: String? = nil) -> String {
         let loc = lay.location
         var s = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<pivotTableDefinition xmlns=\"\(main)\" name=\"\(esc(spec.name))\" cacheId=\"\(cacheId)\""
         s += " applyNumberFormats=\"0\" applyBorderFormats=\"0\" applyFontFormats=\"0\" applyPatternFormats=\"0\" applyAlignmentFormats=\"0\" applyWidthHeightFormats=\"1\""
-        s += " dataCaption=\"Values\" updatedVersion=\"8\" minRefreshableVersion=\"3\" useAutoFormatting=\"1\" itemPrintTitles=\"1\" createdVersion=\"8\" indent=\"0\" outline=\"1\" outlineData=\"1\" multipleFieldFilters=\"0\""
-        s += ">"
+        s += " dataCaption=\"Values\" updatedVersion=\"8\" minRefreshableVersion=\"3\" useAutoFormatting=\"1\" itemPrintTitles=\"1\" createdVersion=\"8\" indent=\"0\""
+        switch spec.form {
+        case .compact: s += " outline=\"1\" outlineData=\"1\""
+        case .outline: s += " compact=\"0\" compactData=\"0\" outline=\"1\" outlineData=\"1\""
+        case .tabular: s += " compact=\"0\" compactData=\"0\""
+        }
+        // (`rowGrandTotals` is the grand total row after the row items, `colGrandTotals` the columns after the column items: an
+        // Excel file with colGrandTotals="0" lists a grand row item and no grand column item, lo-column-style-autofilter.)
+        if !spec.grandTotalRow { s += " rowGrandTotals=\"0\"" }
+        if !spec.grandTotalColumn { s += " colGrandTotals=\"0\"" }
+        s += " multipleFieldFilters=\"0\">"
         s += "<location ref=\"\(loc.a1)\" firstHeaderRow=\"\(lay.firstHeaderRow)\" firstDataRow=\"\(lay.firstDataRow)\" firstDataCol=\"\(lay.firstDataCol)\""
         if !spec.filters.isEmpty { s += " rowPageCount=\"\(spec.filters.count)\" colPageCount=\"1\"" }
         s += "/>"
@@ -534,27 +620,37 @@ enum PivotWriter {
             var a = ""
             if let axis { a += " axis=\"\(axis)\"" }
             if spec.data.contains(where: { $0.field == f }) { a += " dataField=\"1\"" }
+            if spec.form != .compact { a += " compact=\"0\"" }
+            if spec.form == .tabular { a += " outline=\"0\"" }
+            a += " showAll=\"0\""
+            let total = spec.subtotals != .none
+            if !total { a += " defaultSubtotal=\"0\"" }
+            if spec.rows.contains(f) {
+                if spec.blankRows { a += " insertBlankRow=\"1\"" }
+                if spec.subtotals == .bottom && spec.form != .tabular { a += " subtotalTop=\"0\"" }
+            }
             if let its = lay.items[f] {
                 let h = spec.hidden[f] ?? []
-                s += "<pivotField\(a) showAll=\"0\"><items count=\"\(its.count + 1)\">" + its.indices.map { h.contains(its[$0].shown) ? "<item h=\"1\" x=\"\($0)\"/>" : "<item x=\"\($0)\"/>" }.joined() + "<item t=\"default\"/></items></pivotField>"
-            } else { s += "<pivotField\(a) showAll=\"0\"/>" }
+                s += "<pivotField\(a)><items count=\"\(its.count + (total ? 1 : 0))\">" + its.indices.map { h.contains(its[$0].shown) ? "<item h=\"1\" x=\"\($0)\"/>" : "<item x=\"\($0)\"/>" }.joined() + (total ? "<item t=\"default\"/>" : "") + "</items></pivotField>"
+            } else { s += "<pivotField\(a)/>" }
         }
         s += "</pivotFields>"
         s += "<rowFields count=\"\(spec.rows.count)\">" + spec.rows.map { "<field x=\"\($0)\"/>" }.joined() + "</rowFields>"
         func x(_ v: Int) -> String { v == 0 ? "<x/>" : "<x v=\"\(v)\"/>" }
-        s += "<rowItems count=\"\(lay.rowLines.count + 1)\">"
-        for l in lay.rowLines { s += "<i" + (l.depth > 0 ? " r=\"\(l.depth)\"" : "") + ">" + x(l.item) + "</i>" }
-        s += "<i t=\"grand\"><x/></i></rowItems>"
+        s += "<rowItems count=\"\(lay.rowItems.count)\">"
+        for l in lay.rowItems { s += "<i" + (l.t.map { " t=\"\($0)\"" } ?? "") + (l.r > 0 ? " r=\"\(l.r)\"" : "") + ">" + l.x.map(x).joined() + "</i>" }
+        s += "</rowItems>"
         if !spec.cols.isEmpty {
             let several = spec.data.count > 1, v = several ? spec.data.count : 1
             s += "<colFields count=\"\(spec.cols.count + (several ? 1 : 0))\">" + (spec.cols.map { "<field x=\"\($0)\"/>" } + (several ? ["<field x=\"-2\"/>"] : [])).joined() + "</colFields>"
-            s += "<colItems count=\"\((lay.colNodes.count + 1) * v)\">"
+            let grand = lay.grandTotalCols > 0
+            s += "<colItems count=\"\((lay.colNodes.count + (grand ? 1 : 0)) * v)\">"
             for nd in lay.colNodes {
                 for k in 0 ..< v {
                     s += "<i" + (nd.subtotal ? " t=\"default\"" : "") + (k > 0 ? " i=\"\(k)\"" : "") + ">" + nd.path.map(x).joined() + (several ? x(k) : "") + "</i>"
                 }
             }
-            for k in 0 ..< v { s += "<i t=\"grand\"" + (k > 0 ? " i=\"\(k)\"" : "") + ">" + x(several ? k : 0) + "</i>" }
+            for k in 0 ..< v where grand { s += "<i t=\"grand\"" + (k > 0 ? " i=\"\(k)\"" : "") + ">" + x(several ? k : 0) + "</i>" }
             s += "</colItems>"
         } else if spec.data.count > 1 {
             s += "<colFields count=\"1\"><field x=\"-2\"/></colFields><colItems count=\"\(spec.data.count)\">"
@@ -579,7 +675,7 @@ enum PivotWriter {
             s += df + " baseField=\"0\" baseItem=\"0\"/>"
         }
         s += "</dataFields>"
-        s += "<pivotTableStyleInfo name=\"\(esc(style))\" showRowHeaders=\"1\" showColHeaders=\"1\" showRowStripes=\"0\" showColStripes=\"0\" showLastColumn=\"1\"/>"
+        s += styleInfo ?? SheetPivot.styleInfo(style)
         // (Excel's own extension blocks: the 2009 table marker, and the 2016 default layout one.)
         s += "<extLst><ext uri=\"{962EF5D1-5CA2-4c93-8EF4-DBF5C05439D2}\" xmlns:x14=\"http://schemas.microsoft.com/office/spreadsheetml/2009/9/main\"><x14:pivotTableDefinition\(spec.data.count == 1 ? " hideValuesRow=\"1\"" : "") xmlns:xm=\"http://schemas.microsoft.com/office/excel/2006/main\"/></ext>"
         s += "<ext uri=\"{747A6164-185A-40DC-8AA5-F01512510D54}\" xmlns:xpdl=\"http://schemas.microsoft.com/office/spreadsheetml/2016/pivotdefaultlayout\"><xpdl:pivotTableDefinition16/></ext></extLst>"
@@ -621,6 +717,7 @@ extension WorkbookController {
             let target = sheet
             _writePivot(lay, on: target, replacing: nil)
             var p = SheetPivot(ref: lay.location, headerRows: lay.firstDataRow, grandTotalRow: true, style: "PivotStyleLight16")
+            p.shape(lay)
             p.source = canon
             p.made = spec
             target.pivots.append(p)
@@ -656,7 +753,7 @@ extension WorkbookController {
         let lay = PivotCalc.layout(spec, src)
         if ws.pivots[k].made != nil { ws.pivots[k].made = spec } else { ws.pivots[k].refreshedHere = true }
         _writePivot(lay, on: ws, replacing: old)
-        ws.pivots[k].ref = lay.location
+        ws.pivots[k].shape(lay)
     }
 
     /// The pivot made here that the active cell is in (its page filters included).
@@ -686,6 +783,30 @@ extension WorkbookController {
         // (A page filter added or removed moves the table down or up: the old page rows are cleared by `_relayPivot`, and the table keeps its top.)
         structural { adoptFilePivot(ws, k); _relayPivot(ws, k, spec, src) }
         return nil
+    }
+
+    /// The pivot the active cell is in (its page filters included), for the PivotTable Design tab: one made here or a file's.
+    var activePivot: Int? { pivotIndex(at: active) }
+
+    /// PivotTable Design > Layout (Subtotals, Grand Totals, Report Layout, Blank Rows): change the pivot's layout options and lay it
+    /// out again. One undoable step.
+    @discardableResult
+    func setPivotLayout(sheet ws: Worksheet, pivot k: Int, _ edit: (inout PivotSpec) -> Void) -> PivotProblem? {
+        guard ws.pivots.indices.contains(k), var spec = editableSpec(ws, k), let s = ws.pivots[k].source, let src = PivotSource.read(s, book: book) else { return .noSource }
+        edit(&spec)
+        if let p = PivotCalc.problem(spec, src) { return p }
+        structural { adoptFilePivot(ws, k); _relayPivot(ws, k, spec, src) }
+        return nil
+    }
+
+    /// PivotTable Design > PivotTable Style Options and Styles: the pivot's style and which of its parts take it. A file pivot keeps
+    /// its parts; a save writes only its new style. One undoable step.
+    func setPivotStyle(sheet ws: Worksheet, pivot k: Int, _ edit: (inout SheetPivot) -> Void) {
+        guard ws.pivots.indices.contains(k) else { return }
+        structural {
+            edit(&ws.pivots[k])
+            if ws.pivots[k].made == nil { ws.pivots[k].styleEdited = true }
+        }
     }
 
     /// The spec of pivot `k` as an edit starts from: the one made here, or a file pivot's when it may be edited.
@@ -751,6 +872,8 @@ struct MadePivotParts {
     var src: PivotSource
     var location: CellRange
     var style: String
+    /// The `pivotTableStyleInfo` element, with the pivot's options (nil: the defaults).
+    var styleInfo: String? = nil
     var table: String, cache: String, records: String
     var cacheId: Int
     /// Pivots over the same source range share one cache: the first of them writes it (with the items of every
@@ -782,9 +905,32 @@ struct MadePivotParts {
             ]
         }
         out += [
-            (table, PivotWriter.table(spec, src, lay, cacheId: cacheId, style: style)),
+            (table, PivotWriter.table(spec, src, lay, cacheId: cacheId, style: style, styleInfo: styleInfo)),
             ("xl/pivotTables/_rels/" + name(table) + ".rels", rels("pivotCacheDefinition", "../pivotCache/" + name(cache))),
         ]
         return out
+    }
+}
+
+extension SheetPivot {
+    /// The `pivotTableStyleInfo` element for a style and these options.
+    static func styleInfo(_ name: String, rowHeaders: Bool = true, colHeaders: Bool = true, rowStripes: Bool = false, colStripes: Bool = false) -> String {
+        func b(_ v: Bool) -> String { v ? "1" : "0" }
+        return "<pivotTableStyleInfo name=\"\(Xlsx._esc(name))\" showRowHeaders=\"\(b(rowHeaders))\" showColHeaders=\"\(b(colHeaders))\" showRowStripes=\"\(b(rowStripes))\" showColStripes=\"\(b(colStripes))\" showLastColumn=\"1\"/>"
+    }
+    var styleInfo: String {
+        Self.styleInfo(style ?? "PivotStyleLight16", rowHeaders: rowHeaders, colHeaders: colHeaders, rowStripes: rowStripes, colStripes: colStripes)
+    }
+    /// Where its parts fall, from a layout made here: the table, its
+    /// headings, the outer items' own lines and the grand total columns.
+    mutating func shape(_ lay: PivotLayout) {
+        ref = lay.location
+        headerRows = lay.firstDataRow
+        grandTotalColumns = lay.grandTotalCols
+        // (The layout's lines count from the table's top.)
+        subheadingRows = Dictionary(uniqueKeysWithValues: lay.subheadingLines.map { (ref.top + $0.key, $0.value) })
+        subtotalRows = Dictionary(uniqueKeysWithValues: lay.subtotalLines.map { (ref.top + $0.key, $0.value) })
+        labelColumns = lay.labelCols
+        grandTotalRow = lay.rowItems.last?.t == "grand"
     }
 }
