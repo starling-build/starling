@@ -12,7 +12,8 @@
 # newer), laid out under /app by hand and exported with `flatpak build-*`.
 set -euo pipefail
 
-VER="${STARLING_OFFICE_VERSION:-0.1.0}"
+# The version is build/office-version, the one place a release sets it.
+VER="${STARLING_OFFICE_VERSION:-$(tr -d '[:space:]' < "$(dirname "$0")/office-version")}"
 ID=build.starling.Office
 RUNTIME_VER="${STARLING_OFFICE_RUNTIME:-49}"
 OUT="${1:-$HOME/tmp/starling-office-pkg}"

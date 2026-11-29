@@ -17,7 +17,8 @@
 # .deb installs on this Ubuntu release and newer, not older.
 set -euo pipefail
 
-VER="${STARLING_OFFICE_VERSION:-0.1.0}"
+# The version is build/office-version, the one place a release sets it.
+VER="${STARLING_OFFICE_VERSION:-$(tr -d '[:space:]' < "$(dirname "$0")/office-version")}"
 PKG=starling-office
 OUT="${1:-$HOME/tmp/starling-office-pkg}"
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
