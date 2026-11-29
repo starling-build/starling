@@ -72,9 +72,9 @@ final class InsertDeleteCellsDialogState: State<StatefulWidget> {
             ? [("Shift cells right", .shiftRight), ("Shift cells down", .shiftDown), ("Entire row", .entireRow), ("Entire column", .entireColumn)]
             : [("Shift cells left", .shiftLeft), ("Shift cells up", .shiftUp), ("Entire row", .entireRow), ("Entire column", .entireColumn)]
         let page = Padding(padding: EdgeInsets(all: 8), child: Column(crossAxisAlignment: .stretch, children: options.map { name, c in
-            SizedBox(key: ValueKey("cells-\(c.rawValue)"), width: nil, height: 28, child: FlatButton(
+            SizedBox(key: ValueKey("cells-\(c.rawValue)"), width: nil, height: Chrome.tap(28), child: FlatButton(
                 child: Padding(padding: EdgeInsets(left: 8, top: 0, right: 8, bottom: 0), child: Text(name)),
-                checked: _current == c, width: nil, height: 28, alignLeft: true,
+                checked: _current == c, width: nil, height: Chrome.tap(28), alignLeft: true,
                 action: { [weak self] in self?.setState { self?.choice = c } }))
         }))
         return DialogShell(

@@ -1,6 +1,7 @@
 import XCTest
 import Flutter
 import FlutterSwiftBridge
+import OfficeText
 @testable import OfficeApp
 
 /// U-TOUCH-1: on a touch-first device (an iPad) every target in the ribbon, the title row, the status bar, menus
@@ -158,6 +159,69 @@ final class TouchTargetTests: XCTestCase {
         wb.load(try Xlsx.read(try SheetsTableTests.tableFixture()))
         wb.select(CellAddress("E5")!); ui.pump()
         XCTAssertEqual(dialogSweep(ui, [("Insert Slicers", { wb.onCommand?(.insertSlicer) })]), [])
+    }
+
+    func testSlidesDialogsAreTouchSized() throws {
+        let ui = app(Self.slides())
+        let st = try XCTUnwrap(ui.state(SlidesShellState.self))
+        let s = st.session, deck = try XCTUnwrap(s.deck)
+        let shape = deck.addShape(ShapePreset(rawValue: "rect")); shape.frame = Rect.fromLTWH(300, 200, 300, 200)
+        func pick() { deck.selectShapes([shape]); ui.pump() }
+        pick()
+        let opens: [(String, () -> Void)] = [
+            ("Header and Footer", { s.onHeaderFooter?() }), ("Slide Size", { s.onSlideSize?(nil) }),
+            ("More Colors", { pick(); s.onMoreColors?() }), ("More Shape Colors", { pick(); s.onMoreShapeColor?(false) }),
+            ("Hyperlink", { pick(); s.onLink?() }), ("Action", { pick(); s.onAction?() }),
+            ("Grid and Guides", { s.onGridDialog?() }), ("Zoom", { s.onZoomDialog?() }),
+            ("Alt Text", { pick(); s.onAltText?() }), ("Text Options", { pick(); s.onTextOptions?() }),
+            ("Set Up Show", { s.onSetUpShow?() }), ("Custom Shows", { s.onCustomShows?() }),
+            ("Find", { s.onFind?(true) }), ("Shortcuts", { s.onShortcuts?() }), ("Print", { s.onPrint?() }),
+            ("Add Section", { s.onSectionName?(false) }),
+        ]
+        XCTAssertEqual(dialogSweep(ui, opens), [])
+        let png = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==")!
+        _ = deck.addPicture(ImageAttachment(data: png, width: 200, height: 150, name: "p.png", naturalWidth: 900, naturalHeight: 675),
+                            naturalSize: Size(200, 150))
+        ui.pump()
+        XCTAssertEqual(dialogSweep(ui, [("Compress Pictures", { s.onCompressPictures?() })]), [])
+    }
+
+    func testSheetsDialogsAreTouchSized() throws {
+        let ui = app(Self.sheets())
+        let wb = try XCTUnwrap(ui.state(SheetsShellState.self)).wb
+        wb.load(try Xlsx.read(try SheetsTableTests.tableFixture()))
+        func at(_ a: String) { wb.select(CellAddress(a)!); ui.pump() }
+        at("E5")
+        let commands: [(String, SheetCommand)] = [
+            ("Insert Cells", .cellsDialog(insert: true)), ("Delete Cells", .cellsDialog(insert: false)),
+            ("Row Height", .sizeDialog(.rowHeight)), ("Column Width", .sizeDialog(.columnWidth)),
+            ("Conditional Format", .conditionalFormat), ("Manage Rules", .conditionalRules), ("Data Validation", .dataValidation),
+            ("Consolidate", .consolidate), ("Series", .fillSeries), ("Go To Special", .goToSpecial), ("Scenarios", .scenarioManager),
+            ("Goal Seek", .goalSeek), ("Insert Function", .insertFunction),
+            ("Remove Duplicates", .removeDuplicates), ("Subtotal", .subtotal),
+            ("Sort", .sortDialog), ("PivotTable", .insertPivotTable), ("Insert Slicers", .insertSlicer),
+            ("Table", .tableDialog), ("Name Manager", .nameManager), ("Create Names", .createNames),
+            ("Format Cells 0", .formatCells(tab: 0)), ("Format Cells 1", .formatCells(tab: 1)), ("Format Cells 2", .formatCells(tab: 2)),
+            ("Format Cells 3", .formatCells(tab: 3)), ("Format Cells 4", .formatCells(tab: 4)), ("Format Cells 5", .formatCells(tab: 5)),
+            ("More Colors", .moreColors(fill: true)), ("More Line Colors", .moreLineColor),
+            ("Protect Sheet", .protectSheetDialog), ("Protect Workbook", .protectWorkbookDialog), ("Page Setup", .pageSetup),
+            ("Sparklines", .sparklineDialog(nil)), ("Symbol", .symbol), ("Paste Special", .pasteSpecial),
+        ]
+        var opens = commands.map { c in (c.0, { at("E5"); wb.onCommand?(c.1) }) }
+        func range(_ r: String, _ c: SheetCommand) -> () -> Void { { wb.select(range: CellRange(r)!); ui.pump(); wb.onCommand?(c) } }
+        opens += [("Data Table", range("D3:F6", .dataTable)), ("Text to Columns", range("D4:D8", .textToColumns)),
+                  ("Stock chart", range("D3:H10", .chartForm(.stock(ohlc: true)))), ("Bubble chart", range("D3:F10", .chartForm(.bubble)))]
+        XCTAssertEqual(dialogSweep(ui, opens), [])
+        // A chart's own dialogs.
+        wb.select(range: CellRange("D3:F10")!); ui.pump()
+        XCTAssertTrue(wb.insertChart(.column)); ui.pump()
+        let chart = wb.sheet.drawings.count - 1
+        let charts: [(String, SheetCommand)] = [("Chart Titles", .chartTitles(chart)), ("Chart Series", .chartSeries(chart)),
+            ("Chart Colors", .chartColors(chart)), ("Chart Axis", .chartAxis(chart)), ("Chart Labels", .chartLabels(chart)), ("Alt Text", .altText)]
+        XCTAssertEqual(dialogSweep(ui, charts.map { c in (c.0, { wb.onCommand?(c.1) }) }), [])
+        // A book that links to others.
+        wb.load(try Xlsx.read(try SheetsEditLinksTests.linked())); ui.pump()
+        XCTAssertEqual(dialogSweep(ui, [("Edit Links", { wb.onCommand?(.editLinks) })]), [])
     }
 
     /// The sweep sees small targets where there are some: under a pointer the ribbon keeps the desktop's density.

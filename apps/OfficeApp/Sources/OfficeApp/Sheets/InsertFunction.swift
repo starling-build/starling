@@ -177,9 +177,9 @@ final class InsertFunctionDialogState: State<StatefulWidget> {
         let gap: (Double) -> Widget = { SizedBox(width: nil, height: $0, child: nil) }
         let list = model.list
         let rows: [Widget] = list.map { e in
-            SizedBox(key: ValueKey("if-fn-\(e.name)"), width: nil, height: 24, child: FlatButton(
+            SizedBox(key: ValueKey("if-fn-\(e.name)"), width: nil, height: Chrome.tap(24), child: FlatButton(
                 child: Padding(padding: EdgeInsets(left: 6, top: 0, right: 6, bottom: 0), child: Text(e.name)),
-                checked: model.selected == e.name, width: nil, height: 24, alignLeft: true,
+                checked: model.selected == e.name, width: nil, height: Chrome.tap(24), alignLeft: true,
                 action: { [weak self] in self?.pick(function: e.name) }))
         }
         let e = model.entry

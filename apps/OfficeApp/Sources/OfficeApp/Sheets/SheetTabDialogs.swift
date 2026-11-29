@@ -29,12 +29,12 @@ final class TabColorPanelState: State<StatefulWidget> {
         let content = Padding(padding: EdgeInsets(left: 16, top: 8, right: 16, bottom: 8), child: Column(
             mainAxisSize: .min, crossAxisAlignment: .start, children: [
                 Text("Tab colour for “\(_w.sheetName)”", style: fluent.typography.bodyStrong),
-                SizedBox(key: ValueKey("tabcolor-none"), width: nil, height: 28, child: FlatButton(
+                SizedBox(key: ValueKey("tabcolor-none"), width: nil, height: Chrome.tap(28), child: FlatButton(
                     child: Padding(padding: EdgeInsets(left: 8, top: 0, right: 8, bottom: 0), child: Text("No colour")),
-                    checked: pick == nil, width: nil, height: 28, alignLeft: true,
+                    checked: pick == nil, width: nil, height: Chrome.tap(28), alignLeft: true,
                     action: { [weak self] in self?.setState { self?.pick = nil } })),
                 Wrap(spacing: 4, runSpacing: 4, children: FormatCellsDialog.swatches.map { name, rgb in
-                    SizedBox(key: ValueKey("tabcolor-\(name)"), width: 28, height: 28, child: FlatButton(
+                    SizedBox(key: ValueKey("tabcolor-\(name)"), width: Chrome.tap(28), height: Chrome.tap(28), child: FlatButton(
                         child: DecoratedBox(decoration: BoxDecoration(color: Color(Int64(0xFF000000 | rgb))), child: SizedBox(width: 18, height: 18)),
                         tip: name, checked: pick == rgb, action: { [weak self] in self?.setState { self?.pick = rgb } }))
                 }),

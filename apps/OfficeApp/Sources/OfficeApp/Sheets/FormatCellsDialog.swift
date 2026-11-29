@@ -102,9 +102,9 @@ final class FormatCellsDialogState: State<StatefulWidget> {
     }
 
     private func _choice(_ id: String, _ label: String, selected: Bool, _ action: @escaping () -> Void) -> Widget {
-        SizedBox(key: ValueKey(id), width: nil, height: 28, child: FlatButton(
+        SizedBox(key: ValueKey(id), width: nil, height: Chrome.tap(28), child: FlatButton(
             child: Padding(padding: EdgeInsets(left: 8, top: 0, right: 8, bottom: 0), child: Text(label)),
-            checked: selected, width: nil, height: 28, alignLeft: true, action: action))
+            checked: selected, width: nil, height: Chrome.tap(28), alignLeft: true, action: action))
     }
 
     private func _check(_ id: String, _ label: String, _ on: Bool, _ set: @escaping (inout CellFormatEdit.Values, Bool) -> Void) -> Widget {
@@ -173,9 +173,9 @@ final class FormatCellsDialogState: State<StatefulWidget> {
             ]),
             Row(children: [
                 SizedBox(width: 60, child: Text("Indent")),
-                SizedBox(key: ValueKey("fc-indent-less"), width: nil, height: 28, child: FlatButton(child: Text("−"), checked: false, width: 32, height: 28, action: { [weak self] in self?._indent(-1) })),
+                SizedBox(key: ValueKey("fc-indent-less"), width: nil, height: Chrome.tap(28), child: FlatButton(child: Text("−"), checked: false, width: Chrome.tap(32), height: Chrome.tap(28), action: { [weak self] in self?._indent(-1) })),
                 SizedBox(width: 40, child: Center(child: Text("\(values.indent)"))),
-                SizedBox(key: ValueKey("fc-indent-more"), width: nil, height: 28, child: FlatButton(child: Text("+"), checked: false, width: 32, height: 28, action: { [weak self] in self?._indent(1) })),
+                SizedBox(key: ValueKey("fc-indent-more"), width: nil, height: Chrome.tap(28), child: FlatButton(child: Text("+"), checked: false, width: Chrome.tap(32), height: Chrome.tap(28), action: { [weak self] in self?._indent(1) })),
             ]),
             Text("Vertical", style: fluent.typography.bodyStrong),
             Row(children: v.map { n, a in _choice("fc-v-\(n)", n, selected: values.vAlign == a) { [weak self] in self?._set { $0.vAlign = a } } }),
@@ -246,7 +246,7 @@ final class FormatCellsDialogState: State<StatefulWidget> {
             ]),
             Text("Line style", style: fluent.typography.bodyStrong),
             Wrap(spacing: 4, runSpacing: 4, children: FormatCellsDialog.lineKinds.map { name, kind in
-                SizedBox(width: 90, height: 28, child: _choice("fc-line-\(name)", name, selected: values.lineKind == kind) { [weak self] in
+                SizedBox(width: 90, height: Chrome.tap(28), child: _choice("fc-line-\(name)", name, selected: values.lineKind == kind) { [weak self] in
                     self?._set { $0.lineKind = kind }
                 })
             }),
@@ -276,7 +276,7 @@ final class FormatCellsDialogState: State<StatefulWidget> {
                 _choice("fc-pattern-none", "None", selected: values.pattern == nil) { [weak self] in self?._set { $0.pattern = nil } },
                 _choice("fc-pattern-solid", "Solid", selected: values.pattern == "solid") { [weak self] in self?._set { $0.pattern = "solid" } },
             ] + CellPattern.kinds.map { kind, name in
-                SizedBox(key: ValueKey("fc-pattern-\(kind)"), width: 28, height: 28, child: FlatButton(
+                SizedBox(key: ValueKey("fc-pattern-\(kind)"), width: Chrome.tap(28), height: Chrome.tap(28), child: FlatButton(
                     child: SizedBox(width: 18, height: 18, child: CustomPaint(painter: CellPatternSwatchPainter(
                         CellPattern(kind: kind, color: values.patternColor, background: values.fill), pixel: 1))),
                     tip: name, checked: values.pattern == kind, action: { [weak self] in self?._set { $0.pattern = kind } }))
@@ -293,7 +293,7 @@ final class FormatCellsDialogState: State<StatefulWidget> {
         Column(crossAxisAlignment: .start, children: [
             _choice("\(id)-none", noneLabel, selected: current == nil) { pick(nil) },
             Wrap(spacing: 4, runSpacing: 4, children: FormatCellsDialog.swatches.map { name, rgb in
-                SizedBox(key: ValueKey("\(id)-\(name)"), width: 28, height: 28, child: FlatButton(
+                SizedBox(key: ValueKey("\(id)-\(name)"), width: Chrome.tap(28), height: Chrome.tap(28), child: FlatButton(
                     child: DecoratedBox(decoration: BoxDecoration(color: Color(Int64(0xFF000000 | rgb))), child: SizedBox(width: 18, height: 18)),
                     tip: name, checked: current == rgb, action: { pick(rgb) }))
             }),

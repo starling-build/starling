@@ -36,9 +36,9 @@ final class PasteSpecialDialogState: State<StatefulWidget> {
     private func _set(_ change: (inout PasteSpecial) -> Void) { setState { change(&how) } }
 
     private func _choice(_ id: String, _ label: String, selected: Bool, _ action: @escaping () -> Void) -> Widget {
-        SizedBox(key: ValueKey(id), width: nil, height: 28, child: FlatButton(
+        SizedBox(key: ValueKey(id), width: nil, height: Chrome.tap(28), child: FlatButton(
             child: Padding(padding: EdgeInsets(left: 8, top: 0, right: 8, bottom: 0), child: Text(label)),
-            checked: selected, width: nil, height: 28, alignLeft: true, action: action))
+            checked: selected, width: nil, height: Chrome.tap(28), alignLeft: true, action: action))
     }
 
     override func build(_ context: BuildContext) -> Widget {
