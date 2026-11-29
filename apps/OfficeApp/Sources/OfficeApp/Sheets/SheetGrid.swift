@@ -1980,6 +1980,14 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
     func paste(_ how: PasteSpecial = PasteSpecial()) {
         Clipboard.getData(Clipboard.kAll) { [weak self] data in
             let html = data?.html
+            // A picture alone (a screenshot, a photo copied in another app): placed at the active cell, as Excel does.
+            if let png = data?.png, html == nil, (data?.text ?? "").isEmpty, let px = ImageAttachment.pngPixelSize(png) {
+                DispatchQueue.main.async {
+                    guard let self, self.mounted, self.edit == nil else { return }
+                    self.controller.insertPicture(name: "Picture.png", data: png, width: Double(px.width) * 0.75, height: Double(px.height) * 0.75)
+                }
+                return
+            }
             guard let text = data?.text ?? (html == nil ? nil : ""), !(text.isEmpty && html == nil) else { return }
             DispatchQueue.main.async {
                 guard let self, self.mounted else { return }

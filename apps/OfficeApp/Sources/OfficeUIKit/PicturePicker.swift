@@ -13,14 +13,18 @@ import PhotosUI
 import UniformTypeIdentifiers
 
 /// One pick in flight: it is the delegate of whichever picker the user chose, and keeps itself alive until done.
-final class PicturePick: NSObject, PHPickerViewControllerDelegate, UIDocumentPickerDelegate {
+/// `media` nil picks a picture; otherwise the types of a video or sound clip, copied as they are.
+final class PicturePick: NSObject, PHPickerViewControllerDelegate, UIDocumentPickerDelegate,
+                         UIImagePickerControllerDelegate, UINavigationControllerDelegate {
     private let dir: URL
+    private let media: [UTType]?
     private var finish: ((String?) -> Void)?
     private var keep: PicturePick?
 
-    init(finish: @escaping (String?) -> Void) {
+    init(media: [UTType]? = nil, finish: @escaping (String?) -> Void) {
+        self.media = media
         dir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("Pictures", isDirectory: true)
+            .appendingPathComponent(media == nil ? "Pictures" : "Media", isDirectory: true)
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
         self.finish = finish
         super.init()
@@ -39,7 +43,7 @@ final class PicturePick: NSObject, PHPickerViewControllerDelegate, UIDocumentPic
         do {
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             let ext = (name as NSString).pathExtension.lowercased()
-            if ["png", "jpg", "jpeg", "gif", "bmp", "webp"].contains(ext) {
+            if media != nil || ["png", "jpg", "jpeg", "gif", "bmp", "webp"].contains(ext) {
                 let to = dir.appendingPathComponent(name)
                 try FileManager.default.copyItem(at: url, to: to)
                 return to.path
@@ -56,7 +60,8 @@ final class PicturePick: NSObject, PHPickerViewControllerDelegate, UIDocumentPic
     func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
         picker.dismiss(animated: true)
         guard let item = results.first?.itemProvider else { end(nil); return }
-        item.loadFileRepresentation(forTypeIdentifier: UTType.image.identifier) { [weak self] url, _ in
+        // A video from Photos comes as a QuickTime movie (.mov), which Slides plays and PowerPoint keeps.
+        item.loadFileRepresentation(forTypeIdentifier: (media == nil ? UTType.image : UTType.movie).identifier) { [weak self] url, _ in
             // The file is the system's, and gone when this block returns: copy it here.
             guard let self, let url else { self?.end(nil); return }
             self.end(self.take(url, name: url.lastPathComponent))
@@ -79,11 +84,37 @@ final class PicturePick: NSObject, PHPickerViewControllerDelegate, UIDocumentPic
     }
 
     func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) { end(nil) }
+
+    // The camera: the photo comes back as an image, saved as a JPEG (orientation baked in).
+    func imagePickerController(_ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
+        picker.dismiss(animated: true)
+        guard let image = info[.originalImage] as? UIImage, let jpeg = image.jpegData(compressionQuality: 0.92) else { end(nil); return }
+        do {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let to = dir.appendingPathComponent("Photo.jpg")
+            try jpeg.write(to: to)
+            end(to.path)
+        } catch {
+            end(nil)
+        }
+    }
+    func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
+        picker.dismiss(animated: true)
+        end(nil)
+    }
+
+    func presentCamera(over presenter: UIViewController) {
+        let picker = UIImagePickerController()
+        picker.sourceType = .camera
+        picker.mediaTypes = [UTType.image.identifier]
+        picker.delegate = self
+        presenter.present(picker, animated: true)
+    }
     func cancel() { end(nil) }
 
     func presentPhotos(over presenter: UIViewController) {
         var config = PHPickerConfiguration(photoLibrary: .shared())
-        config.filter = .images
+        config.filter = media == nil ? .images : .videos
         config.selectionLimit = 1
         let picker = PHPickerViewController(configuration: config)
         picker.delegate = self
@@ -91,7 +122,7 @@ final class PicturePick: NSObject, PHPickerViewControllerDelegate, UIDocumentPic
     }
 
     func presentFiles(over presenter: UIViewController) {
-        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.image], asCopy: true)
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: media ?? [.image], asCopy: true)
         picker.delegate = self
         presenter.present(picker, animated: true)
     }
@@ -123,6 +154,25 @@ enum PicturePicker {
     static func choose(over presenter: UIViewController, anchor: CGRect, done: @escaping (String?) -> Void) {
         let pick = PicturePick(finish: done)
         let sheet = UIAlertController(title: "Insert Picture", message: nil, preferredStyle: .actionSheet)
+        sheet.addAction(UIAlertAction(title: "Photo Library", style: .default) { _ in pick.presentPhotos(over: presenter) })
+        sheet.addAction(UIAlertAction(title: "Files", style: .default) { _ in pick.presentFiles(over: presenter) })
+        if UIImagePickerController.isSourceTypeAvailable(.camera) {
+            sheet.addAction(UIAlertAction(title: "Camera", style: .default) { _ in pick.presentCamera(over: presenter) })
+        }
+        sheet.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in pick.cancel() })
+        if let pop = sheet.popoverPresentationController {
+            pop.sourceView = presenter.view
+            pop.sourceRect = anchor
+        }
+        presenter.present(sheet, animated: true)
+    }
+
+    /// Insert > Video: the Photo Library or Files; Insert > Audio: Files (Photos holds no sounds). `done` gets the
+    /// path of a temporary copy, the clip's own bytes and name (nil if cancelled).
+    static func chooseMedia(video: Bool, over presenter: UIViewController, anchor: CGRect, done: @escaping (String?) -> Void) {
+        let pick = PicturePick(media: video ? [.movie, .video] : [.audio], finish: done)
+        guard video else { pick.presentFiles(over: presenter); return }
+        let sheet = UIAlertController(title: "Insert Video", message: nil, preferredStyle: .actionSheet)
         sheet.addAction(UIAlertAction(title: "Photo Library", style: .default) { _ in pick.presentPhotos(over: presenter) })
         sheet.addAction(UIAlertAction(title: "Files", style: .default) { _ in pick.presentFiles(over: presenter) })
         sheet.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in pick.cancel() })

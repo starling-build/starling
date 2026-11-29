@@ -1502,8 +1502,9 @@ final class SlidesShellState: State<StatefulWidget> {
             if let picked { done(picked.name, picked.data) }
         }
         #else
-        if let ask = officeScene.pictureRequested {
-            ask { path in
+        // The host's own picker (the iPad's Photos / Files for clips, not its picture sheet, which offers images only).
+        if let ask = officeScene.mediaRequested {
+            ask(video) { path in
                 if let path, let data = FileManager.default.contents(atPath: path) { done(path.lastPathComponent, data) }
             }
             return

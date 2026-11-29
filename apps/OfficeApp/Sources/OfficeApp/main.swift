@@ -1013,6 +1013,11 @@ func connectNativeHooks(_ scene: OfficeScene, viewId: Int) {
         if let stub = ProcessInfo.processInfo.environment["OFFICE_PICK_PICTURE"], !stub.isEmpty { done(stub); return }
         OfficeNativeShell.pickPicture(viewId: viewId, done: done)
     }
+    scene.mediaRequested = { video, done in
+        // OFFICE_PICK_MEDIA=path: a script's stand-in for the system pickers, as OFFICE_PICK_PICTURE.
+        if let stub = ProcessInfo.processInfo.environment["OFFICE_PICK_MEDIA"], !stub.isEmpty { done(stub); return }
+        OfficeNativeShell.pickMedia(video: video, viewId: viewId, done: done)
+    }
     scene.exportRequested = { name, prepare, thenOpen, done in
         OfficeNativeShell.export(name: name, prepare: prepare, thenOpen: thenOpen, viewId: viewId, done: done)
     }
