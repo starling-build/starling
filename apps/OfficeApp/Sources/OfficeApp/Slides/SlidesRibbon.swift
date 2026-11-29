@@ -121,12 +121,28 @@ extension Ribbon {
             ]),
             Chrome.group("Master Layout", fluent, [
                 Chrome.menuButton(FluentSystemIcons.document, "Insert Placeholder", "Insert Placeholder", fluent, items: [
-                    ph("Title", "title"), ph("Text", "body"), ph("Content", "obj"), ph("Picture", "pic"),
-                    ph("Date", "dt"), ph("Footer", "ftr"), ph("Slide Number", "sldNum"),
+                    ph("Content", "obj"), ph("Content (Vertical)", "objVert"), ph("Text", "body"), ph("Text (Vertical)", "bodyVert"),
+                    ph("Picture", "pic"), ph("Chart", "chart"), ph("Table", "tbl"), ph("SmartArt", "dgm"), ph("Media", "media"),
+                    ph("Online Image", "clipArt"), ph("Title", "title"), ph("Date", "dt"), ph("Footer", "ftr"), ph("Slide Number", "sldNum"),
+                ]),
+                // A layout's own: the master always has its title and footers.
+                Chrome.rows([
+                    Chrome.small(FluentSystemIcons.textT, "Title", fluent, enabled: role?.kind == .layout, checked: deck.layoutHasTitle) {
+                        deck.setLayoutTitle(!deck.layoutHasTitle)
+                    },
+                    Chrome.small(FluentSystemIcons.footer, "Footers", fluent, enabled: role?.kind == .layout, checked: deck.layoutHasFooters) {
+                        deck.setLayoutFooters(!deck.layoutHasFooters)
+                    },
                 ]),
             ]),
+            Chrome.group("Background", fluent, [Chrome.rows([
+                Chrome.small(FluentSystemIcons.image, "Hide Background Graphics", fluent, enabled: role?.kind == .layout,
+                             checked: role?.kind == .layout && deck.currentSlide.hideMasterShapes) {
+                    deck.setHideBackgroundGraphics(!deck.currentSlide.hideMasterShapes)
+                },
+            ])]),
             Chrome.group("Close", fluent, [
-                Chrome.big(FluentSystemIcons.delete, "Close Master View", fluent) { [session] in session.onMasterView?(false) },
+                Chrome.big(FluentSystemIcons.close, "Close Master View", fluent) { [session] in session.onMasterView?(false) },
             ]),
         ]
     }

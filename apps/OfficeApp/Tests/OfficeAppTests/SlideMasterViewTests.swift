@@ -538,4 +538,87 @@ final class SlideMasterViewTests: XCTestCase {
         }
         try (rows.joined(separator: "\n") + "\n").write(toFile: outPath, atomically: true, encoding: .utf8)
     }
+
+    // MARK: S-LA-2: the rest of the Slide Master tab
+
+    /// The first layout's page selected; returns its part.
+    private func _firstLayout(_ d: DeckController) -> String {
+        let i = d.slides.firstIndex { $0.masterRole?.kind == .layout }!
+        d.select(i)
+        return d.slides[i].masterRole!.part
+    }
+
+    private func _phs(_ p: PptxPackage, _ part: String) -> [XNode] {
+        guard let x = p.xml(part) else { return [] }
+        var out: [XNode] = []
+        func walk(_ n: XNode) { if n.name == "p:ph" { out.append(n) }; n.children.forEach(walk) }
+        walk(x)
+        return out
+    }
+
+    func testHideBackgroundGraphicsOnALayoutSaves() throws {
+        let d = try _deck()
+        try d.enterMasterView()
+        let part = _firstLayout(d)
+        d.setHideBackgroundGraphics(true)
+        try d.closeMasterView()
+        var (_, p) = try _reopen(d)
+        _checkXML(p)
+        XCTAssertEqual(p.xml(part)?["showMasterSp"], "0")
+        try d.enterMasterView()
+        _ = _firstLayout(d)
+        XCTAssertTrue(d.currentSlide.hideMasterShapes, "the view reads the layout's setting back")
+        d.setHideBackgroundGraphics(false)
+        try d.closeMasterView()
+        (_, p) = try _reopen(d)
+        XCTAssertNil(p.xml(part)?["showMasterSp"])
+    }
+
+    func testTitleAndFootersCheckBoxes() throws {
+        let d = try _deck()
+        try d.enterMasterView()
+        d.select(d.slides.firstIndex { $0.masterRole?.kind == .master }!)
+        XCTAssertFalse(d.layoutHasTitle, "the master is not a layout")
+        let part = _firstLayout(d)
+        XCTAssertTrue(d.layoutHasTitle)
+        d.setLayoutTitle(false)
+        XCTAssertFalse(d.layoutHasTitle)
+        d.setLayoutFooters(false)
+        XCTAssertFalse(d.layoutHasFooters)
+        try d.closeMasterView()
+        var (_, p) = try _reopen(d)
+        var types = _phs(p, part).compactMap { $0["type"] }
+        XCTAssertFalse(types.contains("title") || types.contains("ctrTitle"), "\(types)")
+        XCTAssertFalse(types.contains("dt") || types.contains("ftr") || types.contains("sldNum"), "\(types)")
+        try d.enterMasterView()
+        _ = _firstLayout(d)
+        d.setLayoutTitle(true)
+        d.setLayoutFooters(true)
+        XCTAssertTrue(d.layoutHasTitle && d.layoutHasFooters)
+        try d.closeMasterView()
+        (_, p) = try _reopen(d)
+        _checkXML(p)
+        types = _phs(p, part).compactMap { $0["type"] }
+        for t in ["title", "dt", "ftr", "sldNum"] { XCTAssertEqual(types.filter { $0 == t }.count, 1, "\(t) in \(types)") }
+    }
+
+    func testVerticalAndIconPlaceholders() throws {
+        let d = try _deck()
+        try d.enterMasterView()
+        let part = _firstLayout(d)
+        for k in ["objVert", "bodyVert", "chart", "tbl", "dgm", "media", "clipArt"] { d.insertMasterPlaceholder(k) }
+        try d.closeMasterView()
+        let (_, p) = try _reopen(d)
+        _checkXML(p)
+        let phs = _phs(p, part)
+        let vert = phs.filter { $0["orient"] == "vert" }
+        XCTAssertEqual(vert.count, 2)
+        XCTAssertEqual(vert.compactMap { $0["type"] }, ["body"], "Content (Vertical) has no type, Text (Vertical) is a body")
+        for t in ["chart", "tbl", "dgm", "media", "clipArt"] { XCTAssertTrue(phs.contains { $0["type"] == t }, t) }
+        let text = String(decoding: p.parts[part]!, as: UTF8.self)
+        XCTAssertEqual(text.components(separatedBy: "vert=\"eaVert\"").count - 1, 2, "both vertical placeholders set their text in upright columns")
+        // Each new placeholder has its own idx.
+        let idx = phs.compactMap { $0["idx"] }
+        XCTAssertEqual(Set(idx).count, idx.count)
+    }
 }

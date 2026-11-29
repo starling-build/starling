@@ -2260,6 +2260,7 @@ struct SlideContext {
                             listIndent: text.listIndent, phType: phRead?["type"], phIdx: phRead?["idx"],
                             fillScheme: fillScheme)
         st.outlineScheme = outlineScheme
+        st.phOrient = phRead?["orient"]
         if let prst, ph == nil, !isTextBox, !PresetGeometry.has(prst) { st.text = nil; st.fill = nil }
         st.autofit = text.autofit
         st.fontScale = text.fontScale

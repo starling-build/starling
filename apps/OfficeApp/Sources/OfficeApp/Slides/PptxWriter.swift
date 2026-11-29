@@ -1616,6 +1616,7 @@ private struct SlideXML {
                 let type = s.phType ?? (role == .body ? nil : role.rawValue)
                 var attrs = ""
                 if let type, type != "obj" { attrs += " type=\"\(type)\"" }
+                if let o = s.phOrient { attrs += " orient=\"\(o)\"" }
                 if let idx = s.phIdx { attrs += " idx=\"\(idx)\"" }
                 ph = "<p:ph\(attrs)/>"
             case .textBox:
