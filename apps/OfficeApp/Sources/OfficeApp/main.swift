@@ -1001,6 +1001,7 @@ func connectNativeHooks(_ scene: OfficeScene, viewId: Int) {
         UIKitHost.raiseExtraView(viewId)
     }
     // A window with a native browser takes Open and Export over; one without (a test host's) keeps the editor's own.
+    scene.openRecent = { OfficeNativeShell.openRecent($0, viewId: viewId) }
     scene.openRequested = {
         guard OfficeNativeShell.hasShell(viewId) else { return false }
         OfficeNativeShell.showBrowser(viewId: viewId)
@@ -1042,6 +1043,7 @@ if initialPath == nil && siteArg == nil && wikiBase == nil {
     OfficeNativeShell.install()
     OfficeNativeShell.onOpenDocument = { path, viewId in OfficeScene.byView[viewId]?.requestOpen(path) }
     OfficeScene.originalOf = { OfficeNativeShell.originalPath(forWorking: $0) }
+    OfficeHost.hostRecent = { OfficeNativeShell.recentDocuments() }
     // One document, one window: a file another window than the main one has is shown by bringing that window forward.
     OfficeNativeShell.focusIfOpen = { path, viewId in
         guard let held = OfficeScene.holding(path, besides: OfficeScene.byView[viewId]) else { return false }

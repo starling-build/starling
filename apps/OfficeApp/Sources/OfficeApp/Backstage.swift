@@ -197,7 +197,9 @@ final class Backstage: StatelessWidget {
         }
         for path in recent.prefix(12) {
             recentRows.append(FlyoutListTile(
-                onPressed: { [session, onOpenPath] in session.replacing { onOpenPath(path) } },
+                onPressed: { [session, onOpenPath, scene] in
+                    session.replacing { if let open = scene.openRecent { open(path) } else { onOpenPath(path) } }
+                },
                 icon: Icon(FluentSystemIcons.document, size: 16, color: fluent.resources.textFillColorPrimary),
                 text: Text(path.lastPathComponent),
                 // The path as a trailing label took the row's whole width on a narrow screen and left the name a
@@ -458,7 +460,11 @@ final class Backstage: StatelessWidget {
                        : "Choose a format. The file lands beside the document, or in Documents.",
                  style: fluent.typography.body?.copyWith(color: fluent.resources.textFillColorSecondary)),
             Chrome.vgap(16),
-            session.kind == .workbook ? Wrap(spacing: 16, runSpacing: 12, children: [
+            // Share sends the workbook itself too (Word and Slides list their own format already); Export is for the
+            // other formats, Save As for the workbook.
+            session.kind == .workbook ? Wrap(spacing: 16, runSpacing: 12, children: (share ? [
+                _template("Excel (.xlsx)", FluentSystemIcons.table, fluent) { go("xlsx") },
+            ] : []) + [
                 _template("PDF (.pdf)", FluentSystemIcons.documentPdf, fluent) { go("pdf") },
                 _template("CSV (.csv)", FluentSystemIcons.table, fluent) { go("csv") },
             ]) : session.kind == .presentation ? Wrap(spacing: 16, runSpacing: 12, children: [
