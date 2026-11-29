@@ -171,6 +171,11 @@ final class OfficeShellState: State<StatefulWidget> {
     private var _chartData = false
     private static let narrowBelow = 600.0
     private var _autosaveGeneration = 0
+    #if !os(WASI)
+    /// AutoSave's timed writes, one at a time and in order, off the main thread: writing a long document took the
+    /// window away for seconds after every pause in typing (bug65649, 177 pages, 100 s before the writer was fixed).
+    static let saveQueue = DispatchQueue(label: "office.autosave")
+    #endif
     private let _contextMenu = FlyoutController()
     /// While the Paste Options menu is open: its K, M, U, T keys.
     private var _pasteKeys: Int?
@@ -949,13 +954,15 @@ final class OfficeShellState: State<StatefulWidget> {
         let gen = _autosaveGeneration
         DispatchQueue.main.asyncAfter(deadline: .now() + OfficeHost.autosaveDelay) { [weak self] in
             guard let self, self._autosaveGeneration == gen else { return }
-            self._autosaveNow()
+            self._autosaveNow(inBackground: true)
         }
     }
 
     /// The write itself: the file when AutoSave is on and the document has one, else the recovery copy.
-    /// Also what the window's host asks for before it closes the window (OfficeScene.flushPendingSaves).
-    private func _autosaveNow() {
+    /// Also what the window's host asks for before it closes the window (OfficeScene.flushPendingSaves): that one
+    /// writes before it returns. The timer's (`inBackground`) writes a copy of the document as it is now on
+    /// `saveQueue`, so typing on while it writes neither waits for it nor changes what it writes.
+    func _autosaveNow(inBackground: Bool = false) {
         guard session.dirty else { return }
         // In a browser tab: the page keeps the copy (there is no file to save in place).
         if let browser = OfficeHost.browserRecovery {
@@ -969,6 +976,9 @@ final class OfficeShellState: State<StatefulWidget> {
             return
         }
         #if !os(WASI)
+        if inBackground { return _autosaveInBackground() }
+        // A timed write still running finishes first, so it cannot land on top of this newer one.
+        Self.saveQueue.sync {}
         // AutoSave writes the file itself — never a recovered document,
         // whose on-disk file the user has not yet chosen to replace.
         if session.autoSave, !_recovered, let path = session.path {
@@ -990,6 +1000,44 @@ final class OfficeShellState: State<StatefulWidget> {
         }
         #endif
     }
+
+    #if !os(WASI)
+    /// The timer's write: the document, its page setup and its revision are taken here, on the main thread (the
+    /// document is a value, so later edits make their own copy and leave this one as it is), and written on
+    /// `saveQueue` on a big stack (a queue's thread has 512 KB; the writer recurses through nested tables). Back on
+    /// the main thread the document is marked saved only if nothing was typed meanwhile.
+    private func _autosaveInBackground() {
+        let doc = controller.document, setup = session.pageSetup, revision = controller.revision
+        let recovery = _recoveryPath(for: session.path)
+        // AutoSave writes the file itself — never a recovered document, whose on-disk file the user has not yet
+        // chosen to replace.
+        let path = session.autoSave && !_recovered ? session.path : nil
+        Self.saveQueue.async { [weak self] in
+            var failure: String?
+            if let path {
+                do {
+                    try BigStack.run { try OfficeFormats.write(doc, to: path, pageSetup: setup) }
+                    try? FileManager.default.removeItem(atPath: recovery)
+                } catch {
+                    failure = "AutoSave could not write: \(error)"
+                }
+            }
+            if path == nil || failure != nil,
+               let data = try? BigStack.run({ try DocxFormat.write(doc, pageSetup: setup) }) {
+                try? data.write(to: URL(fileURLWithPath: recovery), options: .atomic)
+            }
+            DispatchQueue.main.async {
+                guard let self, self.mounted else { return }
+                if let failure { self._flash(failure); return }
+                guard let path else { return }
+                self.officeScene.documentSaved?(path)
+                // (A newer save may have finished first: the window-close flush, or Save.)
+                if revision > self._savedRevision { self._savedRevision = revision }
+                if self.controller.revision == revision, self.session.dirty { self.setState { self.session.dirty = false } }
+            }
+        }
+    }
+    #endif
 
     /// On open: a recovery copy newer than the file means the last session
     /// ended with unsaved changes — load it and say so.
@@ -1242,6 +1290,10 @@ final class OfficeShellState: State<StatefulWidget> {
             _downloadInBrowser(files, name: path.lastPathComponent)
             return
         }
+        #if !os(WASI)
+        // An AutoSave write still running finishes first: it holds an older copy, and must not land on top of this.
+        Self.saveQueue.sync {}
+        #endif
         do {
             try OfficeFormats.write(controller.document, to: path, pageSetup: session.pageSetup)
             officeScene.documentSaved?(path)
