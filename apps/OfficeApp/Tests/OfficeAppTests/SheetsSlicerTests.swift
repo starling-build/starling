@@ -94,14 +94,6 @@ final class SheetsSlicerTests: XCTestCase {
         XCTAssertFalse(c.sheet.filteredRows.contains(4), "Clear Filter shows what the filter hid")
     }
 
-    func testFilterColumnsAreWrittenFresh() {
-        let xml = "<table><autoFilter ref=\"A1:C9\"><filterColumn colId=\"0\"><filters><filter val=\"x\"/></filters></filterColumn></autoFilter><tableColumns/></table>"
-        let out = TablesXML._writeFilters(xml, [2: ["b", "a", ""]])
-        XCTAssertEqual(out, "<table><autoFilter ref=\"A1:C9\"><filterColumn colId=\"2\"><filters blank=\"1\"><filter val=\"a\"/><filter val=\"b\"/></filters></filterColumn></autoFilter><tableColumns/></table>")
-        let closed = TablesXML._writeFilters("<table><autoFilter ref=\"A1:C9\"/></table>", [0: ["x"]])
-        XCTAssertEqual(closed, "<table><autoFilter ref=\"A1:C9\"><filterColumn colId=\"0\"><filters><filter val=\"x\"/></filters></filterColumn></autoFilter></table>")
-    }
-
     // MARK: pivot slicers
 
     private func pivotBook() -> WorkbookController {

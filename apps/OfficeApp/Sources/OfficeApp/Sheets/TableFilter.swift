@@ -4,7 +4,8 @@ extension WorkbookController {
     /// The table whose filter arrow sits in cell `a` of this sheet, and the column's place in the table.
     func tableFilterButton(at a: CellAddress) -> (table: Int, pos: Int)? {
         for (i, t) in sheet.tables.enumerated()
-        where t.headerRow && t.filterButtons && t.ref.top == a.row && t.ref.left <= a.col && a.col <= t.ref.right {
+        where t.headerRow && t.filterButtons && t.ref.top == a.row && t.ref.left <= a.col && a.col <= t.ref.right
+            && !t.hiddenButtons.contains(a.col - t.ref.left) {
             return (i, a.col - t.ref.left)
         }
         return nil
@@ -32,13 +33,68 @@ extension WorkbookController {
     @discardableResult
     func setTableFilter(_ ti: Int, pos: Int, allowed: Set<String>?) -> Bool {
         let ws = sheet
-        guard ws.tables.indices.contains(ti), ws.tables[ti].filtersModelled, ws.tables[ti].filters[pos] != allowed else { return false }
+        guard ws.tables.indices.contains(ti), ws.tables[ti].filtersModelled,
+              ws.tables[ti].filters[pos] != allowed || (allowed == nil && ws.tables[ti].rules[pos] != nil) else { return false }
         structural {
             ws.tables[ti].filters[pos] = allowed
-            ws.tables[ti].filtersEdited = true
-            if let rows = book.tableDataRows(ws.tables[ti]) { ws.filteredRows.subtract(rows) }
-            ws.filteredRows.formUnion(book.tableFilteredRows(ws))
+            ws.tables[ti].rules[pos] = nil
+            _refilterTable(ti)
         }
         return true
+    }
+
+    /// Inside a caller's undo step: the table's filter changed, so its rows are hidden again and it is saved again.
+    func _refilterTable(_ ti: Int) {
+        let ws = sheet
+        ws.tables[ti].filtersEdited = true
+        // (Rows a filter not modelled here hides stay hidden.)
+        if ws.tables[ti].filtersModelled, let rows = book.tableDataRows(ws.tables[ti]) { ws.filteredRows.subtract(rows) }
+        ws.filteredRows.formUnion(book.tableFilteredRows(ws))
+    }
+
+    /// The table's data (no header, no totals row), across all its columns.
+    func _tableData(_ ti: Int) -> CellRange? {
+        guard sheet.tables.indices.contains(ti), let rows = book.tableDataRows(sheet.tables[ti]) else { return nil }
+        let t = sheet.tables[ti]
+        return CellRange(top: rows.lowerBound, left: t.ref.left, bottom: rows.upperBound, right: t.ref.right)
+    }
+
+    /// Sort a table's data by one of its columns (a sheet column), on values or on a colour first, as its header
+    /// menu's Sort A to Z / Z to A / Sort by Color do, recording the sort as Excel does in the table's part.
+    func sortTable(_ ti: Int, key: SortKey) {
+        if refuses("sort") { return }
+        guard let data = _tableData(ti), data.rows > 1 else { return }
+        structural {
+            sortRows(data, keys: [key])
+            sheet.tables[ti].sortState = _sortStateXML(data, keys: [key], byColumns: false, caseSensitive: false,
+                                                       keysFrom: sheet.tables[ti].ref.top)
+            _refilterTable(ti)
+        }
+    }
+
+    /// Data > Filter with the selection in a table: its arrows go (its filter cleared, every row shown) or come back.
+    func toggleTableFilter(_ ti: Int) {
+        guard sheet.tables.indices.contains(ti), sheet.tables[ti].headerRow else { return }
+        structural {
+            let on = !sheet.tables[ti].filterButtons
+            sheet.tables[ti].filterButtons = on
+            if !on {
+                sheet.tables[ti].filters = [:]
+                sheet.tables[ti].rules = [:]
+                sheet.tables[ti].filtersModelled = true
+            }
+            _refilterTable(ti)
+        }
+    }
+
+    /// The table the selection is in, for Data > Filter.
+    var selectedTable: Int? {
+        sheet.tables.firstIndex { $0.ref.contains(active) }
+    }
+
+    /// Data > Filter is on here: the sheet's filter, or the arrows of the table the selection is in.
+    var filterIsOn: Bool {
+        if let ti = selectedTable { return sheet.tables[ti].headerRow && sheet.tables[ti].filterButtons }
+        return sheet.autoFilter != nil
     }
 }

@@ -181,11 +181,35 @@ extension Workbook {
     }
 
     /// Whether `row` passes every one of the table's column filters but `except`.
-    func tableRowPasses(_ ws: Worksheet, _ t: SheetTable, row: Int, except: Int? = nil) -> Bool {
+    /// `tests` are `tableRuleTests` (made once for a run over many rows).
+    func tableRowPasses(_ ws: Worksheet, _ t: SheetTable, row: Int, except: Int? = nil, tests: [Int: (Int) -> Bool]? = nil) -> Bool {
         for (pos, allowed) in t.filters where pos != except {
             if !allowed.contains(shownText(ws, CellAddress(row: row, col: t.ref.left + pos))) { return false }
         }
+        for (pos, test) in tests ?? tableRuleTests(ws, t) where pos != except {
+            if !test(row) { return false }
+        }
         return true
+    }
+
+    /// The tests of a table's rule filters (number, text, date, colour), by position.
+    func tableRuleTests(_ ws: Worksheet, _ t: SheetTable) -> [Int: (Int) -> Bool] {
+        guard !t.rules.isEmpty, let rows = tableDataRows(t) else { return [:] }
+        var out: [Int: (Int) -> Bool] = [:]
+        for (pos, rule) in t.rules { out[pos] = filterRuleTest(ws, rule, col: t.ref.left + pos, rows: rows) }
+        return out
+    }
+
+    /// The table's filter as a sheet filter is: its header row and data (not the totals row), lists and rules by
+    /// sheet column. Nil for a table with no header row (no arrows).
+    func tableAutoFilter(_ ws: Worksheet, _ t: SheetTable) -> AutoFilter? {
+        guard t.headerRow else { return nil }
+        var r = t.ref
+        if t.totalsRow, r.bottom > r.top { r.bottom -= 1 }
+        var af = AutoFilter(range: r)
+        for (pos, allowed) in t.filters { af.columns[r.left + pos] = allowed }
+        for (pos, rule) in t.rules { af.rules[r.left + pos] = rule }
+        return af
     }
 
     /// The slicer named `name` on `ws`, as it is drawn now.
@@ -199,10 +223,11 @@ extension Workbook {
             guard let (si, ti, pos) = slicerTable(c) else { return v }
             let tws = sheets[si], t = tws.tables[ti]
             var seen: [String: (CellValue, Bool)] = [:]
+            let tests = tableRuleTests(tws, t)
             for row in tableDataRows(t) ?? 1 ... 0 {
                 let a = CellAddress(row: row, col: t.ref.left + pos)
                 let text = shownText(tws, a)
-                let live = tableRowPasses(tws, t, row: row, except: pos)
+                let live = tableRowPasses(tws, t, row: row, except: pos, tests: tests)
                 if let had = seen[text] { if live && !had.1 { seen[text] = (had.0, true) } } else { seen[text] = (tws.value(a), live) }
             }
             let picked = t.filters[pos]
@@ -225,8 +250,9 @@ extension Workbook {
     /// The rows of `ws` its tables' own filters hide.
     func tableFilteredRows(_ ws: Worksheet) -> Set<Int> {
         var out = Set<Int>()
-        for t in ws.tables where !t.filters.isEmpty {
-            for row in tableDataRows(t) ?? 1 ... 0 where !tableRowPasses(ws, t, row: row) { out.insert(row) }
+        for t in ws.tables where t.isFiltered {
+            let tests = tableRuleTests(ws, t)
+            for row in tableDataRows(t) ?? 1 ... 0 where !tableRowPasses(ws, t, row: row, tests: tests) { out.insert(row) }
         }
         return out
     }

@@ -15,12 +15,15 @@ final class FilterDialog: StatefulWidget {
     let controller: WorkbookController
     let col: Int
     let kind: String      // Number, Text, Date or Colour
+    /// A table's header menu (the table's index on the sheet): the rule goes on its own filter.
+    let table: Int?
     let onClose: () -> Void
 
-    init(controller: WorkbookController, col: Int, kind: String, onClose: @escaping () -> Void) {
+    init(controller: WorkbookController, col: Int, kind: String, table: Int? = nil, onClose: @escaping () -> Void) {
         self.controller = controller
         self.col = col
         self.kind = kind
+        self.table = table
         self.onClose = onClose
         super.init()
     }
@@ -71,7 +74,7 @@ final class FilterDialogState: State<StatefulWidget> {
         super.initState()
         mode = modes[0].1
         _count.text = "10"
-        if mode == "fill" { color = _w.controller.filterColors(col: _w.col, fill: true).first }
+        if mode == "fill" { color = _w.controller.filterColors(col: _w.col, fill: true, table: _w.table).first }
     }
 
     override func dispose() {
@@ -81,7 +84,7 @@ final class FilterDialogState: State<StatefulWidget> {
 
     func setMode(_ v: String) {
         mode = v
-        if v == "fill" || v == "font" { color = _w.controller.filterColors(col: _w.col, fill: v == "fill").first }
+        if v == "fill" || v == "font" { color = _w.controller.filterColors(col: _w.col, fill: v == "fill", table: _w.table).first }
         message = ""
         setState {}
     }
@@ -105,7 +108,7 @@ final class FilterDialogState: State<StatefulWidget> {
     }
 
     func clear() {
-        _w.controller.setFilterRule(col: _w.col, nil)
+        _w.controller.setFilterRule(col: _w.col, nil, table: _w.table)
         _w.controller.setFilter(col: _w.col, allowed: nil)
         _w.onClose()
     }
@@ -128,7 +131,7 @@ final class FilterDialogState: State<StatefulWidget> {
             if _v1.text.isEmpty { message = FilterProblem.needsValue.message; setState {}; return }
             if second != nil && _v2.text.isEmpty { message = FilterProblem.needsValue.message; setState {}; return }
         }
-        if let p = _w.controller.setFilterRule(col: _w.col, rule) { message = p.message; setState {} }
+        if let p = _w.controller.setFilterRule(col: _w.col, rule, table: _w.table) { message = p.message; setState {} }
         else { _w.onClose() }
     }
 
@@ -148,7 +151,8 @@ final class FilterDialogState: State<StatefulWidget> {
     override func build(_ context: any BuildContext) -> Widget {
         let fluent = FluentTheme.of(context)
         let c = _w.controller
-        let head = c.filterText(CellAddress(row: c.sheet.autoFilter?.range.top ?? 0, col: _w.col))
+        let top = _w.table.flatMap { c.sheet.tables.indices.contains($0) ? c.sheet.tables[$0].ref.top : nil } ?? c.sheet.autoFilter?.range.top ?? 0
+        let head = c.filterText(CellAddress(row: top, col: _w.col))
         var rows: [Widget] = [_label("Show rows where “\(head.isEmpty ? "Column " + CellAddress.columnName(_w.col) : head)”", fluent), _gap()]
         if modes.count > 1 { rows += [_combo("filter-mode", mode, modes) { [weak self] in self?.setMode($0) }, _gap()] }
         switch mode {
@@ -159,7 +163,7 @@ final class FilterDialogState: State<StatefulWidget> {
         case "period":
             rows += [_combo("filter-period", period, Self.periods.map { ($0.0, $0.1) }) { [weak self] in self?.setPeriod($0) }]
         case "fill", "font":
-            let colors = c.filterColors(col: _w.col, fill: mode == "fill")
+            let colors = c.filterColors(col: _w.col, fill: mode == "fill", table: _w.table)
             rows += colors.isEmpty ? [_label("No colours in this column.", fluent)]
                 : [_combo("filter-color", color.map { "#" + String($0, radix: 16, uppercase: true) } ?? "",
                           colors.map { ("#" + String($0, radix: 16, uppercase: true), "#" + String($0, radix: 16, uppercase: true)) }) { [weak self] v in

@@ -10,11 +10,12 @@ import Foundation
 extension WorkbookController {
     /// The `<sortState>` for a sort of `data` (header excluded) by `keys`, or nil when a level has
     /// no colour to name ("No Fill" / "Automatic"): Excel names a colour level by a look (dxf).
-    func _sortStateXML(_ data: CellRange, keys: [SortKey], byColumns: Bool, caseSensitive: Bool) -> String? {
+    /// `keysFrom`: the row a key's range starts on (a table's keys take in its header row, as Excel writes them).
+    func _sortStateXML(_ data: CellRange, keys: [SortKey], byColumns: Bool, caseSensitive: Bool, keysFrom: Int? = nil) -> String? {
         var conds = ""
         for k in keys {
             let line = byColumns ? CellRange(top: k.col, left: data.left, bottom: k.col, right: data.right)
-                                 : CellRange(top: data.top, left: k.col, bottom: data.bottom, right: k.col)
+                                 : CellRange(top: keysFrom ?? data.top, left: k.col, bottom: data.bottom, right: k.col)
             var c = "<sortCondition"
             switch k.on {
             case .values:

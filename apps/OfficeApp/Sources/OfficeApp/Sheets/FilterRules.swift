@@ -100,8 +100,11 @@ extension WorkbookController {
     /// Put `rule` on a filter column (replacing its ticked list or earlier rule), or take
     /// the column's filter off with nil, and re-run the filter. One undo step.
     @discardableResult
-    func setFilterRule(col: Int, _ rule: FilterRule?) -> FilterProblem? {
-        guard var af = sheet.autoFilter else { return .noFilter }
+    /// `table`: the rule is on that table's own filter (its header menu), `col` being a sheet column.
+    func setFilterRule(col: Int, _ rule: FilterRule?, table: Int? = nil) -> FilterProblem? {
+        if let ti = table {
+            guard sheet.tables.indices.contains(ti), sheet.tables[ti].filtersModelled else { return .noFilter }
+        } else if sheet.autoFilter == nil { return .noFilter }
         if refuses("autoFilter") { return nil }
         switch rule {
         case .compare(let a, _, let b)?:
@@ -110,12 +113,22 @@ extension WorkbookController {
         case .top(_, _, let n)?: if n < 1 { return .badCount }
         default: break
         }
-        af.columns[col] = nil
-        af.rules[col] = rule
         if case .color(let fill, let rgb)? = rule,
            !book.dxfs.contains(where: { (fill ? $0.fill : $0.color).map { $0 & 0xFFFFFF } == rgb & 0xFFFFFF }) {
             _ = _appendDxf(fill ? DxfStyle(fill: rgb) : DxfStyle(color: rgb))
         }
+        if let ti = table {
+            let pos = col - sheet.tables[ti].ref.left
+            structural {
+                sheet.tables[ti].filters[pos] = nil
+                sheet.tables[ti].rules[pos] = rule
+                _refilterTable(ti)
+            }
+            return nil
+        }
+        guard var af = sheet.autoFilter else { return .noFilter }
+        af.columns[col] = nil
+        af.rules[col] = rule
         af.raw = nil
         structural {
             sheet.autoFilter = af
@@ -126,12 +139,37 @@ extension WorkbookController {
 
     /// The test for one column's rule over the filter's data rows.
     func _ruleTest(_ rule: FilterRule, col: Int, _ af: AutoFilter) -> (Int) -> Bool {
-        let rows = af.range.top + 1 ... max(af.range.top + 1, af.range.bottom)
-        func value(_ r: Int) -> CellValue { sheet.value(CellAddress(row: r, col: col)) }
+        book.filterRuleTest(sheet, rule, col: col, rows: af.range.top + 1 ... max(af.range.top + 1, af.range.bottom))
+    }
+
+    /// The fill colours (or font colours) on a filter column's data, most used first.
+    func filterColors(col: Int, fill: Bool, table: Int? = nil) -> [UInt32] {
+        let rows: ClosedRange<Int>
+        if let ti = table {
+            guard let d = _tableData(ti) else { return [] }
+            rows = d.top ... d.bottom
+        } else {
+            guard let af = sheet.autoFilter, af.range.rows > 1 else { return [] }
+            rows = af.range.top + 1 ... _filterBottom(af)
+        }
+        var counts: [UInt32: Int] = [:]
+        for r in rows {
+            guard let cell = sheet.cells[CellAddress(row: r, col: col)] else { continue }
+            let st = book.style(cell.style)
+            if let c = fill ? st.fill : st.color { counts[c & 0xFFFFFF, default: 0] += 1 }
+        }
+        return counts.sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }.map(\.key)
+    }
+}
+
+extension Workbook {
+    /// The test for a rule on column `col` of `ws`, over the data `rows` (top 10 and average look at all of them).
+    func filterRuleTest(_ ws: Worksheet, _ rule: FilterRule, col: Int, rows: ClosedRange<Int>) -> (Int) -> Bool {
+        func value(_ r: Int) -> CellValue { ws.value(CellAddress(row: r, col: col)) }
         switch rule {
         case .compare(let a, let isAnd, let b):
             return { r in
-                let v = value(r), t = self.filterText(CellAddress(row: r, col: col))
+                let v = value(r), t = self.shownText(ws, CellAddress(row: r, col: col))
                 let x = FilterRule.holds(a, v, shown: t)
                 guard let b else { return x }
                 let y = FilterRule.holds(b, v, shown: t)
@@ -153,22 +191,10 @@ extension WorkbookController {
             return { r in guard let v = value(r).number else { return false }; return FilterRule.inPeriod(v, p, today: today) }
         case .color(let fill, let rgb):
             return { r in
-                guard let cell = self.sheet.cells[CellAddress(row: r, col: col)] else { return false }
-                let st = self.book.style(cell.style)
+                guard let cell = ws.cells[CellAddress(row: r, col: col)] else { return false }
+                let st = self.style(cell.style)
                 return (fill ? st.fill : st.color).map { $0 & 0xFFFFFF } == rgb & 0xFFFFFF
             }
         }
-    }
-
-    /// The fill colours (or font colours) on a filter column's data, most used first.
-    func filterColors(col: Int, fill: Bool) -> [UInt32] {
-        guard let af = sheet.autoFilter, af.range.rows > 1 else { return [] }
-        var counts: [UInt32: Int] = [:]
-        for r in af.range.top + 1 ... _filterBottom(af) {
-            guard let cell = sheet.cells[CellAddress(row: r, col: col)] else { continue }
-            let st = book.style(cell.style)
-            if let c = fill ? st.fill : st.color { counts[c & 0xFFFFFF, default: 0] += 1 }
-        }
-        return counts.sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }.map(\.key)
     }
 }
