@@ -162,7 +162,7 @@ final class SlideTransitionTests: XCTestCase {
         return (deck, notes)
     }
 
-    static let lab = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../../test/lab/transitions").standardized
+    static let lab = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../../test/lab/transitions2").standardized
 
     /// Each slide's transition, namespaces and relationship ids taken out.
     static func transitionXML(_ slide: String) -> String {
@@ -172,7 +172,7 @@ final class SlideTransitionTests: XCTestCase {
             .replacingOccurrences(of: #"r:embed="\w+""#, with: "r:embed", options: .regularExpression)
     }
 
-    /// PowerPoint's own save of the lab deck (test/lab/transitions/word-win): ours writes each slide's transition
+    /// PowerPoint's own save of the lab deck (test/lab/transitions2/word-win, Wedge and Random included): ours writes each slide's transition
     /// as it does, the choice without the defaults and the fallback with them.
     func testWritesAsPowerPointDoes() throws {
         guard let wav = try? Data(contentsOf: Self.lab.appendingPathComponent("chime.wav")),
