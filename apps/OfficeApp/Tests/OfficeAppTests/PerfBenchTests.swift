@@ -35,8 +35,21 @@ final class PerfBenchTests: XCTestCase {
         WidgetTester(FluentApp(theme: OfficeAppearance.theme(.light), home: home, title: "Perf"), size: Size(1440, 932))
     }
 
+    /// How long the main thread is held past `seconds` of idle: what runs once typing stops (AutoSave's write two
+    /// seconds after the last edit, deferred spelling) shows here as time past the wait.
+    private func idle(_ seconds: Double) -> Double {
+        let t = DispatchTime.now().uptimeNanoseconds
+        RunLoop.main.run(until: Date().addingTimeInterval(seconds))
+        return max(0, Double(DispatchTime.now().uptimeNanoseconds - t) / 1e6 - seconds * 1000)
+    }
+
     private func word(_ name: String, _ rel: String) throws {
-        let path = try doc(rel)
+        // (A copy in a folder of its own: AutoSave writes its recovery copy beside the file.)
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("perf-bench-\(getpid())").path
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(atPath: dir) }
+        let path = dir + "/" + (rel as NSString).lastPathComponent
+        try FileManager.default.copyItem(atPath: try doc(rel), toPath: path)
         var ui: WidgetTester!
         let open = ms { ui = app(OfficeShell(initialPath: path)); ui.pump() }
         report(name, "open", [open])
@@ -50,6 +63,21 @@ final class PerfBenchTests: XCTestCase {
         var typing: [Double] = []
         for i in 0..<40 { typing.append(ms { ui.type(i % 6 == 5 ? " " : "x") }) }
         report(name, "typing", typing)
+        report(name, "idle after typing", [idle(4)])
+        var save: [Double] = []
+        save.append(ms { _ = try? DocxFormat.write(c.document, pageSetup: ui.state(OfficeShellState.self)!.session.pageSetup) })
+        report(name, "docx write", save)
+        // Then in a table cell, about the middle of the document's tables.
+        let cells = c.document.paragraphs.indices.filter { c.document.paragraphs[$0].cell != nil }
+        if !cells.isEmpty {
+            c.moveTo(RichPosition(paragraph: cells[cells.count / 2], offset: 0), extend: false)
+            ui.pump()
+            var cell: [Double] = []
+            for i in 0..<10 { cell.append(ms { ui.type(i % 6 == 5 ? " " : "x") }) }
+            report(name, "typing in a cell", cell)
+            report(name, "idle after a cell", [idle(4)])
+            report(name, "docx write after a cell", [ms { _ = try? DocxFormat.write(c.document, pageSetup: ui.state(OfficeShellState.self)!.session.pageSetup) }])
+        }
         var scroll: [Double] = []
         for i in 0..<60 { scroll.append(ms { ui.scroll(at: centre, delta: Offset(0, i < 30 ? 120 : -120)); ui.pump() }) }
         report(name, "scroll", scroll)
