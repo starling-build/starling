@@ -153,7 +153,9 @@ final class SlideCanvasState: State<StatefulWidget> {
             return _area.width > 0 && _area.height > 0 ? (deck.viewScale ?? _keyboardHold ?? 0) : 0
         }
         let fit = min((_area.width - margin * 2) / slide.width, (_area.height - margin * 2) / slide.height)
-        if abs(deck.viewFitScale - fit) > 0.0005 {
+        // (While the keyboard holds the slide's size, the fit stays the one from before it rose: the status bar's percent
+        // is the size drawn, and the strip's own fit read "0%" on the iPad.)
+        if _keyboardHold == nil, abs(deck.viewFitScale - fit) > 0.0005 {
             deck.viewFitScale = fit
             // The status bar shows the percent; tell it once this frame is done.
             FrameCallbackScheduler.shared.addPostFrameCallback { [weak self] _ in self?.deck.notifyViewChanged() }

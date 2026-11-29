@@ -980,10 +980,34 @@ public final class RichEditableState: State<StatefulWidget> {
     /// takes it away. The rect is clipped to what is on screen.
     private func _touchMenu(_ show: Bool) {
         guard let callback = _w.onTouchMenu else { return }
-        guard show, _layout.width > 0, _layout.count > 0, let box = context?.findRenderObject() as? RenderBox else {
-            callback(nil)
-            return
+        let r = show ? _touchMenuRect() : nil
+        _menuAt = r
+        callback(r)
+    }
+
+    /// Where the edit menu is (in the window), while it is up: a view that moves the editor under it (a slide panned
+    /// above the keyboard as it rises) moves the menu with it, or it is left floating where the caret was (iPad, 2026-11-29).
+    private var _menuAt: Rect?
+    private var _menuFollowQueued = false
+
+    private func _menuFollow() {
+        guard _menuAt != nil, !_menuFollowQueued else { return }
+        _menuFollowQueued = true
+        FrameCallbackScheduler.shared.addPostFrameCallback { [weak self] _ in
+            guard let self else { return }
+            self._menuFollowQueued = false
+            guard self.mounted, let was = self._menuAt, let callback = self._w.onTouchMenu else { return }
+            let now = self._touchMenuRect()
+            if let now, abs(now.left - was.left) < 0.5, abs(now.top - was.top) < 0.5,
+               abs(now.width - was.width) < 0.5, abs(now.height - was.height) < 0.5 { return }
+            self._menuAt = now
+            callback(now)
         }
+    }
+
+    /// The selection's (or the caret's) rect in the window, clipped to the editor's view; nil when none of it shows.
+    private func _touchMenuRect() -> Rect? {
+        guard _layout.width > 0, _layout.count > 0, let box = context?.findRenderObject() as? RenderBox, box.hasSize else { return nil }
         _syncLayoutIfNeeded()
         let sel = _controller.selection
         var rects = sel.isCollapsed ? [] : _layout.canvasSelectionRects(sel, _shownDocument)
@@ -994,9 +1018,9 @@ public final class RichEditableState: State<StatefulWidget> {
         let view = Rect.fromLTWH(0, 0, _viewport.width, _viewport.height)
         let l = max(local.left, view.left), t = max(local.top, view.top)
         let rr = min(local.right, view.right), b = min(local.bottom, view.bottom)
-        guard rr > l, b > t else { callback(nil); return }
+        guard rr > l, b > t else { return nil }
         let o = box.localToGlobal(Offset(l, t))
-        callback(Rect.fromLTWH(o.dx, o.dy, rr - l, b - t))
+        return Rect.fromLTWH(o.dx, o.dy, rr - l, b - t)
     }
 
     /// A finger held still on text: the word under it is selected.
@@ -2507,6 +2531,7 @@ public final class RichEditableState: State<StatefulWidget> {
     // MARK: Build
 
     public override func build(_ context: any BuildContext) -> Widget {
+        _menuFollow()
         // An I-beam everywhere in the editor, as Word shows over the page —
         // except an arrow over a selected picture and resize cursors on
         // its handles.

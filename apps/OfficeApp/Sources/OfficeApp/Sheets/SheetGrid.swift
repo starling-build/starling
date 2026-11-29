@@ -1619,6 +1619,17 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
         }
     }
 
+    /// The on-screen keyboard's return key ("done" on the iPad): what Return does, the cell committed and the next one
+    /// down chosen. It comes as the plugin's action, never as a key, so it went nowhere before (iPad, 2026-11-29).
+    func textInputPerformAction(_ action: String) {
+        guard action == "TextInputAction.done" || action == "TextInputAction.newline" else { return }
+        _composing = nil
+        let enter: Int64 = 0x1_0000_000D
+        if _keyUnchorded(KeyData(timeStamp: 0, type: .down, physical: enter, logical: enter, character: nil, synthesized: true)) {
+            _ime?.sync(force: true)
+        }
+    }
+
     /// Insert Symbol: into the cell being edited, or into the active cell (opened for editing at its end).
     func insertSymbol(_ s: String) {
         if edit == nil { beginEdit() }
