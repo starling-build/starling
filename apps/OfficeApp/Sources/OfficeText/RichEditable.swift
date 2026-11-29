@@ -258,6 +258,8 @@ public final class RichEditableState: State<StatefulWidget> {
     static let loupeZoom = 1.6
     private var _longPressGen = 0
     private var _longPressed = false
+    /// A long press on the selected object opened its menu: the finger's lift does nothing more.
+    private var _objectHeld = false
     /// Fingers down, by pointer id (view coordinates too, for where the menu goes). Two fingers that land and lift
     /// together without moving are a tap with two fingers: the right-click menu, as a long press opens it.
     private var _fingers: [Int: (local: Offset, global: Offset)] = [:]
@@ -1030,14 +1032,40 @@ public final class RichEditableState: State<StatefulWidget> {
         _focus.requestFocus()
         _textInput?.show()
         _syncLayoutIfNeeded()
-        _controller.selectWord(at: _layout.canvasPosition(at: _canvasPoint(at), _shownDocument))
-        // A picture set in a line of text is selected, as a click on it does; one of its own is selected by the caret.
-        if let hit = _inlineImage(at: at) { _controller.selectInlineImage(in: hit.paragraph, id: hit.id) }
+        // An object under the finger (a picture, shape, text box, chart, WordArt or SmartArt) is selected, as a tap selects it,
+        // and its menu opens (Wrap Text, order, edit); elsewhere the word is.
+        let pos = _layout.canvasPosition(at: _canvasPoint(at), _shownDocument)
+        if let hit = _inlineImage(at: at) {
+            _controller.selectInlineImage(in: hit.paragraph, id: hit.id)
+        } else if let i = _floatingImage(at: at), _controller.pictureWrap(at: i)?.behind != true {
+            _controller.selectImage(at: i)
+        } else if pos.paragraph < _controller.document.paragraphs.count, _controller.document.paragraphs[pos.paragraph].isImage {
+            _controller.selectImage(at: pos.paragraph)   // one standing in its own paragraph
+        } else {
+            _controller.selectWord(at: pos)
+        }
+        _caretHandleShown = false
         if _controller.hasSelection { _w.onSelectionGestureEnd?() }
         _repaint.notifyListeners()
         // The same menu a right click opens (text, a table cell, a picture); a host without one gets the edit menu.
         if let menu = _w.onContextMenu { menu(global) } else { _touchMenu(true) }
     }
+
+    /// A finger held still on the selected object: the move it began is let go (the object stays where it was) and the
+    /// object's menu opens, as a long press elsewhere opens it. A finger that has travelled is moving the object.
+    private func _objectHold(_ generation: Int, _ global: Offset) {
+        guard generation == _longPressGen, _moveDrag != nil, _dropPosition == nil else { return }
+        let d = _moveDelta ?? Offset(0, 0)
+        guard abs(d.dx) <= Self.holdSlop, abs(d.dy) <= Self.holdSlop else { return }
+        _moveDrag = nil
+        _moveDelta = nil
+        _objectHeld = true
+        _repaint.notifyListeners()
+        if let menu = _w.onContextMenu { menu(global) } else { _touchMenu(true) }
+    }
+
+    /// How far a held finger may drift and still be a long press, in points (as Slides' TouchMenuTrigger).
+    static let holdSlop = 8.0
 
     /// The right-click menu at `global` for what is under `local`: inside the selection it is about the selection,
     /// elsewhere the caret goes there first, as Word does.
@@ -1414,6 +1442,7 @@ public final class RichEditableState: State<StatefulWidget> {
         _selHandle = nil
         _loupeAt = nil
         _longPressed = false
+        _objectHeld = false
         _longPressGen += 1
         _unitDrag = nil
         _textDrag = nil
@@ -1528,6 +1557,10 @@ public final class RichEditableState: State<StatefulWidget> {
                 _moveDelta = Offset(0, 0)
                 _touchScroll = nil
                 _dragging = false
+                // Held still, it is a long press: its menu, as on one not yet selected.
+                _longPressGen += 1
+                let generation = _longPressGen, downGlobal = event.position
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?._objectHold(generation, downGlobal) }
                 return
             }
             // A finger scrolls; whether it was a tap (or a long press) is known later.
@@ -1883,6 +1916,7 @@ public final class RichEditableState: State<StatefulWidget> {
         if _edgeDragging { _edgeDragging = false; _edgeStroke = nil; _edgeLast = nil; _w.onCellEdgeStroke?(false); return }
         if event.kind == .touch {
             _fingers[event.pointer] = nil
+            if _objectHeld { _objectHeld = false; return }
             if _twoFingerActive {
                 if _fingers.isEmpty {
                     _twoFingerActive = false
