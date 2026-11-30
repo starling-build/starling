@@ -134,6 +134,16 @@ enum SiteGitUpload {
                 _ = poll(&item, 1, 50)
             }
         }
+        #elseif os(Windows)
+        // No /usr/bin/env and no posix_spawn: run git.exe itself.
+        var arguments = arguments
+        if arguments.count >= 2, arguments[0] == "/usr/bin/env", arguments[1] == "git" {
+            guard let git = SiteGitTool.windowsGit() else {
+                return Result(status: 127, output: SiteGitTool.missingOnWindows, stopped: nil)
+            }
+            arguments = [git] + arguments.dropFirst(2)
+        }
+        return runWithProcess(arguments: arguments, environment: environment, timeout: timeout, control: control)
         #else
         return failure()
         #endif
