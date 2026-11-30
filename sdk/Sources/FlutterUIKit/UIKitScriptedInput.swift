@@ -16,6 +16,7 @@
 //   <ms> hold <view> <x> <y> [ms]     (one finger held still, default 700 ms: a long press)
 //   <ms> twotap <view> <x1> <y1> <x2> <y2>   (two fingers down and up together, in place)
 //   <ms> twist <view> <x> <y> <radius> <degrees>   (two fingers either side of x y, turned together)
+//   <ms> pinch <view> <x> <y> <r0> <r1> [dx dy]    (two fingers r0 either side of x y, moved to r1: a spread or a pinch)
 //   <ms> type <view> <text...>        (text up to end of line; \n is Return)
 //   <ms> key  <view> <keysym>         (decimal or 0x..; 0xFF08 Backspace, 0xFF0D Enter)
 //   <ms> log  <message...>            (a marker in the output)
@@ -128,6 +129,34 @@ enum UIKitScriptedInput {
                 post(v, [(.up, e.0.0, e.0.1, a), (.remove, e.0.0, e.0.1, a)])
                 post(v, [(.up, e.1.0, e.1.1, b), (.remove, e.1.0, e.1.1, b)])
                 report("after twist")
+            }
+        case "pinch" where nums.count >= 5:
+            // Two fingers down either side of x y, `r0` points from it, then moved to `r1` points from it (a spread when
+            // r1 > r0, a pinch when smaller), the midpoint moving by dx dy meanwhile: view x y r0 r1 [dx dy].
+            let v = Int(nums[0]), cx = nums[1], cy = nums[2], r0 = nums[3], r1 = nums[4]
+            let mx = nums.count > 5 ? nums[5] : 0, my = nums.count > 6 ? nums[6] : 0
+            let steps = 12
+            report("pinch view \(v) at \(cx),\(cy) radius \(r0) to \(r1) midpoint by \(mx),\(my)")
+            let a = pointerId(), b = pointerId()
+            func at(_ f: Double) -> ((Double, Double), (Double, Double)) {
+                let r = r0 + (r1 - r0) * f, x = cx + mx * f, y = cy + my * f
+                return ((x - r, y), (x + r, y))
+            }
+            let s = at(0)
+            post(v, [(.add, s.0.0, s.0.1, a), (.down, s.0.0, s.0.1, a)])
+            post(v, [(.add, s.1.0, s.1.1, b), (.down, s.1.0, s.1.1, b)])
+            for i in 1...steps {
+                let p = at(Double(i) / Double(steps))
+                DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(40 * i)) {
+                    post(v, [(.move, p.0.0, p.0.1, a)])
+                    post(v, [(.move, p.1.0, p.1.1, b)])
+                }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(40 * steps + 40)) {
+                let e = at(1)
+                post(v, [(.up, e.0.0, e.0.1, a), (.remove, e.0.0, e.0.1, a)])
+                post(v, [(.up, e.1.0, e.1.1, b), (.remove, e.1.0, e.1.1, b)])
+                report("after pinch")
             }
         case "drag" where nums.count >= 5:
             let v = Int(nums[0]), steps = nums.count > 5 ? max(1, Int(nums[5])) : 12

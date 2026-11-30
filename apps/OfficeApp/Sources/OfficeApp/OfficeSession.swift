@@ -242,6 +242,8 @@ final class OfficeSession {
     var paintSticky = false
     var lastPainterPress = 0.0
     var pageInfo = (page: 1, count: 1)
+    /// How far the pages are scrolled sideways (zoomed in past the window's width): the ruler above them follows it.
+    let pageScrollX = ValueNotifier<Double>(0)
 
     var path: String? = nil { didSet { if path != oldValue { onPathChanged?(path) } } }
     /// Told when the document's file changes (open, Save As, New): the window's host keeps track of which window has

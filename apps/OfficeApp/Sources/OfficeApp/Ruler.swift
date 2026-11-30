@@ -13,6 +13,8 @@ struct RulerGeometry {
     let px: Double          // pixels per point at this zoom
     let pad: Double
     let width: Double       // the ruler widget's width
+    /// How far the pages are scrolled sideways (zoomed in past the window): the ruler's page moves with them.
+    var scrollX = 0.0
     static let top = 4.0, band = 14.0
     /// Painted rows are 22 high; a touch ruler is taller (44) and its rows sit in the middle, so a finger's slop above and below
     /// the markers is still on the ruler. This is how far a finger may be off the rows, vertically.
@@ -22,7 +24,7 @@ struct RulerGeometry {
     static let snap = 4.5   // points: a new or dragged stop lands on a 1/16 inch
 
     var pageW: Double { setup.width * px }
-    var originX: Double { max(pad, ((width - pageW) / 2).rounded()) }
+    var originX: Double { max(pad, ((width - pageW) / 2).rounded()) - scrollX }
     var contentL: Double { originX + setup.marginLeft * px }
     var contentW: Double { setup.contentWidth * px }
     var mid: Double { Self.top + Self.band / 2 }
@@ -141,15 +143,18 @@ struct RulerGeometry {
 final class Ruler: StatefulWidget {
     let setup: PageSetup
     let zoom: Double
+    /// The pages' sideways scroll, which the editor under the ruler updates.
+    let scrollX: ValueNotifier<Double>?
     let pixelsPerPoint: Double
     let sidePadding: Double
     let style: RichParagraphStyle
     let onFormat: (RichDocumentController.ParagraphFormat) -> Void
 
-    init(setup: PageSetup, zoom: Double, pixelsPerPoint: Double, sidePadding: Double, style: RichParagraphStyle,
+    init(setup: PageSetup, zoom: Double, scrollX: ValueNotifier<Double>? = nil, pixelsPerPoint: Double, sidePadding: Double, style: RichParagraphStyle,
          onFormat: @escaping (RichDocumentController.ParagraphFormat) -> Void = { _ in }) {
         self.setup = setup
         self.zoom = zoom
+        self.scrollX = scrollX
         self.pixelsPerPoint = pixelsPerPoint
         self.sidePadding = sidePadding
         self.style = style
@@ -181,9 +186,33 @@ final class RulerState: State<StatefulWidget> {
     /// Where the marker is from where the finger took it, pixels: a finger covers its marker, so it drags it by the offset it grabbed it at.
     private var _grabDX = 0.0
 
+    private var _watching: ValueNotifier<Double>?
+    private func _onScrollX() { setState {} }
+
+    override func initState() {
+        super.initState()
+        _watching = _w.scrollX
+        _watching?.addListener({ [weak self] in self?._onScrollX() }, owner: self)
+    }
+
+    override func didUpdateWidget(_ oldWidget: StatefulWidget) {
+        super.didUpdateWidget(oldWidget)
+        if _watching !== _w.scrollX {
+            _watching?.removeListeners(owner: self)
+            _watching = _w.scrollX
+            _watching?.addListener({ [weak self] in self?._onScrollX() }, owner: self)
+        }
+    }
+
+    override func dispose() {
+        _watching?.removeListeners(owner: self)
+        super.dispose()
+    }
+
     private func _geometry() -> RulerGeometry? {
         guard let box = context?.findRenderObject() as? RenderBox else { return nil }
-        return RulerGeometry(setup: _w.setup, px: _w.pixelsPerPoint * _w.zoom, pad: _w.sidePadding, width: box.size.width)
+        return RulerGeometry(setup: _w.setup, px: _w.pixelsPerPoint * _w.zoom, pad: _w.sidePadding, width: box.size.width,
+                             scrollX: _w.scrollX?.value ?? 0)
     }
 
     /// The pointer in the painted rows' space: a touch ruler is taller than the rows (see `RulerGeometry.touchSlop`), which sit in its middle.
@@ -240,7 +269,7 @@ final class RulerState: State<StatefulWidget> {
             onPointerMove: { [weak self] e in self?._move(e) },
             onPointerUp: { [weak self] e in self?._up(e) },
             child: SizedBox(width: nil, height: Ruler.height, child: CustomPaint(
-                painter: _RulerPainter(setup: _w.setup, px: _w.pixelsPerPoint * _w.zoom, pad: _w.sidePadding,
+                painter: _RulerPainter(setup: _w.setup, px: _w.pixelsPerPoint * _w.zoom, pad: _w.sidePadding, scrollX: _w.scrollX?.value ?? 0,
                                        style: _live ?? _w.style, kind: kind,
                                        background: OfficeAppearance.canvas(fluent),
                                        paper: fluent.brightness == .dark ? Color(0xFF3A3A3A) : Color(0xFFFFFFFF),
@@ -270,6 +299,7 @@ private final class _RulerPainter: CustomPainter {
     let setup: PageSetup
     let px: Double
     let pad: Double
+    let scrollX: Double
     let style: RichParagraphStyle
     let kind: TabKind
     let background: Color
@@ -278,11 +308,12 @@ private final class _RulerPainter: CustomPainter {
     let ink: Color
     let accent: Color
 
-    init(setup: PageSetup, px: Double, pad: Double, style: RichParagraphStyle, kind: TabKind, background: Color,
+    init(setup: PageSetup, px: Double, pad: Double, scrollX: Double, style: RichParagraphStyle, kind: TabKind, background: Color,
          paper: Color, margin: Color, ink: Color, accent: Color) {
         self.setup = setup
         self.px = px
         self.pad = pad
+        self.scrollX = scrollX
         self.style = style
         self.kind = kind
         self.background = background
@@ -314,7 +345,7 @@ private final class _RulerPainter: CustomPainter {
         canvas.drawRect(Rect.fromLTWH(0, 0, size.width, size.height), fill)
 
         let pageW = setup.width * px
-        let originX = max(pad, ((size.width - pageW) / 2).rounded())
+        let originX = max(pad, ((size.width - pageW) / 2).rounded()) - scrollX
         // The rows are 22 high whatever the widget's height: a touch ruler (44) paints them in the middle.
         canvas.save()
         canvas.translate(0, ((size.height - 22) / 2).rounded())

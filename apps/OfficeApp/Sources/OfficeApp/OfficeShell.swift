@@ -2469,7 +2469,7 @@ final class OfficeShellState: State<StatefulWidget> {
         // pane when it is open.
         var pages: [Widget] = []
         if session.showRuler && session.viewMode == .printLayout {
-            pages.append(Ruler(setup: session.pageSetup, zoom: session.zoom,
+            pages.append(Ruler(setup: session.pageSetup, zoom: session.zoom, scrollX: session.pageScrollX,
                                pixelsPerPoint: session.theme.pixelsPerPoint, sidePadding: 24,
                                style: controller.currentParagraphStyle,
                                onFormat: { [weak self] f in self?.controller.setParagraphFormat(f) }))
@@ -3298,6 +3298,13 @@ final class OfficeShellState: State<StatefulWidget> {
             onTouchMenu: { [weak self] rect in self?._showTouchMenu(rect) },
             onPasteOptions: { [weak self] point in self?._showPasteOptions(at: point) },
             spellChecker: session.checkSpelling ? _spelling : nil,
+            onPinch: paged ? { [weak self] f in
+                // Two fingers pinching the page: the zoom follows them smoothly (the status bar's steps are tenths).
+                guard let self else { return }
+                let z = max(0.5, min(3.0, (self.session.zoom * f * 100).rounded() / 100))
+                if z != self.session.zoom { self.setState { self.session.zoom = z } }
+            } : nil,
+            onScrollX: { [weak self] x in self?.session.pageScrollX.value = x },
             onTextBoxEnter: { [weak self] index, inline, rect in self?._enterBox(index, inline, rect) },
             onBoxRect: _boxEdit == nil ? nil : { [weak self] r in
                 guard let self, let r else { return }

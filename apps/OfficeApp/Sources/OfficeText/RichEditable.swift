@@ -84,6 +84,11 @@ public final class RichEditable: StatefulWidget {
     /// False pins the text at the top and draws no scroll thumb: a slide's
     /// text box, whose text overflows its frame rather than scrolling.
     public let scrolls: Bool
+    /// Two fingers pinched or spread: the factor to multiply the zoom by (the host changes `zoom`; the view keeps the
+    /// point between the fingers where it was). Nil: a pinch does nothing. Touch only.
+    public let onPinch: ((Double) -> Void)?
+    /// The page's horizontal scroll changed (a page wider than the view, zoomed in): where it is now, in pixels.
+    public let onScrollX: ((Double) -> Void)?
     /// A click (no drag) on a selected plain text box: its paragraph index, inline id and drawn rect in this widget's coordinates.
     public let onTextBoxEnter: ((Int, String?, Rect) -> Void)?
     /// W-TB-5: a click in a table nested in a cell (Word puts the caret in the inner cell at once): the block's paragraph
@@ -132,6 +137,8 @@ public final class RichEditable: StatefulWidget {
                 onPasteOptions: ((Offset) -> Void)? = nil,
                 spellChecker: RichSpellChecker? = nil,
                 scrolls: Bool = true,
+                onPinch: ((Double) -> Void)? = nil,
+                onScrollX: ((Double) -> Void)? = nil,
                 onTextBoxEnter: ((Int, String?, Rect) -> Void)? = nil,
                 onBoxRect: ((Rect?) -> Void)? = nil,
                 onContentHeight: ((Double) -> Void)? = nil,
@@ -177,6 +184,8 @@ public final class RichEditable: StatefulWidget {
         self.onPasteOptions = onPasteOptions
         self.spellChecker = spellChecker
         self.scrolls = scrolls
+        self.onPinch = onPinch
+        self.onScrollX = onScrollX
         super.init(key: key)
     }
 
@@ -204,6 +213,20 @@ public final class RichEditableState: State<StatefulWidget> {
 
     // Viewport state.
     private var _scrollY = 0.0
+    /// How far a page wider than the view (zoomed in) is scrolled sideways; `_maxScrollX` is how far it can be, and
+    /// `_originBaseX` where the pages' left edge sits at no scroll (both as last painted).
+    private var _scrollX = 0.0
+    private var _maxScrollX = 0.0
+    private var _originBaseX = 0.0
+    private var _reportedScrollX = 0.0
+    /// A finger scrolling: where it took the page sideways from.
+    private var _touchX: (start: Double, scrollStart: Double)? = nil
+    /// The fingers down now (local), by pointer, and the pair's last distance and midpoint while two are pinching.
+    private var _fingerNow: [Int: Offset] = [:]
+    private var _pinch: (distance: Double, mid: Offset)? = nil
+    /// The point of the content under the fingers after the zoom changed (new zoom's canvas coordinates) and where the
+    /// fingers are: the next paint scrolls so the point is under them.
+    private var _anchor: (canvas: Offset, mid: Offset)? = nil
     /// Ctrl is down with no other key since: a tap opens Paste Options.
     private var _ctrlTap = false
     /// A Shift pressed with only Ctrl held, until another key comes: which one (true for the right Shift).
@@ -497,7 +520,19 @@ public final class RichEditableState: State<StatefulWidget> {
             _layout = RichLayout(theme: _w.theme, paragraphCount: _shownDocument.paragraphs.count)
             _layout.onNeedsRepaint = { [weak self] in self?._repaint.notifyListeners() }
         }
-        if _layout.scale != _w.zoom { _layout.scale = _w.zoom }
+        if _layout.scale != _w.zoom {
+            if old.zoom > 0, _w.zoom > 0, let mid = _pinch?.mid {
+                // The zoom moved under a pinch: the point between the fingers stays between them.
+                let r = _w.zoom / old.zoom
+                if let a = _anchor {
+                    _anchor = (Offset(a.canvas.dx * r, a.canvas.dy * r), mid)
+                } else {
+                    _anchor = (Offset(PinchView.canvas(mid: mid.dx, start: _originBaseX, scroll: _scrollX) * r,
+                                      PinchView.canvas(mid: mid.dy, start: _w.padding.top, scroll: _scrollY) * r), mid)
+                }
+            }
+            _layout.scale = _w.zoom
+        }
         if _layout.spellChecker !== _w.spellChecker { _layout.spellChecker = _w.spellChecker }
         if _layout.pageSetup != _w.pageSetup { _layout.pageSetup = _w.pageSetup }
         _repaint.notifyListeners()
@@ -528,6 +563,14 @@ public final class RichEditableState: State<StatefulWidget> {
         _textInput?.sync()
     }
 
+    /// The first two fingers down: their distance apart and the midpoint (local), or nil with fewer.
+    private func _pinchPair() -> (distance: Double, mid: Offset)? {
+        let pts = _fingerNow.sorted { $0.key < $1.key }.map(\.value)
+        guard pts.count >= 2 else { return nil }
+        let dx = pts[0].dx - pts[1].dx, dy = pts[0].dy - pts[1].dy
+        return ((dx * dx + dy * dy).squareRoot(), Offset((pts[0].dx + pts[1].dx) / 2, (pts[0].dy + pts[1].dy) / 2))
+    }
+
     private func _syncLayout() {
         let changes = _controller.drainChanges()
         if !changes.isEmpty {
@@ -539,6 +582,7 @@ public final class RichEditableState: State<StatefulWidget> {
     private func _clampScroll() {
         let maxY = _w.scrolls ? max(0, contentHeight - _viewport.height) : 0
         _scrollY = max(0, min(_scrollY, maxY))
+        _scrollX = PinchView.clamped(_scrollX, range: _maxScrollX)
     }
 
     private func _ensureCaretVisible() {
@@ -562,6 +606,12 @@ public final class RichEditableState: State<StatefulWidget> {
             _scrollY = atStart ? 0 : max(0, top - margin)
         } else if bottom > _scrollY + _viewport.height - margin {
             _scrollY = bottom - _viewport.height + margin
+        }
+        if _maxScrollX > 0 {
+            // A page wider than the view: the caret's column comes into view too.
+            let x = c.left + _originBaseX
+            if x - _scrollX < margin { _scrollX = x - margin }
+            else if x - _scrollX > _viewport.width - margin { _scrollX = x - _viewport.width + margin }
         }
         _clampScroll()
     }
@@ -1557,6 +1607,8 @@ public final class RichEditableState: State<StatefulWidget> {
     /// every drag; nothing from it may hijack the next gesture.
     private func _pointerCancel(_ event: PointerEvent) {
         _fingers[event.pointer] = nil
+        _fingerNow[event.pointer] = nil
+        if _fingerNow.count < 2 { _pinch = nil }
         if _fingers.isEmpty { _twoFingerActive = false }
         _twoFinger = nil
         let hadDrop = _dropPosition != nil || _columnDragWidths != nil || _rowDragHeight != nil || _dragSize != nil || _dragTurn != nil
@@ -1634,7 +1686,10 @@ public final class RichEditableState: State<StatefulWidget> {
             _momentumGeneration += 1   // a glide in progress stops under it
             _touchMenu(false)
             _fingers[event.pointer] = (event.localPosition, event.position)
+            _fingerNow[event.pointer] = event.localPosition
             if _fingers.count >= 2 {
+                _touchX = nil
+                if _fingerNow.count >= 2, let pair = _pinchPair() { _pinch = pair }
                 // A second finger: what the first began (a scroll, a long press) is abandoned; if both lift in place
                 // soon, it was a two-finger tap.
                 _longPressGen += 1
@@ -1701,6 +1756,7 @@ public final class RichEditableState: State<StatefulWidget> {
             let downGlobal = event.position
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?._longPress(generation, downAt, downGlobal) }
             _touchScroll = (event.localPosition.dy, _scrollY, event.localPosition.dy, Date().timeIntervalSince1970, 0, false)
+            _touchX = (event.localPosition.dx, _scrollX)
             _dragging = false
             return
         }
@@ -1874,6 +1930,24 @@ public final class RichEditableState: State<StatefulWidget> {
             return
         }
         if event.kind == .touch, _twoFingerActive {
+            _fingerNow[event.pointer] = event.localPosition
+            if let last = _pinch, let now = _pinchPair() {
+                // Two fingers: the page follows their midpoint, and spreading or pinching them zooms it.
+                _momentumGeneration += 1
+                let before = (_scrollX, _scrollY)
+                _scrollX += last.mid.dx - now.mid.dx
+                _scrollY += last.mid.dy - now.mid.dy
+                _clampScroll()
+                if before != (_scrollX, _scrollY) { _repaint.notifyListeners() }
+                // (A pinch too slow to count yet keeps its first distance, so it adds up.)
+                _pinch = (last.distance, now.mid)
+                if last.distance > 0, now.distance > 0, let zoom = _w.onPinch, abs(now.distance / last.distance - 1) > 0.004 {
+                    _pinch = now
+                    zoom(now.distance / last.distance)
+                } else if _w.onPinch == nil {
+                    _pinch = now
+                }
+            }
             // Two fingers are down: a tap only while neither travels.
             if let start = _fingers[event.pointer]?.local,
                abs(event.localPosition.dx - start.dx) > 12 || abs(event.localPosition.dy - start.dy) > 12 {
@@ -1901,11 +1975,19 @@ public final class RichEditableState: State<StatefulWidget> {
             if _longPressed { return }   // held to select: the finger no longer scrolls
             let y = event.localPosition.dy
             let now = Date().timeIntervalSince1970
-            if !t.moved, abs(y - t.startY) > 8 {
+            let x = event.localPosition.dx
+            if !t.moved, abs(y - t.startY) > 8 || (_maxScrollX > 0 && _touchX.map { abs(x - $0.start) > 8 } == true) {
                 // Past the tap slop: the scroll starts from here, no jump.
                 t.moved = true
                 t.startY = y
                 t.scrollStart = _scrollY
+                _touchX = (x, _scrollX)
+            }
+            if t.moved, _maxScrollX > 0, let tx = _touchX {
+                let beforeX = _scrollX
+                _scrollX = tx.scrollStart - (x - tx.start)
+                _clampScroll()
+                if _scrollX != beforeX { _repaint.notifyListeners() }
             }
             if t.moved {
                 let before = _scrollY
@@ -2058,6 +2140,8 @@ public final class RichEditableState: State<StatefulWidget> {
         if _edgeDragging { _edgeDragging = false; _edgeStroke = nil; _edgeLast = nil; _w.onCellEdgeStroke?(false); return }
         if event.kind == .touch {
             _fingers[event.pointer] = nil
+            _fingerNow[event.pointer] = nil
+            if _fingerNow.count < 2 { _pinch = nil }
             if _objectHeld { _objectHeld = false; return }
             if _twoFingerActive {
                 if _fingers.isEmpty {
@@ -2309,10 +2393,11 @@ public final class RichEditableState: State<StatefulWidget> {
     private func _pointerSignal(_ event: PointerSignalEvent) {
         guard let scroll = event as? PointerScrollEvent else { return }
         _momentumGeneration += 1   // a wheel tick ends any trackpad glide
-        let before = _scrollY
+        let before = (_scrollX, _scrollY)
         _scrollY += scroll.scrollDelta.dy
+        _scrollX += scroll.scrollDelta.dx
         _clampScroll()
-        if _scrollY != before { _repaint.notifyListeners() }
+        if before != (_scrollX, _scrollY) { _repaint.notifyListeners() }
     }
 
     // A trackpad scrolls as a pan gesture on macOS (the embedder sends
@@ -2326,8 +2411,9 @@ public final class RichEditableState: State<StatefulWidget> {
     }
 
     private func _panZoomUpdate(_ event: PointerPanZoomUpdateEvent) {
-        let before = _scrollY
+        let before = (_scrollX, _scrollY)
         _scrollY -= event.panDelta.dy
+        _scrollX -= event.panDelta.dx
         _clampScroll()
         if let last = _panLastTime {
             let dt = max(1, Double((event.timeStamp - last).components.attoseconds) / 1e15)   // ms
@@ -2335,7 +2421,7 @@ public final class RichEditableState: State<StatefulWidget> {
             _panVelocity = _panVelocity * 0.4 + perFrame * 0.6
         }
         _panLastTime = event.timeStamp
-        if _scrollY != before { _repaint.notifyListeners() }
+        if before != (_scrollX, _scrollY) { _repaint.notifyListeners() }
     }
 
     private func _panZoomEnd(_ event: PointerPanZoomEndEvent) {
@@ -2394,14 +2480,29 @@ public final class RichEditableState: State<StatefulWidget> {
             return
         }
         _syncLayout()
-        _clampScroll()
-        if shrank { _ensureCaretVisible() }
         let canvasW = _layout.canvasSize.width
         // (Word's markup area: with comments to show, the pages move left to leave their balloons a strip.)
         let threads = _w.pageSetup != nil && _layout.theme.markup == .all && _layout.theme.showComments
             && _shownDocument.keptParts[RichDocumentController.commentsPart] != nil ? _controller.commentThreads() : []
         let marginW = threads.isEmpty ? 0 : CommentMargin.width(_layout)
-        _originX = _w.pageSetup == nil ? pad.left : max(pad.left, ((size.width - canvasW - marginW) / 2).rounded())
+        _originBaseX = _w.pageSetup == nil ? pad.left : max(pad.left, ((size.width - canvasW - marginW) / 2).rounded())
+        // A page wider than the view (zoomed in) pans sideways; pages that fit stay centred.
+        _maxScrollX = _w.pageSetup == nil || !_w.scrolls
+            ? 0 : PinchView.range(extent: canvasW + marginW, gutter: pad.left, viewport: size.width)
+        if let a = _anchor {
+            // The zoom changed under a pinch: scroll so the point that was between the fingers still is.
+            _anchor = nil
+            _scrollY = PinchView.scroll(canvas: a.canvas.dy, mid: a.mid.dy, start: pad.top)
+            _scrollX = PinchView.scroll(canvas: a.canvas.dx, mid: a.mid.dx, start: _originBaseX)
+        }
+        _clampScroll()
+        if shrank { _ensureCaretVisible() }
+        _originX = _originBaseX - (_maxScrollX > 0 ? _scrollX : 0)
+        if _scrollX != _reportedScrollX {
+            _reportedScrollX = _scrollX
+            let x = _scrollX
+            FrameCallbackScheduler.shared.addPostFrameCallback { [weak self] _ in self?._w.onScrollX?(x) }
+        }
 
         if let bg = _w.backgroundColor {
             let paint = Paint()
