@@ -24,6 +24,8 @@ public enum CocoaWindowedHost {
     /// Point runStarlingApp at the Cocoa host. Call once, before
     /// runStarlingApp.
     public static func install() {
+        // Files the system asks the app to open before it has said how (a launch from Finder): kept, not lost.
+        CocoaOpenFiles.connect()
         windowedHostBoot = { title, width, height, root in
             setbuf(stdout, nil)
             print("[\(title)] Starting (Cocoa host)")

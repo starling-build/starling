@@ -41,6 +41,13 @@ FlCocoaHost* flcocoa_host_create(const char* title,
                                  const char* icu_data_path,
                                  const void* runtime_controller);
 
+// Files the system asks the app to open (Finder's double-click and Open With, a drop on the Dock icon,
+// `open -a App file`): `paths` are `count` file-system paths, delivered on the main thread. Set it
+// before flcocoa_host_run; the launch-time event arrives only once the run loop starts, so none is
+// missed. The app must declare the types it opens (CFBundleDocumentTypes), or AppKit refuses first.
+typedef void (*FlCocoaOpenFilesHandler)(const char* const* paths, int32_t count);
+void flcocoa_set_open_files_handler(FlCocoaOpenFilesHandler handler);
+
 // Shows the window and brings the app to the front.
 void flcocoa_host_show(FlCocoaHost* host);
 

@@ -1,0 +1,15 @@
+# The document types Starling Office declares in its Info.plist (build/macos-app.sh reads this).
+# name|extensions|content types (system UTIs)
+# Keep the extensions in step with OpenRequest.extensions (apps/OfficeApp/Sources/OfficeApp/OpenRequest.swift):
+# a test compares the two.
+Word Document|docx|org.openxmlformats.wordprocessingml.document
+Word 97-2003 Document|doc|com.microsoft.word.doc
+Rich Text Document|rtf|public.rtf
+Plain Text Document|txt text|public.plain-text
+Markdown Document|md markdown|net.daringfireball.markdown
+Excel Workbook|xlsx|org.openxmlformats.spreadsheetml.sheet
+Excel 97-2003 Workbook|xls|com.microsoft.excel.xls
+Comma-Separated Values|csv|public.comma-separated-values-text
+Tab-Separated Values|tsv|public.tab-separated-values-text
+PowerPoint Presentation|pptx|org.openxmlformats.presentationml.presentation
+PowerPoint 97-2003 Presentation|ppt|com.microsoft.powerpoint.ppt
