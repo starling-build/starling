@@ -1080,6 +1080,26 @@ if initialPath == nil && siteArg == nil && wikiBase == nil {
 #endif
 
 #if os(macOS)
+// Files the system asks the app to open (a Finder double-click, Open With, a drop on the Dock icon, `open -a`): the
+// Info.plist declares the types, the Cocoa host delivers the paths here. A request made while the app starts is
+// held by the host until this is set, then arrives at once; OfficeScene.requestOpen keeps it until the window's tree
+// is up, so the file opens instead of the welcome page. While running, it switches the window to the document the way
+// File > Open does (the editor of its kind), after writing what the current one has not saved.
+CocoaOpenFiles.setHandler { paths in
+    let log = ProcessInfo.processInfo.environment["OFFICE_HOST_LOG"] != nil
+    guard let open = OpenRequest.pick(paths) else {
+        if log { fputs("[office] open request names no document Office reads: \(paths)\n", stderr) }
+        return
+    }
+    if log { fputs("[office] open request: \(open.path) as \(open.kind.appName)\n", stderr) }
+    let scene = OfficeScene.main
+    // The document already on screen: nothing to reload (its edits would be dropped by a fresh editor).
+    if scene.documentPath == OfficeScene.canonical(open.path) { scene.focusWindow(); return }
+    OfficeScene.flushAll()
+    scene.requestOpen(open.path)
+    scene.focusWindow()
+}
+
 // The window's close button and ⌘Q end the process (the Cocoa host terminates after its last window): what the
 // editors have not saved is written first, as on iPad. Without it a Sheets workbook (no AutoSave) lost every edit
 // since the last ⌘S, and a document lost what its 2-second AutoSave timer had not yet written. Both the window's

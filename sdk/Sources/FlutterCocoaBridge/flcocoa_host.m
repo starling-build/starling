@@ -52,11 +52,51 @@ struct FlCocoaHost {
 @interface FlCocoaAppDelegate : NSObject <NSApplicationDelegate>
 @end
 
+// Where files the system asks the app to open are sent (Swift's CocoaWindowedHost). Held here, not on the
+// delegate, so a handler can be set before the host exists.
+static FlCocoaOpenFilesHandler g_open_files_handler = NULL;
+
 @implementation FlCocoaAppDelegate
 - (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication*)sender {
   return YES;
 }
+
+// A double-click in Finder, Open With, a drop on the Dock icon, `open -a`: every way the system hands the app
+// a document arrives here (with CFBundleDocumentTypes in Info.plist, which is what makes the app a candidate).
+// Without this method AppKit answers "cannot open files in the ... format" and nothing opens. At launch the
+// event comes in during [NSApp run], before the first event is processed, so a handler set beforehand sees it.
+- (void)application:(NSApplication*)application openURLs:(NSArray<NSURL*>*)urls {
+  NSMutableArray<NSString*>* paths = [NSMutableArray array];
+  for (NSURL* url in urls) {
+    if (url.isFileURL && url.path.length > 0) {
+      [paths addObject:url.path];
+    }
+  }
+  if (paths.count == 0) {
+    return;
+  }
+  if (g_open_files_handler != NULL) {
+    const char** list = (const char**)calloc(paths.count, sizeof(const char*));
+    for (NSUInteger i = 0; i < paths.count; i++) {
+      list[i] = paths[i].fileSystemRepresentation;
+    }
+    g_open_files_handler(list, (int32_t)paths.count);
+    free(list);
+  } else {
+    fprintf(stderr, "[FlCocoaHost] %lu file(s) to open, but no handler is set\n", (unsigned long)paths.count);
+  }
+  // Bring the window forward, as the Dock or Finder would expect of an app that just opened a file
+  // (not under STARLING_WINDOW_BACKGROUND, which keeps the app from taking focus).
+  const char* background = getenv("STARLING_WINDOW_BACKGROUND");
+  if (background == NULL || background[0] == '\0' || background[0] == '0') {
+    [application activateIgnoringOtherApps:YES];
+  }
+}
 @end
+
+void flcocoa_set_open_files_handler(FlCocoaOpenFilesHandler handler) {
+  g_open_files_handler = handler;
+}
 
 // A menu bar with one item: Quit. An app with no menu at all still shows its
 // name in the menu bar under the Regular activation policy, but ⌘Q does

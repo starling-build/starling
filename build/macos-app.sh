@@ -159,6 +159,30 @@ while read -r rp; do
     esac
 done
 
+# The documents Office opens from Finder (double-click, Open With, a drop on the Dock icon, `open -a`). Without
+# CFBundleDocumentTypes the system offers the app nothing and AppKit says "cannot open files in the ... format".
+# Role Editor, rank Alternate: Office is listed in Open With but never takes the default from Word or Excel.
+# Only what the editors read (build/macos-doc-types.txt: name|extensions|UTIs, the same list OfficeApp's
+# OpenRequest accepts); the ODF formats are not readable yet, so they are not claimed.
+DOC_TYPES=""
+if [ "$APP" = OfficeApp ]; then
+    DOC_TYPES="  <key>CFBundleDocumentTypes</key>
+  <array>"
+    while IFS='|' read -r tname exts utis; do
+        case "$tname" in ''|'#'*) continue ;; esac
+        DOC_TYPES="$DOC_TYPES
+    <dict>
+      <key>CFBundleTypeName</key>        <string>$tname</string>
+      <key>CFBundleTypeRole</key>        <string>Editor</string>
+      <key>LSHandlerRank</key>           <string>Alternate</string>
+      <key>CFBundleTypeExtensions</key>  <array>$(for e in $exts; do printf '<string>%s</string>' "$e"; done)</array>
+      <key>LSItemContentTypes</key>      <array>$(for u in $utis; do printf '<string>%s</string>' "$u"; done)</array>
+    </dict>"
+    done < "$REPO/build/macos-doc-types.txt"
+    DOC_TYPES="$DOC_TYPES
+  </array>"
+fi
+
 cat > "$C/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -175,6 +199,7 @@ cat > "$C/Info.plist" <<PLIST
   <key>CFBundleVersion</key>                  <string>$VER</string>
   ${ICON:+<key>CFBundleIconFile</key>               <string>$ICON</string>}
   <key>LSMinimumSystemVersion</key>           <string>14.0</string>
+$DOC_TYPES
   <key>NSHighResolutionCapable</key>          <true/>
   <key>NSSupportsAutomaticGraphicsSwitching</key> <true/>
 </dict>
