@@ -72,8 +72,14 @@ struct SitePublicationSnapshot {
 
     private static func gitData(_ arguments: [String], repo: String) throws -> Data {
         let process = Process(), pipe = Pipe()
+        #if os(Windows)
+        guard let git = SiteGitTool.windowsGit() else { throw SiteError("Could not verify the publication's saved source.") }
+        process.executableURL = URL(fileURLWithPath: git)
+        process.arguments = ["-C", repo] + arguments
+        #else
         process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
         process.arguments = ["git", "-C", repo] + arguments
+        #endif
         process.standardOutput = pipe; process.standardError = FileHandle.nullDevice
         try process.run()
         let data = pipe.fileHandleForReading.readDataToEndOfFile()

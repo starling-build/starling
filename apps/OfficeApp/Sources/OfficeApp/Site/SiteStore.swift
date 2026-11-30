@@ -14,7 +14,14 @@ import Foundation
 
 struct SiteError: Error, CustomStringConvertible {
     let description: String
-    init(_ s: String) { description = s }
+    init(_ s: String) {
+        #if os(Windows)
+        // Every Sites action needs git; without it, say what to install.
+        description = SiteGitTool.windowsGit() == nil ? s.trimmingWhitespace() + " " + SiteGitTool.missingOnWindows : s
+        #else
+        description = s
+        #endif
+    }
 }
 
 protocol SiteStore: AnyObject {
@@ -466,8 +473,15 @@ final class LocalSiteStore: SiteStore {
     /// Run git in the repo; its output, both streams, and its status.
     static func git(_ args: [String], in repo: String, environment: [String: String] = [:]) -> (status: Int32, output: String) {
         let p = Process()
+        #if os(Windows)
+        // Empty output: the caller's SiteError adds the install hint.
+        guard let tool = SiteGitTool.windowsGit() else { return (127, "") }
+        p.executableURL = URL(fileURLWithPath: tool)
+        p.arguments = ["-C", repo] + args
+        #else
         p.executableURL = URL(fileURLWithPath: "/usr/bin/env")
         p.arguments = ["git", "-C", repo] + args
+        #endif
         if !environment.isEmpty {
             p.environment = ProcessInfo.processInfo.environment.merging(environment) { _, value in value }
             if environment["GIT_TERMINAL_PROMPT"] == "0" { p.standardInput = FileHandle.nullDevice }
