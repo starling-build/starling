@@ -407,12 +407,16 @@ extension RichLayout {
             return _spanFresh(for: p, at: index, document, textWidth: _SpanWidth(textWidth), lead: lead, adjust: adjust, held: held, spread: spread,
                               fitProbe: fitProbe, autoSpaces: autoSpaces)
         }
-        // (ONE document for every kept styling: another one drops them all at once. Each entry used to keep its own and
-        // compare it whole at every lookup, which made a keystroke in a long table walk the document once per paragraph.)
-        if _spanCacheDocument.map({ $0 != document }) ?? true { _spanCache.removeAll(); _spanCacheDocument = document }
+        // (ONE document for every kept styling: another one keeps only what its change log leaves alone, see
+        // `_spanCacheAdopt`. Each entry used to keep its own and compare it whole at every lookup, which made a keystroke
+        // in a long table walk the document once per paragraph.)
+        if _spanCacheDocument.map({ $0 != document }) ?? true { _spanCacheAdopt(document) }
         let state = _spanCacheState(i)
-        if let e = _spanCache[i], e.lead == lead, e.fitProbe == fitProbe, e.state == state, e.holds(at: textWidth), e.held == held,
-           e.adjust == adjust, e.spread == spread, e.p == p {
+        if let kept = _spanCache[i], let k = kept.firstIndex(where: { e in
+            e.lead == lead && e.fitProbe == fitProbe && e.state == state && e.holds(at: textWidth) && e.held == held
+                && e.adjust == adjust && e.spread == spread && e.p == p }) {
+            let e = kept[k]
+            if k > 0 { _spanCache[i]!.remove(at: k); _spanCache[i]!.insert(e, at: 0) }
             if let autoSpaces { for (offset, gap) in e.autoSpaces { autoSpaces(offset, gap) } }
             _yuEndKern[i] = e.yuEndKernAfter
             _spanCacheCheck(e, p, i, document, textWidth)
@@ -424,10 +428,19 @@ extension RichLayout {
                            fitProbe: fitProbe, autoSpaces: { spaces.append(($0, $1)); autoSpaces?($0, $1) })
         // (A picture can come from elsewhere than the paragraph's own lists, and its sizing writes layout state: not kept.)
         guard !r.1.contains(where: { $0.image != nil }) else { _spanCache[i] = nil; return r }
-        _spanCache[i] = _SpanCacheEntry(p: p, lead: lead, adjust: adjust, held: held, spread: spread, fitProbe: fitProbe,
-                                        state: state, width: textWidth, log: log, result: r, autoSpaces: spaces, yuEndKernAfter: _yuEndKern[i])
+        let e = _SpanCacheEntry(p: p, lead: lead, adjust: adjust, held: held, spread: spread, fitProbe: fitProbe,
+                                state: state, width: textWidth, log: log, result: r, autoSpaces: spaces, yuEndKernAfter: _yuEndKern[i])
+        // (A paragraph's older stylings of another text can never be used again: only those of this one are kept.)
+        var kept = (_spanCache[i] ?? []).filter { $0.p == p }
+        kept.insert(e, at: 0)
+        if kept.count > Self._spanCacheDepth { kept.removeLast(kept.count - Self._spanCacheDepth) }
+        _spanCache[i] = kept
         return r
     }
+
+    /// How many stylings of one paragraph are kept: the line layout's own, East Asian line fitting's probe (`fitProbe`),
+    /// and one with tab adjustments.
+    static let _spanCacheDepth = 3
 
     func _spanFresh(for p: RichParagraph, at index: Int?, _ document: RichDocument, textWidth: _SpanWidth, lead: Double, adjust: [Int: Double],
                     held: Set<Int>, spread: [Int: Double], fitProbe: Bool, autoSpaces: ((Int, Double) -> Void)?)
@@ -3573,4 +3586,5 @@ extension RichLayout {
         return above
     }
 }
+
 

@@ -77,6 +77,59 @@ final class SpanCacheTests: XCTestCase {
         XCTAssertTrue(kept.0 === l._span(for: typed.paragraphs[1], at: 1, typed, textWidth: 300).0, "the new document's stylings are kept")
     }
 
+    /// Four table rows, each styled once in `doc`; then the first row's text becomes `typed` in a new document.
+    private func typedTable(_ typed: String, changes: (Int) -> [RichChange]) -> (RichLayout, RichDocument, [TextSpan]) {
+        var (l, doc) = layout("Quarterly totals")
+        doc.paragraphs = (0 ..< 4).map { r in
+            var q = RichParagraph(text: ["Quarterly totals", "North", "South", "East"][r])
+            q.cell = CellRef(table: "t", row: r, column: 0)
+            return q
+        }
+        l.apply([.all], paragraphCount: 4)
+        let before = (0 ..< 4).map { l._span(for: doc.paragraphs[$0], at: $0, doc, textWidth: 300).0 }
+        var next = doc
+        next.paragraphs[0].text = typed
+        next.paragraphs[0].runs = [Run(length: typed.utf16.count)]
+        l.apply(changes(0), paragraphCount: 4)
+        XCTAssertEqual(l._span(for: next.paragraphs[0], at: 0, next, textWidth: 300).0.toPlainText(), typed)
+        return (l, next, before)
+    }
+
+    /// A keystroke is reported as `.changed(i)`, and the layout keeps every other paragraph's painter on that word; the
+    /// stylings were all dropped instead, so a keystroke in a long table styled every cell again (W-PERF-14: ~1,250 fresh
+    /// stylings a key in zh-d5cc99a6). Now the others are kept; the edited paragraph and its neighbours are styled afresh.
+    func testAKeystrokeKeepsTheOtherParagraphsStylings() {
+        let (l, next, before) = typedTable("Quarterly totalsx") { [.changed($0)] }
+        XCTAssertNil(l._spanCache[1], "a neighbour of the edited paragraph is styled afresh")
+        XCTAssertTrue(l._span(for: next.paragraphs[2], at: 2, next, textWidth: 300).0 === before[2], "a paragraph two away keeps its styling")
+        XCTAssertTrue(l._span(for: next.paragraphs[3], at: 3, next, textWidth: 300).0 === before[3])
+    }
+
+    /// Typing an Indic letter can change how other paragraphs are styled (a document-wide Devanagari check): all dropped.
+    func testAnIndicKeystrokeDropsEveryStyling() {
+        let (l, _, _) = typedTable("Quarterly totals\u{915}") { [.changed($0)] }
+        XCTAssertNil(l._spanCache[3])
+    }
+
+    /// A change the log cannot place (lists, or a document swapped with no change at all) still drops every styling.
+    func testAListChangeDropsEveryStyling() {
+        let (l, _, _) = typedTable("Quarterly totalsx") { [.changed($0), .lists] }
+        XCTAssertNil(l._spanCache[3])
+    }
+
+    /// East Asian line fitting styles a paragraph as a probe between the line layout's own stylings of it; one kept styling
+    /// a paragraph made each evict the other (zh-12f87285: 10,000 of 45,000 stylings over 40 keys). Both are kept now.
+    func testAProbeBetweenTwoStylingsDoesNotEvictTheFirst() {
+        let (l, doc) = layout("Quarterly totals by region")
+        let p = doc.paragraphs[0]
+        let plain = l._span(for: p, at: 0, doc, textWidth: 300).0
+        let probe = l._span(for: p, at: 0, doc, textWidth: 300, fitProbe: true).0
+        let tabbed = l._span(for: p, at: 0, doc, textWidth: 300, adjust: [3: 1.5]).0
+        XCTAssertTrue(l._span(for: p, at: 0, doc, textWidth: 300).0 === plain)
+        XCTAssertTrue(l._span(for: p, at: 0, doc, textWidth: 300, fitProbe: true).0 === probe)
+        XCTAssertTrue(l._span(for: p, at: 0, doc, textWidth: 300, adjust: [3: 1.5]).0 === tabbed)
+    }
+
     func testAWidthIsReusedOnlyWhereEveryQuestionAnswersTheSame() {
         let log = _SpanWidthLog()
         let w = _SpanWidth(100_000, log)

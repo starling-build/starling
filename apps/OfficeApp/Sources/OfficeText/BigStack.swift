@@ -36,16 +36,71 @@ public enum BigStack {
         if _onBigStack() { return body() }
         let box = Box<T>()
         let done = DispatchSemaphore(value: 0)
-        let job = { () -> Void in
-            _markBigStack()
-            box.value = body()
-            done.signal()
+        let job = { () -> Void in box.value = body() }
+        if let parked = Parked.take() {
+            parked.hand(job, done)
+        } else if !_spawn({ Parked.serve(first: job, done) }) {
+            return body()
         }
-        if !_spawn(job) { return body() }
         done.wait()
         return box.value!
         #endif
     }
+
+    #if !(arch(wasm32) || !(canImport(Darwin) || canImport(Glibc)))
+    /// Big-stack threads that finished a `run` and wait for the next one. Layout hops once per `ensureLaidOut` and typing
+    /// lays out once per key, and a new thread each time (a 64 MB mapping, its stack pages faulted in afresh) was 4.8% of
+    /// the corpus's open + layout + typing time. A caller takes an idle thread when there is one and makes a new one
+    /// otherwise, so a body that waits on another caller's hop never waits on its own thread. At most `keep` threads stay
+    /// parked; one more exits when its job is done.
+    private final class Parked: @unchecked Sendable {
+        static let keep = 4
+        private static let lock = NSLock()
+        nonisolated(unsafe) private static var idle: [Parked] = []
+
+        private let wake = DispatchSemaphore(value: 0)
+        private var job: (() -> Void)?
+        private var done: DispatchSemaphore?
+
+        /// An idle thread, or nil. `simulatedRefusals` (a test of the refusal path) bypasses the pool.
+        static func take() -> Parked? {
+            lock.lock(); defer { lock.unlock() }
+            if BigStack.simulatedRefusals > 0 { return nil }
+            return idle.popLast()
+        }
+
+        func hand(_ job: @escaping () -> Void, _ done: DispatchSemaphore) {
+            self.job = job
+            self.done = done
+            wake.signal()
+        }
+
+        /// The new thread's body: runs its first job, then parks for more until the pool is full. It parks BEFORE it
+        /// signals the caller, so the caller's next `run` finds it idle.
+        static func serve(first: @escaping () -> Void, _ firstDone: DispatchSemaphore) {
+            BigStack._markBigStack()
+            let me = Parked()
+            var next: (job: () -> Void, done: DispatchSemaphore)? = (first, firstDone)
+            while let (j, done) = next {
+                #if canImport(Darwin)
+                autoreleasepool { j() }
+                #else
+                j()
+                #endif
+                lock.lock()
+                let stay = idle.count < keep
+                if stay { idle.append(me) }
+                lock.unlock()
+                done.signal()
+                if !stay { return }
+                me.wake.wait()
+                next = (me.job!, me.done!)
+                me.job = nil
+                me.done = nil
+            }
+        }
+    }
+    #endif
 
     /// `STARLING_BIGSTACK_ALWAYS=1`: `runIfSmall` always hops, so a Mac (8 MB main thread) or the simulator exercises the path an
     /// iPad's takes.

@@ -2054,10 +2054,12 @@ public final class RichLayout {
     /// A turned merged cell's length before it was wrapped to a page's part.
     var _turnedFull: [Int: Double] = [:]
     var _yuEndKern: [Int: [Int: Double]] = [:]
-    /// Each table cell paragraph's last styled spans (`RichLayout+SpanCache`).
-    var _spanCache: [Int: _SpanCacheEntry] = [:]
+    /// Each paragraph's last few styled spans, latest first (`RichLayout+SpanCache`).
+    var _spanCache: [Int: [_SpanCacheEntry]] = [:]
     /// The document every `_spanCache` entry was styled in.
     var _spanCacheDocument: RichDocument?
+    /// The paragraphs `apply` reported changed since `_spanCacheDocument`; nil when a change could reach any of them.
+    var _spanCacheEdits: Set<Int>? = []
     /// A vertical section's ruby wider than its base: the width it adds after each character (paragraph offset), and the
     /// paragraphs whose layout sets it (see `_span`'s `rubyKeep`).
     var _rubyWiden: [Int: [Int: Double]] = [:]
