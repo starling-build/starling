@@ -53,12 +53,18 @@ enum OfficeFonts {
     /// Verdana's lines an eighth short.
     static let verdana = "DejaVu Sans"
     /// The colour-emoji face (U+1F000 and up), first in the glyph fallback; web hosts use the same name.
-    #if os(iOS)
-    /// (On iOS the bundled CBDT faces cannot load, so the colour emoji are the system's, named here for every fallback list.)
+    #if os(iOS) || os(macOS)
+    /// (On iOS and macOS the bundled CBDT faces cannot load — CoreText reads no CBDT bitmaps, and said so on every run —
+    /// so the colour emoji are the system's, named here for every fallback list.)
     static let emojiPictographs = "Apple Color Emoji"
+    /// Whether the colour emoji are the system's, so the bundled CBDT faces are left unregistered.
+    static let usesSystemColourEmoji = true
     #else
     static let emojiPictographs = "Noto Color Emoji Pictographs"
+    static let usesSystemColourEmoji = false
     #endif
+    /// Whether the bundled face of `fonts.tsv`'s `script` is left to the system (the colour emoji, where CoreText is the font manager).
+    static func leavesToSystem(script: String) -> Bool { usesSystemColourEmoji && script == "emoji" }
     /// Liberation Sans and Serif as a Word document's lines take them:
     /// the same faces with their line gap moved over the ascent (see
     /// `_gapAbove`), registered under these names beside the plain ones.
@@ -6591,12 +6597,10 @@ enum OfficeFonts {
             for line in table.split(separator: "\n").dropFirst() {
                 let c = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
                 guard c.count >= 7, let index = Int32(c[1]), let order = Int(c[6]) else { continue }
-                #if os(iOS)
-                // The colour emoji are CBDT bitmaps, which CoreText (iOS's only font manager) cannot
+                // The colour emoji are CBDT bitmaps, which CoreText (the font manager on iOS and macOS) cannot
                 // read, so they never load here. Apple Color Emoji, through CoreText's own fallback,
                 // draws them (seen in Writer, Slides and Sheets), so leave them to it.
-                if c[4] == "emoji" { continue }
-                #endif
+                if leavesToSystem(script: c[4]) { continue }
                 let path = resources.appendingPathComponent("fonts/\(c[0])").path
                 guard FileManager.default.fileExists(atPath: path) else { continue }
                 let loaded = index < 0 ? flutter.swift_bridge.LoadFontFromFile(path, c[2])
@@ -6635,14 +6639,14 @@ enum OfficeFonts {
                 RichTextTheme.glyphFallback.insert(OfficeFonts.emojiPictographs, at: 0)
             }
         }
-        #if os(iOS)
-        // Colour emoji are the system's on iOS (the bundled CBDT faces cannot load, see above), and its face
-        // goes FIRST: behind DejaVu Sans, which has U+1F600 and kin as black outlines, a slide's smiley was one.
-        RichTextTheme.glyphFallback.removeAll { $0 == "Apple Color Emoji" }
-        RichTextTheme.glyphFallback.insert("Apple Color Emoji", at: 0)
-        RichLayout.emojiPictographFamily = "Apple Color Emoji"
-        RichLayout.emojiVariationFamily = "Apple Color Emoji"
-        #endif
+        if usesSystemColourEmoji {
+            // Colour emoji are the system's on iOS and macOS (the bundled CBDT faces cannot load, see above), and its
+            // face goes FIRST: behind DejaVu Sans, which has U+1F600 and kin as black outlines, a slide's smiley was one.
+            RichTextTheme.glyphFallback.removeAll { $0 == "Apple Color Emoji" }
+            RichTextTheme.glyphFallback.insert("Apple Color Emoji", at: 0)
+            RichLayout.emojiPictographFamily = "Apple Color Emoji"
+            RichLayout.emojiVariationFamily = "Apple Color Emoji"
+        }
         if let table = try? String(contentsOf: resources.appendingPathComponent("fonts/fonts-aliases.tsv"), encoding: .utf8) {
             var aliases: [String: String] = [:]
             for line in table.split(separator: "\n").dropFirst() {
