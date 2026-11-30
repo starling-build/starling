@@ -816,7 +816,7 @@ extension _StyledFrame {
                 // the dash, the space the Latin face's 3.3; the unhinted runs of dx2 817e3a79fcd7 take the half em.)
                 var emDashSpace = false
                 if chIs(" "), !ea, theme.wordRules, RichTextTheme.wordWindowsPages, document.eastAsiaLanguage?.hasPrefix("zh") == true, !hinted,
-                   following.isScalar("\u{2014}") || ctx.before.isScalar("\u{2014}") { ea = true; emDashSpace = true }
+                   following.isScalar("\u{2014}") || Character._scalarIs(ctx.beforeScalar, ctx.before, "\u{2014}") { ea = true; emDashSpace = true }
                 kind = ea ? -1 : (classed ? RichResolvedFace.characterClass(ch) : 0)
                 // (Circles, squares and stars in an East Asian run are the East Asian face's glyph
                 // — an em wide, 0.86 across — not the Latin stand-in's small one: kind -4.)
@@ -889,7 +889,7 @@ extension _StyledFrame {
                 // (One too long for any line Word parts wherever the
                 // line ends, starting where it stands: a zero-width
                 // space before each of its characters.)
-                if !chIs(".") { ctx.dotsAttached = false } else if !ctx.before.isScalar(".") { ctx.dotsAttached = ctx.before.map { b in
+                if !chIs(".") { ctx.dotsAttached = false } else if !Character._scalarIs(ctx.beforeScalar, ctx.before, ".") { ctx.dotsAttached = ctx.before.map { b in
                     // (Thai, Lao, Myanmar and Khmer are broken by dictionary, not by the letters' class: xd's Thai forms part their stops.)
                     let v = b.unicodeScalars.first?.value ?? 0
                     return (b.isLetter || b.isNumber || (b.unicodeScalars.first?.properties.generalCategory).map({ [.nonspacingMark, .spacingMark].contains($0) }) == true || b.isScalar(":")) && !(v >= 0xE00 && v <= 0xEFF) && !(v >= 0x1000 && v <= 0x109F) && !(v >= 0x1780 && v <= 0x17FF)
@@ -1202,7 +1202,7 @@ extension _StyledFrame {
                 // (Not in the paragraph's closing run of spaces: those hang past the margin as in PowerPoint's print, where
                 // a justified line of text and sixty trailing spaces stays one line; the joiners made the run unbreakable and a
                 // blank line of spaces followed. pt 9061c86e p8.)
-                else if !theme.wordRules, chIs(" "), ctx.before.isScalar(" "), p.style.alignment == .justify, offset < trailingSpaces {
+                else if !theme.wordRules, chIs(" "), Character._scalarIs(ctx.beforeScalar, ctx.before, " "), p.style.alignment == .justify, offset < trailingSpaces {
                     flush(i)
                     spans.append(TextSpan(text: "\u{2060}", style: zeroWidth(current ?? kind)))
                     ctx.inserts.append(offset)
@@ -1285,6 +1285,7 @@ extension _StyledFrame {
                 if chIs("(") || chIs(")") || chIs("-") { ctx.latinRunBracket = true } else if !ch.isASCII || chIs(" ") { ctx.latinRunBracket = false }
                 if ch.isASCII, !chIs(" ") { ctx.latinAfterEastAsian = ctx.latinAfterEastAsian || (ctx.before.map { c in let v = c.unicodeScalars.first?.value ?? 0; return !c.isASCII && v >= 0x2E80 } ?? false) } else { ctx.latinAfterEastAsian = false }
                 ctx.before = ch
+                ctx.beforeScalar = chScalar
                 if chIs("\u{00A0}") { ctx.spacesAfterNbsp = true } else if !chIs(" ") { ctx.spacesAfterNbsp = false }
                 ctx.wordHasLetter = ch.isASCII && (ch.isLetter || ch.isNumber || chIs("-")) ? ctx.wordHasLetter || ch.isLetter : false
                 if let c = current, c != kind { flush(i) }

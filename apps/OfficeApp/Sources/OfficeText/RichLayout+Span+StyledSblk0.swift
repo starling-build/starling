@@ -42,7 +42,7 @@ extension _StyledFrame {
         flush(i)
         spans.append(TextSpan(text: "\u{2060}", style: zeroWidth(current ?? kind)))
         ctx.inserts.append(offset)
-    } else if theme.wordRules, !document.usesEastAsianLayout, ctx.spacesAfterNbsp, ctx.before.isScalar(" "), !ea,
+    } else if theme.wordRules, !document.usesEastAsianLayout, ctx.spacesAfterNbsp, Character._scalarIs(ctx.beforeScalar, ctx.before, " "), !ea,
               !ch.isWhitespace, !chIs("\u{00A0}") {
         // (Plain spaces after a no-break space hold the word
         // that follows them: Word parts no line between
@@ -55,7 +55,7 @@ extension _StyledFrame {
         flush(i)
         spans.append(TextSpan(text: "\u{2060}", style: zeroWidth(current ?? kind)))
         ctx.inserts.append(offset)
-    } else if theme.wordRules, RichTextTheme.wordWindowsPages, chIs("\u{00A0}"), ctx.before.isScalar("\u{0964}") || ctx.before.isScalar("\u{0965}") {
+    } else if theme.wordRules, RichTextTheme.wordWindowsPages, chIs("\u{00A0}"), Character._scalarIs(ctx.beforeScalar, ctx.before, "\u{0964}") || Character._scalarIs(ctx.beforeScalar, ctx.before, "\u{0965}") {
         // (A danda may part from a no-break space after it in the break table (it allows a break after the mark), and Word does
         // not: xd 73caaeda's "…ক্রুসেড।" + U+00A0 + "Toledo" + U+00A0 + "(১০৮৫)," goes down to the next line as one piece, the
         // danda with it, where ours left it at the end of the line above.)
@@ -63,7 +63,7 @@ extension _StyledFrame {
         flush(i)
         spans.append(TextSpan(text: "\u{2060}", style: zeroWidth(current ?? kind)))
         ctx.inserts.append(offset)
-    } else if theme.wordRules, RichTextTheme.wordWindowsPages, (ctx.before.isScalar(".") && chIs(".") && !(RichLayout._stopRunFitsAfterSpace(Array(p.text.utf16), at: offset, measure: { run in let t = TextPainter(text: TextSpan(text: run, style: style(kind)), textDirection: .ltr); t.layout(minWidth: 0, maxWidth: 100_000); defer { t.dispose() }; return t.width }, width: _px(textWidth))) && !(RichLayout._stopRunAfterWordFits(Array(p.text.utf16), at: offset, measure: { run in let t = TextPainter(text: TextSpan(text: run, style: style(kind)), textDirection: .ltr); t.layout(minWidth: 0, maxWidth: 100_000); defer { t.dispose() }; return t.width }, width: _px(textWidth)))) || (!document.usesEastAsianLayout && (ctx.before.isScalar("…") || chIs("…")) && (ctx.before.isScalar(".") || ctx.before.isScalar("…")) && (chIs(".") || chIs("…")) && RichLayout._stopRunWidth(Array(p.text.utf16), at: offset, size: style(kind).fontSize ?? 12) > textWidth), document.usesEastAsianLayout || !ctx.dotsAttached {
+    } else if theme.wordRules, RichTextTheme.wordWindowsPages, (Character._scalarIs(ctx.beforeScalar, ctx.before, ".") && chIs(".") && !(RichLayout._stopRunFitsAfterSpace(Array(p.text.utf16), at: offset, measure: { run in let t = TextPainter(text: TextSpan(text: run, style: style(kind)), textDirection: .ltr); t.layout(minWidth: 0, maxWidth: 100_000); defer { t.dispose() }; return t.width }, width: _px(textWidth))) && !(RichLayout._stopRunAfterWordFits(Array(p.text.utf16), at: offset, measure: { run in let t = TextPainter(text: TextSpan(text: run, style: style(kind)), textDirection: .ltr); t.layout(minWidth: 0, maxWidth: 100_000); defer { t.dispose() }; return t.width }, width: _px(textWidth)))) || (!document.usesEastAsianLayout && (Character._scalarIs(ctx.beforeScalar, ctx.before, "…") || chIs("…")) && (Character._scalarIs(ctx.beforeScalar, ctx.before, ".") || Character._scalarIs(ctx.beforeScalar, ctx.before, "…")) && (chIs(".") || chIs("…")) && RichLayout._stopRunWidth(Array(p.text.utf16), at: offset, size: style(kind).fontSize ?? 12) > textWidth), document.usesEastAsianLayout || !ctx.dotsAttached {
         // (Not stops that follow a word's letters, in a file that sets no East Asian
         // layout: bede0fbc's "নাম:" + 154 stops is one word, which Word sends down
         // whole when it fits a line of its own, and parts only if it cannot.)
@@ -75,7 +75,7 @@ extension _StyledFrame {
         flush(i)
         spans.append(TextSpan(text: "\u{200B}", style: zeroWidth(current ?? kind)))
         ctx.inserts.append(offset)
-    } else if theme.wordRules, RichTextTheme.wordWindowsPages, ctx.before.isScalar(" "), chIs(".") || chIs(":") || chIs(";") || chIs(",") || chIs("}") || chIs(")") || chIs("]") || chIs("!") || chIs("?") || chIs("\u{BB}") || chIs("\u{203A}") {
+    } else if theme.wordRules, RichTextTheme.wordWindowsPages, Character._scalarIs(ctx.beforeScalar, ctx.before, " "), chIs(".") || chIs(":") || chIs(";") || chIs(",") || chIs("}") || chIs(")") || chIs("]") || chIs("!") || chIs("?") || chIs("\u{BB}") || chIs("\u{203A}") {
         // (And before a closing guillemet, which the newer break table keeps with the word before its space: dx2 13c3a34e's "ville. »" ends the line at "ville." in Word's print.)
         // (A line may part at a space before a stop, colon, semicolon, comma, closing bracket, "!" or "?" (xb hin-z20395192 opens lines ":<+" and "}kjk"): the engine keeps
         // " ." together — a stop may not start a line, even after a
@@ -84,14 +84,14 @@ extension _StyledFrame {
         flush(i)
         spans.append(TextSpan(text: "\u{200B}", style: zeroWidth(current ?? kind)))
         ctx.inserts.append(offset)
-    } else if theme.wordRules, RichTextTheme.wordWindowsPages, ctx.before.isScalar(":"), chIs("\\") {
+    } else if theme.wordRules, RichTextTheme.wordWindowsPages, Character._scalarIs(ctx.beforeScalar, ctx.before, ":"), chIs("\\") {
         // (Word does not part a drive colon from the backslash after it: xb jpn a3f77cda's CP19d "C:\path\to\a\file"
         // carries "C:\path..." down whole, where the engine ended a line "...file C:".)
         RuleTrace.hit("colon-backslash-held")
         flush(i)
         spans.append(TextSpan(text: "\u{2060}", style: zeroWidth(current ?? kind)))
         ctx.inserts.append(offset)
-    } else if theme.wordRules, RichTextTheme.wordWindowsPages, ctx.before.isScalar("\u{A1}") || ctx.before.isScalar("\u{BF}"),
+    } else if theme.wordRules, RichTextTheme.wordWindowsPages, Character._scalarIs(ctx.beforeScalar, ctx.before, "\u{A1}") || Character._scalarIs(ctx.beforeScalar, ctx.before, "\u{BF}"),
               let v = ch.unicodeScalars.first?.value, (v >= 0x4E00 && v <= 0x9FFF) || (v >= 0x3400 && v <= 0x4DBF) {
         // (A line may end on "¡" or "¿" when an ideograph follows: the break table reads them as
         // openers and glues them to it; Word parts after them. xb 5dc87fc7 p8 ends a line "永¿" and
@@ -100,14 +100,14 @@ extension _StyledFrame {
         flush(i)
         spans.append(TextSpan(text: "\u{200B}", style: zeroWidth(current ?? kind)))
         ctx.inserts.append(offset)
-    } else if theme.wordRules, RichTextTheme.wordWindowsPages, ctx.before.isScalar(" "), !chIs(" "), let bb = ctx.beforeBefore, bb.isScalar("\u{A1}") || bb.isScalar("\u{BF}") {
+    } else if theme.wordRules, RichTextTheme.wordWindowsPages, Character._scalarIs(ctx.beforeScalar, ctx.before, " "), !chIs(" "), let bb = ctx.beforeBefore, bb.isScalar("\u{A1}") || bb.isScalar("\u{BF}") {
         // (A line may part at the space after "¡" or "¿": the break table reads them as openers
         // and keeps what follows the space with them; Word breaks at any space. xb hin-z20395192,
         // a Kruti Dev text whose "¡" is a letter, ends a line "…'kCn l¡" and opens the next with "cuy…".)
         flush(i)
         spans.append(TextSpan(text: "\u{200B}", style: zeroWidth(current ?? kind)))
         ctx.inserts.append(offset)
-    } else if theme.wordRules, document.usesEastAsianLayout, ctx.before.isScalar("-"), let bb = ctx.beforeBefore,
+    } else if theme.wordRules, document.usesEastAsianLayout, Character._scalarIs(ctx.beforeScalar, ctx.before, "-"), let bb = ctx.beforeBefore,
               (document.compatibilityMode ?? 12) < 15, document.characterSpacingControl?.hasPrefix("compressPunctuation") ?? false,
               let v = ch.unicodeScalars.first?.value, v > 0x20, v < 0x7F, let w = bb.unicodeScalars.first?.value, w > 0x20, w < 0x7F {
         // (Before 2013's layout, with punctuation compressed, Word
@@ -190,7 +190,7 @@ extension _StyledFrame {
         ctx.inserts.append(offset)
     } else if theme.wordRules, document.usesEastAsianLayout, (document.compatibilityMode ?? 12) < 15,
               document.characterSpacingControl?.hasPrefix("compress") == true,
-              ctx.before.isScalar("-"), ch.isLetter, (ch.unicodeScalars.first?.value ?? 0x3000) < 0x250,
+              Character._scalarIs(ctx.beforeScalar, ctx.before, "-"), ch.isLetter, (ch.unicodeScalars.first?.value ?? 0x3000) < 0x250,
               ctx.beforeBefore?.isLetter == true, (ctx.beforeBefore?.unicodeScalars.first?.value ?? 0x3000) < 0x250 {
         // (Latin letters only: zh-c8eb6e92's "评标-定标" parts after the
         // hyphen. Nor after a hyphen between letters, before mode 15 where
@@ -207,7 +207,7 @@ extension _StyledFrame {
         flush(i)
         spans.append(TextSpan(text: "\u{200B}", style: zeroWidth(current ?? kind)))
         ctx.inserts.append(offset)
-    } else if theme.wordRules, !document.usesEastAsianLayout, ctx.before.isScalar("-"), ch.isNumber,
+    } else if theme.wordRules, !document.usesEastAsianLayout, Character._scalarIs(ctx.beforeScalar, ctx.before, "-"), ch.isNumber,
               let bb = ctx.beforeBefore, bb.isLetter || bb.isNumber {
         // (Word parts a line after a hyphen before a digit —
         // "КС-" from "2).", "А-" from "5", "2024-" from "10"

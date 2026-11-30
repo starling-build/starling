@@ -25,7 +25,11 @@ struct _SpanCtx {
     let paragraphLatinOwnerFn: () -> String?
     var afterHeld: Bool
     var afterIdeograph: Bool
+    /// The character before this one (nil at the start), and its one scalar (`Character._oneScalar`), set together so
+    /// the rules ask `Character._scalarIs(ctx.beforeScalar, ctx.before, u)` without decoding it again.
+    /// (Plain stored fields: a computed accessor or a method on the context copies all of it on every ask.)
     var before: Character?
+    var beforeScalar: UInt32
     var beforeBefore: Character?
     let breaksAtQuotes: Bool
     var complexSpaces: Set<Int>
