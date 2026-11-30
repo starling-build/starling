@@ -128,7 +128,13 @@ final class _StyledFrame {
     var i: Substring.Index = "".startIndex
     var compatJoinerAfter: TextStyle? = nil
     var shownCaps: Bool = false
-    var ch: Character!
+    var ch: Character! {
+        // (Its one scalar, decoded once: the per-character rules ask `ch.isScalar` dozens of times a character.)
+        didSet { chScalar = Character._oneScalar(ch) }
+    }
+    var chScalar: UInt32 = Character._noScalar
+    /// `ch.isScalar(u)`, from the scalar decoded when `ch` was set.
+    @inline(__always) func chIs(_ u: Unicode.Scalar) -> Bool { Character._scalarIs(chScalar, ch, u) }
     var after: Substring.Index = "".startIndex
     var following: Character? = nil
     var ea: Bool = false

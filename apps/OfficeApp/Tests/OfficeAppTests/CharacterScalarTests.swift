@@ -23,5 +23,13 @@ final class CharacterScalarTests: XCTestCase {
         XCTAssertTrue(Character?("\u{2000}").isScalar("\u{2002}"))
         XCTAssertTrue(Character("\u{2126}").isScalar("\u{3A9}"))
         XCTAssertTrue(Character("e\u{301}").isScalar("é"))
+        // The scalar decoded once (`_oneScalar`) answers as the character does, for every literal.
+        for c in chars + ["\u{AD}"] {
+            let w = Character._oneScalar(c)
+            XCTAssertEqual(w == Character._noScalar, c.unicodeScalars.count != 1)
+            for u in literals + ["\u{AD}"] { XCTAssertEqual(Character._scalarIs(w, c, u), c == Character(u)) }
+        }
+        XCTAssertEqual(Character._oneScalar(nil), Character._noScalar)
+        XCTAssertFalse(Character._scalarIs(Character._noScalar, nil, "("))
     }
 }
