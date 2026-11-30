@@ -2735,6 +2735,11 @@ extension RichLayout {
     }
 
     func _minContent(_ i: Int, _ p: RichParagraph, _ document: RichDocument, contentFit: Bool = false) -> Double {
+        // (`contentFit` changes only the parting rules below for a cell of a percentage-width table in a no-compat
+        // document on Word for Windows; anywhere else it measures what the plain call does, so it takes the cached
+        // answer: the autofit asked every cell twice, the second time measured again from scratch.)
+        let contentFit = contentFit && theme.wordRules && RichTextTheme.wordWindowsPages && document.compatibilityMode == nil
+            && (p.cell.map { document.tableStyles[$0.table]?.widthPercent != nil } ?? false)
         if !contentFit, let m = _cellMins[i] { return m.min }
         var m = 0.0, first = 0.0   // the pieces after the first; the first
         var widest = 0.0, opening = 0.0   // its lines unparted after the first; the first
