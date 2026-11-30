@@ -14,7 +14,14 @@ import Foundation
 
 struct SiteError: Error, CustomStringConvertible {
     let description: String
-    init(_ s: String) { description = s }
+    init(_ s: String) {
+        #if os(Windows)
+        // Every Sites action needs git; without it, say what to install.
+        description = SiteGitTool.windowsGit() == nil ? s.trimmingWhitespace() + " " + SiteGitTool.missingOnWindows : s
+        #else
+        description = s
+        #endif
+    }
 }
 
 protocol SiteStore: AnyObject {
@@ -376,17 +383,17 @@ final class LocalSiteStore: SiteStore {
             let components = out.split(separator: "/", omittingEmptySubsequences: false)
             guard !components.isEmpty, components.allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." }),
                   components.first != "pages", components.first != ".git", components.first != "site.json" else {
-                throw SiteError("publish output must be a separate folder inside the site repository")
+                throw SiteError("Publish output must be a separate folder inside the site repository.")
             }
             let root = git(["rev-parse", "--show-toplevel"], in: repo)
             guard root.status == 0,
                   URL(fileURLWithPath: root.output.trimmingWhitespace()).resolvingSymlinksInPath().path
                     == URL(fileURLWithPath: repo).standardizedFileURL.resolvingSymlinksInPath().path else {
-                throw SiteError("open the root of the site's own Git repository before publishing")
+                throw SiteError("Open the root of the site's own Git repository before publishing.")
             }
             let repoURL = URL(fileURLWithPath: repo).standardizedFileURL.resolvingSymlinksInPath()
             guard repoURL.appendingPathComponent(out).resolvingSymlinksInPath().path.hasPrefix(repoURL.path + "/") else {
-                throw SiteError("publish output must stay inside the site repository")
+                throw SiteError("Publish output must stay inside the site repository.")
             }
             let problems = SiteHosting.gitProblems(repo: repo)
             guard problems.isEmpty else { return .init("", .setup(problems.joined(separator: " "))) }
@@ -466,8 +473,15 @@ final class LocalSiteStore: SiteStore {
     /// Run git in the repo; its output, both streams, and its status.
     static func git(_ args: [String], in repo: String, environment: [String: String] = [:]) -> (status: Int32, output: String) {
         let p = Process()
+        #if os(Windows)
+        // Empty output: the caller's SiteError adds the install hint.
+        guard let tool = SiteGitTool.windowsGit() else { return (127, "") }
+        p.executableURL = URL(fileURLWithPath: tool)
+        p.arguments = ["-C", repo] + args
+        #else
         p.executableURL = URL(fileURLWithPath: "/usr/bin/env")
         p.arguments = ["git", "-C", repo] + args
+        #endif
         if !environment.isEmpty {
             p.environment = ProcessInfo.processInfo.environment.merging(environment) { _, value in value }
             if environment["GIT_TERMINAL_PROMPT"] == "0" { p.standardInput = FileHandle.nullDevice }

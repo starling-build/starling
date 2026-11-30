@@ -36,14 +36,21 @@ struct SitePublishIssue {
         kind == .authentication ? "https://docs.github.com/en/get-started/git-basics/caching-your-github-credentials-in-git" : nil
     }
 
+    /// A detail ends with a full stop before the next sentence is added
+    /// (some arrive as bare clauses, or as a system error's text).
+    static func sentence(_ detail: String) -> String {
+        let text = detail.trimmingWhitespace()
+        guard let last = text.last, !".!?".contains(last) else { return text }
+        return text + "."
+    }
     static func setup(_ detail: String) -> Self {
-        .init(kind: .setup, title: "Finish publishing setup.", guidance: detail + " Your saved writing is still on this device. Open Publishing settings to continue.")
+        .init(kind: .setup, title: "Finish publishing setup.", guidance: sentence(detail) + " Your saved writing is still on this device. Open Publishing settings to continue.")
     }
     static func local(_ detail: String) -> Self {
-        .init(kind: .local, title: "The publication could not be prepared.", guidance: detail + " Nothing was uploaded. Your saved writing is still on this device.")
+        .init(kind: .local, title: "The publication could not be prepared.", guidance: sentence(detail) + " Nothing was uploaded. Your saved writing is still on this device.")
     }
     static func review(_ detail: String) -> Self {
-        .init(kind: .review, title: "Review the publication again.", guidance: detail + " Nothing was uploaded. Your saved writing and any local history entry have been kept.")
+        .init(kind: .review, title: "Review the publication again.", guidance: sentence(detail) + " Nothing was uploaded. Your saved writing and any local history entry have been kept.")
     }
     static func sent(_ detail: String) -> Self {
         .init(kind: .sent, title: "Sent to hosting; local setup needs attention.", guidance: detail + " The upload succeeded, but live deployment has not been verified.")
