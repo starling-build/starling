@@ -55,6 +55,11 @@ public final class GTKHost {
         flgtk_host_run(host)
     }
 
+    /// Changes the window's application id (Wayland app_id, X11 WM_CLASS).
+    public func setAppId(_ id: String) {
+        flgtk_host_set_app_id(host, id)
+    }
+
     /// Fullscreens or restores the window.
     public func setFullscreen(_ fullscreen: Bool) {
         flgtk_host_set_fullscreen(host, fullscreen ? 1 : 0)
