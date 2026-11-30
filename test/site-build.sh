@@ -6,12 +6,25 @@
 # project-site base. Then a page edited the way the native app's Save
 # writes it, rebuilt, and the shell page following.
 #
-#   test/site-build.sh      needs apps/OfficeApp/.build/debug/OfficeApp and
-#                           the web stage (build/web-app.sh OfficeApp
+# First, with only the native binary: every stored page in examples/site
+# opens. (Pages saved before a field was added stopped opening on 11-20 and
+# nothing said so: this script looked only for a debug build nobody makes,
+# and skipped.)
+#
+#   test/site-build.sh      needs an OfficeApp (OFFICE_APP, else the
+#                           .build-shared release or apps/OfficeApp/.build/
+#                           debug one) and, for all but the page check, the
+#                           web stage (build/web-app.sh OfficeApp
 #                           --package apps/OfficeApp)
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
-APP="${OFFICE_APP:-$REPO/apps/OfficeApp/.build/debug/OfficeApp}"
+APP="${OFFICE_APP:-}"
+if [ -z "$APP" ]; then
+    for a in "$REPO/.build-shared/$(uname -m)-unknown-linux-gnu/release/OfficeApp" "$REPO/.build-shared/release/OfficeApp" \
+             "$REPO/apps/OfficeApp/.build/debug/OfficeApp"; do
+        [ -x "$a" ] && { APP="$a"; break; }
+    done
+fi
 STAGE="${STAGE:-$REPO/.stage-web-OfficeApp}"
 OUT="${OUT:-${TMPDIR:-/tmp}/site-build}"
 fails=0
@@ -20,8 +33,19 @@ fail() { echo "  FAIL  $1"; fails=$((fails + 1)); }
 check() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 — got '$2', wanted '$3'"; fi; }
 json() { python3 -c "import json,sys; d=json.load(sys.stdin); print(eval('d'+sys.argv[1]))" "$1" 2>/dev/null; }
 
-[ -x "$APP" ] || { echo "no OfficeApp at $APP" >&2; exit 2; }
-[ -f "$STAGE/index.html" ] && [ -f "$STAGE/app.wasm" ] || { echo "no web stage at $STAGE" >&2; exit 2; }
+[ -n "$APP" ] && [ -x "$APP" ] || { echo "no OfficeApp built (set OFFICE_APP)" >&2; exit 2; }
+
+echo "── every stored page opens"
+mkdir -p "$OUT"
+for page in "$REPO"/examples/site/pages/*.json; do
+    "$APP" --page-docx "$page" "$OUT/opened.docx" > "$OUT/open.log" 2>&1 && pass "opens $(basename "$page")" \
+        || fail "$(basename "$page") does not open: $(grep -v 'libxml2' "$OUT/open.log" | tail -1 | cut -c1-200)"
+done
+if ! { [ -f "$STAGE/index.html" ] && [ -f "$STAGE/app.wasm" ]; }; then
+    [ $fails -eq 0 ] || { echo "$fails failed"; exit 1; }
+    echo "pages open; the site checks SKIPPED: no web stage at $STAGE"
+    exit 0
+fi
 
 rm -rf "$OUT"; mkdir -p "$OUT"
 SITE="$OUT/repo"

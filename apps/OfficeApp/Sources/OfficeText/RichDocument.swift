@@ -469,7 +469,7 @@ public struct KeptHeaderFooter: Hashable, Codable, Sendable {
 /// "margin", "page", "paragraph", "line"…), or an alignment in place of
 /// an offset ("left", "center", "right"; "top", "bottom"), and whether
 /// the text keeps clear above and below it (`wp:wrapTopAndBottom`).
-public struct WrapPoint: Hashable, Sendable { public var x: Double, y: Double; public init(x: Double, y: Double) { self.x = x; self.y = y } }
+public struct WrapPoint: Hashable, Codable, Sendable { public var x: Double, y: Double; public init(x: Double, y: Double) { self.x = x; self.y = y } }
 
 public struct ImageFloat: Hashable, Codable, Sendable {
     /// The anchor says `layoutInCell="0"`: it is not laid out in its table cell.
@@ -1360,6 +1360,18 @@ public struct PictureCrop: Hashable, Codable, Sendable {
     public init(left: Double, top: Double, right: Double, bottom: Double) { self.left = left; self.top = top; self.right = right; self.bottom = bottom }
 }
 
+/// An inline equation's height above and below its baseline, points.
+public struct MathExtent: Hashable, Codable, Sendable {
+    public var ascent: Double, descent: Double
+    public init(_ ascent: Double, _ descent: Double) { self.ascent = ascent; self.descent = descent }
+}
+
+/// How far an equation's ink reaches above and below its baseline, points.
+public struct MathInk: Hashable, Codable, Sendable {
+    public var up: Double, down: Double
+    public init(_ up: Double, _ down: Double) { self.up = up; self.down = down }
+}
+
 public struct ImageAttachment: Hashable, Codable, Sendable {
     public let id: String
     /// The order the attachments were made in — the order a file's reader meets them, which is document
@@ -1436,9 +1448,9 @@ public struct ImageAttachment: Hashable, Codable, Sendable {
     /// where it has one (an equation's): set in a line, it stands there.
     public var baseline: Double? = nil
     /// An inline equation's whole height above and below its baseline, points, before the line-box cap (`WriterMath.register`).
-    public var naturalExtent: (ascent: Double, descent: Double)? = nil
+    public var naturalExtent: MathExtent? = nil
     /// How far an equation's ink reaches (set only for one built of fractions: a fraction's line follows its ink).
-    public var naturalInk: (up: Double, down: Double)? = nil
+    public var naturalInk: MathInk? = nil
     /// An inline equation holding a stacked object (fraction, radical, n-ary, matrix, limit): the kind whose line Word grows.
     public var stackedEquation = false
     /// An inline equation's base size in points (the 1.1733 em line the multiple spacing takes under it).

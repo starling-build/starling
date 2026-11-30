@@ -123,6 +123,24 @@ public struct RichDocumentEnvelope: Codable, Sendable {
         return try encoder.encode(RichDocumentEnvelope(document: document, pageSetup: pageSetup))
     }
 
+    static func _encoder() -> JSONEncoder {
+        let encoder = JSONEncoder()
+        encoder.nonConformingFloatEncodingStrategy = .convertToString(positiveInfinity: "inf", negativeInfinity: "-inf", nan: "nan")
+        return encoder
+    }
+
+    static func _configure(_ decoder: JSONDecoder) {
+        decoder.nonConformingFloatDecodingStrategy = .convertFromString(positiveInfinity: "inf", negativeInfinity: "-inf", nan: "nan")
+    }
+
+    /// `T` from JSON with every missing field of a `StoredWithDefaults` type read as its default.
+    static func decodeFilling<T: Decodable>(_ type: T.Type, from data: Data) throws -> T {
+        let decoder = JSONDecoder()
+        _configure(decoder)
+        decoder.userInfo[_FillingRoot<T>.info] = StoredDefaults(encoder: _encoder(), configure: _configure)
+        return try decoder.decode(_FillingRoot<T>.self, from: data).value
+    }
+
     public static func decode(_ data: Data) throws -> RichDocument {
         try decodeEnvelope(data).document
     }
@@ -131,7 +149,14 @@ public struct RichDocumentEnvelope: Codable, Sendable {
     public static func decodeEnvelope(_ data: Data) throws -> RichDocumentEnvelope {
         let decoder = JSONDecoder()
         decoder.nonConformingFloatDecodingStrategy = .convertFromString(positiveInfinity: "inf", negativeInfinity: "-inf", nan: "nan")
-        let envelope = try decoder.decode(RichDocumentEnvelope.self, from: data)
+        let envelope: RichDocumentEnvelope
+        do {
+            envelope = try decoder.decode(RichDocumentEnvelope.self, from: data)
+        } catch DecodingError.keyNotFound {
+            // A document saved before a field was added: again, each missing field read as its type's default
+            // (RichDocumentOldShapes.swift).
+            envelope = try decodeFilling(RichDocumentEnvelope.self, from: data)
+        }
         guard envelope.schema <= currentSchema else { throw Failure.unknownSchema(envelope.schema) }
         return envelope
     }
