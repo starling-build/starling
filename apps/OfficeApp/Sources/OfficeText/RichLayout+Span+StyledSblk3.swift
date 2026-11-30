@@ -89,7 +89,7 @@ extension _StyledFrame {
                     // xb jpn-z23002680-771abc's "・『フランク" sets ・ 5.3 pt at 10.56 (『 at +0.5 em), so its line holds
                     // "年代" where ours broke after "年"; xd a91d8fed (compat 14), f42177d2 and jpn 1e9281 agree; a
                     // Pandoc file with no grid (4e6465) keeps the whole em.)
-                    || (ch.isScalar("\u{30FB}") && RichLayout._openingMarks.contains(following) && RichTextTheme.wordWindowsPages && theme.wordRules
+                    || (chIs("\u{30FB}") && RichLayout._openingMarks.contains(following) && RichTextTheme.wordWindowsPages && theme.wordRules
                         && document.lineGridPitch != nil && (document.hasKana || document.eastAsiaLanguage?.hasPrefix("ja") == true))
                     // (The quote's own run says whether it is full-width, where the mark
                     // ends its run: zh-3ab8a2fb's "，" unhinted before a "“" hinted East
@@ -108,7 +108,7 @@ extension _StyledFrame {
                     // "黑名单”。" keeps its 5.52pt "”" before the "。" in
                     // Word's print; ours took half an em off it, all of
                     // it, and the line took a "省" Word wraps.)
-                    || (fullQuotes && !narrowQuotes && (ch.isScalar("\u{201D}") || ch.isScalar("\u{2019}")) && RichLayout.isEastAsian(ch, hinted: hinted)
+                    || (fullQuotes && !narrowQuotes && (chIs("\u{201D}") || chIs("\u{2019}")) && RichLayout.isEastAsian(ch, hinted: hinted)
                         && (RichLayout._closingMarks.contains(following) || RichLayout._openingMarks.contains(following)
                             || ((following.isScalar("\u{201C}") || following.isScalar("\u{2018}")) && RichLayout.isEastAsian(following, hinted: hinted)))) {
             // (A closing mark before a full-width opening quote

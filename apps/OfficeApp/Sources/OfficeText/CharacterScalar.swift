@@ -14,29 +14,43 @@ extension Character {
             || (w >= 0x232B && w < 0x2ADC) || (w >= 0x2ADD && w < 0xF900) || (w >= 0xFB4F && w < 0x1_0000)
     }
 
+    /// Not a scalar value: what `_oneScalar` gives a character of several scalars (or none).
+    static let _noScalar: UInt32 = 0xFFFF_FFFF
+
+    /// The character's one scalar, or `_noScalar` when it has several (or is nil).
+    /// (Decoded from the UTF-8 by hand: `unicodeScalars.first` validates an index on every call.)
+    @inline(__always)
+    static func _oneScalar(_ c: Character?) -> UInt32 {
+        guard let c else { return _noScalar }
+        var it = c.utf8.makeIterator()
+        guard let b0 = it.next() else { return _noScalar }
+        var w = UInt32(b0)
+        if b0 >= 0x80 {
+            let n = b0 >= 0xF0 ? 3 : b0 >= 0xE0 ? 2 : 1
+            w = b0 >= 0xF0 ? w & 0x07 : b0 >= 0xE0 ? w & 0x0F : w & 0x1F
+            for _ in 0..<n {
+                guard let b = it.next() else { return _noScalar }
+                w = w << 6 | UInt32(b & 0x3F)
+            }
+        }
+        return it.next() == nil ? w : _noScalar
+    }
+
+    /// Whether `c`, whose `_oneScalar` is `w`, is `u` (as `c == Character(u)`; nil is not).
+    @inline(__always)
+    static func _scalarIs(_ w: UInt32, _ c: Character?, _ u: Unicode.Scalar) -> Bool {
+        let v = u.value
+        if w == v { return true }
+        // (`_noScalar` is not NFC-stable, so a character of several scalars asks `==`.)
+        if _nfcStableScalar(w), _nfcStableScalar(v) { return false }
+        guard let c else { return false }
+        return c == Character(u)
+    }
+
     /// Whether this character is `u` (as `self == Character(u)`).
     @inline(__always)
     func isScalar(_ u: Unicode.Scalar) -> Bool {
-        let v = u.value
-        // (The one scalar, decoded from the UTF-8 by hand: `unicodeScalars.first` validates an index on every call.)
-        var it = utf8.makeIterator()
-        if let b0 = it.next() {
-            var w = UInt32(b0)
-            var ok = true
-            if b0 >= 0x80 {
-                let n = b0 >= 0xF0 ? 3 : b0 >= 0xE0 ? 2 : 1
-                w = b0 >= 0xF0 ? w & 0x07 : b0 >= 0xE0 ? w & 0x0F : w & 0x1F
-                for _ in 0..<n {
-                    guard let b = it.next() else { ok = false; break }
-                    w = w << 6 | UInt32(b & 0x3F)
-                }
-            }
-            if ok, it.next() == nil {
-                if w == v { return true }
-                if Character._nfcStableScalar(w), Character._nfcStableScalar(v) { return false }
-            }
-        }
-        return self == Character(u)
+        Character._scalarIs(Character._oneScalar(self), self, u)
     }
 }
 

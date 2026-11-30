@@ -59,7 +59,7 @@ extension _StyledFrame {
             // justified contents line "I.<tab>RESUMEN…", its tab in Calibri 11 among 9pt Courier New raised 2pt, is
             // 24.36 to the next line in Word's print as every other contents line; its held tab broke the line's
             // strut and stood it on Calibri's 11pt line, 25.89. Shaded, it keeps its box to paint the shade.)
-            if theme.wordRules, ch.isScalar("\t"), s.fontSize ?? 0 > 0.5, !RichLayout.shadeShows(run.highlight),
+            if theme.wordRules, chIs("\t"), s.fontSize ?? 0 > 0.5, !RichLayout.shadeShows(run.highlight),
                p.text.contains(where: { !$0.isWhitespace && $0 != "\u{FFFC}" }),
                RichLayout._tabBiggerThanText(run.fontSize ?? named?.char.fontSize ?? theme.fontSize, p, named?.char.fontSize ?? theme.fontSize) {
                 RuleTrace.hit("held-tab-sets-no-line-beside-text")
@@ -189,7 +189,7 @@ extension _StyledFrame {
         }
         spans.append(TextSpan(text: String(ch), style: mark))
         start = after
-    } else if ea, theme.wordRules, RichTextTheme.wordWindowsPages, ch.isScalar("\u{203B}"), let cjk = RichLayout._cjkFaceFamily,
+    } else if ea, theme.wordRules, RichTextTheme.wordWindowsPages, chIs("\u{203B}"), let cjk = RichLayout._cjkFaceFamily,
               { let n = (run.eastAsiaFontFamily ?? named?.char.eastAsiaFontFamily ?? _normalChar(document)?.eastAsiaFontFamily ?? ""); let l = n.lowercased()
                   return l.containsSubstring("meiryo") || l.containsSubstring("ms gothic") || l.containsSubstring("ms mincho") || l.containsSubstring("ms pgothic") || l.containsSubstring("ms pmincho")
                       || l.containsSubstring("yu gothic") || l.containsSubstring("yu mincho") || n.containsSubstring("メイリオ") || n.containsSubstring("ＭＳ") || n.containsSubstring("游") }() {
@@ -201,7 +201,7 @@ extension _StyledFrame {
         let mark = (extra != 0 ? s.copyWith(letterSpacing: (s.letterSpacing ?? 0) + extra) : s).copyWith(fontFamily: cjk)
         spans.append(TextSpan(text: String(ch), style: mark.copyWith(letterSpacing: (mark.letterSpacing ?? 0) + max(0, (mark.fontSize ?? em) - _glyphWidth(mark, ch)))))
         start = after
-    } else if ea, theme.wordRules, ch.isScalar("\u{02D9}") {
+    } else if ea, theme.wordRules, chIs("\u{02D9}") {
         // (A dot above in East Asian text is a full cell: the
         // Bopomofo tone mark of Taiwan's faces, 標楷體's among
         // them, an em wide in Word's print as zh-ab34d9cb's "˙"
@@ -229,7 +229,7 @@ extension _StyledFrame {
         flush(i)
         // (A space the fit cut out of its run is set at the size the run's other spaces take: a Windows Latin face's own, not the Indic stand-in's, 4% wider. The fit loop counts 3.33 pt and the engine set 3.6, so a squeeze of 0.59 pt delivered 0.31 and 1116b68d's last word never fitted.)
         var s: TextStyle
-        if ch.isScalar(" "), kind >= 0, indic != nil, run.fontFamily != nil || indic?.face == "nirmala ui", theme.wordRules, RichTextTheme.wordWindowsPages,
+        if chIs(" "), kind >= 0, indic != nil, run.fontFamily != nil || indic?.face == "nirmala ui", theme.wordRules, RichTextTheme.wordWindowsPages,
            p.text.unicodeScalars.contains(where: { ($0.value >= 0x905 && $0.value <= 0x939) || ($0.value >= 0xA05 && $0.value <= 0xA39) }) {
             latinNoScale = true
             s = style(kind)
@@ -239,13 +239,13 @@ extension _StyledFrame {
         }
         // (A space the fit gives to is set at Kokila's own width as every other space of the run is: split out of its run it would take
         // the stand-in's, narrower, and the engine would find room the fit loop never counted. f0001d05 line 3.)
-        if ch.isScalar(" "), kind >= 0, indic?.face == "kokila", kokilaLatin, let px = s.fontSize, px > 0.5, RichLayout._indicLines["kokila"] != nil {
+        if chIs(" "), kind >= 0, indic?.face == "kokila", kokilaLatin, let px = s.fontSize, px > 0.5, RichLayout._indicLines["kokila"] != nil {
             s = _kokilaLatinStyle(" ", base: s, px: px)
-        } else if ch.isScalar(" "), kind >= 0, indic?.face == "shonar bangla", let px = s.fontSize, px > 0.5 {
+        } else if chIs(" "), kind >= 0, indic?.face == "shonar bangla", let px = s.fontSize, px > 0.5 {
             // (Shonar Bangla's own space, 0.2065 em, for a space the fit cut out of its run.)
             let authored = (run.fontSize ?? named?.char.fontSize ?? _normalChar(document)?.fontSize ?? theme.fontSize) * theme.pixelsPerPoint * scale
             s = _indicSpaceStyle(base: s, spaceEm: 0.2065, unit: authored)
-        } else if ch.isScalar(" "), kind >= 0, let face = indic?.face, face != "kokila",
+        } else if chIs(" "), kind >= 0, let face = indic?.face, face != "kokila",
                   // (A space the fit cut out of a danda-and-space run in a missing Bengali face: the fit's extra IS its pad up to Mangal's half em (lab left0, 60.3 units), so the pad is not added a second time: the space was 8.5 pt, 5.5 in Word.)
                   !(extra != 0 && RichLayout._missingBengaliSpaceEm(run.complexFontFamily ?? named?.char.complexFontFamily ?? _normalChar(document)?.complexFontFamily ?? "") != nil),
                   let spaceEm = (face == "vrinda" && (run.bold || ((named?.char.bold ?? false) && !run.off.contains(.bold)))) ? 0.3125 : RichLayout._indicSpace[face],
@@ -256,7 +256,7 @@ extension _StyledFrame {
             let arialSpace = face == "mangal" && document.devanagariFirstRunMangal && (run.fontFamily ?? "").trimmingWhitespace().lowercased() == "arial"
             s = _indicSpaceStyle(base: s, spaceEm: arialSpace ? 0.2778 : spaceEm, unit: face == "mangal" ? authored : px)
         }
-        if theme.wordRules, ch.isScalar("\u{00A0}") {
+        if theme.wordRules, chIs("\u{00A0}") {
             // (A no-break space's width on a word joiner after
             // it: the engine sets no spacing on the space
             // itself — zh-17749c13's "第十三条  受理…", 宋体
@@ -266,7 +266,7 @@ extension _StyledFrame {
             spans.append(TextSpan(text: "\u{00A0}", style: s))
             spans.append(TextSpan(text: "\u{2060}", style: zeroWidth(kind).copyWith(letterSpacing: (s.letterSpacing ?? 0) + extra)))
             ctx.inserts.append(offset + 1)
-        } else if theme.wordRules, ea, ch.isScalar("\u{2013}") {
+        } else if theme.wordRules, ea, chIs("\u{2013}") {
             // (So too an East Asian dash the East Asian face
             // lacks, drawn by the glyph fallback: its own
             // spacing came out only before a space — lab `ds`,

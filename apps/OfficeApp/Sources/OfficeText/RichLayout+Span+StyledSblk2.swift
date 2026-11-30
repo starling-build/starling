@@ -82,7 +82,7 @@ extension _StyledFrame {
         // character Word wraps.)
         if let grid, grid != 0 { extra -= 1.5 * _px(grid) }
     // (A space in a right-to-left run whose complex-script face differs from its Latin one is the complex face's: b514c2's Arial 3.34 pt in Word's print, ours the Latin default's 2.4. Same family in both keeps the Latin table: dx2 Tahoma fa/ur docs.)
-    } else if !ea, theme.wordRules, RichTextTheme.wordWindowsPages, document.readFromFile, run.rightToLeft, ch.isScalar("(") || ch.isScalar(")"),
+    } else if !ea, theme.wordRules, RichTextTheme.wordWindowsPages, document.readFromFile, run.rightToLeft, chIs("(") || chIs(")"),
               (run.fontHint ?? named?.char.fontHint ?? _normalChar(document)?.fontHint) == "cs", let face = joinedFace, face.joinedAdvances != nil, style(kind).fontWeight == .bold,
               let em = face.joinedBracketEm,
               let px = style(kind).fontSize, px > 0.5 {
@@ -90,12 +90,12 @@ extension _StyledFrame {
         // Arabic's are 0.278 em in Word's prints, where the Latin stand-in's 0.41 carried ara-z11030406 p3's first line one word short. Bold only: 628 bold brackets measured at it; the regular ones in xb ara-z4399437 stand as they were.)
         RuleTrace.hit("word-hint-cs-ascii-bracket-takes-the-complex-face-width")
         extra += em * px - _glyphWidth(style(kind), ch)
-    } else if ch.isScalar(" "), let em = joinedFace?.joinedSpaceEm, !theme.wordRules, let px = style(kind).fontSize, px > 0.5 {
+    } else if chIs(" "), let em = joinedFace?.joinedSpaceEm, !theme.wordRules, let px = style(kind).fontSize, px > 0.5 {
         // (A space of a right-to-left run set in a face with its own space, Simplified Arabic 0.3174 em, Sakkal Majalla 0.1514: the face's
         // width, where the stand-in's Latin space is 0.22 em.)
         RuleTrace.hit("word-rtl-joined-face-space-is-own-width")
         extra += em * px - _glyphWidth(style(kind), " ")
-    } else if !ea, let face = (narrowLatinInRTL ? nil : (ch.isScalar(" ") && complexSpaceFace != nil && theme.wordRules && RichTextTheme.wordWindowsPages ? complexSpaceFace : latinFace)), (face.advances != nil || (face.boldAdvances != nil && style(kind).fontWeight == .bold) || (face.italicAdvances != nil && style(kind).fontStyle == .italic)), ch.unicodeScalars.count == 1,
+    } else if !ea, let face = (narrowLatinInRTL ? nil : (chIs(" ") && complexSpaceFace != nil && theme.wordRules && RichTextTheme.wordWindowsPages ? complexSpaceFace : latinFace)), (face.advances != nil || (face.boldAdvances != nil && style(kind).fontWeight == .bold) || (face.italicAdvances != nil && style(kind).fontStyle == .italic)), ch.unicodeScalars.count == 1,
               let u = ch.unicodeScalars.first?.value, u >= 0x20, u <= 0x7E {
         // The width the original face gives this character
         // (`RichResolvedFace.advances`), at the size the
@@ -187,7 +187,7 @@ extension _StyledFrame {
         // (Cambria has no "≦" or "≧": Word for Windows sets them in Cambria Math, 0.7471 em wide;
         // after a Latin letter or digit; after an ideograph it stays the East Asian face's full width (lab c2301a p3 "で≦2fm"). The fallback face's 0.84 pushed jpn-z21601833-c2301a's "…CHSH≦2、完" a character over.)
         extra += w * em - _glyphWidth(style(kind), ch)
-    } else if !ea, let grid = rl.activeAdvanceGrid, grid > 0, latinFace?.advances == nil, !ch.isScalar("\t"), !ch.isNewline, !(!theme.wordRules && joinedFace != nil && isArabic(ch)),
+    } else if !ea, let grid = rl.activeAdvanceGrid, grid > 0, latinFace?.advances == nil, !chIs("\t"), !ch.isNewline, !(!theme.wordRules && joinedFace != nil && isArabic(ch)),
               latinFace?.otherAdvances.flatMap({ t in ch.unicodeScalars.first.flatMap { t[$0.value] } }) == nil,
               ch.unicodeScalars.first.map({ $0.value >= 0x20 && $0.value < 0x2E80 }) ?? false {
         // On the print's grid (`advanceGrid`) — kerned with the
