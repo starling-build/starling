@@ -19,6 +19,11 @@
 #     data\flutter_assets\              engine assets
 #     FlutterSwift_*.resources\         font + icon bundles emitted by the build
 #     web\                              OfficeApp only: the web build Publish site ships
+#     office-version                    OfficeApp only: build/office-version, for --version
+#
+# -Zip writes <out>.zip with the whole tree under one folder named after <out>
+# (so -Out C:\dist\starling-office-0.6.0-windows-x86_64 unzips into
+# starling-office-0.6.0-windows-x86_64\OfficeApp.exe ...), never at the root.
 #
 # `data\` beside the executable is a contract, not a convention: ExampleHost's
 # ensureEngineData() returns immediately when data\icudtl.dat exists, and
@@ -213,6 +218,14 @@ $assets = if ($bundleLayout) { Join-Path $dataSrc 'flutter_assets' }
 if (-not (Test-Path $assets)) { throw "stage-windows: no flutter_assets at $assets" }
 Copy-Item $assets $data -Recurse -Force
 if ($web) { Copy-Item $web (Join-Path $Out 'web') -Recurse -Force }
+# OfficeApp's version, as the .deb and Flatpak stamp it: an office-version
+# file beside the exe, read by --version and the update check. The release
+# sets it in build/office-version; STARLING_OFFICE_VERSION overrides.
+if ($Product -eq 'OfficeApp') {
+    $ver = if ($env:STARLING_OFFICE_VERSION) { $env:STARLING_OFFICE_VERSION }
+           else { (Get-Content (Join-Path (Split-Path -Parent $sdk) 'build\office-version') -Raw).Trim() }
+    [System.IO.File]::WriteAllText((Join-Path $Out 'office-version'), "$ver`n")
+}
 
 # --- verify -----------------------------------------------------------------
 # Assert the contract rather than trusting the copies: a staged app that is
@@ -255,11 +268,17 @@ if ($Zip) {
     # NB: not $zip -- PowerShell variables are case-insensitive, so that would
     # be the [switch]$Zip parameter and assigning a ZipArchive to it throws
     # "Cannot convert ... to SwitchParameter" at bind time.
+    #
+    # Every entry sits under ONE top-level folder named like the zip
+    # (starling-office-0.6.0-windows-x86_64.zip -> starling-office-0.6.0-
+    # windows-x86_64/...). Until 0.5.0 the entries were at the root, so
+    # unzipping into Downloads dropped ~470 files straight into it.
+    $top = Split-Path -Leaf ((Resolve-Path $Out).Path.TrimEnd('\'))
     $archive = [System.IO.Compression.ZipFile]::Open($zipPath, 'Create')
     try {
         $root = (Resolve-Path $Out).Path.TrimEnd('\') + '\'
         foreach ($f in (Get-ChildItem $Out -Recurse -File)) {
-            $name = $f.FullName.Substring($root.Length).Replace('\', '/')
+            $name = $top + '/' + $f.FullName.Substring($root.Length).Replace('\', '/')
             [void][System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
                 $archive, $f.FullName, $name, 'Optimal')
         }
@@ -271,13 +290,15 @@ if ($Zip) {
     $check = [System.IO.Compression.ZipFile]::OpenRead($zipPath)
     try {
         $bad = @($check.Entries | Where-Object { $_.FullName -like '*\*' }).Count
-        $hasData = @($check.Entries | Where-Object { $_.FullName -eq 'data/icudtl.dat' }).Count
+        $hasData = @($check.Entries | Where-Object { $_.FullName -eq "$top/data/icudtl.dat" }).Count
+        $outside = @($check.Entries | Where-Object { -not $_.FullName.StartsWith("$top/") }).Count
         if ($bad -gt 0) { throw "stage-windows: $bad zip entries use backslash separators" }
-        if ($hasData -ne 1) { throw 'stage-windows: data/icudtl.dat missing from the zip' }
+        if ($hasData -ne 1) { throw "stage-windows: $top/data/icudtl.dat missing from the zip" }
+        if ($outside -gt 0) { throw "stage-windows: $outside zip entries are outside the $top/ folder" }
         $entries = $check.Entries.Count
     } finally {
         $check.Dispose()
     }
-    Write-Host ("  zip {0} ({1:N1} MB, {2} entries, separators verified)" -f `
-        $zipPath, ((Get-Item $zipPath).Length / 1MB), $entries)
+    Write-Host ("  zip {0} ({1:N1} MB, {2} entries under {3}/, separators verified)" -f `
+        $zipPath, ((Get-Item $zipPath).Length / 1MB), $entries, $top)
 }

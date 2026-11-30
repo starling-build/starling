@@ -464,8 +464,12 @@ an app missing them dies with `STATUS_DLL_NOT_FOUND` before `main`.
 
 **It extracts flat** — 52 files into the current directory, with no wrapper
 folder. Unzip it into a directory you made for it. (The SDK bundle wraps its
-contents in a named directory; `stage-windows.ps1 -Zip` does not, because it
-archives a staged tree rather than a package.)
+contents in a named directory; `stage-windows.ps1 -Zip` did not, because it
+archived a staged tree rather than a package. Since 2026-11-30 it does: zips
+staged from then on put everything under one folder named like the zip, so
+the rebuilt Starling Office 0.5.0 and later unzip into
+`starling-office-<ver>-windows-x86_64/`. The archives already here are
+unchanged and still extract flat.)
 
 ## Provenance
 

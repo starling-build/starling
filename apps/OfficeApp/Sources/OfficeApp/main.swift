@@ -28,6 +28,15 @@ import FlutterGTK
 import FlutterWeb
 #endif
 
+// `--help`, `-h`, `--version`: before any host installs, so no window and no
+// display (CommandLineHelp.swift).
+#if !os(WASI) && !os(iOS)
+if let text = CommandLineHelp.response(for: CommandLine.arguments, version: OfficeVersion.current) {
+    print(text, terminator: "")
+    exit(0)
+}
+#endif
+
 #if os(Windows)
 Win32WindowedHost.install()
 #elseif os(macOS)
