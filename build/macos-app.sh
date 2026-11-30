@@ -31,7 +31,8 @@
 #     Resources/<Name>.icns           from build/macos/<Name>.icns if present
 #
 # The engine defaults to host_release_arm64 — the shipped app links the
-# library it will actually carry. STARLING_ENGINE_OUT overrides.
+# library it will actually carry. STARLING_ENGINE_OUT overrides (it is passed on
+# as FLUTTER_SWIFT_ENGINE_OUT too, for the sdk/ package).
 set -euo pipefail
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
@@ -88,7 +89,11 @@ if [ "$BUILD" = 1 ]; then
         swift build -c release --package-path "$PKG"
     else
         echo "==> building $APP (release, $(basename "$ENGINE_OUT"))"
-        STARLING_ENGINE_OUT="$ENGINE_OUT" \
+        # BOTH variables: the app's manifest reads STARLING_ENGINE_OUT, but the
+        # framework package under sdk/ reads FLUTTER_SWIFT_ENGINE_OUT, and with
+        # that unset it probes host_debug_arm64 first, so a plain run failed to
+        # link ("framework 'FlutterMacOS' not found") unless both were exported.
+        STARLING_ENGINE_OUT="$ENGINE_OUT" FLUTTER_SWIFT_ENGINE_OUT="$ENGINE_OUT" \
             swift build -c release --package-path "$PKG"
     fi
 fi
