@@ -8,14 +8,17 @@ import Flutter
 import FlutterSwiftBridge
 import Foundation
 
+// The fields are unchecked for exclusive access (`@exclusivity(unchecked)`): they were the call's locals, which Swift
+// checks when compiling, at no cost; as class fields every read and write took a runtime check (swift_beginAccess, 4%
+// of a Chinese document's layout). The frame lives for one call on one thread and never escapes it.
 final class _StyledFrame {
     unowned let rl: RichLayout
-    var ctx: _SpanCtx
+    @exclusivity(unchecked) var ctx: _SpanCtx
     let rawText: Substring
     let base: Int
     let next: Character?
     let symbolsShown: Bool
-    var run: CharStyle
+    @exclusivity(unchecked) var run: CharStyle
     let p: RichParagraph
     let index: Int?
     let document: RichDocument
@@ -53,106 +56,106 @@ final class _StyledFrame {
     let mixedLatinFaces: Bool
     let trailingSpaces: Int
     // (locals)
-    var hyphenFace: String? = nil
-    var bidiLanguage: String = ""
-    var wasRightToLeft: Bool = false
-    var moved: String? = nil
-    var stackHung: String? = nil
-    var hung: String? = nil
-    var spaceBeforeDanda: Bool = false
-    var text0: Substring!
-    var text: Substring!
-    var latinFace: RichResolvedFace? = nil
-    var highFace: RichResolvedFace? = nil
-    var hint: String? = nil
-    var eaFaceIsLatin: Bool = false
-    var eaNamedNone: Bool = false
-    var eaUnnamedLetters: Bool = false
-    var hinted: Bool = false
-    var hAnsiFace: RichResolvedFace? = nil
-    var latinDash: Bool = false
-    var eastDash: Bool = false
-    var em: Double = 0
-    var wScale: Double = 0
-    var closes: Bool = false
-    var lineRulesOff: Bool = false
-    var classed: Bool = false
-    var narrowLatinInRTL: Bool = false
-    var styles: [Int: TextStyle] = [:]
-    var ownGridSay: Bool = false
-    var runOffGrid: Bool = false
-    var cellFix: Double = 0
-    var grid: Double? = nil
-    var latinCell: Double? = nil
-    var latinGrid: Double? = nil
-    var ideographGrid: Double? = nil
-    var spacing: Double = 0
-    var doubles: Bool = false
-    var subsetFace: RichResolvedFace? = nil
-    var uncovered: (String, Set<UInt32>)? = nil
-    var chain: [(family: String, covers: Set<UInt32>?)]? = nil
-    var chainAt: Int? = nil
-    var cambriaWidth: Double = 0
-    var latinShapes: Bool = false
-    var tcFit: Bool = false
-    var fitGroup: (points: Double, id: String)? = nil
-    var fitPitch: Double? = nil
-    var fitBusy: Bool = false
-    var plainPiece: Bool = false
-    var latinNoScale: Bool = false
-    var latinFaceNamed: Bool = false
-    var fitNone: Bool = false
-    var fitLastSingle: Bool = false
-    var fitLastEnd: Int = 0
-    var kokilaLatin: Bool = false
-    var malgunLatin: Bool = false
-    var aumsLatin: Bool = false
-    var yuOfMissingHangul: Bool = false
-    var aumsYuInIndic: Bool = false
-    var aumsSpaces: Bool = false
-    var mangalLatinSpace: Bool = false
-    var utsaahLatin: Bool = false
-    var namedFace: String? = nil
-    var namedKalimati: Bool = false
-    var indic: (face: String, scale: Double)? = nil
-    var complexFaceOfRun: RichResolvedFace? = nil
-    var joinedFace: RichResolvedFace? = nil
-    var complexSpaceFace: RichResolvedFace? = nil
-    var notoStyle: TextStyle? = nil
-    var segoeStyle: TextStyle? = nil
-    var devanagariStyles: [String: TextStyle?] = [:]
-    var spans: [TextSpan] = []
-    var start: Substring.Index = "".startIndex
-    var current: Int? = nil
-    var offset: Int = 0
-    var i: Substring.Index = "".startIndex
-    var compatJoinerAfter: TextStyle? = nil
-    var shownCaps: Bool = false
-    var ch: Character! {
+    @exclusivity(unchecked) var hyphenFace: String? = nil
+    @exclusivity(unchecked) var bidiLanguage: String = ""
+    @exclusivity(unchecked) var wasRightToLeft: Bool = false
+    @exclusivity(unchecked) var moved: String? = nil
+    @exclusivity(unchecked) var stackHung: String? = nil
+    @exclusivity(unchecked) var hung: String? = nil
+    @exclusivity(unchecked) var spaceBeforeDanda: Bool = false
+    @exclusivity(unchecked) var text0: Substring!
+    @exclusivity(unchecked) var text: Substring!
+    @exclusivity(unchecked) var latinFace: RichResolvedFace? = nil
+    @exclusivity(unchecked) var highFace: RichResolvedFace? = nil
+    @exclusivity(unchecked) var hint: String? = nil
+    @exclusivity(unchecked) var eaFaceIsLatin: Bool = false
+    @exclusivity(unchecked) var eaNamedNone: Bool = false
+    @exclusivity(unchecked) var eaUnnamedLetters: Bool = false
+    @exclusivity(unchecked) var hinted: Bool = false
+    @exclusivity(unchecked) var hAnsiFace: RichResolvedFace? = nil
+    @exclusivity(unchecked) var latinDash: Bool = false
+    @exclusivity(unchecked) var eastDash: Bool = false
+    @exclusivity(unchecked) var em: Double = 0
+    @exclusivity(unchecked) var wScale: Double = 0
+    @exclusivity(unchecked) var closes: Bool = false
+    @exclusivity(unchecked) var lineRulesOff: Bool = false
+    @exclusivity(unchecked) var classed: Bool = false
+    @exclusivity(unchecked) var narrowLatinInRTL: Bool = false
+    @exclusivity(unchecked) var styles: [Int: TextStyle] = [:]
+    @exclusivity(unchecked) var ownGridSay: Bool = false
+    @exclusivity(unchecked) var runOffGrid: Bool = false
+    @exclusivity(unchecked) var cellFix: Double = 0
+    @exclusivity(unchecked) var grid: Double? = nil
+    @exclusivity(unchecked) var latinCell: Double? = nil
+    @exclusivity(unchecked) var latinGrid: Double? = nil
+    @exclusivity(unchecked) var ideographGrid: Double? = nil
+    @exclusivity(unchecked) var spacing: Double = 0
+    @exclusivity(unchecked) var doubles: Bool = false
+    @exclusivity(unchecked) var subsetFace: RichResolvedFace? = nil
+    @exclusivity(unchecked) var uncovered: (String, Set<UInt32>)? = nil
+    @exclusivity(unchecked) var chain: [(family: String, covers: Set<UInt32>?)]? = nil
+    @exclusivity(unchecked) var chainAt: Int? = nil
+    @exclusivity(unchecked) var cambriaWidth: Double = 0
+    @exclusivity(unchecked) var latinShapes: Bool = false
+    @exclusivity(unchecked) var tcFit: Bool = false
+    @exclusivity(unchecked) var fitGroup: (points: Double, id: String)? = nil
+    @exclusivity(unchecked) var fitPitch: Double? = nil
+    @exclusivity(unchecked) var fitBusy: Bool = false
+    @exclusivity(unchecked) var plainPiece: Bool = false
+    @exclusivity(unchecked) var latinNoScale: Bool = false
+    @exclusivity(unchecked) var latinFaceNamed: Bool = false
+    @exclusivity(unchecked) var fitNone: Bool = false
+    @exclusivity(unchecked) var fitLastSingle: Bool = false
+    @exclusivity(unchecked) var fitLastEnd: Int = 0
+    @exclusivity(unchecked) var kokilaLatin: Bool = false
+    @exclusivity(unchecked) var malgunLatin: Bool = false
+    @exclusivity(unchecked) var aumsLatin: Bool = false
+    @exclusivity(unchecked) var yuOfMissingHangul: Bool = false
+    @exclusivity(unchecked) var aumsYuInIndic: Bool = false
+    @exclusivity(unchecked) var aumsSpaces: Bool = false
+    @exclusivity(unchecked) var mangalLatinSpace: Bool = false
+    @exclusivity(unchecked) var utsaahLatin: Bool = false
+    @exclusivity(unchecked) var namedFace: String? = nil
+    @exclusivity(unchecked) var namedKalimati: Bool = false
+    @exclusivity(unchecked) var indic: (face: String, scale: Double)? = nil
+    @exclusivity(unchecked) var complexFaceOfRun: RichResolvedFace? = nil
+    @exclusivity(unchecked) var joinedFace: RichResolvedFace? = nil
+    @exclusivity(unchecked) var complexSpaceFace: RichResolvedFace? = nil
+    @exclusivity(unchecked) var notoStyle: TextStyle? = nil
+    @exclusivity(unchecked) var segoeStyle: TextStyle? = nil
+    @exclusivity(unchecked) var devanagariStyles: [String: TextStyle?] = [:]
+    @exclusivity(unchecked) var spans: [TextSpan] = []
+    @exclusivity(unchecked) var start: Substring.Index = "".startIndex
+    @exclusivity(unchecked) var current: Int? = nil
+    @exclusivity(unchecked) var offset: Int = 0
+    @exclusivity(unchecked) var i: Substring.Index = "".startIndex
+    @exclusivity(unchecked) var compatJoinerAfter: TextStyle? = nil
+    @exclusivity(unchecked) var shownCaps: Bool = false
+    @exclusivity(unchecked) var ch: Character! {
         // (Its one scalar, decoded once: the per-character rules ask `ch.isScalar` dozens of times a character.)
         didSet { chScalar = Character._oneScalar(ch) }
     }
-    var chScalar: UInt32 = Character._noScalar
+    @exclusivity(unchecked) var chScalar: UInt32 = Character._noScalar
     /// `ch.isScalar(u)`, from the scalar decoded when `ch` was set.
     @inline(__always) func chIs(_ u: Unicode.Scalar) -> Bool { Character._scalarIs(chScalar, ch, u) }
-    var after: Substring.Index = "".startIndex
-    var following: Character? = nil
-    var ea: Bool = false
-    var kind: Int = 0
-    var insideWide: Bool = false
-    var myanmarJoin: Bool = false
-    var narrowFamily: String? = nil
-    var narrowQuotes: Bool = false
-    var quote: Bool = false
-    var blank: Double = 0
-    var blankShown: Double = 0
-    var led: Bool = false
-    var extra: Double = 0
-    var glyphSqueeze: Double = 0   // (and what the squeeze takes off the glyph's own advance, put back as spacing when it is drawn: the fit counts the measured advance)
-    var glyphScale: Double = 1   // (Slides: the stand-in glyph drawn at the measured advance, `RichTextTheme.scalesGlyphsToTables`)
-    var nbspHAnsi: Bool = false
-    var malgunDigit: Bool = false
-    var jisLatin1: Bool = false
+    @exclusivity(unchecked) var after: Substring.Index = "".startIndex
+    @exclusivity(unchecked) var following: Character? = nil
+    @exclusivity(unchecked) var ea: Bool = false
+    @exclusivity(unchecked) var kind: Int = 0
+    @exclusivity(unchecked) var insideWide: Bool = false
+    @exclusivity(unchecked) var myanmarJoin: Bool = false
+    @exclusivity(unchecked) var narrowFamily: String? = nil
+    @exclusivity(unchecked) var narrowQuotes: Bool = false
+    @exclusivity(unchecked) var quote: Bool = false
+    @exclusivity(unchecked) var blank: Double = 0
+    @exclusivity(unchecked) var blankShown: Double = 0
+    @exclusivity(unchecked) var led: Bool = false
+    @exclusivity(unchecked) var extra: Double = 0
+    @exclusivity(unchecked) var glyphSqueeze: Double = 0   // (and what the squeeze takes off the glyph's own advance, put back as spacing when it is drawn: the fit counts the measured advance)
+    @exclusivity(unchecked) var glyphScale: Double = 1   // (Slides: the stand-in glyph drawn at the measured advance, `RichTextTheme.scalesGlyphsToTables`)
+    @exclusivity(unchecked) var nbspHAnsi: Bool = false
+    @exclusivity(unchecked) var malgunDigit: Bool = false
+    @exclusivity(unchecked) var jisLatin1: Bool = false
 
     init(_ rl: RichLayout, _ ctx: _SpanCtx, _ rawText: Substring, _ run: CharStyle, base: Int, next: Character?, symbolsShown: Bool) {
         self.rl = rl; self.theme = rl.theme; self.ctx = ctx; self.rawText = rawText; self.run = run; self.base = base; self.next = next; self.symbolsShown = symbolsShown
