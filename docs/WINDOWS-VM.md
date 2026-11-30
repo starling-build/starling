@@ -77,9 +77,11 @@ matter:
 
 - `<ProductKey>` — the generic Windows 11 Pro KMS *setup* key. It does not
   activate anything; it tells setup which edition to install.
-- `<RunSynchronous>` LabConfig bypasses — belt and braces. The VM below has a
-  real TPM and Secure Boot, but setup also checks the CPU model and these stop
-  it refusing on a host CPU it does not recognise.
+- **No `<RunSynchronous>` in the windowsPE pass.** Earlier versions of the
+  template wrote LabConfig check bypasses (and, in some local copies, the
+  payload copy) there. Windows 11 26H2 setup rejects those elements and stops
+  with error `0x8007000D-0x40030` (see the trap below). The VM below has a real
+  TPM, Secure Boot and a host-passthrough CPU, so no bypass is needed.
 - `<DiskConfiguration>` — wipes disk 0 and lays out EFI/MSR/primary. It will
   destroy whatever is on the first disk, which is what you want for a VM and
   emphatically not what you want if you ever boot this ISO on real hardware.
@@ -91,7 +93,9 @@ matter:
 
 Anything else you want on the box from the first boot — a payload to test, a
 config file — can ride along on the same ISO; there is a `copy` command in the
-template showing the pattern. The guest needs no network to get it.
+template's `<FirstLogonCommands>` showing the pattern. The guest needs no
+network to get it. Put such commands there, never in the windowsPE pass's
+`<RunSynchronous>`.
 
 **Check the answer file parses before you build the ISO.** An XML comment
 cannot contain `--`, and a template whose prose says "the passwords below --
@@ -394,6 +398,13 @@ for apps and no NVENC recording.
 
 ## Traps that cost real time
 
+- **26H2 setup stops on a windowsPE `<RunSynchronous>` block.** On Windows 11
+  26H2 media, setup fails early with error `0x8007000D-0x40030`, and its
+  `setuperr.log` says it hit an error parsing `RunSynchronousCommand`
+  elements. The same file installed 25H2. A clean 26H2
+  install worked once the LabConfig bypass block and the payload-copy command
+  were taken out of the windowsPE pass; the template now has neither there, and
+  the payload copy runs from `<FirstLogonCommands>`.
 - **A missing `<ProductKey>` stops an unattended install dead.** With a
   multi-edition retail ISO, setup cannot infer which edition to lay down and
   puts up the Product key page — so the install sits there looking like the
