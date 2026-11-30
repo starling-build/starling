@@ -20,6 +20,8 @@ final class SheetShapeEdit {
     let theme: RichTextTheme
     let focus = FocusNode(debugLabel: "sheet shape text")
     let sheet: Int
+    /// The caret's box in the editor's own coordinates, as last painted (nil before the editor's first paint).
+    var caret: Rect? = nil
     init(index: Int, old: RichDocument, text: RichDocumentController, theme: RichTextTheme, sheet: Int) {
         self.index = index; self.old = old; self.text = text; self.theme = theme; self.sheet = sheet
     }
@@ -53,23 +55,45 @@ extension SheetGridState {
         return true
     }
 
-    /// Scroll so the shape being typed in is in sight (its bottom, where the caret starts, when it is taller than the
-    /// view): the iPad's on-screen keyboard shortens the grid, and the shape must not stay hidden behind it.
+    /// Scroll so the line being typed in is in sight (the caret's line once the editor has drawn it, the shape until
+    /// then, or the whole shape when it fits): the iPad's on-screen keyboard shortens the grid, and with the ribbon open only a few rows are left, so
+    /// the caret, not the shape's bottom, must be the part kept clear of the keyboard.
     func revealShapeEdit() {
         let c = controller
-        guard let e = _shapeEdit, c.activeSheet == e.sheet, c.sheet.drawings.indices.contains(e.index) else { return }
-        let r = drawingRect(c.sheet.drawings[e.index].anchor)
+        guard let e = _shapeEdit, c.activeSheet == e.sheet, c.sheet.drawings.indices.contains(e.index),
+              case .shape(let shape) = c.sheet.drawings[e.index].kind else { return }
+        let box = shape.unturned(drawingRect(c.sheet.drawings[e.index].anchor))
         let top = headerHeight, bottom = size.height, left = rtl ? 0 : headerWidth, right = rtl ? size.width - headerWidth : size.width
         guard bottom > top, right > left else { return }
+        var r = box
+        // (The whole shape when it fits above the keyboard; the caret's line when it does not.)
+        if let k = e.caret, box.height > bottom - top {
+            let margin = 4.0
+            // (The editor sits at the box; in a right-to-left sheet the box is drawn mirrored.)
+            let x = rtl ? box.right - k.right : box.left + k.left
+            r = Rect.fromLTRB(x - margin, box.top + k.top - margin, x + k.width + margin, box.top + k.bottom + margin)
+        }
         var dy = 0.0, dx = 0.0
         if r.bottom > bottom { dy = r.bottom - bottom } else if r.top < top { dy = r.top - top }
         if r.height > bottom - top, r.bottom > bottom { dy = r.bottom - bottom }
         if r.right > right { dx = min(r.right - right, r.left - left) } else if r.left < left { dx = r.left - left }
         if rtl { dx = -dx }
-        guard dx != 0 || dy != 0 else { return }
+        guard abs(dx) > 0.5 || abs(dy) > 0.5 else { return }
         scrollX = max(0, scrollX + dx)
         scrollY = max(0, scrollY + dy)
         _repaint.notifyListeners()
+    }
+
+    /// The editor painted its caret at `r`: kept for the next reveal, and the sheet scrolled to it when it left the
+    /// view (typing onto a new line below the keyboard's edge).
+    func shapeCaretMoved(_ r: Rect?) {
+        guard let e = _shapeEdit, let r, e.caret != r else { return }
+        e.caret = r
+        // (Called from the editor's paint: the scroll is the next frame's.)
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self._shapeEdit === e else { return }
+            self.revealShapeEdit()
+        }
     }
 
     /// Typing in a shape ends: what was typed is saved in it.
@@ -99,6 +123,7 @@ extension SheetGridState {
                 controller: e.text, theme: e.theme, padding: pad,
                 focusNode: e.focus, autofocus: true,
                 backgroundColor: nil, zoom: k / e.theme.pixelsPerPoint,
+                onCaretRect: { [weak self] r in self?.shapeCaretMoved(r) },
                 onShortcut: { [weak self] key, _ in
                     // Escape leaves the text, the shape still selected (as Excel).
                     guard key.type != .up, KeyChordTracker.named(key.logical) == .escape, let self else { return false }
