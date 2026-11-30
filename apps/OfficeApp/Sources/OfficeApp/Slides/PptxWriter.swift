@@ -1397,6 +1397,8 @@ private struct SlideXML {
         case .opaque(let o):
             // XML made here (ink kept from the show: no source part) names no other part, so it needs no source file.
             // (A SmartArt inserted here carries its own parts, and needs no source file either.)
+            // A stroke drawn here: InkML in a part of its own, as PowerPoint writes ink.
+            if let trace = o.ink { return _inkContentPart(trace, s, builder: &builder) }
             let standalone = o.diagram?.standalone == true
             guard var p = source ?? (o.sourcePart.isEmpty || standalone ? PptxPackage([]) : nil) else { return "" }
             // An edited SmartArt: its data part as edited, copied in place of the file's.
@@ -2650,5 +2652,33 @@ extension PptxText {
         let percent = (Double(alpha) / 255 * 100).rounded()
         if Int((percent / 100 * 255).rounded()) == alpha { return Int(percent) * 1000 }
         return Int((Double(alpha) / 255 * 100000).rounded())
+    }
+}
+
+extension SlideXML {
+    /// A pen stroke drawn here as PowerPoint writes its ink: the InkML in `ppt/ink/inkN.xml`, named by a `p:contentPart`
+    /// in a `mc:Choice`; the same stroke as a freeform in the `mc:Fallback`, for a reader that does not know InkML.
+    fileprivate mutating func _inkContentPart(_ trace: InkTrace, _ s: ShapeState, builder: inout PackageBuilder) -> String {
+        let stroke = InkML.mapped(trace, to: s.frame)
+        guard let ff = stroke.freeformShape() else { return "" }
+        let box = ff.frame
+        var n = 1
+        while builder.parts["ppt/ink/ink\(n).xml"] != nil { n += 1 }
+        let part = "ppt/ink/ink\(n).xml"
+        builder.add(part, InkML.document(stroke, bounds: box), type: InkML.contentType)
+        let rid = _rel(InkML.relationship, Pptx.relative(part, from: self.part), preferred: "rIdInk\(n)")
+        let id = _id(s.fileId)
+        let name = PptxXML.escape(s.name, attribute: true)
+        let emu = Pptx.emu
+        let off = "x=\"\(Int((box.left * emu).rounded()))\" y=\"\(Int((box.top * emu).rounded()))\""
+        let ext = "cx=\"\(Int((box.width * emu).rounded()))\" cy=\"\(Int((box.height * emu).rounded()))\""
+        // The fallback is the freeform alone, under this slide's own namespaces and the shape's id.
+        let fallback = ff.xml.replacingOccurrences(of: "<p:cNvPr id=\"0\" name=\"", with: "<p:cNvPr id=\"\(id)\" name=\"")
+        return "<mc:AlternateContent xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\">"
+            + "<mc:Choice xmlns:p14=\"http://schemas.microsoft.com/office/powerpoint/2010/main\" Requires=\"p14\">"
+            + "<p:contentPart bwMode=\"auto\" r:id=\"\(rid)\"><p14:nvContentPartPr><p14:cNvPr id=\"\(id)\" name=\"\(name)\"/>"
+            + "<p14:cNvContentPartPr/><p14:nvPr/></p14:nvContentPartPr>"
+            + "<p14:xfrm><a:off \(off)/><a:ext \(ext)/></p14:xfrm></p:contentPart></mc:Choice>"
+            + "<mc:Fallback>\(fallback)</mc:Fallback></mc:AlternateContent>"
     }
 }

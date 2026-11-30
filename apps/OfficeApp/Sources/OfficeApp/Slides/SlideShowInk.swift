@@ -107,15 +107,7 @@ extension DeckController {
         _checkpoint()
         var added: [SlideShape] = []
         for (i, stroke) in strokes {
-            guard let (xml, frame, geometry) = stroke.freeformShape() else { continue }
-            var o = OpaqueObject(xml: xml, label: "Freeform", sourcePart: "")
-            o.freeform = geometry
-            let shape = SlideShape(id: _id(), name: "\(stroke.highlighter ? "Highlighter" : "Ink") \(added.count + 1)", kind: .opaque(o),
-                                   frame: frame, text: nil, textTheme: nil)
-            shape.outline = stroke.color
-            shape.outlineWidth = stroke.width
-            shape.outlineCap = stroke.highlighter ? "sq" : "rnd"
-            shape.outlineJoin = "round"
+            guard let shape = inkShape(stroke, number: added.count + 1) else { continue }
             slides[i].shapes.append(shape)
             _watch(shape)
             added.append(shape)

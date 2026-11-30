@@ -248,6 +248,18 @@ final class SlideCanvasState: State<StatefulWidget> {
             }
             layers.append(Positioned(key: ValueKey("chrome"), left: 0, top: 0, right: 0, bottom: 0,
                                      child: _selectionChrome(slide, ox: ox, oy: oy, px: px, fluent: fluent)))
+            // The Draw tab's tool in hand: the whole stage takes the pen, the highlighter or the eraser (a finger too, unless
+            // Draw with Touch is off, when it pans the slide), and the stroke being drawn is seen here before it is a shape.
+            if deck.drawTool != nil {
+                layers.append(Positioned(key: ValueKey("draw"), left: 0, top: 0, right: 0, bottom: 0, child: Listener(
+                    onPointerDown: { [weak self] e in self?._inkDown(e) },
+                    onPointerMove: { [weak self] e in self?._inkMove(e) },
+                    onPointerUp: { [weak self] e in self?._inkUp(e) },
+                    onPointerCancel: { [weak self] e in self?._inkCancel(e) },
+                    behavior: .opaque,
+                    child: CustomPaint(painter: _LiveInkPainter(stroke: deck.liveStroke, ox: ox, oy: oy, px: px, revision: deck.revision),
+                                       child: SizedBox(expand: ())))))
+            }
         }
         return SizeReporter(onSize: { [weak self] size in
             guard let self, self.mounted, size != self._area else { return }
@@ -800,6 +812,56 @@ final class SlideCanvasState: State<StatefulWidget> {
     /// A shape chosen from the gallery waits for the drag (or click) that places it.
     /// A shape being drawn by dragging.
     private var _drawing: Bool { if case .draw = _drag { return true } else { return false } }
+
+    // MARK: Ink (the Draw tab)
+
+    /// The pointer that is drawing (or panning, for a finger with Draw with Touch off), and where it last was.
+    private var _inkPointer: Int? = nil
+    private var _inkLast = Offset.zero
+    private var _inkPans = false
+    /// Fingers down on the draw layer: a second one gives up the stroke the first began.
+    private var _inkFingers = Set<Int>()
+
+    /// A finger's eraser reaches further than a pen's or a mouse's.
+    private func _inkRadius(_ e: PointerEvent) -> Double { e.kind == .touch ? 10 : 6 }
+
+    private func _inkDown(_ e: PointerDownEvent) {
+        if e.kind == .touch {
+            _touchSeen = true
+            _inkFingers.insert(e.pointer)
+            if _inkFingers.count > 1 { deck.cancelInk(); _inkPointer = nil; return }
+        }
+        guard _inkPointer == nil, e.buttons & kSecondaryMouseButton == 0 else { return }
+        _inkPointer = e.pointer
+        _inkLast = e.position
+        _inkPans = e.kind == .touch && !deck.drawWithTouch
+        if !_inkPans { deck.inkDown(_slidePoint(e.position), radius: _inkRadius(e)) }
+    }
+
+    private func _inkMove(_ e: PointerMoveEvent) {
+        guard e.pointer == _inkPointer else { return }
+        if _inkPans {
+            deck.panView(dx: e.position.dx - _inkLast.dx, dy: e.position.dy - _inkLast.dy)
+            _inkLast = e.position
+        } else {
+            deck.inkMove(_slidePoint(e.position), radius: _inkRadius(e))
+        }
+    }
+
+    private func _inkUp(_ e: PointerUpEvent) {
+        _inkFingers.remove(e.pointer)
+        guard e.pointer == _inkPointer else { return }
+        _inkPointer = nil
+        if _inkPans { _inkPans = false } else { deck.inkUp() }
+    }
+
+    private func _inkCancel(_ e: PointerCancelEvent) {
+        _inkFingers.remove(e.pointer)
+        guard e.pointer == _inkPointer else { return }
+        _inkPointer = nil
+        _inkPans = false
+        deck.cancelInk()
+    }
 
     private func _beginDraw(_ e: PointerDownEvent) -> Bool {
         guard let preset = deck.pendingInsert, e.buttons & kSecondaryMouseButton == 0 else { return false }
@@ -1719,4 +1781,22 @@ private final class _ClipFramePainter: CustomPainter {
         canvas.drawImageRect(image, Rect.fromLTWH(0, 0, Double(image.width), Double(image.height)), Rect.fromLTWH(0, 0, size.width, size.height), Paint())
     }
     override func shouldRepaint(_ oldDelegate: CustomPainter) -> Bool { (oldDelegate as? _ClipFramePainter)?.image !== image }
+}
+
+/// The stroke being drawn, over the slide, before it is a shape on it.
+private final class _LiveInkPainter: CustomPainter {
+    let stroke: ShowInkStroke?
+    let ox: Double, oy: Double, px: Double, revision: Int
+    init(stroke: ShowInkStroke?, ox: Double, oy: Double, px: Double, revision: Int) {
+        self.stroke = stroke; self.ox = ox; self.oy = oy; self.px = px; self.revision = revision
+        super.init()
+    }
+    override func paint(_ canvas: any Canvas, _ size: Size) {
+        guard let stroke else { return }
+        canvas.save()
+        canvas.translate(ox, oy)
+        stroke.paint(canvas, scale: px)
+        canvas.restore()
+    }
+    override func shouldRepaint(_ oldDelegate: CustomPainter) -> Bool { true }
 }

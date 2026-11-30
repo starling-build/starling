@@ -393,6 +393,8 @@ struct OpaqueObject: Equatable {
     /// A freeform's outline, when its geometry could be read: drawn with
     /// the shape's fill and line instead of a labelled box.
     var freeform: FreeformGeometry? = nil
+    /// The pen stroke it is, when it was drawn here (Draw tab, or kept from a show): saved as InkML.
+    var ink: InkTrace? = nil
     /// What the object looks like, as shapes (a SmartArt's drawing part):
     /// drawn in its place, never written — the element above is the file's.
     var rendering: [ShapeState] = []

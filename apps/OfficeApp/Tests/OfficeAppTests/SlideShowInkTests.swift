@@ -111,12 +111,13 @@ final class SlideShowInkTests: XCTestCase {
         let (state, theme, package) = try Pptx.read(try Pptx.write(deck))
         let back = DeckController(); back.load(state, theme: theme, package: package)
         let shape = try XCTUnwrap(back.slides[0].shapes.last, "a deck never read from a file saved the kept ink; it used to be dropped")
-        guard case .opaque(let o) = shape.kind else { return XCTFail("read back as a freeform") }
-        XCTAssertNotNil(o.freeform)
+        // Ink is saved as InkML, as PowerPoint's is: read back, it is a content part drawn from its traces.
+        guard case .opaque(let o) = shape.kind, o.label == "Ink" else { return XCTFail("read back as ink") }
         XCTAssertEqual(shape.frame.left, 100, accuracy: 0.1)
         XCTAssertEqual(shape.frame.width, 160, accuracy: 0.1)
-        XCTAssertEqual(shape.outlineWidth, ShowInkStroke.highlighterWidth, accuracy: 0.01)
-        XCTAssertEqual(shape.outline?.a ?? 0, 0.5, accuracy: 0.01, "the highlighter stays half seen through")
+        let read = try XCTUnwrap(DeckController.strokes(of: shape).first)
+        XCTAssertEqual(read.width, ShowInkStroke.highlighterWidth, accuracy: 0.05)
+        XCTAssertEqual(read.color.a, 0.5, accuracy: 0.01, "the highlighter stays half seen through")
     }
 
     func testEClearsTheSlideAndTheEraserTakesOneStroke() throws {

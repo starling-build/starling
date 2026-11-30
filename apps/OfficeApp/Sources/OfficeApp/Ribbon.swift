@@ -26,7 +26,7 @@ enum RibbonTab: Int, CaseIterable {
     /// Slides only; shown while Slide Master view is open.
     case slideMaster
     /// Slides only.
-    case design, transitions, slideShow, animations
+    case design, transitions, slideShow, animations, draw
     /// Sheets only.
     case formulas, data
     /// Slides only; contextual while a SmartArt graphic is selected.
@@ -45,7 +45,7 @@ enum RibbonTab: Int, CaseIterable {
     static func strip(for kind: DocumentKind) -> [RibbonTab] {
         switch kind {
         case .document: return [.home, .insert, .design, .layout, .references, .review, .view]
-        case .presentation: return [.home, .insert, .design, .transitions, .animations, .slideShow, .review, .view]
+        case .presentation: return [.home, .insert, .draw, .design, .transitions, .animations, .slideShow, .review, .view]
         case .workbook: return [.home, .insert, .layout, .formulas, .data, .review, .view]
         }
     }
@@ -69,6 +69,7 @@ enum RibbonTab: Int, CaseIterable {
         case .transitions: return "Transitions"
         case .slideShow: return "Slide Show"
         case .animations: return "Animations"
+        case .draw: return "Draw"
         case .formulas: return "Formulas"
         case .data: return "Data"
         case .smartArtDesign: return "SmartArt Design"
@@ -236,7 +237,7 @@ final class Ribbon: StatelessWidget {
         case .smartArtDesign:
             guard let host = session.wordSmartArt else { return [] }
             return _smartArtDesign(host, fluent)
-        case .transitions, .slideShow, .slideMaster, .animations, .formulas, .data, .slicer, .pivotAnalyze, .pivotDesign, .sparkline, .playback: return []
+        case .transitions, .slideShow, .slideMaster, .animations, .draw, .formulas, .data, .slicer, .pivotAnalyze, .pivotDesign, .sparkline, .playback: return []
         }
     }
 

@@ -957,6 +957,8 @@ final class SlidesShellState: State<StatefulWidget> {
         _fitTables()
         _autofit()
         _growToText()
+        // A drawing tool is put down with the Draw tab.
+        if _tab != .draw, deck.drawTool != nil { deck.setDrawTool(nil) }
         // A selected picture opens its tab; leaving it returns Home.
         let picture = deck.selection.contains { $0.picture != nil }
         if picture && !_hadPicture { _tab = .pictureFormat }
@@ -2044,7 +2046,7 @@ final class SlidesShellState: State<StatefulWidget> {
                 self._openFind(replace: false)
             }),
             Ribbon(session: session, tab: _tab, collapsed: _ribbonCollapsed,
-                   onTab: { [weak self] t in self?.setState { self?._tab = t } },
+                   onTab: { [weak self] t in if t != .draw { self?.deck.setDrawTool(nil) }; self?.setState { self?._tab = t } },
                    onCollapse: { [weak self] in self?.setState { self?._ribbonCollapsed.toggle() } }),
         ]
         var work: [Widget] = [Expanded(child: KeyboardPage(focus: { [weak self] in self?._deckFocus.requestFocus() }, child: SlideCanvas(

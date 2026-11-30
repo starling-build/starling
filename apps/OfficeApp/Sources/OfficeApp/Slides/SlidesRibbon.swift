@@ -22,6 +22,7 @@ extension Ribbon {
         case .design: return _design(deck, fluent)
         case .transitions: return _transitions(deck, fluent)
         case .slideShow: return _slideShowTab(deck, fluent)
+        case .draw: return _drawTab(deck, fluent)
         case .view: return _slidesView(fluent)
         case .pictureFormat: return _slidePictureFormat(deck, fluent)
         case .shapeFormat: return _slideShapeFormat(deck, fluent)
@@ -719,6 +720,42 @@ extension Ribbon {
                     deck.setTransition(advanceAfter: .some(v))
                 },
             ])]),
+        ]
+    }
+
+    /// The Draw tab: a pen, a highlighter and an eraser for the slide, in colours and weights, with a finger or the Pencil.
+    /// A tool pressed again is put down, and so is every tool on leaving the tab; what was drawn stays as shapes on the slide.
+    private func _drawTab(_ deck: DeckController, _ fluent: FluentThemeData) -> [Widget] {
+        func tool(_ icon: IconData, _ label: String, _ t: DrawTool) -> Widget {
+            Chrome.bigToggle(icon, label, deck.drawTool == t, fluent) { [deck] in deck.setDrawTool(deck.drawTool == t ? nil : t) }
+        }
+        let inking = deck.drawTool == .pen || deck.drawTool == .highlighter
+        let swatches: [Widget] = DrawPalette.colors.map { (name, color) in
+            let on = inking && DrawPalette.opaque(deck.drawColor) == color
+            return SizedBox(key: ValueKey("draw.color.\(name)"), width: 32, height: 32, child: FlatButton(
+                child: Chrome.swatch(color, fluent), tip: name, checked: on, isToggle: true, width: 32, height: 32) { [deck] in
+                    deck.setDrawColor(color)
+                    if deck.drawTool == nil || deck.drawTool == .eraser { deck.setDrawTool(.pen) }
+                })
+        }
+        return [
+            Chrome.group("Tools", fluent, [
+                tool(FluentSystemIcons.edit, "Pen", .pen),
+                tool(FluentSystemIcons.highlight, "Highlighter", .highlighter),
+                tool(FluentSystemIcons.textClearFormatting, "Eraser", .eraser),
+            ]),
+            Chrome.group("Colour and Weight", fluent, [
+                Chrome.rows([Chrome.row(Array(swatches.prefix(4))), Chrome.row(Array(swatches.dropFirst(4)))]),
+                Chrome.rows([
+                    Chrome.spinner("Weight", deck.drawWeight, fluent, step: 0.5, unit: "pt", minimum: 0.25) { [deck] in deck.setDrawWeight($0) },
+                ]),
+            ]),
+            Chrome.group("Ink", fluent, [
+                Chrome.rows([
+                    Chrome.textToggle("Draw with Touch", deck.drawWithTouch, fluent) { [deck] in deck.setDrawWithTouch(!deck.drawWithTouch) },
+                    Chrome.small(FluentSystemIcons.delete, "Clear Slide Ink", fluent, enabled: deck.hasInkOnSlide) { [deck] in deck.clearInk() },
+                ]),
+            ]),
         ]
     }
 

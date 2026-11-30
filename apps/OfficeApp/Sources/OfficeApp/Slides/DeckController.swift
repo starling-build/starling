@@ -1579,6 +1579,17 @@ final class DeckController: ChangeNotifier {
     /// A shape chosen from the gallery: the next drag on the slide draws it, a click places it one inch square.
     private(set) var pendingInsert: ShapePreset? = nil
 
+    // The Draw tab (DrawInk.swift): the tool in hand (nil: the ordinary pointer), its colour and nib widths, the stroke being
+    // drawn, and whether a finger draws (the pen and mouse always do).
+    var drawTool: DrawTool? = nil
+    var drawColor = Color(0xFF000000)
+    var penWeight = ShowInkStroke.penWidth
+    var highlighterWeight = ShowInkStroke.highlighterWidth
+    var drawWithTouch = true
+    var liveStroke: ShowInkStroke? = nil
+    var _erasing = false
+    var _erasedInGesture = false
+
     func beginInsert(_ preset: ShapePreset) { pendingInsert = preset; notifyListeners() }
     func cancelInsert() { if pendingInsert != nil { pendingInsert = nil; notifyListeners() } }
 
