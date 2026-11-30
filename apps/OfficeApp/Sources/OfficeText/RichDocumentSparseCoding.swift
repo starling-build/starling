@@ -17,7 +17,7 @@ import Foundation
 import FlutterSwiftBridge
 
 extension RichParagraphStyle {
-    enum CodingKeys: String, CodingKey {
+    enum CodingKeys: String, CodingKey, CaseIterable {
         case alignment
         case indentLeft
         case indentRight
@@ -77,6 +77,37 @@ extension RichParagraphStyle {
         case ownGridOff
         case pageBreakTwice
         case positionalTabs
+        case alignPerRun
+        case besideFloat
+        case blockMinHeight
+        case blockParagraphs
+        case boxInsetRight
+        case bulletAtEnd
+        case cellBreakOpens
+        case cellDescentShare
+        case cellFontAlignDrop
+        case cellFullFirstLine
+        case centredFloat
+        case clearsFirstLine
+        case clearsFloat
+        case continuesParagraph
+        case defaultTab
+        case endMarkFace
+        case endMarkLastOnly
+        case exactBaselineAtAscent
+        case fillAttrs
+        case firstTextLead
+        case frameInsetBottom
+        case frameInsetTop
+        case ignoredSectionPageBreak
+        case markFollowsBreak
+        case markSpecVanish
+        case nestedBottomRepeat
+        case nestedTopRepeat
+        case pBdrElement
+        case propertyChange
+        case wrapperRight
+        case wrapperRoom
     }
 
     public init(from decoder: Decoder) throws {
@@ -144,6 +175,37 @@ extension RichParagraphStyle {
         ownGridOff = try c.decodeIfPresent(Bool.self, forKey: .ownGridOff) ?? d.ownGridOff
         pageBreakTwice = try c.decodeIfPresent(Bool.self, forKey: .pageBreakTwice) ?? d.pageBreakTwice
         positionalTabs = try c.decodeIfPresent([Int: TabStop.Alignment].self, forKey: .positionalTabs) ?? d.positionalTabs
+        alignPerRun = c.contains(.alignPerRun) ? try c.decode(type(of: d.alignPerRun), forKey: .alignPerRun) : d.alignPerRun
+        besideFloat = c.contains(.besideFloat) ? try c.decode(type(of: d.besideFloat), forKey: .besideFloat) : d.besideFloat
+        blockMinHeight = c.contains(.blockMinHeight) ? try c.decode(type(of: d.blockMinHeight), forKey: .blockMinHeight) : d.blockMinHeight
+        blockParagraphs = c.contains(.blockParagraphs) ? try c.decode(type(of: d.blockParagraphs), forKey: .blockParagraphs) : d.blockParagraphs
+        boxInsetRight = c.contains(.boxInsetRight) ? try c.decode(type(of: d.boxInsetRight), forKey: .boxInsetRight) : d.boxInsetRight
+        bulletAtEnd = c.contains(.bulletAtEnd) ? try c.decode(type(of: d.bulletAtEnd), forKey: .bulletAtEnd) : d.bulletAtEnd
+        cellBreakOpens = c.contains(.cellBreakOpens) ? try c.decode(type(of: d.cellBreakOpens), forKey: .cellBreakOpens) : d.cellBreakOpens
+        cellDescentShare = c.contains(.cellDescentShare) ? try c.decode(type(of: d.cellDescentShare), forKey: .cellDescentShare) : d.cellDescentShare
+        cellFontAlignDrop = c.contains(.cellFontAlignDrop) ? try c.decode(type(of: d.cellFontAlignDrop), forKey: .cellFontAlignDrop) : d.cellFontAlignDrop
+        cellFullFirstLine = c.contains(.cellFullFirstLine) ? try c.decode(type(of: d.cellFullFirstLine), forKey: .cellFullFirstLine) : d.cellFullFirstLine
+        centredFloat = c.contains(.centredFloat) ? try c.decode(type(of: d.centredFloat), forKey: .centredFloat) : d.centredFloat
+        clearsFirstLine = c.contains(.clearsFirstLine) ? try c.decode(type(of: d.clearsFirstLine), forKey: .clearsFirstLine) : d.clearsFirstLine
+        clearsFloat = c.contains(.clearsFloat) ? try c.decode(type(of: d.clearsFloat), forKey: .clearsFloat) : d.clearsFloat
+        continuesParagraph = c.contains(.continuesParagraph) ? try c.decode(type(of: d.continuesParagraph), forKey: .continuesParagraph) : d.continuesParagraph
+        defaultTab = c.contains(.defaultTab) ? try c.decode(type(of: d.defaultTab), forKey: .defaultTab) : d.defaultTab
+        endMarkFace = c.contains(.endMarkFace) ? try c.decode(type(of: d.endMarkFace), forKey: .endMarkFace) : d.endMarkFace
+        endMarkLastOnly = c.contains(.endMarkLastOnly) ? try c.decode(type(of: d.endMarkLastOnly), forKey: .endMarkLastOnly) : d.endMarkLastOnly
+        exactBaselineAtAscent = c.contains(.exactBaselineAtAscent) ? try c.decode(type(of: d.exactBaselineAtAscent), forKey: .exactBaselineAtAscent) : d.exactBaselineAtAscent
+        fillAttrs = c.contains(.fillAttrs) ? try c.decode(type(of: d.fillAttrs), forKey: .fillAttrs) : d.fillAttrs
+        firstTextLead = c.contains(.firstTextLead) ? try c.decode(type(of: d.firstTextLead), forKey: .firstTextLead) : d.firstTextLead
+        frameInsetBottom = c.contains(.frameInsetBottom) ? try c.decode(type(of: d.frameInsetBottom), forKey: .frameInsetBottom) : d.frameInsetBottom
+        frameInsetTop = c.contains(.frameInsetTop) ? try c.decode(type(of: d.frameInsetTop), forKey: .frameInsetTop) : d.frameInsetTop
+        ignoredSectionPageBreak = c.contains(.ignoredSectionPageBreak) ? try c.decode(type(of: d.ignoredSectionPageBreak), forKey: .ignoredSectionPageBreak) : d.ignoredSectionPageBreak
+        markFollowsBreak = c.contains(.markFollowsBreak) ? try c.decode(type(of: d.markFollowsBreak), forKey: .markFollowsBreak) : d.markFollowsBreak
+        markSpecVanish = c.contains(.markSpecVanish) ? try c.decode(type(of: d.markSpecVanish), forKey: .markSpecVanish) : d.markSpecVanish
+        nestedBottomRepeat = c.contains(.nestedBottomRepeat) ? try c.decode(type(of: d.nestedBottomRepeat), forKey: .nestedBottomRepeat) : d.nestedBottomRepeat
+        nestedTopRepeat = c.contains(.nestedTopRepeat) ? try c.decode(type(of: d.nestedTopRepeat), forKey: .nestedTopRepeat) : d.nestedTopRepeat
+        pBdrElement = c.contains(.pBdrElement) ? try c.decode(type(of: d.pBdrElement), forKey: .pBdrElement) : d.pBdrElement
+        propertyChange = c.contains(.propertyChange) ? try c.decode(type(of: d.propertyChange), forKey: .propertyChange) : d.propertyChange
+        wrapperRight = c.contains(.wrapperRight) ? try c.decode(type(of: d.wrapperRight), forKey: .wrapperRight) : d.wrapperRight
+        wrapperRoom = c.contains(.wrapperRoom) ? try c.decode(type(of: d.wrapperRoom), forKey: .wrapperRoom) : d.wrapperRoom
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -210,11 +272,42 @@ extension RichParagraphStyle {
         if ownGridOff != d.ownGridOff { try c.encode(ownGridOff, forKey: .ownGridOff) }
         if pageBreakTwice != d.pageBreakTwice { try c.encode(pageBreakTwice, forKey: .pageBreakTwice) }
         if positionalTabs != d.positionalTabs { try c.encode(positionalTabs, forKey: .positionalTabs) }
+        if alignPerRun != d.alignPerRun { try c.encode(alignPerRun, forKey: .alignPerRun) }
+        if besideFloat != d.besideFloat { try c.encode(besideFloat, forKey: .besideFloat) }
+        if blockMinHeight != d.blockMinHeight { try c.encode(blockMinHeight, forKey: .blockMinHeight) }
+        if blockParagraphs != d.blockParagraphs { try c.encode(blockParagraphs, forKey: .blockParagraphs) }
+        if boxInsetRight != d.boxInsetRight { try c.encode(boxInsetRight, forKey: .boxInsetRight) }
+        if bulletAtEnd != d.bulletAtEnd { try c.encode(bulletAtEnd, forKey: .bulletAtEnd) }
+        if cellBreakOpens != d.cellBreakOpens { try c.encode(cellBreakOpens, forKey: .cellBreakOpens) }
+        if cellDescentShare != d.cellDescentShare { try c.encode(cellDescentShare, forKey: .cellDescentShare) }
+        if cellFontAlignDrop != d.cellFontAlignDrop { try c.encode(cellFontAlignDrop, forKey: .cellFontAlignDrop) }
+        if cellFullFirstLine != d.cellFullFirstLine { try c.encode(cellFullFirstLine, forKey: .cellFullFirstLine) }
+        if centredFloat != d.centredFloat { try c.encode(centredFloat, forKey: .centredFloat) }
+        if clearsFirstLine != d.clearsFirstLine { try c.encode(clearsFirstLine, forKey: .clearsFirstLine) }
+        if clearsFloat != d.clearsFloat { try c.encode(clearsFloat, forKey: .clearsFloat) }
+        if continuesParagraph != d.continuesParagraph { try c.encode(continuesParagraph, forKey: .continuesParagraph) }
+        if defaultTab != d.defaultTab { try c.encode(defaultTab, forKey: .defaultTab) }
+        if endMarkFace != d.endMarkFace { try c.encode(endMarkFace, forKey: .endMarkFace) }
+        if endMarkLastOnly != d.endMarkLastOnly { try c.encode(endMarkLastOnly, forKey: .endMarkLastOnly) }
+        if exactBaselineAtAscent != d.exactBaselineAtAscent { try c.encode(exactBaselineAtAscent, forKey: .exactBaselineAtAscent) }
+        if fillAttrs != d.fillAttrs { try c.encode(fillAttrs, forKey: .fillAttrs) }
+        if firstTextLead != d.firstTextLead { try c.encode(firstTextLead, forKey: .firstTextLead) }
+        if frameInsetBottom != d.frameInsetBottom { try c.encode(frameInsetBottom, forKey: .frameInsetBottom) }
+        if frameInsetTop != d.frameInsetTop { try c.encode(frameInsetTop, forKey: .frameInsetTop) }
+        if ignoredSectionPageBreak != d.ignoredSectionPageBreak { try c.encode(ignoredSectionPageBreak, forKey: .ignoredSectionPageBreak) }
+        if markFollowsBreak != d.markFollowsBreak { try c.encode(markFollowsBreak, forKey: .markFollowsBreak) }
+        if markSpecVanish != d.markSpecVanish { try c.encode(markSpecVanish, forKey: .markSpecVanish) }
+        if nestedBottomRepeat != d.nestedBottomRepeat { try c.encode(nestedBottomRepeat, forKey: .nestedBottomRepeat) }
+        if nestedTopRepeat != d.nestedTopRepeat { try c.encode(nestedTopRepeat, forKey: .nestedTopRepeat) }
+        if pBdrElement != d.pBdrElement { try c.encode(pBdrElement, forKey: .pBdrElement) }
+        if propertyChange != d.propertyChange { try c.encode(propertyChange, forKey: .propertyChange) }
+        if wrapperRight != d.wrapperRight { try c.encode(wrapperRight, forKey: .wrapperRight) }
+        if wrapperRoom != d.wrapperRoom { try c.encode(wrapperRoom, forKey: .wrapperRoom) }
     }
 }
 
 extension CharStyle {
-    enum CodingKeys: String, CodingKey {
+    enum CodingKeys: String, CodingKey, CaseIterable {
         case bold
         case italic
         case underline
@@ -252,6 +345,46 @@ extension CharStyle {
         case fieldCodeChanged
         case fieldResult
         case linkField, linkFieldID, fieldCodeID, linkKeepsLook, linkHistory, hoverLink, hoverLinkTip
+        case alignNatural
+        case alignTop
+        case bCsFromStyle
+        case boldWithoutBCs
+        case colorTheme
+        case commentRefAuthor
+        case commentRefSaid
+        case complexFontSize
+        case csFlagRun
+        case csLetters
+        case csMark
+        case doubleStrike
+        case emphasis
+        case fontTheme
+        case formBox
+        case formField
+        case gurmukhiRaavi
+        case hAnsiNamedAsAscii
+        case language
+        case loneDot
+        case loneQuote
+        case noProof
+        case origCheck
+        case origExtras
+        case origRPr
+        case outline
+        case overlay
+        case overlaySize
+        case plainSize
+        case preservedField
+        case preservedFieldProperties
+        case shdSource
+        case shdUnderHighlight
+        case sizeFromStyleSzCs
+        case styleId
+        case symbolFace
+        case underlineColor
+        case underlineKind
+        case underlineThemeAttrs
+        case unseen
     }
 
     public init(from decoder: Decoder) throws {
@@ -305,6 +438,46 @@ extension CharStyle {
         linkHistory = try c.decodeIfPresent(Bool.self, forKey: .linkHistory) ?? d.linkHistory
         hoverLink = try c.decodeIfPresent(String.self, forKey: .hoverLink) ?? d.hoverLink
         hoverLinkTip = try c.decodeIfPresent(String.self, forKey: .hoverLinkTip) ?? d.hoverLinkTip
+        alignNatural = c.contains(.alignNatural) ? try c.decode(type(of: d.alignNatural), forKey: .alignNatural) : d.alignNatural
+        alignTop = c.contains(.alignTop) ? try c.decode(type(of: d.alignTop), forKey: .alignTop) : d.alignTop
+        bCsFromStyle = c.contains(.bCsFromStyle) ? try c.decode(type(of: d.bCsFromStyle), forKey: .bCsFromStyle) : d.bCsFromStyle
+        boldWithoutBCs = c.contains(.boldWithoutBCs) ? try c.decode(type(of: d.boldWithoutBCs), forKey: .boldWithoutBCs) : d.boldWithoutBCs
+        colorTheme = c.contains(.colorTheme) ? try c.decode(type(of: d.colorTheme), forKey: .colorTheme) : d.colorTheme
+        commentRefAuthor = c.contains(.commentRefAuthor) ? try c.decode(type(of: d.commentRefAuthor), forKey: .commentRefAuthor) : d.commentRefAuthor
+        commentRefSaid = c.contains(.commentRefSaid) ? try c.decode(type(of: d.commentRefSaid), forKey: .commentRefSaid) : d.commentRefSaid
+        complexFontSize = c.contains(.complexFontSize) ? try c.decode(type(of: d.complexFontSize), forKey: .complexFontSize) : d.complexFontSize
+        csFlagRun = c.contains(.csFlagRun) ? try c.decode(type(of: d.csFlagRun), forKey: .csFlagRun) : d.csFlagRun
+        csLetters = c.contains(.csLetters) ? try c.decode(type(of: d.csLetters), forKey: .csLetters) : d.csLetters
+        csMark = c.contains(.csMark) ? try c.decode(type(of: d.csMark), forKey: .csMark) : d.csMark
+        doubleStrike = c.contains(.doubleStrike) ? try c.decode(type(of: d.doubleStrike), forKey: .doubleStrike) : d.doubleStrike
+        emphasis = c.contains(.emphasis) ? try c.decode(type(of: d.emphasis), forKey: .emphasis) : d.emphasis
+        fontTheme = c.contains(.fontTheme) ? try c.decode(type(of: d.fontTheme), forKey: .fontTheme) : d.fontTheme
+        formBox = c.contains(.formBox) ? try c.decode(type(of: d.formBox), forKey: .formBox) : d.formBox
+        formField = c.contains(.formField) ? try c.decode(type(of: d.formField), forKey: .formField) : d.formField
+        gurmukhiRaavi = c.contains(.gurmukhiRaavi) ? try c.decode(type(of: d.gurmukhiRaavi), forKey: .gurmukhiRaavi) : d.gurmukhiRaavi
+        hAnsiNamedAsAscii = c.contains(.hAnsiNamedAsAscii) ? try c.decode(type(of: d.hAnsiNamedAsAscii), forKey: .hAnsiNamedAsAscii) : d.hAnsiNamedAsAscii
+        language = c.contains(.language) ? try c.decode(type(of: d.language), forKey: .language) : d.language
+        loneDot = c.contains(.loneDot) ? try c.decode(type(of: d.loneDot), forKey: .loneDot) : d.loneDot
+        loneQuote = c.contains(.loneQuote) ? try c.decode(type(of: d.loneQuote), forKey: .loneQuote) : d.loneQuote
+        noProof = c.contains(.noProof) ? try c.decode(type(of: d.noProof), forKey: .noProof) : d.noProof
+        origCheck = c.contains(.origCheck) ? try c.decode(type(of: d.origCheck), forKey: .origCheck) : d.origCheck
+        origExtras = c.contains(.origExtras) ? try c.decode(type(of: d.origExtras), forKey: .origExtras) : d.origExtras
+        origRPr = c.contains(.origRPr) ? try c.decode(type(of: d.origRPr), forKey: .origRPr) : d.origRPr
+        outline = c.contains(.outline) ? try c.decode(type(of: d.outline), forKey: .outline) : d.outline
+        overlay = c.contains(.overlay) ? try c.decode(type(of: d.overlay), forKey: .overlay) : d.overlay
+        overlaySize = c.contains(.overlaySize) ? try c.decode(type(of: d.overlaySize), forKey: .overlaySize) : d.overlaySize
+        plainSize = c.contains(.plainSize) ? try c.decode(type(of: d.plainSize), forKey: .plainSize) : d.plainSize
+        preservedField = c.contains(.preservedField) ? try c.decode(type(of: d.preservedField), forKey: .preservedField) : d.preservedField
+        preservedFieldProperties = c.contains(.preservedFieldProperties) ? try c.decode(type(of: d.preservedFieldProperties), forKey: .preservedFieldProperties) : d.preservedFieldProperties
+        shdSource = c.contains(.shdSource) ? try c.decode(type(of: d.shdSource), forKey: .shdSource) : d.shdSource
+        shdUnderHighlight = c.contains(.shdUnderHighlight) ? try c.decode(type(of: d.shdUnderHighlight), forKey: .shdUnderHighlight) : d.shdUnderHighlight
+        sizeFromStyleSzCs = c.contains(.sizeFromStyleSzCs) ? try c.decode(type(of: d.sizeFromStyleSzCs), forKey: .sizeFromStyleSzCs) : d.sizeFromStyleSzCs
+        styleId = c.contains(.styleId) ? try c.decode(type(of: d.styleId), forKey: .styleId) : d.styleId
+        symbolFace = c.contains(.symbolFace) ? try c.decode(type(of: d.symbolFace), forKey: .symbolFace) : d.symbolFace
+        underlineColor = c.contains(.underlineColor) ? try c.decode(type(of: d.underlineColor), forKey: .underlineColor) : d.underlineColor
+        underlineKind = c.contains(.underlineKind) ? try c.decode(type(of: d.underlineKind), forKey: .underlineKind) : d.underlineKind
+        underlineThemeAttrs = c.contains(.underlineThemeAttrs) ? try c.decode(type(of: d.underlineThemeAttrs), forKey: .underlineThemeAttrs) : d.underlineThemeAttrs
+        unseen = c.contains(.unseen) ? try c.decode(type(of: d.unseen), forKey: .unseen) : d.unseen
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -357,6 +530,46 @@ extension CharStyle {
         if linkHistory != d.linkHistory { try c.encode(linkHistory, forKey: .linkHistory) }
         if hoverLink != d.hoverLink, let v = hoverLink { try c.encode(v, forKey: .hoverLink) }
         if hoverLinkTip != d.hoverLinkTip, let v = hoverLinkTip { try c.encode(v, forKey: .hoverLinkTip) }
+        if alignNatural != d.alignNatural { try c.encode(alignNatural, forKey: .alignNatural) }
+        if alignTop != d.alignTop { try c.encode(alignTop, forKey: .alignTop) }
+        if bCsFromStyle != d.bCsFromStyle { try c.encode(bCsFromStyle, forKey: .bCsFromStyle) }
+        if boldWithoutBCs != d.boldWithoutBCs { try c.encode(boldWithoutBCs, forKey: .boldWithoutBCs) }
+        if colorTheme != d.colorTheme { try c.encode(colorTheme, forKey: .colorTheme) }
+        if commentRefAuthor != d.commentRefAuthor { try c.encode(commentRefAuthor, forKey: .commentRefAuthor) }
+        if commentRefSaid != d.commentRefSaid { try c.encode(commentRefSaid, forKey: .commentRefSaid) }
+        if complexFontSize != d.complexFontSize { try c.encode(complexFontSize, forKey: .complexFontSize) }
+        if csFlagRun != d.csFlagRun { try c.encode(csFlagRun, forKey: .csFlagRun) }
+        if csLetters != d.csLetters { try c.encode(csLetters, forKey: .csLetters) }
+        if csMark != d.csMark { try c.encode(csMark, forKey: .csMark) }
+        if doubleStrike != d.doubleStrike { try c.encode(doubleStrike, forKey: .doubleStrike) }
+        if emphasis != d.emphasis { try c.encode(emphasis, forKey: .emphasis) }
+        if fontTheme != d.fontTheme { try c.encode(fontTheme, forKey: .fontTheme) }
+        if formBox != d.formBox { try c.encode(formBox, forKey: .formBox) }
+        if formField != d.formField { try c.encode(formField, forKey: .formField) }
+        if gurmukhiRaavi != d.gurmukhiRaavi { try c.encode(gurmukhiRaavi, forKey: .gurmukhiRaavi) }
+        if hAnsiNamedAsAscii != d.hAnsiNamedAsAscii { try c.encode(hAnsiNamedAsAscii, forKey: .hAnsiNamedAsAscii) }
+        if language != d.language { try c.encode(language, forKey: .language) }
+        if loneDot != d.loneDot { try c.encode(loneDot, forKey: .loneDot) }
+        if loneQuote != d.loneQuote { try c.encode(loneQuote, forKey: .loneQuote) }
+        if noProof != d.noProof { try c.encode(noProof, forKey: .noProof) }
+        if origCheck != d.origCheck { try c.encode(origCheck, forKey: .origCheck) }
+        if origExtras != d.origExtras { try c.encode(origExtras, forKey: .origExtras) }
+        if origRPr != d.origRPr { try c.encode(origRPr, forKey: .origRPr) }
+        if outline != d.outline { try c.encode(outline, forKey: .outline) }
+        if overlay != d.overlay { try c.encode(overlay, forKey: .overlay) }
+        if overlaySize != d.overlaySize { try c.encode(overlaySize, forKey: .overlaySize) }
+        if plainSize != d.plainSize { try c.encode(plainSize, forKey: .plainSize) }
+        if preservedField != d.preservedField { try c.encode(preservedField, forKey: .preservedField) }
+        if preservedFieldProperties != d.preservedFieldProperties { try c.encode(preservedFieldProperties, forKey: .preservedFieldProperties) }
+        if shdSource != d.shdSource { try c.encode(shdSource, forKey: .shdSource) }
+        if shdUnderHighlight != d.shdUnderHighlight { try c.encode(shdUnderHighlight, forKey: .shdUnderHighlight) }
+        if sizeFromStyleSzCs != d.sizeFromStyleSzCs { try c.encode(sizeFromStyleSzCs, forKey: .sizeFromStyleSzCs) }
+        if styleId != d.styleId { try c.encode(styleId, forKey: .styleId) }
+        if symbolFace != d.symbolFace { try c.encode(symbolFace, forKey: .symbolFace) }
+        if underlineColor != d.underlineColor { try c.encode(underlineColor, forKey: .underlineColor) }
+        if underlineKind != d.underlineKind { try c.encode(underlineKind, forKey: .underlineKind) }
+        if underlineThemeAttrs != d.underlineThemeAttrs { try c.encode(underlineThemeAttrs, forKey: .underlineThemeAttrs) }
+        if unseen != d.unseen { try c.encode(unseen, forKey: .unseen) }
     }
 }
 
@@ -365,7 +578,7 @@ extension CharStyle {
 // first stored with the four original fields; both read as their defaults
 // when absent, so an older page with a shadow still decodes.
 extension CharShadow {
-    enum CodingKeys: String, CodingKey { case color, dx, dy, blur, scale, anchor }
+    enum CodingKeys: String, CodingKey, CaseIterable { case color, dx, dy, blur, scale, anchor, glow, ground }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -373,6 +586,8 @@ extension CharShadow {
                   dy: try c.decode(Double.self, forKey: .dy), blur: try c.decode(Double.self, forKey: .blur))
         scale = try c.decodeIfPresent(Double.self, forKey: .scale) ?? scale
         anchor = try c.decodeIfPresent(Offset.self, forKey: .anchor) ?? anchor
+        if c.contains(.glow) { glow = try c.decode(type(of: glow), forKey: .glow) }
+        if c.contains(.ground) { ground = try c.decode(type(of: ground), forKey: .ground) }
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -383,434 +598,13 @@ extension CharShadow {
         try c.encode(blur, forKey: .blur)
         if scale != 1 { try c.encode(scale, forKey: .scale) }
         if anchor != Offset(0.5, 0.5) { try c.encode(anchor, forKey: .anchor) }
+        let d = CharShadow(color: color, dx: dx, dy: dy, blur: blur)
+        if glow != d.glow { try c.encode(glow, forKey: .glow) }
+        if ground != d.ground { try c.encode(ground, forKey: .ground) }
     }
 }
 
-// MARK: - Tolerant readers for the rest of the model
-//
-// The types below are stored with every key, as the synthesized coding
-// would write them, but READ with a default for any key that is absent:
-// a field added to the model after a page was stored must not make that
-// page unreadable. (It did, 2026-10-22: four fields added on one branch
-// left every page stored on the other undecodable.) A field without a
-// default is still required. Regenerate these lists when a field is added;
-// test/site-build.sh and test/wiki-codec.sh catch a drift.
-
-extension RichDocument {
-    enum CodingKeys: String, CodingKey {
-        case keptNumberingXML, listFormatsSnapshot, listRestartsSnapshot, keptStylesXML, styleFileIds, styleSource, styleSnapshot, paragraphs, header, footer, tableColumns, tableStyles, styles, listFormats, listCounterOf, listRestarts, keptParts, keptCharacterStyles, keptCharacterStyleIds, characterStyles, keptTableStyles, tableStyleIds, tableLooks, tableCondFills, keptHeaderFooters, keptTables, keptCompat, defaultTabStop, pageBordersXML, docGridXML, lineGridPitch, characterGridSpace, sectionLeadXML, sectionTypeXML, columnsXML, columnsKeptUnder, gutterTwips, marginSettingsXML, keptSettings, sectionTailXML, defaultLangXML, themeFontLangXML, characterSpacingControl, usesEastAsianLayout, indentNotNumberingTabStop, kernsPunctuation, balancesSpaceWidth, adjustsLineHeightInTable, compatibilityMode, hangsHalf, flipsMirrorIndents, htmlAutoSpacing, divMargins, backgroundXML, backgroundRels, styleAliases, fileFonts, readFromFile, fromBinaryDoc, addsParagraphSpacing, titlePage, headerFooters, footnotes, footnoteSeparator, endnotes, endnoteSeparator, pageNumberStart, pageNumberFormat, evenAndOddHeaders, keptPartTypes
-    }
-
-    public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        paragraphs = try c.decode([RichParagraph].self, forKey: .paragraphs)
-        header = try c.decodeIfPresent(String.self, forKey: .header) ?? ""
-        footer = try c.decodeIfPresent(String.self, forKey: .footer) ?? ""
-        tableColumns = try c.decodeIfPresent([String: [Double]].self, forKey: .tableColumns) ?? [:]
-        tableStyles = try c.decodeIfPresent([String: TableStyle].self, forKey: .tableStyles) ?? [:]
-        styles = try c.decodeIfPresent(RichStyleSheet.self, forKey: .styles) ?? .word
-        listFormats = try c.decodeIfPresent([String: [Int: ListLevelFormat]].self, forKey: .listFormats) ?? [:]
-        listCounterOf = try c.decodeIfPresent([String: String].self, forKey: .listCounterOf) ?? [:]
-        listRestarts = try c.decodeIfPresent([String: [Int: Int]].self, forKey: .listRestarts) ?? [:]
-        keptNumberingXML = try c.decodeIfPresent(String.self, forKey: .keptNumberingXML)
-        listFormatsSnapshot = try c.decodeIfPresent([String: [Int: ListLevelFormat]].self, forKey: .listFormatsSnapshot) ?? [:]
-        listRestartsSnapshot = try c.decodeIfPresent([String: [Int: Int]].self, forKey: .listRestartsSnapshot) ?? [:]
-        keptParts = try c.decodeIfPresent([String: Data].self, forKey: .keptParts) ?? [:]
-        keptCharacterStyles = try c.decodeIfPresent([String: String].self, forKey: .keptCharacterStyles) ?? [:]
-        keptTableStyles = try c.decodeIfPresent([String: String].self, forKey: .keptTableStyles) ?? [:]
-        tableStyleIds = try c.decodeIfPresent([String: String].self, forKey: .tableStyleIds) ?? [:]
-        tableLooks = try c.decodeIfPresent([String: String].self, forKey: .tableLooks) ?? [:]
-        tableCondFills = try c.decodeIfPresent([String: TableCondFills].self, forKey: .tableCondFills) ?? [:]
-        keptCharacterStyleIds = try c.decodeIfPresent([String: String].self, forKey: .keptCharacterStyleIds) ?? [:]
-        characterStyles = try c.decodeIfPresent([RichCharacterStyle].self, forKey: .characterStyles) ?? []
-        keptHeaderFooters = try c.decodeIfPresent([KeptHeaderFooter].self, forKey: .keptHeaderFooters) ?? []
-        keptTables = try c.decodeIfPresent([String: KeptTable].self, forKey: .keptTables) ?? [:]
-        keptCompat = try c.decodeIfPresent(String.self, forKey: .keptCompat)
-        defaultTabStop = try c.decodeIfPresent(Double.self, forKey: .defaultTabStop)
-        pageBordersXML = try c.decodeIfPresent(String.self, forKey: .pageBordersXML)
-        docGridXML = try c.decodeIfPresent(String.self, forKey: .docGridXML)
-        lineGridPitch = try c.decodeIfPresent(Double.self, forKey: .lineGridPitch)
-        characterGridSpace = try c.decodeIfPresent(Double.self, forKey: .characterGridSpace)
-        sectionLeadXML = try c.decodeIfPresent(String.self, forKey: .sectionLeadXML)
-        sectionTypeXML = try c.decodeIfPresent(String.self, forKey: .sectionTypeXML)
-        columnsXML = try c.decodeIfPresent(String.self, forKey: .columnsXML)
-        columnsKeptUnder = try c.decodeIfPresent(Int.self, forKey: .columnsKeptUnder)
-        gutterTwips = try c.decodeIfPresent(Int.self, forKey: .gutterTwips)
-        marginSettingsXML = try c.decodeIfPresent(String.self, forKey: .marginSettingsXML)
-        keptSettings = try c.decodeIfPresent([String: String].self, forKey: .keptSettings) ?? [:]
-        sectionTailXML = try c.decodeIfPresent(String.self, forKey: .sectionTailXML)
-        defaultLangXML = try c.decodeIfPresent(String.self, forKey: .defaultLangXML)
-        themeFontLangXML = try c.decodeIfPresent(String.self, forKey: .themeFontLangXML)
-        characterSpacingControl = try c.decodeIfPresent(String.self, forKey: .characterSpacingControl)
-        usesEastAsianLayout = try c.decodeIfPresent(Bool.self, forKey: .usesEastAsianLayout) ?? false
-        indentNotNumberingTabStop = try c.decodeIfPresent(Bool.self, forKey: .indentNotNumberingTabStop) ?? false
-        kernsPunctuation = try c.decodeIfPresent(Bool.self, forKey: .kernsPunctuation) ?? true
-        balancesSpaceWidth = try c.decodeIfPresent(Bool.self, forKey: .balancesSpaceWidth) ?? false
-        adjustsLineHeightInTable = try c.decodeIfPresent(Bool.self, forKey: .adjustsLineHeightInTable) ?? true
-        compatibilityMode = try c.decodeIfPresent(Int.self, forKey: .compatibilityMode)
-        hangsHalf = try c.decodeIfPresent(Bool.self, forKey: .hangsHalf) ?? false
-        flipsMirrorIndents = try c.decodeIfPresent(Bool.self, forKey: .flipsMirrorIndents) ?? true
-        htmlAutoSpacing = try c.decodeIfPresent(Bool.self, forKey: .htmlAutoSpacing) ?? true
-        divMargins = try c.decodeIfPresent([String: DivMargins].self, forKey: .divMargins) ?? [:]
-        backgroundXML = try c.decodeIfPresent(String.self, forKey: .backgroundXML)
-        backgroundRels = try c.decodeIfPresent([KeptRel].self, forKey: .backgroundRels) ?? []
-        styleAliases = try c.decodeIfPresent([String: String].self, forKey: .styleAliases) ?? [:]
-        keptStylesXML = try c.decodeIfPresent(String.self, forKey: .keptStylesXML)
-        styleFileIds = try c.decodeIfPresent([String: String].self, forKey: .styleFileIds) ?? [:]
-        styleSource = try c.decodeIfPresent([String: String].self, forKey: .styleSource) ?? [:]
-        styleSnapshot = try c.decodeIfPresent([RichNamedStyle].self, forKey: .styleSnapshot) ?? []
-        fileFonts = try c.decodeIfPresent(Set<String>.self, forKey: .fileFonts) ?? []
-        readFromFile = try c.decodeIfPresent(Bool.self, forKey: .readFromFile) ?? false
-        fromBinaryDoc = try c.decodeIfPresent(Bool.self, forKey: .fromBinaryDoc) ?? false
-        addsParagraphSpacing = try c.decodeIfPresent(Bool.self, forKey: .addsParagraphSpacing) ?? false
-        titlePage = try c.decodeIfPresent(Bool.self, forKey: .titlePage) ?? false
-        headerFooters = try c.decodeIfPresent([RichHeaderFooter].self, forKey: .headerFooters) ?? []
-        footnotes = try c.decodeIfPresent([Int: [RichParagraph]].self, forKey: .footnotes) ?? [:]
-        footnoteSeparator = try c.decodeIfPresent([RichParagraph].self, forKey: .footnoteSeparator) ?? []
-        endnotes = try c.decodeIfPresent([Int: [RichParagraph]].self, forKey: .endnotes) ?? [:]
-        endnoteSeparator = try c.decodeIfPresent([RichParagraph].self, forKey: .endnoteSeparator) ?? []
-        pageNumberStart = try c.decodeIfPresent(Int.self, forKey: .pageNumberStart)
-        pageNumberFormat = try c.decodeIfPresent(String.self, forKey: .pageNumberFormat)
-        evenAndOddHeaders = try c.decodeIfPresent(Bool.self, forKey: .evenAndOddHeaders) ?? false
-        keptPartTypes = try c.decodeIfPresent([String: String].self, forKey: .keptPartTypes) ?? [:]
-    }
-
-    public func encode(to encoder: Encoder) throws {
-        var c = encoder.container(keyedBy: CodingKeys.self)
-        try c.encode(paragraphs, forKey: .paragraphs)
-        try c.encode(header, forKey: .header)
-        try c.encode(footer, forKey: .footer)
-        try c.encode(tableColumns, forKey: .tableColumns)
-        try c.encode(tableStyles, forKey: .tableStyles)
-        try c.encode(styles, forKey: .styles)
-        try c.encode(listFormats, forKey: .listFormats)
-        try c.encode(listCounterOf, forKey: .listCounterOf)
-        try c.encode(listRestarts, forKey: .listRestarts)
-        try c.encodeIfPresent(keptNumberingXML, forKey: .keptNumberingXML)
-        if keptNumberingXML != nil {
-            try c.encode(listFormatsSnapshot, forKey: .listFormatsSnapshot)
-            try c.encode(listRestartsSnapshot, forKey: .listRestartsSnapshot)
-        }
-        try c.encode(keptParts, forKey: .keptParts)
-        try c.encode(keptCharacterStyles, forKey: .keptCharacterStyles)
-        if !keptTableStyles.isEmpty { try c.encode(keptTableStyles, forKey: .keptTableStyles) }
-        if !tableStyleIds.isEmpty { try c.encode(tableStyleIds, forKey: .tableStyleIds) }
-        if !tableLooks.isEmpty { try c.encode(tableLooks, forKey: .tableLooks) }
-        if !tableCondFills.isEmpty { try c.encode(tableCondFills, forKey: .tableCondFills) }
-        try c.encode(keptCharacterStyleIds, forKey: .keptCharacterStyleIds)
-        if !characterStyles.isEmpty { try c.encode(characterStyles, forKey: .characterStyles) }
-        try c.encode(keptHeaderFooters, forKey: .keptHeaderFooters)
-        try c.encode(keptTables, forKey: .keptTables)
-        try c.encodeIfPresent(keptCompat, forKey: .keptCompat)
-        try c.encodeIfPresent(defaultTabStop, forKey: .defaultTabStop)
-        try c.encodeIfPresent(pageBordersXML, forKey: .pageBordersXML)
-        try c.encodeIfPresent(docGridXML, forKey: .docGridXML)
-        try c.encodeIfPresent(lineGridPitch, forKey: .lineGridPitch)
-        try c.encodeIfPresent(characterGridSpace, forKey: .characterGridSpace)
-        try c.encodeIfPresent(sectionLeadXML, forKey: .sectionLeadXML)
-        try c.encodeIfPresent(sectionTypeXML, forKey: .sectionTypeXML)
-        try c.encodeIfPresent(columnsXML, forKey: .columnsXML)
-        try c.encodeIfPresent(columnsKeptUnder, forKey: .columnsKeptUnder)
-        try c.encodeIfPresent(gutterTwips, forKey: .gutterTwips)
-        try c.encodeIfPresent(marginSettingsXML, forKey: .marginSettingsXML)
-        try c.encode(keptSettings, forKey: .keptSettings)
-        try c.encodeIfPresent(sectionTailXML, forKey: .sectionTailXML)
-        try c.encodeIfPresent(defaultLangXML, forKey: .defaultLangXML)
-        try c.encodeIfPresent(themeFontLangXML, forKey: .themeFontLangXML)
-        try c.encodeIfPresent(characterSpacingControl, forKey: .characterSpacingControl)
-        try c.encode(usesEastAsianLayout, forKey: .usesEastAsianLayout)
-        try c.encode(indentNotNumberingTabStop, forKey: .indentNotNumberingTabStop)
-        try c.encode(kernsPunctuation, forKey: .kernsPunctuation)
-        try c.encode(balancesSpaceWidth, forKey: .balancesSpaceWidth)
-        try c.encode(adjustsLineHeightInTable, forKey: .adjustsLineHeightInTable)
-        try c.encodeIfPresent(compatibilityMode, forKey: .compatibilityMode)
-        try c.encode(hangsHalf, forKey: .hangsHalf)
-        try c.encode(flipsMirrorIndents, forKey: .flipsMirrorIndents)
-        try c.encode(htmlAutoSpacing, forKey: .htmlAutoSpacing)
-        try c.encode(divMargins, forKey: .divMargins)
-        try c.encodeIfPresent(backgroundXML, forKey: .backgroundXML)
-        try c.encode(backgroundRels, forKey: .backgroundRels)
-        try c.encode(styleAliases, forKey: .styleAliases)
-        try c.encodeIfPresent(keptStylesXML, forKey: .keptStylesXML)
-        if !styleFileIds.isEmpty { try c.encode(styleFileIds, forKey: .styleFileIds) }
-        if !styleSource.isEmpty { try c.encode(styleSource, forKey: .styleSource) }
-        if !styleSnapshot.isEmpty { try c.encode(styleSnapshot, forKey: .styleSnapshot) }
-        try c.encode(fileFonts, forKey: .fileFonts)
-        try c.encode(readFromFile, forKey: .readFromFile)
-        try c.encode(fromBinaryDoc, forKey: .fromBinaryDoc)
-        try c.encode(addsParagraphSpacing, forKey: .addsParagraphSpacing)
-        try c.encode(titlePage, forKey: .titlePage)
-        try c.encode(headerFooters, forKey: .headerFooters)
-        try c.encode(footnotes, forKey: .footnotes)
-        try c.encode(footnoteSeparator, forKey: .footnoteSeparator)
-        try c.encode(endnotes, forKey: .endnotes)
-        try c.encode(endnoteSeparator, forKey: .endnoteSeparator)
-        try c.encodeIfPresent(pageNumberStart, forKey: .pageNumberStart)
-        try c.encodeIfPresent(pageNumberFormat, forKey: .pageNumberFormat)
-        try c.encode(evenAndOddHeaders, forKey: .evenAndOddHeaders)
-        try c.encode(keptPartTypes, forKey: .keptPartTypes)
-    }
-}
-
-extension ImageAttachment {
-    enum CodingKeys: String, CodingKey {
-        case id, data, width, height, name, naturalWidth, naturalHeight, sourceXML, sourceRels, outline, sourceWidth, sourceHeight, sourceRunPropertiesXML, frame, effectLeft, effectRight, effectTop, baseline, effectBottom, float, rotation, textBox, isDropCap, dropCapXML, lastPageOnly, stackedEquation, mathSize, crop, inset
-    }
-
-    public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        id = try c.decode(String.self, forKey: .id)
-        seq = ImageAttachment._nextSeq()
-        data = try c.decode(Data.self, forKey: .data)
-        width = try c.decode(Double.self, forKey: .width)
-        height = try c.decode(Double.self, forKey: .height)
-        name = try c.decode(String.self, forKey: .name)
-        naturalWidth = try c.decodeIfPresent(Double.self, forKey: .naturalWidth)
-        naturalHeight = try c.decodeIfPresent(Double.self, forKey: .naturalHeight)
-        sourceXML = try c.decodeIfPresent(String.self, forKey: .sourceXML)
-        sourceRels = try c.decodeIfPresent([KeptRel].self, forKey: .sourceRels) ?? []
-        outline = try c.decodeIfPresent(ShapeOutline.self, forKey: .outline)
-        sourceWidth = try c.decodeIfPresent(Double.self, forKey: .sourceWidth)
-        sourceHeight = try c.decodeIfPresent(Double.self, forKey: .sourceHeight)
-        sourceRunPropertiesXML = try c.decodeIfPresent(String.self, forKey: .sourceRunPropertiesXML)
-        frame = try c.decodeIfPresent(BorderLine.self, forKey: .frame)
-        effectLeft = try c.decodeIfPresent(Double.self, forKey: .effectLeft) ?? 0.0
-        effectRight = try c.decodeIfPresent(Double.self, forKey: .effectRight) ?? 0.0
-        effectTop = try c.decodeIfPresent(Double.self, forKey: .effectTop) ?? 0.0
-        baseline = try c.decodeIfPresent(Double.self, forKey: .baseline)
-        effectBottom = try c.decodeIfPresent(Double.self, forKey: .effectBottom) ?? 0.0
-        float = try c.decodeIfPresent(ImageFloat.self, forKey: .float)
-        rotation = try c.decodeIfPresent(Double.self, forKey: .rotation) ?? 0
-        textBox = try c.decodeIfPresent(RichTextBox.self, forKey: .textBox)
-        isDropCap = try c.decodeIfPresent(Bool.self, forKey: .isDropCap) ?? false
-        dropCapXML = try c.decodeIfPresent(String.self, forKey: .dropCapXML)
-        lastPageOnly = try c.decodeIfPresent(Bool.self, forKey: .lastPageOnly) ?? false
-        stackedEquation = try c.decodeIfPresent(Bool.self, forKey: .stackedEquation) ?? false
-        mathSize = try c.decodeIfPresent(Double.self, forKey: .mathSize) ?? 0
-        crop = try c.decodeIfPresent(PictureCrop.self, forKey: .crop)
-        inset = try c.decodeIfPresent(PictureCrop.self, forKey: .inset)
-    }
-
-    public func encode(to encoder: Encoder) throws {
-        var c = encoder.container(keyedBy: CodingKeys.self)
-        try c.encode(id, forKey: .id)
-        try c.encode(data, forKey: .data)
-        try c.encode(width, forKey: .width)
-        try c.encode(height, forKey: .height)
-        try c.encode(name, forKey: .name)
-        try c.encodeIfPresent(naturalWidth, forKey: .naturalWidth)
-        try c.encodeIfPresent(naturalHeight, forKey: .naturalHeight)
-        try c.encodeIfPresent(sourceXML, forKey: .sourceXML)
-        try c.encode(sourceRels, forKey: .sourceRels)
-        try c.encodeIfPresent(outline, forKey: .outline)
-        try c.encodeIfPresent(sourceWidth, forKey: .sourceWidth)
-        try c.encodeIfPresent(sourceHeight, forKey: .sourceHeight)
-        try c.encodeIfPresent(sourceRunPropertiesXML, forKey: .sourceRunPropertiesXML)
-        try c.encodeIfPresent(frame, forKey: .frame)
-        try c.encode(effectLeft, forKey: .effectLeft)
-        try c.encode(effectRight, forKey: .effectRight)
-        try c.encode(effectTop, forKey: .effectTop)
-        try c.encodeIfPresent(baseline, forKey: .baseline)
-        try c.encode(effectBottom, forKey: .effectBottom)
-        try c.encodeIfPresent(float, forKey: .float)
-        try c.encode(rotation, forKey: .rotation)
-        try c.encodeIfPresent(textBox, forKey: .textBox)
-        try c.encode(isDropCap, forKey: .isDropCap)
-        try c.encodeIfPresent(dropCapXML, forKey: .dropCapXML)
-        try c.encode(lastPageOnly, forKey: .lastPageOnly)
-        try c.encode(stackedEquation, forKey: .stackedEquation)
-        try c.encode(mathSize, forKey: .mathSize)
-        try c.encodeIfPresent(crop, forKey: .crop)
-        try c.encodeIfPresent(inset, forKey: .inset)
-    }
-}
-
-extension ImageFloat {
-    enum CodingKeys: String, CodingKey {
-        case x, y, horizontalFrom, verticalFrom, horizontalAlign, verticalAlign, takesRoom, bandsPage, wraps, effectBottom, effectTop, distanceTop, distanceBottom, heightShare, heightFrom
-    }
-
-    public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        x = try c.decodeIfPresent(Double.self, forKey: .x) ?? 0
-        y = try c.decodeIfPresent(Double.self, forKey: .y) ?? 0
-        horizontalFrom = try c.decodeIfPresent(String.self, forKey: .horizontalFrom) ?? "column"
-        verticalFrom = try c.decodeIfPresent(String.self, forKey: .verticalFrom) ?? "paragraph"
-        horizontalAlign = try c.decodeIfPresent(String.self, forKey: .horizontalAlign)
-        verticalAlign = try c.decodeIfPresent(String.self, forKey: .verticalAlign)
-        takesRoom = try c.decodeIfPresent(Bool.self, forKey: .takesRoom) ?? false
-        bandsPage = try c.decodeIfPresent(Bool.self, forKey: .bandsPage) ?? false
-        wraps = try c.decodeIfPresent(Bool.self, forKey: .wraps) ?? false
-        effectBottom = try c.decodeIfPresent(Double.self, forKey: .effectBottom) ?? 0.0
-        effectTop = try c.decodeIfPresent(Double.self, forKey: .effectTop) ?? 0.0
-        distanceTop = try c.decodeIfPresent(Double.self, forKey: .distanceTop) ?? 0.0
-        distanceBottom = try c.decodeIfPresent(Double.self, forKey: .distanceBottom) ?? 0.0
-        heightShare = try c.decodeIfPresent(Double.self, forKey: .heightShare)
-        heightFrom = try c.decodeIfPresent(String.self, forKey: .heightFrom) ?? "margin"
-    }
-
-    public func encode(to encoder: Encoder) throws {
-        var c = encoder.container(keyedBy: CodingKeys.self)
-        try c.encode(x, forKey: .x)
-        try c.encode(y, forKey: .y)
-        try c.encode(horizontalFrom, forKey: .horizontalFrom)
-        try c.encode(verticalFrom, forKey: .verticalFrom)
-        try c.encodeIfPresent(horizontalAlign, forKey: .horizontalAlign)
-        try c.encodeIfPresent(verticalAlign, forKey: .verticalAlign)
-        try c.encode(takesRoom, forKey: .takesRoom)
-        try c.encode(bandsPage, forKey: .bandsPage)
-        try c.encode(wraps, forKey: .wraps)
-        try c.encode(effectBottom, forKey: .effectBottom)
-        try c.encode(effectTop, forKey: .effectTop)
-        try c.encode(distanceTop, forKey: .distanceTop)
-        try c.encode(distanceBottom, forKey: .distanceBottom)
-        try c.encodeIfPresent(heightShare, forKey: .heightShare)
-        try c.encode(heightFrom, forKey: .heightFrom)
-    }
-}
-
-extension RichTextBox {
-    enum CodingKeys: String, CodingKey {
-        case paragraphs, insetLeft, insetTop, insetRight, insetBottom, fitsText, fitsHeight, fitsOnce, noWrap, drawsText, tableStyles, tableColumns, growsToFit, parts, textDirection
-    }
-
-    public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        paragraphs = try c.decode([RichParagraph].self, forKey: .paragraphs)
-        insetLeft = try c.decodeIfPresent(Double.self, forKey: .insetLeft) ?? 7.2
-        insetTop = try c.decodeIfPresent(Double.self, forKey: .insetTop) ?? 3.6
-        insetRight = try c.decodeIfPresent(Double.self, forKey: .insetRight) ?? 7.2
-        insetBottom = try c.decodeIfPresent(Double.self, forKey: .insetBottom) ?? 3.6
-        fitsText = try c.decodeIfPresent(Bool.self, forKey: .fitsText) ?? false
-        fitsHeight = try c.decodeIfPresent(Bool.self, forKey: .fitsHeight) ?? false
-        fitsOnce = try c.decodeIfPresent(Bool.self, forKey: .fitsOnce) ?? false
-        noWrap = try c.decodeIfPresent(Bool.self, forKey: .noWrap) ?? false
-        drawsText = try c.decodeIfPresent(Bool.self, forKey: .drawsText) ?? true
-        tableStyles = try c.decodeIfPresent([String: TableStyle].self, forKey: .tableStyles) ?? [:]
-        tableColumns = try c.decodeIfPresent([String: [Double]].self, forKey: .tableColumns) ?? [:]
-        growsToFit = try c.decodeIfPresent(Bool.self, forKey: .growsToFit) ?? false
-        parts = try c.decodeIfPresent([Part].self, forKey: .parts) ?? []
-        textDirection = try c.decodeIfPresent(CellRef.CellTextDirection.self, forKey: .textDirection) ?? .horizontal
-    }
-
-    public func encode(to encoder: Encoder) throws {
-        var c = encoder.container(keyedBy: CodingKeys.self)
-        try c.encode(paragraphs, forKey: .paragraphs)
-        try c.encode(insetLeft, forKey: .insetLeft)
-        try c.encode(insetTop, forKey: .insetTop)
-        try c.encode(insetRight, forKey: .insetRight)
-        try c.encode(insetBottom, forKey: .insetBottom)
-        try c.encode(fitsText, forKey: .fitsText)
-        try c.encode(fitsHeight, forKey: .fitsHeight)
-        try c.encode(fitsOnce, forKey: .fitsOnce)
-        try c.encode(noWrap, forKey: .noWrap)
-        try c.encode(drawsText, forKey: .drawsText)
-        try c.encode(tableStyles, forKey: .tableStyles)
-        try c.encode(tableColumns, forKey: .tableColumns)
-        try c.encode(growsToFit, forKey: .growsToFit)
-        try c.encode(parts, forKey: .parts)
-        try c.encode(textDirection, forKey: .textDirection)
-    }
-}
-
-extension TableStyle {
-    enum CodingKeys: String, CodingKey {
-        case borders, keptPosition, floatOffsetY, floatX, floatXAnchor, floatCentredBidi, bidiVisual, pageAnchored, pageOffsetY, floatsOverText, keptCellMarginsXML, keptCellMarginsUnder, edges, headerRow, headerRowCount, look, widthPercent, width, fixedLayout, autoCellWidths, cellSpacing, textOutdent, textOutdentRight, headerFill, bandFill, bandAltFill, borderColor, borderWidth, borderStyle, edgeStyles, edgeWidths, bordersFromCells, alignment, indent, rowsCantSplit, rowExceptions, rowRevisionXML, rowsGridBefore, rowHeights, rowsExactHeight, cellMarginTop, cellMarginLeft, cellMarginBottom, cellMarginRight
-    }
-
-    public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        borders = try c.decodeIfPresent(Bool.self, forKey: .borders) ?? true
-        keptPosition = try c.decodeIfPresent(String.self, forKey: .keptPosition)
-        floatOffsetY = try c.decodeIfPresent(Double.self, forKey: .floatOffsetY)
-        floatX = try c.decodeIfPresent(Double.self, forKey: .floatX)
-        floatXAnchor = try c.decodeIfPresent(String.self, forKey: .floatXAnchor)
-        pageAnchored = try c.decodeIfPresent(Bool.self, forKey: .pageAnchored) ?? false
-        floatCentredBidi = try c.decodeIfPresent(Bool.self, forKey: .floatCentredBidi) ?? false
-        bidiVisual = try c.decodeIfPresent(Bool.self, forKey: .bidiVisual) ?? false
-        pageOffsetY = try c.decodeIfPresent(Double.self, forKey: .pageOffsetY)
-        floatsOverText = try c.decodeIfPresent(Bool.self, forKey: .floatsOverText) ?? false
-        keptCellMarginsXML = try c.decodeIfPresent(String.self, forKey: .keptCellMarginsXML)
-        keptCellMarginsUnder = try c.decodeIfPresent([Double?].self, forKey: .keptCellMarginsUnder) ?? []
-        edges = try c.decodeIfPresent(BorderEdges.self, forKey: .edges)
-        headerRow = try c.decodeIfPresent(Bool.self, forKey: .headerRow) ?? false
-        headerRowCount = try c.decodeIfPresent(Int.self, forKey: .headerRowCount) ?? 1
-        look = try c.decodeIfPresent(Int.self, forKey: .look)
-        widthPercent = try c.decodeIfPresent(Double.self, forKey: .widthPercent)
-        width = try c.decodeIfPresent(Double.self, forKey: .width)
-        fixedLayout = try c.decodeIfPresent(Bool.self, forKey: .fixedLayout) ?? false
-        autoCellWidths = try c.decodeIfPresent(Bool.self, forKey: .autoCellWidths) ?? false
-        cellSpacing = try c.decodeIfPresent(Double.self, forKey: .cellSpacing)
-        textOutdent = try c.decodeIfPresent(Double.self, forKey: .textOutdent) ?? 0
-        textOutdentRight = try c.decodeIfPresent(Double.self, forKey: .textOutdentRight) ?? 0
-        headerFill = try c.decodeIfPresent(Color.self, forKey: .headerFill)
-        bandFill = try c.decodeIfPresent(Color.self, forKey: .bandFill)
-        bandAltFill = try c.decodeIfPresent(Color.self, forKey: .bandAltFill)
-        borderColor = try c.decodeIfPresent(Color.self, forKey: .borderColor)
-        borderWidth = try c.decodeIfPresent(Double.self, forKey: .borderWidth)
-        borderStyle = try c.decodeIfPresent(String.self, forKey: .borderStyle)
-        edgeStyles = try c.decodeIfPresent([String: String].self, forKey: .edgeStyles) ?? [:]
-        edgeWidths = try c.decodeIfPresent([String: Double].self, forKey: .edgeWidths) ?? [:]
-        bordersFromCells = try c.decodeIfPresent(Bool.self, forKey: .bordersFromCells) ?? false
-        alignment = try c.decodeIfPresent(ParagraphAlignment.self, forKey: .alignment) ?? .left
-        indent = try c.decodeIfPresent(Double.self, forKey: .indent) ?? 0
-        rowsCantSplit = try c.decodeIfPresent(Set<Int>.self, forKey: .rowsCantSplit) ?? []
-        rowExceptions = try c.decodeIfPresent([Int: String].self, forKey: .rowExceptions) ?? [:]
-        rowRevisionXML = try c.decodeIfPresent([Int: String].self, forKey: .rowRevisionXML) ?? [:]
-        rowsGridBefore = try c.decodeIfPresent([Int: Int].self, forKey: .rowsGridBefore) ?? [:]
-        rowHeights = try c.decodeIfPresent([Int: Double].self, forKey: .rowHeights) ?? [:]
-        rowsExactHeight = try c.decodeIfPresent(Set<Int>.self, forKey: .rowsExactHeight) ?? []
-        cellMarginTop = try c.decodeIfPresent(Double.self, forKey: .cellMarginTop)
-        cellMarginLeft = try c.decodeIfPresent(Double.self, forKey: .cellMarginLeft)
-        cellMarginBottom = try c.decodeIfPresent(Double.self, forKey: .cellMarginBottom)
-        cellMarginRight = try c.decodeIfPresent(Double.self, forKey: .cellMarginRight)
-    }
-
-    public func encode(to encoder: Encoder) throws {
-        var c = encoder.container(keyedBy: CodingKeys.self)
-        try c.encode(borders, forKey: .borders)
-        try c.encodeIfPresent(keptPosition, forKey: .keptPosition)
-        try c.encodeIfPresent(floatOffsetY, forKey: .floatOffsetY)
-        try c.encodeIfPresent(floatX, forKey: .floatX)
-        try c.encodeIfPresent(floatXAnchor, forKey: .floatXAnchor)
-        try c.encode(pageAnchored, forKey: .pageAnchored)
-        if floatCentredBidi { try c.encode(floatCentredBidi, forKey: .floatCentredBidi) }
-        if bidiVisual { try c.encode(bidiVisual, forKey: .bidiVisual) }
-        try c.encodeIfPresent(pageOffsetY, forKey: .pageOffsetY)
-        try c.encode(floatsOverText, forKey: .floatsOverText)
-        try c.encodeIfPresent(keptCellMarginsXML, forKey: .keptCellMarginsXML)
-        try c.encode(keptCellMarginsUnder, forKey: .keptCellMarginsUnder)
-        try c.encodeIfPresent(edges, forKey: .edges)
-        try c.encode(headerRow, forKey: .headerRow)
-        try c.encode(headerRowCount, forKey: .headerRowCount)
-        try c.encodeIfPresent(look, forKey: .look)
-        try c.encodeIfPresent(widthPercent, forKey: .widthPercent)
-        try c.encodeIfPresent(width, forKey: .width)
-        try c.encode(fixedLayout, forKey: .fixedLayout)
-        try c.encode(autoCellWidths, forKey: .autoCellWidths)
-        try c.encodeIfPresent(cellSpacing, forKey: .cellSpacing)
-        try c.encode(textOutdent, forKey: .textOutdent)
-        try c.encode(textOutdentRight, forKey: .textOutdentRight)
-        try c.encodeIfPresent(headerFill, forKey: .headerFill)
-        try c.encodeIfPresent(bandFill, forKey: .bandFill)
-        try c.encodeIfPresent(bandAltFill, forKey: .bandAltFill)
-        try c.encodeIfPresent(borderColor, forKey: .borderColor)
-        try c.encodeIfPresent(borderWidth, forKey: .borderWidth)
-        try c.encodeIfPresent(borderStyle, forKey: .borderStyle)
-        try c.encode(edgeStyles, forKey: .edgeStyles)
-        try c.encode(edgeWidths, forKey: .edgeWidths)
-        try c.encode(bordersFromCells, forKey: .bordersFromCells)
-        try c.encode(alignment, forKey: .alignment)
-        try c.encode(indent, forKey: .indent)
-        try c.encode(rowsCantSplit, forKey: .rowsCantSplit)
-        try c.encode(rowExceptions, forKey: .rowExceptions)
-        try c.encode(rowRevisionXML, forKey: .rowRevisionXML)
-        try c.encode(rowsGridBefore, forKey: .rowsGridBefore)
-        try c.encode(rowHeights, forKey: .rowHeights)
-        try c.encode(rowsExactHeight, forKey: .rowsExactHeight)
-        try c.encodeIfPresent(cellMarginTop, forKey: .cellMarginTop)
-        try c.encodeIfPresent(cellMarginLeft, forKey: .cellMarginLeft)
-        try c.encodeIfPresent(cellMarginBottom, forKey: .cellMarginBottom)
-        try c.encodeIfPresent(cellMarginRight, forKey: .cellMarginRight)
-    }
-}
+// The rest of the model (the document, pictures, floats, text boxes, tables ...) is stored with every key by the
+// synthesized coding, so a field added there is stored with no list to keep up. A page saved before a field was
+// added reads it as its default: RichDocumentOldShapes.swift. (Hand-kept lists here missed some 150 fields added
+// on 11-20, which a save then dropped.)

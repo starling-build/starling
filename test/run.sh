@@ -409,18 +409,20 @@ fi
 # and client likewise. Minutes each, in the office tier; each script says
 # what it lacks (the native binary, the web stage, node, Chrome, Postgres)
 # and exits 2, which is a skip here, not a failure.
-if [ "$OFFICE" = 1 ]; then
-    for gate in site-build site-web wiki-codec wiki-api wiki-web; do
-        step "office: $gate"
-        GATE_LOG=$(mktemp /tmp/starling-$gate.XXXXXX)
-        as_user "$REPO/test/$gate.sh" > "$GATE_LOG" 2>&1
-        rc=$?
-        if [ $rc -eq 2 ]; then echo "  SKIPPED — $(tail -1 "$GATE_LOG")"
-        elif [ $rc -ne 0 ]; then grep -E "FAIL|failed" "$GATE_LOG" | head -8; fails=$((fails + 1))
-        else echo "  $(tail -1 "$GATE_LOG")"; fi
-        rm -f "$GATE_LOG"
-    done
-fi
+# site-build runs in every tier: its first check, that every stored page in
+# examples/site opens, needs only a built OfficeApp and takes a second.
+GATES="site-build"
+[ "$OFFICE" = 1 ] && GATES="site-build site-web wiki-codec wiki-api wiki-web"
+for gate in $GATES; do
+    step "office: $gate"
+    GATE_LOG=$(mktemp /tmp/starling-$gate.XXXXXX)
+    as_user "$REPO/test/$gate.sh" > "$GATE_LOG" 2>&1
+    rc=$?
+    if [ $rc -eq 2 ]; then echo "  SKIPPED — $(tail -1 "$GATE_LOG")"
+    elif [ $rc -ne 0 ]; then grep -E "FAIL|failed" "$GATE_LOG" | head -8; fails=$((fails + 1))
+    else echo "  $(tail -1 "$GATE_LOG")"; fi
+    rm -f "$GATE_LOG"
+done
 
 # An app that vendors a prebuilt native library built for another architecture
 # cannot link, and nothing in this repo can make it. apps/ImageViewerApp ships an
