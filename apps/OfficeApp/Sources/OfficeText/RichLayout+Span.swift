@@ -407,9 +407,12 @@ extension RichLayout {
             return _spanFresh(for: p, at: index, document, textWidth: _SpanWidth(textWidth), lead: lead, adjust: adjust, held: held, spread: spread,
                               fitProbe: fitProbe, autoSpaces: autoSpaces)
         }
+        // (ONE document for every kept styling: another one drops them all at once. Each entry used to keep its own and
+        // compare it whole at every lookup, which made a keystroke in a long table walk the document once per paragraph.)
+        if _spanCacheDocument.map({ $0 != document }) ?? true { _spanCache.removeAll(); _spanCacheDocument = document }
         let state = _spanCacheState(i)
         if let e = _spanCache[i], e.lead == lead, e.fitProbe == fitProbe, e.state == state, e.holds(at: textWidth), e.held == held,
-           e.adjust == adjust, e.spread == spread, e.p == p, e.document == document {
+           e.adjust == adjust, e.spread == spread, e.p == p {
             if let autoSpaces { for (offset, gap) in e.autoSpaces { autoSpaces(offset, gap) } }
             _yuEndKern[i] = e.yuEndKernAfter
             _spanCacheCheck(e, p, i, document, textWidth)
@@ -421,7 +424,7 @@ extension RichLayout {
                            fitProbe: fitProbe, autoSpaces: { spaces.append(($0, $1)); autoSpaces?($0, $1) })
         // (A picture can come from elsewhere than the paragraph's own lists, and its sizing writes layout state: not kept.)
         guard !r.1.contains(where: { $0.image != nil }) else { _spanCache[i] = nil; return r }
-        _spanCache[i] = _SpanCacheEntry(p: p, document: document, lead: lead, adjust: adjust, held: held, spread: spread, fitProbe: fitProbe,
+        _spanCache[i] = _SpanCacheEntry(p: p, lead: lead, adjust: adjust, held: held, spread: spread, fitProbe: fitProbe,
                                         state: state, width: textWidth, log: log, result: r, autoSpaces: spaces, yuEndKernAfter: _yuEndKern[i])
         return r
     }

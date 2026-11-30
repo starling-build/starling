@@ -136,7 +136,6 @@ struct _SpanCacheState: Equatable {
 
 struct _SpanCacheEntry {
     let p: RichParagraph
-    let document: RichDocument
     let lead: Double
     let adjust: [Int: Double]
     let held: Set<Int>
