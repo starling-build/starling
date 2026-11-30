@@ -6660,7 +6660,13 @@ enum OfficeFonts {
         let only = ProcessInfo.processInfo.environment["OFFICE_BUNDLED_FONTS_ONLY"]
         let pinnedBundled = ProcessInfo.processInfo.environment["OFFICE_FONT_SOURCE"]?.lowercased() == "bundled"
         if only == "1" || (pinnedBundled && only != "0") {
+            #if os(Windows)
+            // No dlsym here, and the engine DLL does not export the probe; DisableSystemFontFallback itself is
+            // exported and linked through the import library, so a build that links has it.
+            let known = true
+            #else
             let known = dlopen(nil, RTLD_NOW).map { dlsym($0, "StarlingTextBundledFontsOnlySupported") != nil } ?? false
+            #endif
             if known { flutter.swift_bridge.DisableSystemFontFallback() }
             else { FileHandle.standardError.write("[Office] this engine cannot turn the system fonts off; they stay\n".data(using: .utf8)!) }
         }

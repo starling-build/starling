@@ -10,6 +10,9 @@
 // by framework.dart (`registerGlobalHandlers`, `FocusScopeNode`) are kept.
 
 import FlutterSwiftBridge
+#if os(Windows)
+import Foundation  // stderr is not importable from the UCRT
+#endif
 
 /// A leaf that can hold keyboard focus.
 ///
@@ -58,7 +61,11 @@ public final class FocusNode {
         let bound = _viewProvider?()
         let scope = bound.map { manager.scope(ofView: $0) } ?? _scope ?? manager.resolveScope()
         if FocusManager.traceFocus {
+#if os(Windows)
+            FileHandle.standardError.write(Data("[focus] request \(debugLabel ?? "?"): bound view \(bound.map(String.init) ?? "nil"), scope \(scope), windows \(manager.windowViewIds.sorted()), key scope \(manager.keyScope)\n".utf8))
+#else
             fputs("[focus] request \(debugLabel ?? "?"): bound view \(bound.map(String.init) ?? "nil"), scope \(scope), windows \(manager.windowViewIds.sorted()), key scope \(manager.keyScope)\n", stderr)
+#endif
         }
         _scope = scope
         manager._setFocus(self, scope: scope)

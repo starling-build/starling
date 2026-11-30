@@ -5,6 +5,9 @@
 
 import Foundation
 import FlutterSwiftBridgeCxx
+#if os(Windows)
+import WinSDK
+#endif
 
 // MARK: - Color
 
@@ -5514,6 +5517,12 @@ public class Image {
   private static let jpegCopyFunction: JpegCopyFn? = {
 #if os(WASI)
     return nil  // no dynamic symbol lookup on the web: images stay lossless in a PDF there
+#elseif os(Windows)
+    // No dlsym on Windows: the engine DLL exports the member under its MSVC-mangled name.
+    guard let module = "flutter_engine.dll".withCString(encodedAs: UTF16.self, { GetModuleHandleW($0) }),
+          let sym = GetProcAddress(module, "?JpegCopy@ImageBridge@swift_bridge@flutter@@QEBAPEAV123@H@Z")
+    else { return nil }
+    return unsafeBitCast(sym, to: JpegCopyFn.self)
 #else
     guard let sym = dlsym(UnsafeMutableRawPointer(bitPattern: 0), "_ZNK7flutter12swift_bridge11ImageBridge8JpegCopyEi") else { return nil }
     return unsafeBitCast(sym, to: JpegCopyFn.self)
