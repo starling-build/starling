@@ -268,7 +268,7 @@ extension RichLayout {
     }
     static func _isIndic(_ u: UInt32) -> Bool { _indic.contains(u) || _tamil.contains(u) }
 
-    func _picturesTakeLines(_ p: RichParagraph, textWidth: Double) -> Bool {
+    func _picturesTakeLines(_ p: RichParagraph, textWidth: _SpanWidth) -> Bool {
         theme.wordRules && RichTextTheme.wordWindowsPages && p.image == nil
             && (p.inlineImages.count >= 2 || (p.inlineImages.count == 1 && p.text.unicodeScalars.contains { $0.value > 0x20 && $0.value != 0xFFFC }))
             && p.style.lineHeightPoints == nil && p.style.eastAsian["w:snapToGrid"] != "0"
@@ -403,13 +403,39 @@ extension RichLayout {
     func _span(for p: RichParagraph, at index: Int?, _ document: RichDocument, textWidth: Double, lead: Double = 0, adjust: [Int: Double] = [:],
                        held: Set<Int> = [], spread: [Int: Double] = [:], fitProbe: Bool = false, autoSpaces: ((Int, Double) -> Void)? = nil)
         -> (TextSpan, [(image: ImageAttachment?, dimensions: PlaceholderDimensions)], [Int]) {
+        guard let i = index, _spanCacheable(p, i) else {
+            return _spanFresh(for: p, at: index, document, textWidth: _SpanWidth(textWidth), lead: lead, adjust: adjust, held: held, spread: spread,
+                              fitProbe: fitProbe, autoSpaces: autoSpaces)
+        }
+        let state = _spanCacheState(i)
+        if let e = _spanCache[i], e.lead == lead, e.fitProbe == fitProbe, e.state == state, e.holds(at: textWidth), e.held == held,
+           e.adjust == adjust, e.spread == spread, e.p == p, e.document == document {
+            if let autoSpaces { for (offset, gap) in e.autoSpaces { autoSpaces(offset, gap) } }
+            _yuEndKern[i] = e.yuEndKernAfter
+            _spanCacheCheck(e, p, i, document, textWidth)
+            return e.result
+        }
+        let log = _SpanWidthLog()
+        var spaces: [(Int, Double)] = []
+        let r = _spanFresh(for: p, at: index, document, textWidth: _SpanWidth(textWidth, log), lead: lead, adjust: adjust, held: held, spread: spread,
+                           fitProbe: fitProbe, autoSpaces: { spaces.append(($0, $1)); autoSpaces?($0, $1) })
+        // (A picture can come from elsewhere than the paragraph's own lists, and its sizing writes layout state: not kept.)
+        guard !r.1.contains(where: { $0.image != nil }) else { _spanCache[i] = nil; return r }
+        _spanCache[i] = _SpanCacheEntry(p: p, document: document, lead: lead, adjust: adjust, held: held, spread: spread, fitProbe: fitProbe,
+                                        state: state, width: textWidth, log: log, result: r, autoSpaces: spaces, yuEndKernAfter: _yuEndKern[i])
+        return r
+    }
+
+    func _spanFresh(for p: RichParagraph, at index: Int?, _ document: RichDocument, textWidth: _SpanWidth, lead: Double, adjust: [Int: Double],
+                    held: Set<Int>, spread: [Int: Double], fitProbe: Bool, autoSpaces: ((Int, Double) -> Void)?)
+        -> (TextSpan, [(image: ImageAttachment?, dimensions: PlaceholderDimensions)], [Int]) {
         var r = _spanUnhidden(for: p, at: index, document, textWidth: textWidth, lead: lead, adjust: adjust, held: held, spread: spread, fitProbe: fitProbe, autoSpaces: autoSpaces)
         // (merge() rewrites the style's debugLabel, which the layout reads as the face's name: the blank run keeps the run's own label.)
         if Self._hasBlank(r.0) { r.0 = Self._hideBlanks(r.0, nil) }
         return r
     }
 
-    func _spanUnhidden(for p: RichParagraph, at index: Int?, _ document: RichDocument, textWidth: Double, lead: Double = 0, adjust: [Int: Double] = [:],
+    func _spanUnhidden(for p: RichParagraph, at index: Int?, _ document: RichDocument, textWidth: _SpanWidth, lead: Double = 0, adjust: [Int: Double] = [:],
                        held: Set<Int> = [], spread: [Int: Double] = [:], fitProbe: Bool = false, autoSpaces: ((Int, Double) -> Void)? = nil)
         -> (TextSpan, [(image: ImageAttachment?, dimensions: PlaceholderDimensions)], [Int]) {
         var r = _spanBase(for: p, at: index, document, textWidth: textWidth, lead: lead, adjust: adjust, held: held, spread: spread, fitProbe: fitProbe, autoSpaces: autoSpaces)
@@ -486,7 +512,7 @@ extension RichLayout {
         return r
     }
 
-    func _spanBase(for p: RichParagraph, at index: Int?, _ document: RichDocument, textWidth: Double, lead: Double = 0, adjust: [Int: Double] = [:],
+    func _spanBase(for p: RichParagraph, at index: Int?, _ document: RichDocument, textWidth: _SpanWidth, lead: Double = 0, adjust: [Int: Double] = [:],
                        held: Set<Int> = [], spread: [Int: Double] = [:], fitProbe: Bool = false, autoSpaces: ((Int, Double) -> Void)? = nil)
         -> (TextSpan, [(image: ImageAttachment?, dimensions: PlaceholderDimensions)], [Int]) {
         let named = _named(p, document)
@@ -549,7 +575,7 @@ extension RichLayout {
             return names.count > 1 && measured
         }()
         let thaiJoins = _thaiJoins(p, document, named: named, textWidth: textWidth, lead: lead)
-        let hanJoins = theme.wordRules ? Self._hanJoins(p, document, index: index, fitChars: _hanFitChars(p, named: named, textWidth: textWidth)) : []
+        let hanJoins = theme.wordRules ? Self._hanJoins(p, document, index: index, fits: _hanFitChars(p, named: named, textWidth: textWidth)) : []
         if p.text.isEmpty {
             // (The mark under a nested table at half a point:
             // `RichParagraphStyle.markUnderNestedTable`.)
@@ -710,7 +736,7 @@ extension RichLayout {
                 // (Capped at the line: nothing follows the tab, so Word does not wrap it to a second line; xs 5de0db4c's
                 // empty "2." row in an 846-twip cell is one line in Word's print, 16.5 pt, ours two.)
                 let box = RichImageSpan(alignment: .baseline, baseline: .alphabetic, style: look)
-                let dimensions = PlaceholderDimensions(size: Size(textWidth > 1 ? min(lead, textWidth - 0.5) : lead, 0.01), alignment: .baseline,
+                let dimensions = PlaceholderDimensions(size: Size(textWidth > 1 ? (textWidth - 0.5 < lead ? (textWidth - 0.5).pinned : lead) : lead, 0.01), alignment: .baseline,
                                                        baseline: .alphabetic, baselineOffset: 0.01)
                 // (An empty bullet row stands on its Wingdings bullet's ascent (1841/2048 em at the level's size) over the mark's own depth, as a
                 // row with text does: 11pt Wingdings over 9pt Century Gothic marks make table rows 12.36pt apart in Word's print, ours 11.54
@@ -809,10 +835,13 @@ extension RichLayout {
         // quote in Word's print, where ours set YaHei's own 0.38 em and its
         // lines took a character more than Word's.)
         let fullQuotes = theme.wordRules
-        var loose = _looseWordOffsets(p, document, textWidth: textWidth, named: named, pitch: pitch)
-            .union(_wideWordHyphens(p, document, textWidth: textWidth, named: named, pitch: pitch))
-            .union(_fittingWordHyphens(p, document, textWidth: textWidth, named: named, pitch: pitch))
-        var wideStarts = _wideWordStarts(p, document, textWidth: textWidth, named: named, pitch: pitch)
+        // (Worked out from the width, kept by their answers: `_SpanWidth.derived`.)
+        var loose = textWidth.derived { [unowned self] w in
+            _looseWordOffsets(p, document, textWidth: w, named: named, pitch: pitch)
+                .union(_wideWordHyphens(p, document, textWidth: w, named: named, pitch: pitch))
+                .union(_fittingWordHyphens(p, document, textWidth: w, named: named, pitch: pitch))
+        }
+        var wideStarts = textWidth.derived { [unowned self] w in _wideWordStarts(p, document, textWidth: w, named: named, pitch: pitch) }
         var rubyHeld = Set<Int>()
         if theme.wordRules, RichTextTheme.wordWindowsPages {
             for g in _rubyGroups(p) where g.to - g.from > 1 {
@@ -1795,14 +1824,14 @@ extension RichLayout {
                 let drawn = !theme.wordRules && image.data.isEmpty && Self.drawsObject?(image) == true
                 var fittedBaseline: Double? = nil
                 if drawn, w > textWidth + 0.5, textWidth > 0,
-                   let fit = Self.objectFitter?(image, textWidth / (theme.pixelsPerPoint * scale)) {
+                   let fit = Self.objectFitter?(image, textWidth.pinned / (theme.pixelsPerPoint * scale)) {
                     w = _px(fit.width); h = _px(fit.height); fittedBaseline = fit.baseline
                 }
-                if w > textWidth, !theme.wordRules { h *= textWidth / w; w = textWidth }
+                if w > textWidth, !theme.wordRules { h *= textWidth.pinned / w; w = textWidth.pinned }
                 // (Or laid out again to the line's width, where it can be:
                 // `objectFitter`.)
                 if theme.wordRules, image.float == nil, image.data.isEmpty, w > textWidth + 0.5, textWidth > 0,
-                   let fit = Self.objectFitter?(image, textWidth / (theme.pixelsPerPoint * scale)) {
+                   let fit = Self.objectFitter?(image, textWidth.pinned / (theme.pixelsPerPoint * scale)) {
                     w = _px(fit.width); h = _px(fit.height); fittedBaseline = fit.baseline
                 }
                 // (A box in the line fitted to its text's height: that tall.)
@@ -1966,8 +1995,8 @@ extension RichLayout {
                 if theme.wordRules, RichTextTheme.wordWindowsPages, image.float == nil, lead > 0, p.style.list == nil, p.cell == nil,
                    inline.count == 1, inline[0].image == nil, textWidth - lead >= 1, size.width > 0, size.width + lead > textWidth + 0.01 {
                     RuleTrace.hit("word-first-picture-wider-than-the-indented-line-stays-on-it")
-                    _inlineOverflow[image.id] = size.width + lead - textWidth
-                    size = Size(textWidth - lead, size.height)
+                    _inlineOverflow[image.id] = size.width + lead - textWidth.pinned
+                    size = Size(textWidth.pinned - lead, size.height)
                 }
                 // (An object shorter than Word's line of its run's text makes that line, as a picture does on a line grid: its box is the
                 // line's, the object at its top, the room all under it. dx2 00b709dd's check boxes, 14.25pt in 12pt Calibri, 14.65 apart.)
@@ -2105,7 +2134,7 @@ extension RichLayout {
                     var boxWidth = _px(size * boxAdvance)
                     if textWidth > 0, boxWidth > textWidth, !p.text.contains(where: { $0 != "\u{2610}" && $0 != "\u{2612}" && $0 != " " && $0 != "\u{A0}" }) {
                         RuleTrace.hit("word-lone-check-box-stays-on-its-line-in-a-narrow-cell")
-                        boxWidth = textWidth
+                        boxWidth = textWidth.pinned
                     }
                     inline.append((box, PlaceholderDimensions(size: Size(boxWidth, _px(size * 0.936)), alignment: PlaceholderAlignment.baseline,
                                                               baseline: TextBaseline.alphabetic, baselineOffset: _px(size * 0.84))))
@@ -2188,7 +2217,7 @@ extension RichLayout {
                 // height, as above: zh-c5b5087b's.)
                 let probe = TextPainter(text: TextSpan(children: children), textAlign: .left, textDirection: .ltr)
                 if !inline.isEmpty { probe.setPlaceholderDimensions(inline.map { $0.dimensions }) }
-                probe.layout(minWidth: 0, maxWidth: max(1, textWidth))
+                probe.layout(minWidth: 0, maxWidth: max(1, textWidth.pinned))
                 let count = probe.plainText.utf16.count
                 let end = probe.getBoxesForSelection(TextSelection(baseOffset: max(0, count - 1), extentOffset: count)).map(\.right).max() ?? 0
                 probe.dispose()
@@ -2268,7 +2297,7 @@ extension RichLayout {
     /// beside it moves by the same, as Word sets the whole line lower. Zero
     /// where the paragraph is all ruby, or may run to several lines.
     @inline(never)
-    func _mixedRubyRaise(_ p: RichParagraph, named: RichNamedStyle?, textWidth: Double, pitch: Double?) -> Double {
+    func _mixedRubyRaise(_ p: RichParagraph, named: RichNamedStyle?, textWidth: _SpanWidth, pitch: Double?) -> Double {
         guard theme.wordRules, pitch != nil, NativeParagraphBuilder.supportsBaselineShift,
               let first = p.runs.first(where: { $0.style.ruby != nil && $0.length > 0 }),
               p.runs.contains(where: { $0.style.ruby == nil && $0.length > 0 && $0.style.inlineImage == nil }) else { return 0 }
@@ -3321,7 +3350,7 @@ extension RichLayout {
     @inline(never)
     /// A run of stops that follows a space and is no wider than a line goes down to a line of its own whole, and is not parted
     /// between its stops (dx2 54378c49's "बस्ने " + 75 dots, 324 pt of a 455 pt line: Word's print opens the next line with the whole run).
-    static func _stopRunFitsAfterSpace(_ units: [UInt16], at offset: Int, measure: (String) -> Double, width: Double) -> Bool {
+    static func _stopRunFitsAfterSpace(_ units: [UInt16], at offset: Int, measure: (String) -> Double, width: _SpanWidth) -> Bool {
         func adv(_ u: UInt16) -> Double? { u == 0x2E ? 0.278 : u == 0x2026 ? 1.0 : nil }
         guard offset > 0, offset < units.count else { return false }
         var a = offset, b = offset
@@ -3333,7 +3362,7 @@ extension RichLayout {
     /// A run of stops that follows an Indic word's letters, with no space between, goes down with that word whole when the two together fit a line, and is not
     /// parted between its stops (dx2 hi 7756e774's "।मिति" + 22 stops, 147 pt of a 463 pt line: Word's print opens the line with the whole piece, where ours
     /// filled the line above with part of the run).
-    static func _stopRunAfterWordFits(_ units: [UInt16], at offset: Int, measure: (String) -> Double, width: Double) -> Bool {
+    static func _stopRunAfterWordFits(_ units: [UInt16], at offset: Int, measure: (String) -> Double, width: _SpanWidth) -> Bool {
         guard offset > 0, offset < units.count else { return false }
         var a = offset, b = offset
         while a > 0, units[a - 1] == 0x2E { a -= 1 }
@@ -3541,3 +3570,4 @@ extension RichLayout {
         return above
     }
 }
+

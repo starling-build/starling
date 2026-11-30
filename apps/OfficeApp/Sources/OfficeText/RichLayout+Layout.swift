@@ -194,7 +194,7 @@ extension RichLayout {
 
     public func invalidateAll() {
         _sliceLeft = nil
-        _cellMins.removeAll()
+        _cellMins.removeAll(); _spanCache.removeAll()
         for i in _painters.indices {
             _painters[i]?.dispose()
             _painters[i] = nil
@@ -231,7 +231,7 @@ extension RichLayout {
                 }
             case .inserted(let at, let n):
                 _mirrored.removeAll()
-                _cellMins.removeAll()
+                _cellMins.removeAll(); _spanCache.removeAll()
                 let at = min(at, _painters.count)
                 _painters.insert(contentsOf: Array(repeating: nil, count: n), at: at)
                 _imageSize.insert(contentsOf: Array(repeating: nil, count: n), at: at)
@@ -274,7 +274,7 @@ extension RichLayout {
                 _lastDirty = Int.max
             case .removed(let at, let n):
                 _mirrored.removeAll()
-                _cellMins.removeAll()
+                _cellMins.removeAll(); _spanCache.removeAll()
                 let at = min(at, _painters.count)
                 let end = min(at + n, _painters.count)
                 for i in at ..< end { _painters[i]?.dispose() }
@@ -2763,7 +2763,7 @@ extension RichLayout {
                                            timesEastAsian: !Self._eastAsianSigns.contains(units[o - 1]) || _setEastAsian(p, document, at: o - 1),
                                            shapesPart: (document.compatibilityMode ?? 12) >= 15 || RichTextTheme.wordWindowsPages,
                                            latinQuotes: theme.wordRules && !_setEastAsian(p, document, at: o - 1) && !_setEastAsian(p, document, at: o))
-            }).union(_looseWordOffsets(p, document, textWidth: 100_000, named: _named(p, document),
+            }).union(_looseWordOffsets(p, document, textWidth: _SpanWidth(100_000), named: _named(p, document),
                                        pitch: _offGrid(i, document) ? nil : _grid(i, document).pitch))
             func space(_ u: UInt16) -> Bool { u == 0x20 || u == 0x3000 || u == 0x09 }
             func piece(_ a: Int, _ b: Int) -> Double {

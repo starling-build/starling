@@ -12,7 +12,7 @@ struct _SpanCtx {
     let p: RichParagraph
     let index: Int?
     let document: RichDocument
-    let textWidth: Double
+    let textWidth: _SpanWidth
     let lead: Double
     let adjust: [Int: Double]
     let held: Set<Int>
