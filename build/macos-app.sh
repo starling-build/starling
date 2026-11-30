@@ -102,13 +102,8 @@ BUILT="$PKG/.build/release"
 # is the display name, and there the bare short name collides: "Terminal"
 # on a Mac reads as Apple's Terminal. So the visible name carries the brand.
 NAME="${APP%App}"
-# The document app is "Writer" to the user: the package name says what it
-# is to us, the bundle says what it is on the Dock.
-case "$NAME" in
-  OfficeApp) DEFAULT_DISPLAY_NAME="Writer" ;;
-  *) DEFAULT_DISPLAY_NAME="Starling $NAME" ;;
-esac
-DISPLAY_NAME="${STARLING_APP_DISPLAY_NAME:-$DEFAULT_DISPLAY_NAME}"
+# OfficeApp ships as "Starling Office", as every Mac build has.
+DISPLAY_NAME="${STARLING_APP_DISPLAY_NAME:-Starling $NAME}"
 # Office takes its version from build/office-version, the one place a release sets it.
 DEFAULT_VER=0.1.0; [ "$APP" = OfficeApp ] && DEFAULT_VER="$(tr -d '[:space:]' < "$REPO/build/office-version")"
 VER="${STARLING_APP_VERSION:-$DEFAULT_VER}"

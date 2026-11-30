@@ -10,6 +10,7 @@
 #   STARLING_APP_GTK=1 STARLING_ENGINE_OUT=$PWD/engine/src/out/host_release \
 #       swift build -c release --package-path apps/OfficeApp \
 #       --scratch-path $PWD/.build-office-gtk
+#   build/web-app.sh OfficeApp --package apps/OfficeApp   (Publish site's web build)
 #
 #   build/package-office-gtk.sh [outdir]  ->  <outdir>/starling-office_*.deb
 #
@@ -59,6 +60,14 @@ install -m644 "$E/icudtl.dat" "$LIB/data/"
 for r in "$REL"/*.resources; do
     [ -d "$r" ] && cp -r "$r" "$LIB/"
 done
+# The web build: Writer's "Publish site" copies it into every site it builds
+# and fails without it. The app finds it as web/ beside the executable
+# (SiteBuilder.defaultWebStage). Build it first:
+#   build/web-app.sh OfficeApp --package apps/OfficeApp
+WEB="${STARLING_WEB_STAGE:-$REPO/.stage-web-OfficeApp}"
+[ -f "$WEB/index.html" ] && [ -f "$WEB/app.wasm" ] || {
+    echo "error: no web stage at $WEB — run build/web-app.sh OfficeApp --package apps/OfficeApp" >&2; exit 1; }
+cp -r "$WEB" "$LIB/web"
 # Swift runtime: the ldd closure, limited to what the swiftly toolchain
 # provides (absent on target machines) — same recipe as build/stage.sh.
 env -u LD_LIBRARY_PATH ldd "$BIN" 2>/dev/null |
