@@ -129,6 +129,8 @@ let appTarget: Target = {
             .product(name: "FlutterSwiftBridge", package: "FlutterSwift"),
             .product(name: "SwiftRuntime", package: "FlutterSwift"),
             .product(name: "FluentSystemIcons", package: "FlutterSwift"),
+            // OfficeFonts.swift and Ribbon.swift import it; nothing else on Windows builds it.
+            .product(name: "CupertinoIcons", package: "FlutterSwift"),
             "OfficeText",
             "CZlib",
             .product(name: "FlutterWin32", package: "FlutterSwift"),
