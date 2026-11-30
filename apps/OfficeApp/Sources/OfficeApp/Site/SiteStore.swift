@@ -383,17 +383,17 @@ final class LocalSiteStore: SiteStore {
             let components = out.split(separator: "/", omittingEmptySubsequences: false)
             guard !components.isEmpty, components.allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." }),
                   components.first != "pages", components.first != ".git", components.first != "site.json" else {
-                throw SiteError("publish output must be a separate folder inside the site repository")
+                throw SiteError("Publish output must be a separate folder inside the site repository.")
             }
             let root = git(["rev-parse", "--show-toplevel"], in: repo)
             guard root.status == 0,
                   URL(fileURLWithPath: root.output.trimmingWhitespace()).resolvingSymlinksInPath().path
                     == URL(fileURLWithPath: repo).standardizedFileURL.resolvingSymlinksInPath().path else {
-                throw SiteError("open the root of the site's own Git repository before publishing")
+                throw SiteError("Open the root of the site's own Git repository before publishing.")
             }
             let repoURL = URL(fileURLWithPath: repo).standardizedFileURL.resolvingSymlinksInPath()
             guard repoURL.appendingPathComponent(out).resolvingSymlinksInPath().path.hasPrefix(repoURL.path + "/") else {
-                throw SiteError("publish output must stay inside the site repository")
+                throw SiteError("Publish output must stay inside the site repository.")
             }
             let problems = SiteHosting.gitProblems(repo: repo)
             guard problems.isEmpty else { return .init("", .setup(problems.joined(separator: " "))) }
