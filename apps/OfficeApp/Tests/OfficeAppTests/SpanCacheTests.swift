@@ -202,6 +202,33 @@ final class SpanCacheTests: XCTestCase {
         XCTAssertEqual(l._tableRows["t"], 5, "a full relayout: scanned again")
     }
 
+    /// When autofit widened one column at a keystroke, every cell of the table was laid out again, though the columns
+    /// beside it kept their widths and only moved (W-PERF-18: 970 cell layouts a key in zh-12f87285). A cell whose column
+    /// keeps its width keeps its lines and moves its text's left by the same sum; a cell whose width changed is laid out.
+    func testACellWhoseColumnMovesButKeepsItsWidthKeepsItsLines() {
+        var (l, doc) = layout("Quarterly totals")
+        doc.paragraphs = (0 ..< 4).map { k in
+            var q = RichParagraph(text: ["Region", "Total", "North", "1,200"][k])
+            q.cell = CellRef(table: "t", row: k / 2, column: k % 2)
+            return q
+        } + [RichParagraph(text: "")]
+        doc.tableColumns = ["t": [100, 200]]
+        l.apply([.all], paragraphCount: doc.paragraphs.count)
+        l.ensureLaidOut(doc)
+        XCTAssertNotNil(l._painters[1])
+        let left = l._textLeft[1], colLeft = l._cells[1]!.colLeft, was = l._columnWidths["t"]!
+        var wider = doc
+        wider.tableColumns = ["t": [120, 200]]
+        l._updateTables(wider)
+        let now = l._columnWidths["t"]!
+        XCTAssertNotEqual(now[0], was[0]); XCTAssertEqual(now[1], was[1])
+        XCTAssertNil(l._painters[0], "the widened column is laid out again")
+        XCTAssertNotNil(l._painters[1], "the moved column keeps its lines")
+        XCTAssertNotNil(l._painters[3])
+        XCTAssertEqual(l._cells[1]!.colLeft - colLeft, now[0] - was[0], accuracy: 1e-9)
+        XCTAssertEqual(l._textLeft[1] - left, l._cells[1]!.colLeft - colLeft, accuracy: 1e-9)
+    }
+
     func testAWidthIsReusedOnlyWhereEveryQuestionAnswersTheSame() {
         let log = _SpanWidthLog()
         let w = _SpanWidth(100_000, log)

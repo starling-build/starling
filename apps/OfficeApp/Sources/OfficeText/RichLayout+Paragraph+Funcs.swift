@@ -433,6 +433,7 @@ extension _ParaFrame {
             _cells[i]!.tableMarginLeft = document.tableStyles[c.table]?.tableOwnMarginLeft.map { _px($0) }
             _cells[i]!.ownTopRule = ownTopRule
             left = colLeft + pad.left + ownLeft
+            _cells[i]!.textLeftParts = (pad.left, ownLeft, nil)
             textWidth = max(1, colWidth - pad.left - pad.right - ownLeft - right)
             // (A negative right indent lets the text run past the cell's right line, but not far: Word keeps it
             // within 1.4pt of the cell's outer edge less half the right line (the whole line in a cell with no
@@ -455,6 +456,7 @@ extension _ParaFrame {
             // hang and set "址" on a line of its own.)
             if theme.wordRules, let wl = wordList, wl.first < 0, style.alignment == .center || style.alignment == .right {
                 left += _px(wl.first)
+                _cells[i]!.textLeftParts?.list = _px(wl.first)
                 textWidth -= _px(wl.first)
             }
             // (A cell that does not wrap (`w:noWrap`) keeps its text on
