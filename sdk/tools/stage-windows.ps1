@@ -18,6 +18,7 @@
 #     data\icudtl.dat                   engine ICU data
 #     data\flutter_assets\              engine assets
 #     FlutterSwift_*.resources\         font + icon bundles emitted by the build
+#     web\                              OfficeApp only: the web build Publish site ships
 #
 # `data\` beside the executable is a contract, not a convention: ExampleHost's
 # ensureEngineData() returns immediately when data\icudtl.dat exists, and
@@ -37,6 +38,7 @@ param(
     [string]$EngineOut = '',
     [string]$SwiftRuntime = '',
     [string]$Icon = '',
+    [string]$WebStage = '',
     [switch]$Zip
 )
 $ErrorActionPreference = 'Stop'
@@ -48,6 +50,21 @@ if (-not (Test-Path (Join-Path $build "$Product.exe"))) {
     throw "stage-windows: no $Product.exe in $build -- build first (tools\build-windows.ps1)"
 }
 if (-not $Out) { $Out = Join-Path $pkg "dist\$Product" }
+
+# OfficeApp's web build: Writer's "Publish site" copies it into every site it
+# builds and fails without it ("no web build to ship"). The app finds it as
+# web\ beside the exe (SiteBuilder.defaultWebStage), as the Linux packages and
+# the macOS bundle ship it. Make it with build/web-app.sh OfficeApp --package
+# apps/OfficeApp, or unpack a release's starling-office-<ver>-web.tar.gz.
+$web = ''
+if ($Product -eq 'OfficeApp') {
+    $web = if ($WebStage) { $WebStage }
+           elseif ($env:STARLING_WEB_STAGE) { $env:STARLING_WEB_STAGE }
+           else { Join-Path (Split-Path -Parent $sdk) '.stage-web-OfficeApp' }
+    if (-not ((Test-Path (Join-Path $web 'index.html')) -and (Test-Path (Join-Path $web 'app.wasm')))) {
+        throw "stage-windows: no web stage at $web -- build it (build/web-app.sh OfficeApp --package apps/OfficeApp) or pass -WebStage"
+    }
+}
 
 # --- engine -----------------------------------------------------------------
 # Two layouts, because a release build takes its engine from an SDK bundle
@@ -195,6 +212,7 @@ $assets = if ($bundleLayout) { Join-Path $dataSrc 'flutter_assets' }
           else { Join-Path $sdk 'Resources\flutter_assets' }
 if (-not (Test-Path $assets)) { throw "stage-windows: no flutter_assets at $assets" }
 Copy-Item $assets $data -Recurse -Force
+if ($web) { Copy-Item $web (Join-Path $Out 'web') -Recurse -Force }
 
 # --- verify -----------------------------------------------------------------
 # Assert the contract rather than trusting the copies: a staged app that is
@@ -203,6 +221,7 @@ $problems = @()
 if (-not (Test-Path (Join-Path $Out "$Product.exe"))) { $problems += 'exe missing' }
 if (-not (Test-Path (Join-Path $Out 'data\icudtl.dat'))) { $problems += 'data\icudtl.dat missing' }
 if (-not (Test-Path (Join-Path $Out 'data\flutter_assets'))) { $problems += 'data\flutter_assets missing' }
+if ($web -and -not (Test-Path (Join-Path $Out 'web\app.wasm'))) { $problems += 'web\app.wasm missing (Publish site)' }
 foreach ($must in @('swiftCore.dll', 'Foundation.dll', 'vcruntime140.dll',
                     'flutter_windows.dll', 'conpty.dll')) {
     if (-not (Test-Path (Join-Path $Out $must))) { $problems += "$must missing" }
