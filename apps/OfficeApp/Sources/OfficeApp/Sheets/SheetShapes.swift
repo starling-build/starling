@@ -312,7 +312,9 @@ struct SheetShape: Equatable {
             canvas.rotate(-rotation * .pi / 180)
             canvas.translate(-c.dx, -c.dy)
         }
-        canvas.clipRect(tr)
+        // Text past the shape's top or bottom is cut off only when the shape says so (vertOverflow clip or ellipsis);
+        // otherwise Excel draws it outside the shape. (Its sides still cut it.)
+        canvas.clipRect(clipsText ? tr : Rect.fromLTRB(tr.left, min(tr.top, y), tr.right, max(tr.bottom, y + height)))
         for (i, tp) in painters.enumerated() {
             if let eq = equations[i] {
                 let w = eq.width * k
