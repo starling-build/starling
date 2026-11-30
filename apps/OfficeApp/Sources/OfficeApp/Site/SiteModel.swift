@@ -342,6 +342,34 @@ enum SiteBuilder {
         return Summary(pages: summary.pages, out: out, base: summary.base)
     }
 
+    #if os(Linux)
+    /// Copies a file or folder of the web build into the site, keeping only
+    /// the data and the permission bits. The installed build is root's
+    /// (/usr/lib/starling-office/web); Foundation's copyItem also copies the
+    /// owner, and that chown fails for every user but root (EPERM).
+    static func copyWebItem(from src: String, to dst: String) throws {
+        let fm = FileManager.default
+        let attrs = try fm.attributesOfItem(atPath: src)
+        let mode = (attrs[.posixPermissions] as? NSNumber)?.int16Value ?? 0o644
+        switch attrs[.type] as? FileAttributeType {
+        case .typeDirectory?:
+            // Owner-writable while we fill it, whatever the source said.
+            try fm.createDirectory(atPath: dst, withIntermediateDirectories: false,
+                                   attributes: [.posixPermissions: NSNumber(value: mode | 0o700)])
+            for child in try fm.contentsOfDirectory(atPath: src).sorted() {
+                try copyWebItem(from: src + "/" + child, to: dst + "/" + child)
+            }
+        case .typeSymbolicLink?:
+            try fm.createSymbolicLink(atPath: dst, withDestinationPath: fm.destinationOfSymbolicLink(atPath: src))
+        default:
+            let data = try Data(contentsOf: URL(fileURLWithPath: src))
+            guard fm.createFile(atPath: dst, contents: data, attributes: [.posixPermissions: NSNumber(value: mode | 0o600)]) else {
+                throw Failure("cannot write \(dst)")
+            }
+        }
+    }
+    #endif
+
     private static func buildContents(input: SitePublicationSnapshot, out: String, web: String?, base: String?) throws -> Summary {
         let fm = FileManager.default
         let config = input.config
@@ -377,7 +405,11 @@ enum SiteBuilder {
         for item in try fm.contentsOfDirectory(atPath: web) where item != "index.html" && !item.hasPrefix(".") {
             let dst = out + "/" + item
             if fm.fileExists(atPath: dst) { try fm.removeItem(atPath: dst) }
+            #if os(Linux)
+            try copyWebItem(from: web + "/" + item, to: dst)
+            #else
             try fm.copyItem(atPath: web + "/" + item, toPath: dst)
+            #endif
         }
 
         var entries: [SiteSearchEntry] = []
