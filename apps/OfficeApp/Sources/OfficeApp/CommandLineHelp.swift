@@ -57,7 +57,9 @@ enum CommandLineHelp {
                                                build the site's folder (default <repo>/docs)
           --site-status <repo> [--out dir]     what is published and what is not
           --site-publish <repo> [--out dir] [--web stage] [-m message]
-                                               build, commit and push the site
+                                               build, commit and push the site; needs an
+                                               author name and email (git config user.name
+                                               and user.email, or Publishing settings)
 
           -h, --help                           this text
           --version                            the version
