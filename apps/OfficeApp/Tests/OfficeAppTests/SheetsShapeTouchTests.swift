@@ -54,6 +54,46 @@ final class SheetsShapeTouchTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(r.top, grid.headerHeight - 0.5)
     }
 
+    /// With the ribbon open the strip above the keyboard is a few rows: a shape taller than it is scrolled to the
+    /// line being typed (its top, in a new shape), not to its bottom, and typing onto new lines keeps that line in sight.
+    func testATallShapeIsScrolledToTheLineBeingTypedNotItsBottom() throws {
+        let keyboard = ValueNotifier<Double>(0)
+        let shell = SheetsShell(initialPath: nil, onSwitch: { _, _ in })
+        let ui = WidgetTester(FluentApp(theme: OfficeAppearance.theme(.light), home: AnimatedBuilder(animation: keyboard, builder: { _, child in
+            Padding(padding: EdgeInsets(left: 0, top: 0, right: 0, bottom: keyboard.value), child: child!)
+        }, child: shell), title: "Test"), size: Size(1440, 932))
+        addTeardownBlock { ui.replace(with: SizedBox(width: 1, height: 1)) }
+        let wb = try XCTUnwrap(ui.state(SheetsShellState.self)).wb
+        let grid = try XCTUnwrap(ui.state(SheetGridState.self))
+        ui.pump()
+        let tall = grid.size.height
+        // A text box far taller than the strip the keyboard will leave, starting half way down the view.
+        XCTAssertTrue(wb.insertShape("rect", textBox: true, x: 100, y: tall * 0.5 / grid.scale, width: 200, height: tall / grid.scale))
+        ui.pump()
+        XCTAssertTrue(grid.beginShapeEdit(0, typing: "S"))
+        ui.pump(); ui.pump()
+        keyboard.value = tall - grid.headerHeight - 66 * grid.scale     // about three rows of cells left above the keyboard
+        ui.pump(); ui.pump(); ui.pump()
+        let strip = grid.size.height - grid.headerHeight
+        let shape = grid.drawingRect(wb.sheet.drawings[0].anchor)
+        XCTAssertGreaterThan(shape.height, strip * 2)
+        func caretInSight(_ what: String) throws {
+            let k = try XCTUnwrap(grid._shapeEdit?.caret, what)
+            let top = shape.top + k.top, bottom = shape.top + k.bottom
+            XCTAssertGreaterThanOrEqual(top, grid.headerHeight - 0.5, what)
+            XCTAssertLessThanOrEqual(bottom, grid.size.height + 0.5, what)
+        }
+        try caretInSight("the first line")
+        XCTAssertGreaterThan(shape.bottom, grid.size.height, "the shape's bottom is left under the keyboard")
+        for _ in 0 ..< 6 { ui.press(.enter); ui.type("line") }
+        // (The scroll to the caret follows the editor's paint, on the next turn of the main queue.)
+        for _ in 0 ..< 3 { RunLoop.main.run(until: Date().addingTimeInterval(0.02)); ui.pump() }
+        let moved = grid.drawingRect(wb.sheet.drawings[0].anchor)
+        let k = try XCTUnwrap(grid._shapeEdit?.caret)
+        XCTAssertGreaterThanOrEqual(moved.top + k.top, grid.headerHeight - 0.5, "the seventh line")
+        XCTAssertLessThanOrEqual(moved.top + k.bottom, grid.size.height + 0.5, "the seventh line")
+    }
+
     func testTheKeyboardsFirstLetterOpensTheSelectedShape() throws {
         let (ui, wb, grid) = try open()
         XCTAssertTrue(wb.insertShape("rect", textBox: true, x: 100, y: 50, width: 144, height: 36))
