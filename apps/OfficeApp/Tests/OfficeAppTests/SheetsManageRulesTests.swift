@@ -5,6 +5,13 @@ import FlutterSwiftBridge
 
 /// X-CF-1: Manage Rules. Order by priority, delete, Stop If True; each one undo step; a save keeps them.
 final class SheetsManageRulesTests: XCTestCase {
+    /// ICU's data before the first text is laid out in the process (the ribbon test lays out a whole shell): the first class
+    /// to run loads it, so a run filtered to this class, or ahead of the other text classes, is not left without it.
+    override class func setUp() {
+        super.setUp()
+        _ = TestText.icuLoaded
+    }
+
     private func controller() -> WorkbookController {
         let c = WorkbookController()
         c.load(Workbook(sheets: [Worksheet(name: "Data")]))
@@ -69,8 +76,10 @@ final class SheetsManageRulesTests: XCTestCase {
     }
 
     func testTheRibbonButtonOpensTheDialog() throws {
+        // A window wide enough for the whole Home tab with its captions on every platform: at 1280 the Mac's text is wider
+        // than Linux's, the tab folds its groups to icons, and "Conditional Formatting" is then a tooltip, not text to tap.
         let ui = WidgetTester(FluentApp(theme: OfficeAppearance.theme(.light),
-                                        home: SheetsShell(initialPath: nil, onSwitch: { _, _ in }), title: "t"), size: Size(1280, 800))
+                                        home: SheetsShell(initialPath: nil, onSwitch: { _, _ in }), title: "t"), size: Size(1920, 800))
         XCTAssertTrue(ui.tap(text: "Conditional Formatting"))
         XCTAssertTrue(ui.tap(text: "Manage Rules…"))
         ui.pump()

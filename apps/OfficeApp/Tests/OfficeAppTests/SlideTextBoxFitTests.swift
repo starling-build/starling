@@ -7,6 +7,13 @@ import FlutterSwiftBridge
 /// A new plain text box sizes itself to its text (spAutoFit), as PowerPoint's text boxes do: Keep Text Only into a
 /// narrow place wraps and the box grows to hold every line, and typing more grows it again.
 final class SlideTextBoxFitTests: XCTestCase {
+    /// ICU's data first: without it a paragraph wraps between characters only, never at a space, so a narrow box measures
+    /// one line high wherever this class runs without AAATextSetupTests before it (a run filtered to it; the Mac).
+    override class func setUp() {
+        super.setUp()
+        _ = TestText.icuLoaded
+    }
+
     func testPastedTextBoxTakesTheHeightItsWrappedTextNeeds() throws {
         let deck = DeckController()
         let words = "Keep text only into a narrow box wraps onto several lines"
