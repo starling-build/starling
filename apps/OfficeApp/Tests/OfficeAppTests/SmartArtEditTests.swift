@@ -263,8 +263,16 @@ final class SmartArtEditTests: XCTestCase {
     /// shape, does not switch bullets on itself.
     func testARelayoutKeepsTheBulletsOfTheShapeTheTextIsDrawnIn() throws {
         let (deck, shape) = try open("lo-tdf132302_SmartArt_rightArrow.pptx")
+        // (One chained flatMap/filter/map made the compiler give up on the expression, "unable to type-check in
+        // reasonable time", and so on the whole OfficeApp test target on the Mac: plain loops, same list.)
         func bulleted() -> [String] {
-            shape.opaque!.rendering.flatMap { $0.text?.paragraphs ?? [] }.filter { $0.style.list == .bullet }.map(\.text)
+            var found: [String] = []
+            for piece in shape.opaque!.rendering {
+                for paragraph in piece.text?.paragraphs ?? [] where paragraph.style.list == .bullet {
+                    found.append(paragraph.text)
+                }
+            }
+            return found
         }
         XCTAssertEqual(bulleted(), ["Detail One", "Detail Two", "Detail Three", "Detail Four"])
         deck.selectShapes([shape])
