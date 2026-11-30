@@ -194,7 +194,7 @@ extension RichLayout {
 
     public func invalidateAll() {
         _sliceLeft = nil
-        _cellMins.removeAll(); _cellFitMins.removeAll(); _spanCache.removeAll()
+        _cellMins.removeAll(); _cellFitMins.removeAll(); _spanCache.removeAll(); _detachedMemo.removeAll()
         for i in _painters.indices {
             _painters[i]?.dispose()
             _painters[i] = nil
@@ -233,7 +233,7 @@ extension RichLayout {
                 }
             case .inserted(let at, let n):
                 _mirrored.removeAll()
-                _cellMins.removeAll(); _cellFitMins.removeAll(); _spanCache.removeAll()
+                _cellMins.removeAll(); _cellFitMins.removeAll(); _spanCache.removeAll(); _detachedMemo.removeAll()
                 let at = min(at, _painters.count)
                 _painters.insert(contentsOf: Array(repeating: nil, count: n), at: at)
                 _imageSize.insert(contentsOf: Array(repeating: nil, count: n), at: at)
@@ -276,7 +276,7 @@ extension RichLayout {
                 _lastDirty = Int.max
             case .removed(let at, let n):
                 _mirrored.removeAll()
-                _cellMins.removeAll(); _cellFitMins.removeAll(); _spanCache.removeAll()
+                _cellMins.removeAll(); _cellFitMins.removeAll(); _spanCache.removeAll(); _detachedMemo.removeAll()
                 let at = min(at, _painters.count)
                 let end = min(at + n, _painters.count)
                 for i in at ..< end { _painters[i]?.dispose() }
@@ -3523,6 +3523,13 @@ extension RichLayout {
                 var alone = rows.map { _ in false }
                 var own = rows.map { _ in 0.0 }
                 var measured: [RichParagraph: Double] = [:]
+                // (The document's default paragraph height, measured only when a hidden mark asks for it and once a table: it
+                // was measured for every merged cell at every layout, 2% of typing in the corpus, W-PERF-16.)
+                var plainMemo: Double?
+                func plainHeight() -> Double {
+                    if let h = plainMemo { return h }
+                    let h = _defaultParagraphHeight(document); plainMemo = h; return h
+                }
                 // (Word for Windows lets a cell that starts in such a row
                 // hold it up only where no row it reaches has a cell of its
                 // own, which would take its text: zh-b8de3ae2's "比率(%)"
@@ -3553,8 +3560,8 @@ extension RichLayout {
                         // 8pt heading over Calibri 11 defaults, 26.0 a row.)
                         let hideMerged = RichTextTheme.wordWindowsPages && cell.rowSpan > 1
                             && (document.paragraphs[k].cell?.keptPropertiesXML?.containsSubstring("w:hideMark") ?? false)
-                        let plain = RichTextTheme.wordWindowsPages && cell.rowSpan > 1 ? _defaultParagraphHeight(document) : nil
-                        if !rests { own[r] = max(own[r], ((hideMerged ? plain : nil) ?? firstLine.map { $0 + _spacing(k, document).after } ?? _heights[k]) + pads) }
+                        let plain = RichTextTheme.wordWindowsPages && cell.rowSpan > 1
+                        if !rests { own[r] = max(own[r], ((hideMerged ? plainHeight() : nil) ?? firstLine.map { $0 + _spacing(k, document).after } ?? _heights[k]) + pads) }
                         let continued = document.paragraphs[k].cell?.continuationParagraphs ?? []
                         for offset in 1 ..< cell.rowSpan where r + offset < rows.count && offset - 1 < continued.count {
                             var h = 0.0
@@ -3564,7 +3571,7 @@ extension RichLayout {
                             }
                             let hiddenHere = offset - 1 < (document.paragraphs[k].cell?.continuationHidden.count ?? 0)
                                 && document.paragraphs[k].cell!.continuationHidden[offset - 1]
-                            if let plain, hiddenHere { h = plain }
+                            if plain, hiddenHere { h = plainHeight() }
                             own[r + offset] = max(own[r + offset], h + pads + cell.ruleBelow)
                         }
                     }
@@ -4043,7 +4050,22 @@ extension RichLayout {
         return _detachedHeight(d, document)
     }
 
+    /// A merged cell's continuation paragraphs are measured at every layout, and typing lays out at every key: each answer
+    /// is kept, by paragraph, for as long as the span cache keeps its stylings of the same document (2% of the corpus's
+    /// typing, W-PERF-16). Not where a styling reads layout state beyond the paragraph and the document.
     func _detachedHeight(_ p: RichParagraph, _ document: RichDocument, pair: Bool = false) -> Double {
+        guard _topLift == nil, !verticalColumn, !uprightIdeographs, !_boxText, !_turnedBox, !RuleTrace.isOn else {
+            return _detachedHeightFresh(p, document, pair: pair)
+        }
+        if _spanCacheDocument.map({ $0 != document }) ?? true { _spanCacheAdopt(document) }
+        let key = _DetachedKey(p: p, pair: pair, pxPerPoint: theme.pixelsPerPoint * scale, sidewaysDigits: sidewaysDigits)
+        if let h = _detachedMemo[key] { return h }
+        let h = _detachedHeightFresh(p, document, pair: pair)
+        _detachedMemo[key] = h
+        return h
+    }
+
+    func _detachedHeightFresh(_ p: RichParagraph, _ document: RichDocument, pair: Bool) -> Double {
         func body(_ p: RichParagraph) -> Double {
             let (span, _, _) = _span(for: p, at: nil, document, textWidth: _px(1000))
             let painter = TextPainter(text: span, textAlign: .left, textDirection: .ltr, strutStyle: _strut(span))

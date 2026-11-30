@@ -149,6 +149,29 @@ final class SpanCacheTests: XCTestCase {
         XCTAssertNil(l._cellFitMins[0], "the paragraph changed: measured again")
     }
 
+    /// A merged cell's continuation paragraphs were measured afresh at every layout, and typing lays out at every key (2% of
+    /// the corpus's typing, W-PERF-16). A measure is kept across a keystroke elsewhere, and dropped with the span cache.
+    func testAContinuationHeightIsKeptAcrossAKeystroke() {
+        let (l, next, _) = typedTable("Quarterly totalsx") { [.changed($0)] }
+        let cont = RichParagraph(text: "continued")
+        let h = l._detachedHeight(cont, next)
+        XCTAssertEqual(l._detachedMemo.count, 1)
+        for k in Array(l._detachedMemo.keys) { l._detachedMemo[k] = 999 }
+        var typed = next
+        typed.paragraphs[0].text = "Quarterly totalsxy"
+        typed.paragraphs[0].runs = [Run(length: 18)]
+        l.apply([.changed(0)], paragraphCount: 4)
+        XCTAssertEqual(l._detachedHeight(cont, typed), 999, "kept across a keystroke in another paragraph")
+        var listed = typed
+        listed.paragraphs[0].text = "Quarterly totalsxyz"
+        listed.paragraphs[0].runs = [Run(length: 19)]
+        l.apply([.changed(0), .lists], paragraphCount: 4)
+        XCTAssertEqual(l._detachedHeight(cont, listed), h, "a change the log cannot place: measured again")
+        for k in Array(l._detachedMemo.keys) { l._detachedMemo[k] = 999 }
+        l.apply([.all], paragraphCount: 4)
+        XCTAssertEqual(l._detachedHeight(cont, listed), h, "a full relayout: measured again")
+    }
+
     func testAWidthIsReusedOnlyWhereEveryQuestionAnswersTheSame() {
         let log = _SpanWidthLog()
         let w = _SpanWidth(100_000, log)
