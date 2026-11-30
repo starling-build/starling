@@ -37,7 +37,7 @@ extension _StyledFrame {
         flush(i)
         spans.append(TextSpan(text: "\u{200B}", style: zeroWidth(current ?? kind).copyWith(height: 0.01)))
         ctx.inserts.append(offset)
-    } else if !theme.wordRules, theme.officeLatinBreaks, p.style.eastAsian["a:zhText"] == "1", ctx.before.isScalar("\u{201D}"), let v = ch.unicodeScalars.first?.value, ch.unicodeScalars.count == 1, v >= 0x4E00 && v <= 0x9FFF {
+    } else if !theme.wordRules, theme.officeLatinBreaks, p.style.eastAsian["a:zhText"] == "1", Character._scalarIs(ctx.beforeScalar, ctx.before, "\u{201D}"), let v = ch.unicodeScalars.first?.value, ch.unicodeScalars.count == 1, v >= 0x4E00 && v <= 0x9FFF {
         // (PowerPoint may wrap between a closing double quote and the ideograph after it, in Simplified Chinese text, East Asian line breaking on or off (a874c38f10a1 p30 has it off); the engine's rule keeps the two together, so the whole of 出“SettingWithCopyWarning”警 had to fit: a874c38f10a1 p30 keeps …将弹出“SettingWithCopyWarning” on one line and starts the next with 警告.)
         flush(i)
         spans.append(TextSpan(text: "\u{200B}", style: zeroWidth(current ?? kind).copyWith(height: 0.01)))
@@ -47,7 +47,7 @@ extension _StyledFrame {
         flush(i)
         spans.append(TextSpan(text: "\u{200B}", style: zeroWidth(current ?? kind).copyWith(height: 0.01)))
         ctx.inserts.append(offset)
-    } else if !theme.wordRules, theme.officeLatinBreaks, ctx.before.isScalar("+"), let v = ch.unicodeScalars.first?.value, v >= 0xAC00, v <= 0xD7A3 {
+    } else if !theme.wordRules, theme.officeLatinBreaks, Character._scalarIs(ctx.beforeScalar, ctx.before, "+"), let v = ch.unicodeScalars.first?.value, v >= 0xAC00, v <= 0xD7A3 {
         // (PowerPoint parts a line after a "+" before a Hangul syllable, where the engine kept the sign with what it prefixes: ko-e114b968 p20's
         // header "매우그렇다+그렇다(%)" in a narrow cell is "매우" | "그렇다+" | "그렇다(%)" in the print, ours "+그렇다" down.)
         flush(i)
@@ -68,7 +68,7 @@ extension _StyledFrame {
         flush(i)
         spans.append(TextSpan(text: "\u{2060}", style: zeroWidth(current ?? kind)))
         ctx.inserts.append(offset)
-    } else if !theme.wordRules, theme.officeLatinBreaks, ctx.before.isScalar("-"), ch.isASCII, ch.isNumber,
+    } else if !theme.wordRules, theme.officeLatinBreaks, Character._scalarIs(ctx.beforeScalar, ctx.before, "-"), ch.isASCII, ch.isNumber,
               ctx.beforeBefore.map({ $0.isASCII && ($0.isLetter || $0.isNumber) || ($0.unicodeScalars.count == 1 && (0x3400 ... 0x9FFF).contains($0.unicodeScalars.first!.value)) }) == true {
         // (And after an ideograph, "年-105": 3c1f2c4d820b p8's "從102年-105年至今" prints "…從102年-" and "105年至今", not "年-105" whole.)
         // (PowerPoint ends a line after a hyphen that stands between a letter or digit and a digit: ba4b81b7's
@@ -76,7 +76,7 @@ extension _StyledFrame {
         flush(i)
         spans.append(TextSpan(text: "\u{200B}", style: zeroWidth(current ?? kind).copyWith(height: 0.01)))
         ctx.inserts.append(offset)
-    } else if theme.wordRules, (ctx.before.isScalar("\u{2014}") && ch.isASCII && ch.isNumber && ctx.beforeBefore.map { $0.isASCII && $0.isNumber || RichLayout._closingMarks.contains($0) } == true)
+    } else if theme.wordRules, (Character._scalarIs(ctx.beforeScalar, ctx.before, "\u{2014}") && ch.isASCII && ch.isNumber && ctx.beforeBefore.map { $0.isASCII && $0.isNumber || RichLayout._closingMarks.contains($0) } == true)
                 || (chIs("\u{2014}") && !ea && ctx.before.map { $0.isASCII && $0.isNumber } == true && following.map { $0.isASCII && $0.isNumber } == true)
                 || (RichTextTheme.wordWindowsPages && chIs("\u{2014}") && !ea && ctx.before.map { $0.isASCII && $0.isLetter } == true) {
         // (… nor after one that follows a closing bracket, before digits: zh-22ecbdc8's
@@ -99,7 +99,7 @@ extension _StyledFrame {
         flush(i)
         spans.append(TextSpan(text: "\u{2060}", style: zeroWidth(current ?? kind)))
         ctx.inserts.append(offset)
-    } else if theme.wordRules, RichTextTheme.wordWindowsPages, ctx.before.isScalar(" "), chIs("/") {
+    } else if theme.wordRules, RichTextTheme.wordWindowsPages, Character._scalarIs(ctx.beforeScalar, ctx.before, " "), chIs("/") {
         // (Unicode forbids a break before "/" even after a space,
         // so the engine backed up a word; Word breaks there, in
         // Korean, Latin and Chinese alike (lab slash, 4 prints).
@@ -108,7 +108,7 @@ extension _StyledFrame {
         flush(i)
         spans.append(TextSpan(text: "\u{200B}", style: zeroWidth(current ?? kind)))
         ctx.inserts.append(offset)
-    } else if theme.wordRules, breaksAtQuotes, !lineRulesOff, ctx.before.isScalar(" "), RichLayout._closingMarks.contains(ch) {
+    } else if theme.wordRules, breaksAtQuotes, !lineRulesOff, Character._scalarIs(ctx.beforeScalar, ctx.before, " "), RichLayout._closingMarks.contains(ch) {
         // (Nor before a closing mark after spaces, which may no
         // more start a line there than anywhere: zh-f47b8a74's
         // "…将罚款缴至" and 19 underlined spaces, then "，账号",
@@ -119,7 +119,7 @@ extension _StyledFrame {
         spans.append(TextSpan(text: "\u{2060}", style: zeroWidth(current ?? kind)))
         ctx.inserts.append(offset)
     } else if RichTextTheme.wordWindowsPages, theme.wordRules, ea,
-              (ctx.before.isScalar("\u{2014}") && chIs("\u{2014}"))
+              (Character._scalarIs(ctx.beforeScalar, ctx.before, "\u{2014}") && chIs("\u{2014}"))
                 || ((ch.unicodeScalars.first?.value).map { 0x2260 ... 0x226F ~= $0 } == true
                     && ctx.before.map { $0.isASCII && ($0.isLetter || $0.isNumber) } == true) {
         // (A line may break between the two dashes of an East Asian "——", and
@@ -149,7 +149,7 @@ extension _StyledFrame {
         flush(i)
         spans.append(TextSpan(text: "\u{200B}", style: zeroWidth(current ?? kind)))
         ctx.inserts.append(offset)
-    } else if theme.wordRules, ctx.before.isScalar("-"), ch.isASCII, ch.isNumber,
+    } else if theme.wordRules, Character._scalarIs(ctx.beforeScalar, ctx.before, "-"), ch.isASCII, ch.isNumber,
               (ctx.wordHasLetter && ctx.beforeBefore.map { $0.isASCII && ($0.isLetter || $0.isNumber) } == true)
                 || ctx.beforeBefore.map { !$0.isASCII && RichLayout.isEastAsian($0, hinted: false) } == true {
         // (A line may break after a hyphen before a digit, as
@@ -167,7 +167,7 @@ extension _StyledFrame {
         flush(i)
         spans.append(TextSpan(text: "\u{200B}", style: zeroWidth(current ?? kind)))
         ctx.inserts.append(offset)
-    } else if theme.wordRules, !lineRulesOff, ctx.before.isScalar(" "),
+    } else if theme.wordRules, !lineRulesOff, Character._scalarIs(ctx.beforeScalar, ctx.before, " "),
               chIs("%") || chIs("‰") || chIs("℃") || RichLayout._closingMarks.contains(ch) {
         // (Nor after spaces before a mark no line may start
         // with: Word goes back to the break before them.
