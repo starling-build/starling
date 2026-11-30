@@ -14,6 +14,13 @@
 
 #include <glib-unix.h>  // g_unix_fd_add
 #include <gtk/gtk.h>
+#include <string.h>
+#ifdef GDK_WINDOWING_WAYLAND
+#include <gdk/gdkwayland.h>
+#endif
+#ifdef GDK_WINDOWING_X11
+#include <gdk/gdkx.h>
+#endif
 
 // Direct inclusion of individual flutter_linux headers, the same way the
 // embedder compiles its own sources. The vendored copies live beside this
@@ -182,4 +189,39 @@ void flgtk_host_set_fullscreen(FlGtkHost* host, int32_t fullscreen) {
 // but keeps the host struct opaque.
 FlView* flgtk_host_get_view(FlGtkHost* host) {
   return host->view;
+}
+
+void flgtk_set_program_id(const char* app_id) {
+  // GTK names a toplevel from these at realize: the Wayland app_id is the
+  // prgname, X11's WM_CLASS is (prgname, program class).
+  g_set_prgname(app_id);
+  gdk_set_program_class(app_id);
+}
+
+void flgtk_host_set_app_id(FlGtkHost* host, const char* app_id) {
+  flgtk_set_program_id(app_id);
+  GdkWindow* w = gtk_widget_get_window(GTK_WIDGET(host->window));
+  if (w == NULL) {
+    return;  // not realized yet: realize takes the prgname set above
+  }
+#ifdef GDK_WINDOWING_WAYLAND
+  if (GDK_IS_WAYLAND_WINDOW(w)) {
+    gdk_wayland_window_set_application_id(w, app_id);
+    return;
+  }
+#endif
+#ifdef GDK_WINDOWING_X11
+  if (GDK_IS_X11_WINDOW(w)) {
+    // WM_CLASS is two NUL-terminated strings, instance then class; the
+    // window manager re-reads it on PropertyNotify.
+    size_t n = strlen(app_id) + 1;
+    guchar* buf = g_malloc(2 * n);
+    memcpy(buf, app_id, n);
+    memcpy(buf + n, app_id, n);
+    gdk_property_change(w, gdk_atom_intern_static_string("WM_CLASS"),
+                        gdk_atom_intern_static_string("STRING"), 8,
+                        GDK_PROP_MODE_REPLACE, buf, (gint)(2 * n));
+    g_free(buf);
+  }
+#endif
 }

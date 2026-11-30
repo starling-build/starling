@@ -42,6 +42,15 @@ void flgtk_host_run(FlGtkHost* host);
 // Fullscreens or restores the window (gtk_window_fullscreen/unfullscreen).
 void flgtk_host_set_fullscreen(FlGtkHost* host, int32_t fullscreen);
 
+// The program's application id (Wayland app_id, X11 WM_CLASS) for windows
+// realized from now on. Call before flgtk_host_create.
+void flgtk_set_program_id(const char* app_id);
+
+// Changes a window's application id, also after it is shown: Wayland
+// xdg_toplevel.set_app_id, X11 WM_CLASS. Both are re-read by the
+// compositor/window manager, so the dock moves the window to the entry.
+void flgtk_host_set_app_id(FlGtkHost* host, const char* app_id);
+
 // A DMA-BUF-backed external texture: frames arrive as dma-buf fds and the
 // raster thread samples the producer's GPU memory directly (EGLImage import,
 // cached per buffer) — no CPU pixel copies, no per-frame GL uploads. Display

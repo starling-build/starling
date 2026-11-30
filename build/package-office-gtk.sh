@@ -132,7 +132,11 @@ DEPS=$(
     cat "$SHLIBDEPS_ERR" >&2
     exit 1
 }
-echo "Depends (dpkg-shlibdeps): $DEPS"
+# Programs the app runs, which no library scan can see: curl (update check),
+# xdg-open (links, the release page), fc-list (system fonts). A stock
+# desktop may lack curl.
+DEPS="$DEPS, curl, xdg-utils, fontconfig"
+echo "Depends: $DEPS"
 
 SIZE=$(du -sk "$ROOT/usr" | cut -f1)
 cat > "$ROOT/DEBIAN/control" <<CONTROL

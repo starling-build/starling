@@ -7,4 +7,4 @@ Icon=starling-sheets
 Terminal=false
 Categories=Office;Spreadsheet;
 MimeType=application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;text/csv;text/tab-separated-values;
-StartupWMClass=starling-office
+StartupWMClass=starling-sheets

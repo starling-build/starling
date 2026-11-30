@@ -1368,6 +1368,9 @@ OfficeHost.browserFiles = .init(
 if hostOpenURL == nil { hostOpenURL = { UpdateCheck.openWithSystem($0) } }
 #endif
 
+// Each editor is its own desktop entry, so the dock shows the right icon.
+hostWindowAppId = OfficeAppId.current(initialKind)
+
 runStarlingApp(title: siteArg != nil ? "Site" : wikiBase != nil ? "Wiki" : initialKind.appName,
                width: OfficeWindowSize.of(ProcessInfo.processInfo.environment).width,
                height: OfficeWindowSize.of(ProcessInfo.processInfo.environment).height) {

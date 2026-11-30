@@ -1374,6 +1374,7 @@ final class SheetsShellState: State<StatefulWidget> {
         if title != _windowTitle {
             _windowTitle = title
             hostSetWindowTitle?(title)
+            OfficeAppId.show(.workbook)
         }
         let column: [Widget] = [
             TitleRow(session: session, searchController: _search, onSearch: { [weak self] q in

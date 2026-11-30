@@ -2026,6 +2026,7 @@ final class SlidesShellState: State<StatefulWidget> {
         if title != _windowTitle {
             _windowTitle = title
             hostSetWindowTitle?(title)
+            OfficeAppId.show(.presentation)
         }
         // A text box just inserted takes the caret once its editor exists.
         if let shape = _focusShape {

@@ -61,19 +61,21 @@ done
 # and their icons are renamed, Writer taking the bare id.
 for app in writer sheets slides; do
     case $app in writer) name=$ID ;; sheets) name=$ID.Sheets ;; slides) name=$ID.Slides ;; esac
-    sed -e "s/^Icon=.*/Icon=$name/" "$G/starling-$app.desktop" \
+    # StartupWMClass too: the app names its windows by these ids (FLATPAK_ID).
+    sed -e "s/^Icon=.*/Icon=$name/" -e "s/^StartupWMClass=.*/StartupWMClass=$name/" "$G/starling-$app.desktop" \
         > "$APP/files/share/applications/$name.desktop"
     install -m644 "$G/starling-$app.svg" "$APP/files/share/icons/hicolor/scalable/apps/$name.svg"
 done
 sed -e "s/@VER@/$VER/" -e "s/@DATE@/$(date +%Y-%m-%d)/" "$G/$ID.metainfo.xml" \
     > "$APP/files/share/metainfo/$ID.metainfo.xml"
 
-# The window, the GPU, and the user's files: the app opens and saves
-# documents by path, so it sees the home directory rather than a portal's
-# one-file grants.
+# The window, the GPU, the network, and the user's files: the app opens and
+# saves documents by path, so it sees the home directory rather than a
+# portal's one-file grants; the update check and Publish site need the
+# network.
 flatpak build-finish "$APP" --command=starling-office \
     --env=STARLING_OFFICE_HOME=/app/lib/starling-office \
-    --socket=wayland --socket=fallback-x11 --share=ipc --device=dri \
+    --socket=wayland --socket=fallback-x11 --share=ipc --share=network --device=dri \
     --filesystem=home
 flatpak build-export "$OSTREE" "$APP" stable >/dev/null
 BUNDLE="$OUT/starling-office_${VER}_${ARCH}.flatpak"

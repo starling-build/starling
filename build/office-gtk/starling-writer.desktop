@@ -7,4 +7,4 @@ Icon=starling-writer
 Terminal=false
 Categories=Office;WordProcessor;
 MimeType=application/vnd.openxmlformats-officedocument.wordprocessingml.document;
-StartupWMClass=starling-office
+StartupWMClass=starling-writer
