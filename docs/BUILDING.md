@@ -366,9 +366,9 @@ that still needs the include directory itself, and it can be pointed anywhere
 (§1.5).
 
 On 26.04, `swift-build` cannot start until the toolchain gets a libxml2 compat
-symlink; `./bootstrap.sh` in the next step creates it. It looks under
+library; `./bootstrap.sh` in the next step creates it. It looks under
 `$STARLING_SWIFT_TOOLCHAIN`, defaulting to the swiftly path above. Other
-distributions do not need the symlink at all — it exists because the 6.2.4
+distributions do not need it at all — it exists because the 6.2.4
 binary is an ubuntu24.04 build.
 
 ### 2.3 Clone, and point it at the engine
@@ -551,11 +551,18 @@ instructions. **Both disappear once swift.org ships a 26.04 release toolchain**
 
 26.04 ships only `libxml2.so.16` (package `libxml2-16`); the toolchain's
 `libFoundationXML.so` links the old soname, so `swift-build` won't even start.
-Its `RUNPATH` is `$ORIGIN`, so a symlink beside it is enough — nothing
+Its `RUNPATH` is `$ORIGIN`, so a library beside it is enough — nothing
 system-wide changes.
 
-**Fixed by `bootstrap.sh`**, which creates that symlink when the distro has no
-`libxml2.so.2` of its own. Idempotent, and a no-op on older releases.
+**Fixed by `bootstrap.sh`**, which puts one there when the distro has no
+`libxml2.so.2` of its own. Idempotent, and a no-op on older releases. It is a
+small stand-in built by `build/tools/libxml2-compat.sh`, not a plain symlink to
+`.so.16`: `.so.16` has no symbol-version names, so under the old name every
+Swift program printed ten `libxml2.so.2: no version information available
+(required by libFoundationXML.so)` lines at start. The stand-in carries the ten
+names and loads `.so.16` for the code. An older checkout's symlink is replaced
+on the next `./bootstrap.sh`. The office .deb and Flatpak ship the same
+stand-in beside the real `.so.16`.
 
 ### `cmath:100: redefinition of 'acos'` → `could not build C module '_FoundationCShims'`
 
@@ -691,6 +698,11 @@ sdk\tools\stage-windows.ps1 -PackagePath apps\TerminalApp -Product TerminalApp `
     -Configuration release -Zip -Out C:\dist\starling-terminal-windows-x86_64 `
     -EngineOut $env:FLUTTER_SWIFT_ENGINE_OUT
 ```
+
+`-Zip` writes `<Out>.zip` with every file under one folder named like the zip
+(`starling-terminal-windows-x86_64/TerminalApp.exe`, ...), so unzipping never
+spills the tree into the folder it lands in. Zips staged before 2026-11-30
+(Office 0.1.0, and the first 0.5.0 draft) extract flat.
 
 The engine's four Windows artifacts are `flutter_engine.dll`,
 `flutter_windows.dll` and **both `.dll.lib` import libraries** — the link needs

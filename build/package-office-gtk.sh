@@ -110,10 +110,23 @@ EOT
 } > "$DOC/copyright"
 
 # libxml2.so.2 is bundled on purpose: Swift's FoundationXML asks for that
-# name, newer distributions ship only libxml2.so.16, and the toolchain's
-# copy (bootstrap.sh's link to the build machine's) needs nothing but zlib.
-# No package owns it under that name, hence --ignore-missing-info below.
+# name and ten LIBXML2_* symbol versions, newer distributions ship only
+# libxml2.so.16 (built with no versions), and the toolchain's copy is
+# bootstrap.sh's stand-in or link to the build machine's .so.16. Ship the real
+# .so.16 plus build/tools/libxml2-compat.sh's stand-in under the old name:
+# a plain copy of .so.16 there made the loader print ten "no version
+# information available" lines on every launch. No package owns either under
+# these names, hence --ignore-missing-info below.
 [ -f "$LIB/libxml2.so.2" ] || { echo "error: no libxml2.so.2 in the Swift runtime closure" >&2; exit 1; }
+SYS_XML="/usr/lib/$(dpkg-architecture -qDEB_HOST_MULTIARCH)/libxml2.so.16"
+if [ -e "$SYS_XML" ]; then
+    install -m644 "$(readlink -f "$SYS_XML")" "$LIB/libxml2.so.16"
+    FXML=$(env -u LD_LIBRARY_PATH ldd "$BIN" | awk '$1 == "libFoundationXML.so" {print $3}')
+    [ -n "$FXML" ] || FXML="$LIB/libFoundationXML.so"
+    "$REPO/build/tools/libxml2-compat.sh" "$FXML" "$LIB"
+fi
+readelf -V "$LIB/libxml2.so.2" | grep -q "Version definition" || {
+    echo "error: the bundled libxml2.so.2 has no version definitions (the loader would warn on every launch)" >&2; exit 1; }
 
 # --- control -----------------------------------------------------------------
 # Depends computed from the bundled ELF objects; -l resolves the private libs
