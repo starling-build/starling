@@ -117,6 +117,19 @@ final class SpanCacheTests: XCTestCase {
         XCTAssertNil(l._spanCache[3])
     }
 
+    /// East Asian line fitting styles a paragraph as a probe between the line layout's own stylings of it; one kept styling
+    /// a paragraph made each evict the other (zh-12f87285: 10,000 of 45,000 stylings over 40 keys). Both are kept now.
+    func testAProbeBetweenTwoStylingsDoesNotEvictTheFirst() {
+        let (l, doc) = layout("Quarterly totals by region")
+        let p = doc.paragraphs[0]
+        let plain = l._span(for: p, at: 0, doc, textWidth: 300).0
+        let probe = l._span(for: p, at: 0, doc, textWidth: 300, fitProbe: true).0
+        let tabbed = l._span(for: p, at: 0, doc, textWidth: 300, adjust: [3: 1.5]).0
+        XCTAssertTrue(l._span(for: p, at: 0, doc, textWidth: 300).0 === plain)
+        XCTAssertTrue(l._span(for: p, at: 0, doc, textWidth: 300, fitProbe: true).0 === probe)
+        XCTAssertTrue(l._span(for: p, at: 0, doc, textWidth: 300, adjust: [3: 1.5]).0 === tabbed)
+    }
+
     func testAWidthIsReusedOnlyWhereEveryQuestionAnswersTheSame() {
         let log = _SpanWidthLog()
         let w = _SpanWidth(100_000, log)
