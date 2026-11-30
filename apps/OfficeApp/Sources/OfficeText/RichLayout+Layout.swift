@@ -194,7 +194,7 @@ extension RichLayout {
 
     public func invalidateAll() {
         _sliceLeft = nil
-        _cellMins.removeAll(); _spanCache.removeAll()
+        _cellMins.removeAll(); _cellFitMins.removeAll(); _spanCache.removeAll()
         for i in _painters.indices {
             _painters[i]?.dispose()
             _painters[i] = nil
@@ -229,11 +229,11 @@ extension RichLayout {
                     // A cell's text can change a row's height; its table's
                     // widths do not depend on it, but re-check cheaply.
                     if _wasCell[i] { _tablesDirty = true }
-                    _cellMins[i] = nil
+                    _cellMins[i] = nil; _cellFitMins[i] = nil
                 }
             case .inserted(let at, let n):
                 _mirrored.removeAll()
-                _cellMins.removeAll(); _spanCache.removeAll()
+                _cellMins.removeAll(); _cellFitMins.removeAll(); _spanCache.removeAll()
                 let at = min(at, _painters.count)
                 _painters.insert(contentsOf: Array(repeating: nil, count: n), at: at)
                 _imageSize.insert(contentsOf: Array(repeating: nil, count: n), at: at)
@@ -276,7 +276,7 @@ extension RichLayout {
                 _lastDirty = Int.max
             case .removed(let at, let n):
                 _mirrored.removeAll()
-                _cellMins.removeAll(); _spanCache.removeAll()
+                _cellMins.removeAll(); _cellFitMins.removeAll(); _spanCache.removeAll()
                 let at = min(at, _painters.count)
                 let end = min(at + n, _painters.count)
                 for i in at ..< end { _painters[i]?.dispose() }
@@ -2743,6 +2743,7 @@ extension RichLayout {
         let contentFit = contentFit && theme.wordRules && RichTextTheme.wordWindowsPages && document.compatibilityMode == nil
             && (p.cell.map { document.tableStyles[$0.table]?.widthPercent != nil } ?? false)
         if !contentFit, let m = _cellMins[i] { return m.min }
+        if contentFit, let m = _cellFitMins[i] { return m }
         var m = 0.0, first = 0.0   // the pieces after the first; the first
         var widest = 0.0, opening = 0.0   // its lines unparted after the first; the first
         let units = Array(p.text.utf16)
@@ -2964,7 +2965,7 @@ extension RichLayout {
             m = max(m, first) + (_wordList(p, document).map { _px($0.left) } ?? _px(sides.left)) + _px(sides.right)
             unparted = max(widest, opening) + (_wordList(p, document).map { _px($0.left) } ?? _px(sides.left)) + _px(sides.right)
         }
-        if !contentFit { _cellMins[i] = (m, max(m, unparted)) }
+        if !contentFit { _cellMins[i] = (m, max(m, unparted)) } else { _cellFitMins[i] = m }
         return m
     }
 

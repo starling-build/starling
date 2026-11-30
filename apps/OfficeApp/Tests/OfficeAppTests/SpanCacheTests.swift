@@ -130,6 +130,25 @@ final class SpanCacheTests: XCTestCase {
         XCTAssertTrue(l._span(for: p, at: 0, doc, textWidth: 300, adjust: [3: 1.5]).0 === tabbed)
     }
 
+    /// A percentage-wide table's autofit asks each cell's narrowest under the content-fit parting at every layout, and
+    /// typing lays out at every key: it was measured afresh each time (12% of the corpus's typing, W-PERF-15). It is kept
+    /// now, like the plain narrowest, until the cell's paragraph changes.
+    func testAContentFitNarrowestIsKeptUntilItsParagraphChanges() {
+        let was = RichTextTheme.wordWindowsPages
+        RichTextTheme.wordWindowsPages = true
+        defer { RichTextTheme.wordWindowsPages = was }
+        var (l, doc) = layout("Quarterly totals by region")
+        var ts = TableStyle()
+        ts.widthPercent = 100
+        doc.tableStyles["t"] = ts
+        l.apply([.all], paragraphCount: doc.paragraphs.count)
+        let m = l._minContent(0, doc.paragraphs[0], doc, contentFit: true)
+        XCTAssertEqual(l._cellFitMins[0], m, "kept")
+        XCTAssertEqual(l._minContent(0, doc.paragraphs[0], doc, contentFit: true), m)
+        l.apply([.changed(0)], paragraphCount: doc.paragraphs.count)
+        XCTAssertNil(l._cellFitMins[0], "the paragraph changed: measured again")
+    }
+
     func testAWidthIsReusedOnlyWhereEveryQuestionAnswersTheSame() {
         let log = _SpanWidthLog()
         let w = _SpanWidth(100_000, log)
