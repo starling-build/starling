@@ -1924,6 +1924,25 @@ public final class RichLayout {
 
     /// Table cells: per paragraph, the row's top and height (for borders and
     /// hit-testing) and the column geometry; nil for ordinary paragraphs.
+    /// Whether a line exactly its room's width falls short of it in Word's sum (`tieShort`): the room `w`, left indent
+    /// `l` and right `r` in twips; with `labSum`, the sixteenth-point sum of ideographs and marks.
+    static func _tieShort(w: Int, l: Int, r: Int, labSum: Bool) -> Bool {
+        let sixteenth = { (t: Int) -> Double in labSum ? (Double(t) / 1.25).rounded() * 1.25 : Double(t) / 20 }
+        let outdent = { (t: Int) -> Double in labSum ? (t < 0 ? (Double(t) / 1.25).rounded(.up) * 1.25 : sixteenth(t)) : Double(t) / 20 }
+        let eps = labSum ? 1e-6 : 0
+        let unit = labSum ? 1.0 : 20.0
+        let column = labSum ? Double(w) : Double(w) / 20
+        return column - sixteenth(l) - outdent(r) < Double(w - l - r) / unit - eps
+    }
+
+    /// What a paragraph's `tieSlack` was decided from: `base`, or where `varies`, -0.0005 when `_tieShort` or `latinTie`.
+    struct _TieRule {
+        var l: Int, r: Int, labSum: Bool, latinTie: Bool, base: Double, varies: Bool
+        func slack(w: Int) -> Double { varies && (latinTie || RichLayout._tieShort(w: w, l: l, r: r, labSum: labSum)) ? -0.0005 : base }
+    }
+
+    /// A span cache entry behind one reference, so a `_CellGeo` that keeps it stays cheap to copy.
+    final class _KeptSpan { let entry: _SpanCacheEntry; init(_ entry: _SpanCacheEntry) { self.entry = entry } }
     struct _CellGeo {
         var table: String
         var row: Int
@@ -1935,6 +1954,16 @@ public final class RichLayout {
         /// What the text's left (`_textLeft`) adds to `colLeft`, in the order it adds them: the cell's padding, the
         /// paragraph's own indent, and a centred list's hang. A cell moved across with its width kept is set by them again.
         var textLeftParts: (pad: Double, own: Double, list: Double?)? = nil
+        /// The right indent the text's width (`_textWidth`) takes off the column with the padding and own indent, and
+        /// the slack a one-box line's painter is laid out wider than the text by: nil where the layout set them some
+        /// other way. A cell kept at a new column width (`_keepAtWidth`) is set by them again.
+        var textRight: Double? = nil
+        var boxSlack: Double? = nil
+        /// What the slack was decided from (`_TieRule`), and the kept styling the painter's span is, nil where its span
+        /// was styled some other way: a cell is kept at a new width only where that styling holds at it.
+        var tie: _TieRule? = nil
+        /// Held by reference: the entry holds a whole paragraph, and placement copies a `_CellGeo` at nearly every read.
+        var keepSpan: _KeptSpan? = nil
         var firstInRow = false
         var span = 1
         var rowSpan = 1

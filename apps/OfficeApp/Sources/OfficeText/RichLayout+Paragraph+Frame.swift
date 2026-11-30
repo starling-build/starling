@@ -73,6 +73,10 @@ final class _ParaFrame {
     var tabsHeld: Set<Int> { get { _tabsHeld_.unsafelyUnwrapped } set { _tabsHeld_ = newValue } _modify { yield &_tabsHeld_! } }
     var _tieSlack_: (Double)?
     var tieSlack: Double { get { _tieSlack_.unsafelyUnwrapped } set { _tieSlack_ = newValue } _modify { yield &_tieSlack_! } }
+    /// What `tieSlack` was decided from, for a cell kept at a new column width (`RichLayout._keepAtWidth`).
+    var tieRule: RichLayout._TieRule? = nil
+    /// The kept styling the paragraph's first painter took its span from, nil where it was styled afresh uncached.
+    var firstSpan: _SpanCacheEntry? = nil
     var _tieShort_: ((first: Bool, rest: Bool))?
     var tieShort: (first: Bool, rest: Bool) { get { _tieShort_.unsafelyUnwrapped } set { _tieShort_ = newValue } _modify { yield &_tieShort_! } }
     var _besideLineIndents_: ([LineIndent])?

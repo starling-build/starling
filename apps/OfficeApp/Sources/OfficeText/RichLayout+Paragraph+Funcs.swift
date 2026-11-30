@@ -434,6 +434,7 @@ extension _ParaFrame {
             _cells[i]!.ownTopRule = ownTopRule
             left = colLeft + pad.left + ownLeft
             _cells[i]!.textLeftParts = (pad.left, ownLeft, nil)
+            _cells[i]!.textRight = right
             textWidth = max(1, colWidth - pad.left - pad.right - ownLeft - right)
             // (A negative right indent lets the text run past the cell's right line, but not far: Word keeps it
             // within 1.4pt of the cell's outer edge less half the right line (the whole line in a cell with no
@@ -1334,12 +1335,6 @@ extension _ParaFrame {
             // cells (auto width, no indent) lost a character a line.)
             let latin = p.text.unicodeScalars.contains { $0.value < 0x2E80 && !$0.properties.isWhitespace }
             let labSum = !p.text.unicodeScalars.contains("\t") && (_grid(i, document).chars ?? 0) == 0 && !latin
-            let sixteenth = { (t: Int) -> Double in labSum ? (Double(t) / 1.25).rounded() * 1.25 : Double(t) / 20 }
-            let outdent = { (t: Int) -> Double in labSum ? (t < 0 ? (Double(t) / 1.25).rounded(.up) * 1.25 : sixteenth(t)) : Double(t) / 20 }
-            let eps = labSum ? 1e-6 : 0
-            let unit = labSum ? 1.0 : 20.0
-            let column = labSum ? Double(w) : Double(w) / 20
-            let rest = column - sixteenth(l) - outdent(r)
             // (With a Latin letter or digit in text whose characters are spaced out, a line exactly
             // as wide as its room does not fit: zh-447f1d5c's p57, "依据《…》（GB/T14885-2010）标准编码"
             // and its 的, 20 ideographs at 16.3pt and 14 Latin at 8.3 in a room of 442.2, keeps the
@@ -1347,10 +1342,16 @@ extension _ParaFrame {
             let named = _named(p, document)?.char.letterSpacing ?? _normalChar(document)?.letterSpacing ?? 0
             let latinTie = latin && !p.text.unicodeScalars.contains("\t") && (_grid(i, document).chars ?? 0) == 0
                 && p.runs.contains { ($0.style.letterSpacing ?? named) > 0.0001 }
-            tieShort.rest = rest < Double(w - l - r) / unit - eps || latinTie
+            tieShort.rest = RichLayout._tieShort(w: w, l: l, r: r, labSum: labSum) || latinTie
             tieShort.first = tieShort.rest
+            tieRule = lead == 0 ? RichLayout._TieRule(l: l, r: r, labSum: labSum, latinTie: latinTie, base: tieSlack, varies: true) : nil
             if tieShort.rest { tieSlack = -0.0005 }
             if lead != 0 {
+                let sixteenth = { (t: Int) -> Double in labSum ? (Double(t) / 1.25).rounded() * 1.25 : Double(t) / 20 }
+                let outdent = { (t: Int) -> Double in labSum ? (t < 0 ? (Double(t) / 1.25).rounded(.up) * 1.25 : sixteenth(t)) : Double(t) / 20 }
+                let eps = labSum ? 1e-6 : 0
+                let unit = labSum ? 1.0 : 20.0
+                let column = labSum ? Double(w) : Double(w) / 20
                 let first = column - sixteenth(l) + outdent(h) - outdent(r)
                 tieShort.first = first < Double(w - l + h - r) / unit - eps || latinTie
                 // (A Devanagari paragraph's 0.12 pt grid step is the first line's too: the box was set 0.119 pt in,
@@ -1698,6 +1699,7 @@ extension _ParaFrame {
                 default: break
                 }
             }
+            if lineWidth == textWidth, i < _cells.count, _cells[i] != nil { _cells[i]!.boxSlack = slack; _cells[i]!.tie = tieRule }
             painter.layout(minWidth: lineWidth + slack, maxWidth: lineWidth + slack)
             // (A Thai line that the strut skips, its height held by its runs: a line of nothing but tabs and spaces sets only the zero-width
             // break marks, at their sliver of a height, though its tabs and spaces stand in the line's face. Word's print keeps it a full
