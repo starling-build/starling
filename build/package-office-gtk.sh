@@ -146,9 +146,11 @@ DEPS=$(
     exit 1
 }
 # Programs the app runs, which no library scan can see: curl (update check),
-# xdg-open (links, the release page), fc-list (system fonts). A stock
-# desktop may lack curl.
-DEPS="$DEPS, curl, xdg-utils, fontconfig"
+# xdg-open (links, the release page), fc-list (system fonts), git (Sites:
+# create, save, publish; Ubuntu's git carries its HTTPS helper) and ssh
+# (Sites publishing to an ssh:// or git@ remote). A stock desktop may lack
+# curl and git.
+DEPS="$DEPS, curl, xdg-utils, fontconfig, git, openssh-client"
 echo "Depends: $DEPS"
 
 SIZE=$(du -sk "$ROOT/usr" | cut -f1)

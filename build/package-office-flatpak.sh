@@ -57,6 +57,10 @@ for so in libinput.so.10 libmtdev.so.1 libwacom.so.9; do
     cp "/usr/share/doc/$pkg/copyright" "$APP/files/share/doc/starling-office/copyright.$pkg"
 done
 
+# Sites run git (create, save, publish) and the runtime has none: build it in
+# the matching GNOME SDK as its own program, with its licence and source.
+"$REPO/build/tools/flatpak-git.sh" "$APP" "$RUNTIME_VER"
+
 # Everything a Flatpak exports carries the app's id: the three menu entries
 # and their icons are renamed, Writer taking the bare id.
 for app in writer sheets slides; do
