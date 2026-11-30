@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- TEMPLATE: unattended Windows 11 Pro install for a libvirt test VM.
-     Used with docs/WINDOWS-VM.md; verified end to end on 2026-08-14.
+     Used with docs/WINDOWS-VM.md; verified end to end on 2026-08-14 (25H2)
+     and, without the windowsPE RunSynchronous block, on 26H2 media.
 
      Change before use:
        * the two <Value> passwords below — they are placeholders, and this
@@ -9,7 +10,9 @@
        * /IMAGE/INDEX and <ProductKey> if you want an edition other than
          Windows 11 Pro (`wiminfo install.wim` lists the indices)
        * the FirstLogonCommands payload copy, which is an EXAMPLE of riding a
-         file along on this same ISO — drop it if you have no payload. -->
+         file along on this same ISO — drop it if you have no payload. Keep
+         such commands in FirstLogonCommands: a RunSynchronousCommand in the
+         windowsPE pass stops 26H2 setup (see that pass). -->
 <unattend xmlns="urn:schemas-microsoft-com:unattend"
           xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
   <settings pass="windowsPE">
@@ -23,27 +26,13 @@
     </component>
     <component name="Microsoft-Windows-Setup" processorArchitecture="amd64"
                publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
-      <!-- The VM is given a real TPM 2.0 and Secure Boot, so these are a
-           belt-and-braces guard against setup refusing on a CPU-model check
-           rather than something we actually need. -->
-      <RunSynchronous>
-        <RunSynchronousCommand wcm:action="add">
-          <Order>1</Order>
-          <Path>reg add HKLM\SYSTEM\Setup\LabConfig /v BypassTPMCheck /t REG_DWORD /d 1 /f</Path>
-        </RunSynchronousCommand>
-        <RunSynchronousCommand wcm:action="add">
-          <Order>2</Order>
-          <Path>reg add HKLM\SYSTEM\Setup\LabConfig /v BypassSecureBootCheck /t REG_DWORD /d 1 /f</Path>
-        </RunSynchronousCommand>
-        <RunSynchronousCommand wcm:action="add">
-          <Order>3</Order>
-          <Path>reg add HKLM\SYSTEM\Setup\LabConfig /v BypassRAMCheck /t REG_DWORD /d 1 /f</Path>
-        </RunSynchronousCommand>
-        <RunSynchronousCommand wcm:action="add">
-          <Order>4</Order>
-          <Path>reg add HKLM\SYSTEM\Setup\LabConfig /v BypassCPUCheck /t REG_DWORD /d 1 /f</Path>
-        </RunSynchronousCommand>
-      </RunSynchronous>
+      <!-- No <RunSynchronous> in this pass. Windows 11 26H2 setup rejects
+           the windowsPE pass's RunSynchronousCommand elements (setup error
+           0x8007000D-0x40030, setuperr.log: "error parsing
+           RunSynchronousCommand elements") and stops. The VM has a real TPM
+           2.0, Secure Boot and a host-passthrough CPU, so the old LabConfig
+           check bypasses are not needed; anything that runs a command or
+           copies a file belongs in FirstLogonCommands below. -->
       <DiskConfiguration>
         <Disk wcm:action="add">
           <DiskID>0</DiskID>
