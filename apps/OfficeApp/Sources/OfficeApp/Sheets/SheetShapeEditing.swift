@@ -22,6 +22,10 @@ final class SheetShapeEdit {
     let sheet: Int
     /// The caret's box in the editor's own coordinates, as last painted (nil before the editor's first paint).
     var caret: Rect? = nil
+    /// The editor's text height (padding included), as last painted: a shape whose text overflows shows the lines
+    /// past its bottom below it, as Excel does.
+    var textHeight = 0.0
+    let key = GlobalKey<State<StatefulWidget>>()
     init(index: Int, old: RichDocument, text: RichDocumentController, theme: RichTextTheme, sheet: Int) {
         self.index = index; self.old = old; self.text = text; self.theme = theme; self.sheet = sheet
     }
@@ -66,12 +70,15 @@ extension SheetGridState {
         let top = headerHeight, bottom = size.height, left = rtl ? 0 : headerWidth, right = rtl ? size.width - headerWidth : size.width
         guard bottom > top, right > left else { return }
         var r = box
-        // (The whole shape when it fits above the keyboard; the caret's line when it does not.)
-        if let k = e.caret, box.height > bottom - top {
+        // (The whole shape when it fits above the keyboard; the caret's line when it does not, or when it is typed past
+        // the shape's bottom.)
+        if let k = e.caret, box.height > bottom - top || k.bottom > box.height {
             let margin = 4.0
             // (The editor sits at the box; in a right-to-left sheet the box is drawn mirrored.)
             let x = rtl ? box.right - k.right : box.left + k.left
             r = Rect.fromLTRB(x - margin, box.top + k.top - margin, x + k.width + margin, box.top + k.bottom + margin)
+            // (In a shape that cuts its text off, lines past its bottom are not drawn: its bottom is as far as it goes.)
+            if shape.clipsText, r.bottom > box.bottom { r = r.shift(Offset(0, box.bottom - r.bottom)) }
         }
         var dy = 0.0, dx = 0.0
         if r.bottom > bottom { dy = r.bottom - bottom } else if r.top < top { dy = r.top - top }
@@ -87,11 +94,16 @@ extension SheetGridState {
     /// The editor painted its caret at `r`: kept for the next reveal, and the sheet scrolled to it when it left the
     /// view (typing onto a new line below the keyboard's edge).
     func shapeCaretMoved(_ r: Rect?) {
-        guard let e = _shapeEdit, let r, e.caret != r else { return }
+        guard let e = _shapeEdit, let r else { return }
+        let tall = (e.key.currentState as? RichEditableState)?.contentHeight ?? e.textHeight
+        guard e.caret != r || tall != e.textHeight else { return }
+        let grew = tall != e.textHeight
         e.caret = r
+        e.textHeight = tall
         // (Called from the editor's paint: the scroll is the next frame's.)
         DispatchQueue.main.async { [weak self] in
             guard let self, self._shapeEdit === e else { return }
+            if grew { self._repaint.notifyListeners() }
             self.revealShapeEdit()
         }
     }
@@ -116,10 +128,12 @@ extension SheetGridState {
         if rtl { r = Rect.fromLTRB(size.width - r.right, r.top, size.width - r.left, r.bottom) }
         let hw = headerWidth, hh = headerHeight
         let left = rtl ? 0 : hw
+        // A shape whose text overflows (not set to clip) shows the lines past its bottom below it.
+        let high = shape.clipsText ? r.height : max(r.height, e.textHeight)
         let pad = EdgeInsets(left: shape.insets.left * k, top: shape.insets.top * k, right: shape.insets.right * k, bottom: shape.insets.bottom * k)
         return Positioned(left: left, top: hh, right: rtl ? hw : 0, bottom: 0, child: ClipRect(child: Stack(children: [
-            Positioned(left: r.left - left, top: r.top - hh, width: max(1, r.width), height: max(1, r.height), child: RichEditable(
-                key: ValueKey("\(e.sheet):\(e.index)"),
+            Positioned(left: r.left - left, top: r.top - hh, width: max(1, r.width), height: max(1, high), child: RichEditable(
+                key: e.key,
                 controller: e.text, theme: e.theme, padding: pad,
                 focusNode: e.focus, autofocus: true,
                 backgroundColor: nil, zoom: k / e.theme.pixelsPerPoint,

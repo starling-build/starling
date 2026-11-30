@@ -94,6 +94,50 @@ final class SheetsShapeTouchTests: XCTestCase {
         XCTAssertLessThanOrEqual(moved.top + k.bottom, grid.size.height + 0.5, "the seventh line")
     }
 
+    /// The editor's box on the screen.
+    private func editorBox(_ ui: WidgetTester) throws -> Rect {
+        let el = try XCTUnwrap(ui.elements().first { $0.widget is RichEditable })
+        let box = try XCTUnwrap(el.findRenderObject() as? RenderBox)
+        return Rect.fromLTWH(0, 0, box.size.width, box.size.height)
+    }
+
+    /// Lines typed past the bottom of a shape whose text overflows (vertOverflow="overflow") are shown below it, as
+    /// Excel shows them, and followed; a shape set to clip (Excel's own new shapes) cuts them off and is not left behind.
+    func testLinesPastAShapesBottomShowWhenItsTextOverflowsAndAreCutOffWhenItClips() throws {
+        for clips in [false, true] {
+            let (ui, wb, grid) = try open()
+            XCTAssertTrue(wb.insertShape("rect", textBox: true, x: 100, y: 50, width: 144, height: 36))
+            if !clips {
+                // (The file's setting: text may overflow the shape.)
+                let raw = try XCTUnwrap(wb.sheet.drawings[0].raw)
+                wb.sheet.drawings[0].raw = raw.replacingOccurrences(of: "vertOverflow=\"clip\"", with: "vertOverflow=\"overflow\"")
+                let old = try XCTUnwrap(wb.shapeText(0))
+                var new = old; new.paragraphs[0].text = "A"; new.paragraphs[0].runs[0].length = 1
+                XCTAssertTrue(wb.setShapeText(0, old: old, new: new))
+            }
+            guard case .shape(let s) = wb.sheet.drawings[0].kind else { return XCTFail("not a shape") }
+            XCTAssertEqual(s.clipsText, clips)
+            ui.pump()
+            XCTAssertTrue(grid.beginShapeEdit(0, typing: "S"))
+            ui.pump()
+            for _ in 0 ..< 40 { ui.press(.enter); ui.type("line") }
+            for _ in 0 ..< 3 { RunLoop.main.run(until: Date().addingTimeInterval(0.02)); ui.pump() }
+            let shape = grid.drawingRect(wb.sheet.drawings[0].anchor)
+            let edit = try editorBox(ui)
+            let k = try XCTUnwrap(grid._shapeEdit?.caret)
+            if clips {
+                XCTAssertEqual(edit.height, shape.height, accuracy: 1, "the editor stays the shape's size")
+                XCTAssertGreaterThanOrEqual(shape.bottom, grid.headerHeight, "the shape is still in sight")
+                XCTAssertLessThanOrEqual(shape.bottom, grid.size.height + 0.5)
+            } else {
+                XCTAssertGreaterThan(edit.height, shape.height * 10, "the overflowing lines are drawn below the shape")
+                XCTAssertGreaterThan(k.top, shape.height, "the caret is past the shape's bottom")
+                XCTAssertGreaterThanOrEqual(shape.top + k.top, grid.headerHeight - 0.5, "and in sight")
+                XCTAssertLessThanOrEqual(shape.top + k.bottom, grid.size.height + 0.5, "and in sight")
+            }
+        }
+    }
+
     func testTheKeyboardsFirstLetterOpensTheSelectedShape() throws {
         let (ui, wb, grid) = try open()
         XCTAssertTrue(wb.insertShape("rect", textBox: true, x: 100, y: 50, width: 144, height: 36))
