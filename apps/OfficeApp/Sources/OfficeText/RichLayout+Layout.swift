@@ -194,6 +194,7 @@ extension RichLayout {
 
     public func invalidateAll() {
         _sliceLeft = nil
+        _spanCacheRev &+= 1; _spanCacheAll = true; _spanCacheIndic = nil
         _cellMins.removeAll(); _cellFitMins.removeAll(); _spanCache.removeAll(); _detachedMemo.removeAll()
         for i in _painters.indices {
             _painters[i]?.dispose()
@@ -210,17 +211,29 @@ extension RichLayout {
     /// Apply the controller's change log, keeping every untouched painter.
     public func apply(_ changes: [RichChange], paragraphCount: Int) {
         _sliceLeft = nil
+        if !changes.isEmpty { _spanCacheRev &+= 1 }
         for change in changes {
             if case .changed(let i) = change { _tableScanEdits?.insert(i) } else { _tableScanEdits = nil }
+            switch change {
+            case .changed(let i): _spanCacheEdits.insert(i)
+            case .inserted(let at, let n):
+                _spanCacheAll = true
+                _spanCacheEdits = Set(_spanCacheEdits.map { $0 >= at ? $0 + n : $0 }).union(at ..< at + max(n, 0))
+                if let f = _spanCacheIndic, at >= 0, at <= f.count { _spanCacheIndic!.insert(contentsOf: Array(repeating: false, count: max(n, 0)), at: at) } else { _spanCacheIndic = nil }
+            case .removed(let at, let n):
+                _spanCacheAll = true
+                _spanCacheEdits = Set(_spanCacheEdits.compactMap { $0 < at ? $0 : $0 >= at + n ? $0 - n : nil })
+                if let f = _spanCacheIndic, at >= 0, at + n <= f.count { _spanCacheIndic!.removeSubrange(at ..< at + n) } else { _spanCacheIndic = nil }
+            case .all: _spanCacheAll = true; _spanCacheIndic = nil
+            case .lists: _spanCacheAll = true
+            }
             switch change {
             case .all:
                 invalidateAll()
                 _resize(paragraphCount)
             case .lists:
                 _listValid = false
-                _spanCacheEdits = nil
             case .changed(let i):
-                _spanCacheEdits?.insert(i)
                 if i < _painters.count {
                     _painters[i]?.dispose()
                     _painters[i] = nil
@@ -1338,9 +1351,9 @@ extension RichLayout {
     /// cell re-laid out.
     func _updateTables(_ document: RichDocument) {
         var columns: [String: Int] = [:]
-        defer { _tableScanDocument = document; _tableScanEdits = []; _tableScanColumns = columns }
-        if let old = _tableScanDocument, let edits = _tableScanEdits, !edits.isEmpty, old.paragraphs.count == document.paragraphs.count,
-           edits.allSatisfy({ $0 >= 0 && $0 < old.paragraphs.count && old.paragraphs[$0].cell == document.paragraphs[$0].cell }) {
+        defer { _tableScanEdits = []; _tableScanColumns = columns }
+        if let cells = _tableScanCells, let edits = _tableScanEdits, !edits.isEmpty, cells.count == document.paragraphs.count,
+           edits.allSatisfy({ $0 >= 0 && $0 < cells.count && cells[$0] == document.paragraphs[$0].cell }) {
             columns = _tableScanColumns
         } else {
             _tableRows = [:]
@@ -1350,8 +1363,10 @@ extension RichLayout {
             _tableOwnLeft = [:]
             _tableOwnRight = [:]
             var rightSides: [String: [(end: Int, side: (style: String, width: Double))]] = [:]
+            _tableScanCells = Array(repeating: nil, count: document.paragraphs.count)
             for k in document.paragraphs.indices {
                 if let c = document.paragraphs[k].cell {
+                    _tableScanCells![k] = c
                     _tableParagraphs[c.table, default: []].append(k)
                     if let own = Self._cellSide(c.bordersXML, "right") ?? Self._cellSide(c.rowBordersXML, "right") {
                         rightSides[c.table, default: []].append((c.column + c.span, own))
@@ -1744,7 +1759,7 @@ extension RichLayout {
               max(1, had.colWidth - k.pad - had.pad.right - k.own - right) == _textWidth[i], painter.width == _textWidth[i] + wasSlack
         else { return false }
         let textWidth = max(1, colWidth - k.pad - had.pad.right - k.own - right)
-        guard textWidth > 1, painter.maxIntrinsicWidth <= textWidth, span.holds(at: textWidth) else { return false }
+        guard textWidth > 1, painter.maxIntrinsicWidth <= textWidth, span.holds(at: textWidth, in: document) else { return false }
         // (The slack as `_q3` decides it at the new room, in twips as it takes it.)
         let tw = { (px: Double) -> Int in Int((px / self._px(1) * 20).rounded()) }
         let slack = theme.wordRules ? _px(tie.slack(w: tw(textWidth + k.own + right))) : 0
@@ -4127,7 +4142,7 @@ extension RichLayout {
         guard _topLift == nil, !verticalColumn, !uprightIdeographs, !_boxText, !_turnedBox, !RuleTrace.isOn else {
             return _detachedHeightFresh(p, document, pair: pair)
         }
-        if _spanCacheDocument.map({ $0 != document }) ?? true { _spanCacheAdopt(document) }
+        if _spanCacheSeen != _spanCacheRev || _spanCacheCount != document.paragraphs.count { _spanCacheAdopt(document) }
         let key = _DetachedKey(p: p, pair: pair, pxPerPoint: theme.pixelsPerPoint * scale, sidewaysDigits: sidewaysDigits)
         if let h = _detachedMemo[key] { return h }
         let h = _detachedHeightFresh(p, document, pair: pair)

@@ -58,7 +58,9 @@ final class SpanCacheTests: XCTestCase {
     /// compare it whole at every lookup, so a keystroke in a long table walked the document once per paragraph (85% of a
     /// keystroke in zh-d5cc99a6, W-PERF-13). The cache now holds ONE document and drops every kept styling the first
     /// time it is asked about another one.
-    func testAnotherDocumentDropsEveryKeptStylingAtOnce() {
+    /// The kept stylings trust the change log (every edit reaches the layout through `apply`) rather than comparing the
+    /// whole document at each lookup; a document of another length with nothing reported still drops them all.
+    func testADocumentOfAnotherLengthDropsEveryKeptStylingAtOnce() {
         var (l, doc) = layout("Quarterly totals")
         var second = RichParagraph(text: "By region")
         second.cell = CellRef(table: "t", row: 1, column: 0)
@@ -66,15 +68,29 @@ final class SpanCacheTests: XCTestCase {
         _ = l._span(for: doc.paragraphs[0], at: 0, doc, textWidth: 300)
         _ = l._span(for: doc.paragraphs[1], at: 1, doc, textWidth: 300)
         XCTAssertNotNil(l._spanCache[1])
-        var typed = doc
-        var x = RichParagraph(text: "Quarterly totalsx")
-        x.cell = doc.paragraphs[0].cell
-        typed.paragraphs[0] = x
-        let again = l._span(for: typed.paragraphs[0], at: 0, typed, textWidth: 300)
-        XCTAssertEqual(again.0.toPlainText(), "Quarterly totalsx")
-        XCTAssertNil(l._spanCache[1], "a styling kept for the older document is dropped, not compared at each lookup")
-        let kept = l._span(for: typed.paragraphs[1], at: 1, typed, textWidth: 300)
-        XCTAssertTrue(kept.0 === l._span(for: typed.paragraphs[1], at: 1, typed, textWidth: 300).0, "the new document's stylings are kept")
+        var longer = doc
+        longer.paragraphs.append(RichParagraph(text: ""))
+        _ = l._span(for: longer.paragraphs[2], at: 2, longer, textWidth: 300)
+        XCTAssertNil(l._spanCache[1], "a styling kept for the older document is dropped")
+        let kept = l._span(for: longer.paragraphs[1], at: 1, longer, textWidth: 300)
+        XCTAssertTrue(kept.0 === l._span(for: longer.paragraphs[1], at: 1, longer, textWidth: 300).0, "the new document's stylings are kept")
+    }
+
+    /// The layout kept the whole document it styled in (the span cache's document, its width checks, the table scan), so it
+    /// shared the controller's paragraph list and every keystroke copied all of it: 14% of a key in bug65649's 14,000
+    /// paragraphs (W-PERF-19). After a layout and a keystroke the list is the editor's alone.
+    func testALaidOutDocumentsParagraphsAreNotKeptByTheLayout() {
+        var (l, doc) = layout("Quarterly totals")
+        doc.paragraphs[1] = RichParagraph(text: "A body line after the table")
+        l.apply([.all], paragraphCount: 2)
+        l.ensureLaidOut(doc)
+        doc.paragraphs[1].text += "x"
+        doc.paragraphs[1].runs = [Run(length: doc.paragraphs[1].text.utf16.count)]
+        l.apply([.changed(1)], paragraphCount: 2)
+        l.ensureLaidOut(doc)
+        let before = doc.paragraphs.withUnsafeBufferPointer { $0.baseAddress }
+        doc.paragraphs[1].text += "y"
+        XCTAssertEqual(before, doc.paragraphs.withUnsafeBufferPointer { $0.baseAddress }, "an edit changes the paragraphs in place, not a copy")
     }
 
     /// Four table rows, each styled once in `doc`; then the first row's text becomes `typed` in a new document.
@@ -111,7 +127,7 @@ final class SpanCacheTests: XCTestCase {
         XCTAssertNil(l._spanCache[3])
     }
 
-    /// A change the log cannot place (lists, or a document swapped with no change at all) still drops every styling.
+    /// A change the log cannot place (lists) still drops every styling.
     func testAListChangeDropsEveryStyling() {
         let (l, _, _) = typedTable("Quarterly totalsx") { [.changed($0), .lists] }
         XCTAssertNil(l._spanCache[3])
@@ -268,7 +284,8 @@ final class SpanCacheTests: XCTestCase {
         let w = _SpanWidth(100_000, log)
         XCTAssertFalse(w < 50_000)
         XCTAssertTrue(w - 10 > 1)
-        let set = w.derived { $0 < 50_000 ? 1 : 0 }
+        let doc = RichDocument(paragraphs: [])
+        let set = w.derived(doc) { w, _ in w < 50_000 ? 1 : 0 }
         XCTAssertEqual(set, 0)
         let entry = { (pinned: Bool) -> _SpanCacheEntry in
             if pinned { _ = w.pinned }
@@ -277,10 +294,10 @@ final class SpanCacheTests: XCTestCase {
                                    width: 100_000, log: log, result: (TextSpan(text: ""), [], []), autoSpaces: [], yuEndKernAfter: nil)
         }
         let e = entry(false)
-        XCTAssertTrue(e.holds(at: 60_000))
-        XCTAssertFalse(e.holds(at: 3_000), "past a question's edge the styling is done again")
-        XCTAssertFalse(e.holds(at: 5), "w - 10 > 1 answers otherwise")
-        XCTAssertFalse(entry(true).holds(at: 60_000), "a width used as a number holds for itself only")
-        XCTAssertTrue(e.holds(at: 100_000))
+        XCTAssertTrue(e.holds(at: 60_000, in: doc))
+        XCTAssertFalse(e.holds(at: 3_000, in: doc), "past a question's edge the styling is done again")
+        XCTAssertFalse(e.holds(at: 5, in: doc), "w - 10 > 1 answers otherwise")
+        XCTAssertFalse(entry(true).holds(at: 60_000, in: doc), "a width used as a number holds for itself only")
+        XCTAssertTrue(e.holds(at: 100_000, in: doc))
     }
 }

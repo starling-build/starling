@@ -410,10 +410,10 @@ extension RichLayout {
         // (ONE document for every kept styling: another one keeps only what its change log leaves alone, see
         // `_spanCacheAdopt`. Each entry used to keep its own and compare it whole at every lookup, which made a keystroke
         // in a long table walk the document once per paragraph.)
-        if _spanCacheDocument.map({ $0 != document }) ?? true { _spanCacheAdopt(document) }
+        if _spanCacheSeen != _spanCacheRev || _spanCacheCount != document.paragraphs.count { _spanCacheAdopt(document) }
         let state = _spanCacheState(i)
         if let kept = _spanCache[i], let k = kept.firstIndex(where: { e in
-            e.lead == lead && e.fitProbe == fitProbe && e.state == state && e.holds(at: textWidth) && e.held == held
+            e.lead == lead && e.fitProbe == fitProbe && e.state == state && e.holds(at: textWidth, in: document) && e.held == held
                 && e.adjust == adjust && e.spread == spread && e.p == p }) {
             let e = kept[k]
             if k > 0 { _spanCache[i]!.remove(at: k); _spanCache[i]!.insert(e, at: 0) }
@@ -852,12 +852,12 @@ extension RichLayout {
         // lines took a character more than Word's.)
         let fullQuotes = theme.wordRules
         // (Worked out from the width, kept by their answers: `_SpanWidth.derived`.)
-        var loose = textWidth.derived { [unowned self] w in
+        var loose = textWidth.derived(document) { [unowned self] w, document in
             _looseWordOffsets(p, document, textWidth: w, named: named, pitch: pitch)
                 .union(_wideWordHyphens(p, document, textWidth: w, named: named, pitch: pitch))
                 .union(_fittingWordHyphens(p, document, textWidth: w, named: named, pitch: pitch))
         }
-        var wideStarts = textWidth.derived { [unowned self] w in _wideWordStarts(p, document, textWidth: w, named: named, pitch: pitch) }
+        var wideStarts = textWidth.derived(document) { [unowned self] w, document in _wideWordStarts(p, document, textWidth: w, named: named, pitch: pitch) }
         var rubyHeld = Set<Int>()
         if theme.wordRules, RichTextTheme.wordWindowsPages {
             for g in _rubyGroups(p) where g.to - g.from > 1 {
