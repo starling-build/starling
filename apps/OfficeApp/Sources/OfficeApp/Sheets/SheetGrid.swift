@@ -2444,6 +2444,7 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
                 // (a finger that never moved) selects the drawing instead, on release.
                 _pendingDrawingTap = hit.index
                 _drag = .touchScroll(start: p, last: p, moved: false, cell: cell(atLocal: p))
+                if e.kind == .touch, hit.handle == nil { _armDrawingHold(e.position, p, index: hit.index) }
                 return
             }
             c.selectDrawing(hit.index, keepingGroup: true)
@@ -2456,6 +2457,7 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
                 : []
             _drag = .drawing(index: hit.index, handle: hit.handle, frame: ws.frame(ws.drawings[hit.index].anchor),
                              anchor: ws.drawings[hit.index].anchor, start: p)
+            if e.kind == .touch, hit.handle == nil { _armDrawingHold(e.position, p, index: hit.index) }
             return
         }
         let a = cell(atLocal: p)
@@ -2573,6 +2575,26 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
         axis == .cols ? r.top == 0 && r.bottom == CellAddress.maxRows - 1 && (r.left...r.right).contains(index)
                       : r.left == 0 && r.right == CellAddress.maxCols - 1 && (r.top...r.bottom).contains(index)
     }
+    /// A finger held in place on a chart or picture opens its menu (Duplicate, Delete, Change Chart), as a right click on it does.
+    /// One that has dragged (the drawing moved, or the sheet scrolled under it) or lifted (`_longGen` changed) is not holding.
+    private func _armDrawingHold(_ global: Offset, _ p: Offset, index: Int) {
+        let generation = _longGen
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            guard let self, generation == self._longGen else { return }
+            let drawings = self.controller.sheet.drawings
+            switch self._drag {
+            case .touchScroll(_, _, let moved, _)?:
+                guard !moved, self._pendingDrawingTap == index else { return }
+            case .drawing(let i, let handle, _, let old, _)?:
+                guard i == index, handle == nil, drawings.indices.contains(i), drawings[i].anchor == old else { return }
+            default: return
+            }
+            self._drag = nil
+            self._pendingDrawingTap = nil
+            self._secondaryDown(global: global, at: p)
+        }
+    }
+
     /// A finger held in place on a row or column header opens the header's menu, as a right click on it does. A finger that
     /// has dragged (the selection moved on, or the border it took has moved) or lifted (`_longGen` changed) is not holding.
     /// On a selected header the border's reach can cover the whole header, so a finger held still on a border counts too

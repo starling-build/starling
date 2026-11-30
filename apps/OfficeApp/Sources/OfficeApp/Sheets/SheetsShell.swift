@@ -2105,6 +2105,10 @@ final class SheetsShellState: State<StatefulWidget> {
         }
         // A picture or chart: delete it, or change what kind of chart it is.
         if case .drawing(let i) = area {
+            item("Duplicate") {
+                if !c.selectedDrawingIndexes.contains(i) { c.selectDrawing(i) }
+                c.duplicateSelectedDrawings()
+            }
             item("Delete") { c.deleteDrawing(i) }
             if c.sheet.drawings.indices.contains(i), case .chart(let sc) = c.sheet.drawings[i].kind {
                 sep()

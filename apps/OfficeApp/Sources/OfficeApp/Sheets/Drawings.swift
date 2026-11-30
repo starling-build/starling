@@ -1101,6 +1101,66 @@ extension WorkbookController {
         _notify(selectionOnly: true)
     }
 
+    /// Copies of every selected chart and picture, each 18 points down and right of its original, selected in their place (one
+    /// undo step): Duplicate, the touch path to Excel's Ctrl-drag copy. A picture's copy gets a media part of its own; a
+    /// chart's is one made here, written from its data (a file's own chart keeps its part's extras only on the original).
+    /// Shapes, text boxes and slicers are not copied. False when none of the selection can be.
+    @discardableResult
+    func duplicateSelectedDrawings() -> Bool {
+        let ws = sheet
+        let source = selectedDrawingIndexes.filter { ws.drawings.indices.contains($0) }.sorted().filter { i in
+            switch ws.drawings[i].kind {
+            case .picture, .chart: return true
+            default: return false
+            }
+        }
+        guard !source.isEmpty else { return false }
+        var names = Set(book.sheets.flatMap { $0.drawings.map { $0.name } })
+        var paths = Set(book.sheets.flatMap { $0.drawings.compactMap { d -> String? in
+            if case .picture(let p, _) = d.kind { return p }; return nil } })
+        var copies: [SheetDrawing] = []
+        for i in source {
+            var d = ws.drawings[i]
+            let f = ws.frame(d.anchor)
+            d.anchor = ws.anchor(x: f.x + 18, y: f.y + 18, width: f.width, height: f.height)
+            d.raw = nil; d.rawAnchor = nil; d.relId = nil
+            var base = d.name
+            while let last = base.last, last.isNumber { base.removeLast() }
+            base = base.trimmingCharacters(in: .whitespaces)
+            if base.isEmpty { base = "Object" }
+            var n = 2
+            while names.contains("\(base) \(n)") { n += 1 }
+            d.name = "\(base) \(n)"
+            names.insert(d.name)
+            switch d.kind {
+            case .picture(_, let data):
+                let ext = Self._imageExtension(data) ?? "png"
+                var k = 1
+                while paths.contains("xl/media/starling-image\(k).\(ext)") { k += 1 }
+                let path = "xl/media/starling-image\(k).\(ext)"
+                paths.insert(path)
+                d.kind = .picture(path: path, data: data)
+            case .chart(var sc):
+                sc.path = nil
+                sc.retype = nil; sc.variant = nil
+                sc.titleEdit = nil; sc.legendEdit = nil; sc.catTitleEdit = nil; sc.valTitleEdit = nil
+                sc.seriesEdit = nil; sc.colorEdit = []; sc.labelEdit = nil; sc.axisEdit = nil
+                d.kind = .chart(sc)
+            default: break
+            }
+            copies.append(d)
+        }
+        let first = ws.drawings.count
+        structural {
+            ws.drawings.append(contentsOf: copies)
+            ws.drawingsEdited = true
+        }
+        selectDrawing(first)   // (which also lets go of the originals picked with it)
+        for k in 1 ..< copies.count { toggleDrawingPick(first + k) }
+        _notify(selectionOnly: true)
+        return true
+    }
+
     /// Change one chart made here (Chart Design). A chart that came from the
     /// file keeps its own part, which these edits would not reach: it is
     /// refused with a notice rather than changed on screen and lost on save.

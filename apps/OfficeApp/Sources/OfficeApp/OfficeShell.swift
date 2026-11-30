@@ -399,6 +399,7 @@ final class OfficeShellState: State<StatefulWidget> {
                       symbol: c.pictureAspectLock ? "lock" : "lock.open") { [weak session] in session?.onToggleAspectLock?() },
             ] }
             context += [
+                .init(id: "ctx-pic-dup", title: "Duplicate", symbol: "plus.square.on.square") { [weak c] in _ = c?.duplicatePicture(at: i, inline: inline) },
                 .init(id: "ctx-pic-del", title: isShape ? "Delete Shape" : "Delete Picture", symbol: "trash") { [weak c] in c?.deleteForward() },
             ]
         }
@@ -1770,6 +1771,12 @@ final class OfficeShellState: State<StatefulWidget> {
                 })
             }
         }
+        // A picture set in a line of text, selected: Duplicate leads the menu (a whole-paragraph one has its context menu).
+        if rect != nil, let hit = c.selectedInlineImage {
+            leading.append(.init(title: "Duplicate", symbol: "plus.square.on.square") { [weak c] in
+                _ = c?.duplicatePicture(at: hit.paragraph, inline: hit.id)
+            })
+        }
         officeScene.showTouchMenu(rect, controller: controller, leading: leading)
     }
 
@@ -2009,6 +2016,7 @@ final class OfficeShellState: State<StatefulWidget> {
             if isPicture {
                 item(c.pictureAspectLock ? "Unlock Aspect Ratio" : "Lock Aspect Ratio") { [weak self] in self?.session.onToggleAspectLock?() }
             }
+            item("Duplicate") { _ = c.duplicatePicture(at: i, inline: inline) }
             item("Delete") { c.deleteForward() }
         }
         if formats, c.isInCell {
@@ -3298,12 +3306,12 @@ final class OfficeShellState: State<StatefulWidget> {
             onTouchMenu: { [weak self] rect in self?._showTouchMenu(rect) },
             onPasteOptions: { [weak self] point in self?._showPasteOptions(at: point) },
             spellChecker: session.checkSpelling ? _spelling : nil,
-            onPinch: paged ? { [weak self] f in
+            onPinch: { [weak self] f in
                 // Two fingers pinching the page: the zoom follows them smoothly (the status bar's steps are tenths).
                 guard let self else { return }
                 let z = max(0.5, min(3.0, (self.session.zoom * f * 100).rounded() / 100))
                 if z != self.session.zoom { self.setState { self.session.zoom = z } }
-            } : nil,
+            },
             onScrollX: { [weak self] x in self?.session.pageScrollX.value = x },
             onTextBoxEnter: { [weak self] index, inline, rect in self?._enterBox(index, inline, rect) },
             onBoxRect: _boxEdit == nil ? nil : { [weak self] r in

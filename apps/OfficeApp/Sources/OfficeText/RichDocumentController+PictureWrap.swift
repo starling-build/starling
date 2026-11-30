@@ -418,6 +418,38 @@ extension RichDocumentController {
         return true
     }
 
+    /// A copy of the picture, shape or chart at `index` (or its inline picture `id`) beside it, one undo step, selected: a
+    /// whole-paragraph object gets a paragraph of its own below, one set in a line a character after it. A floating copy is
+    /// nudged 18 points down and right so it does not hide the original, as Slides' Duplicate does. False when there is
+    /// nothing there, nothing may be typed, or changes are tracked.
+    @discardableResult
+    public func duplicatePicture(at index: Int, inline id: String? = nil) -> Bool {
+        guard !_selectionLocked(), _insertionMark() == nil, index < document.paragraphs.count else { return false }
+        if let id {
+            guard let image = document.paragraphs[index].inlineImages[id],
+                  let hit = inlineImageOffsets(in: index).first(where: { $0.id == id }) else { return false }
+            let copy = image.withFreshID()
+            var done = false
+            edit {
+                selection = RichSelection(caret: RichPosition(paragraph: index, offset: hit.offset + 1))
+                done = insertInlineObject(copy)
+                if done, copy.float != nil { _ = movePicture(at: index, inline: copy.id, dx: 18, dy: 18) }
+            }
+            return done
+        }
+        let source = document.paragraphs[index]
+        guard let image = source.image, !image.isDropCap else { return false }
+        let copy = image.withFreshID()
+        var para = RichParagraph(image: copy, style: source.style)
+        para.cell = source.cell
+        edit {
+            perform(.insertParagraphs(at: index + 1, [para]))
+            _setCaret(RichPosition(paragraph: index + 1, offset: 0))
+            if copy.float != nil { _ = movePicture(at: index + 1, dx: 18, dy: 18) }
+        }
+        return true
+    }
+
     /// A shape's preset outline (`prst`), which it wraps round; nil for a picture.
     static func _preset(_ xml: String) -> String? {
         guard xml.containsSubstring("<wps:wsp"), let g = xml.rangeOfSubstring("prstGeom prst=\""),

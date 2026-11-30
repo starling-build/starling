@@ -1373,12 +1373,12 @@ public struct MathInk: Hashable, Codable, Sendable {
 }
 
 public struct ImageAttachment: Hashable, Codable, Sendable {
-    public let id: String
+    public private(set) var id: String
     /// The order the attachments were made in — the order a file's reader meets them, which is document
     /// order. `id` is random (a UUID) and a dictionary keyed by it has no order at all; anything that
     /// walks a paragraph's images and lets the walk's order show in the layout goes by this
     /// (`inlineImages.inOrder`).
-    public let seq: Int
+    public private(set) var seq: Int
     public var data: Data
     public var width: Double
     public var height: Double
@@ -1486,6 +1486,15 @@ public struct ImageAttachment: Hashable, Codable, Sendable {
         self.name = name
         self.naturalWidth = naturalWidth
         self.naturalHeight = naturalHeight
+    }
+
+    /// The same object under a new identity (a new `id`, and the next `seq`): what Duplicate puts beside the original, so
+    /// the two are not one picture to the paragraph that holds both.
+    public func withFreshID() -> ImageAttachment {
+        var copy = self
+        copy.id = UUID().uuidString
+        copy.seq = ImageAttachment._nextSeq()
+        return copy
     }
 
     private static let _seqLock = OfficeLock()
