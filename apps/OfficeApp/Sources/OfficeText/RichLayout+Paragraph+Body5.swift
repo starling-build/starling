@@ -191,6 +191,9 @@ extension _ParaFrame {
         if (besideLeftRoom != nil && !besideLineIndents.isEmpty) || keepClear != nil {
             RichLayout._registerPairs(painter, besideLeftRoom != nil ? besideLineIndents : [], push: keepClear)
         }
+        if i < _cells.count, _cells[i] != nil {
+            _cells[i]!.keepSpan = firstSpan.flatMap { painter.text === $0.result.0 ? $0 : nil }
+        }
         _painters[i] = painter
         _mixedFace[i] = RichLayout._mixedOfPainter[ObjectIdentifier(painter)]
         _textLeft[i] = left

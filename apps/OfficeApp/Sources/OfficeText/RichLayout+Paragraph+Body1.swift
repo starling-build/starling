@@ -121,6 +121,7 @@ extension _ParaFrame {
         // fell, e.g. kk 61bba885 100 to 36.5. Ideographs, kana and Hangul keep the thousandth.)
         tieSlack = p.text.unicodeScalars.contains { $0.value >= 0x900 && $0.value <= 0x97F } && !p.text.unicodeScalars.contains { $0.value >= 0x2E80 } ? 0.12 : 0.001
         tieShort = (first: false, rest: false)
+        tieRule = RichLayout._TieRule(l: 0, r: 0, labSum: false, latinTie: false, base: tieSlack, varies: false)
         _q3()
         // (Beside a float: the lines that stand level with it are held in too.
         // Laid out once as they fall, the lines the float reaches get an
@@ -162,6 +163,7 @@ extension _ParaFrame {
 
                                             adjust: hangs.isEmpty ? tabs : tabs.merging(hangs) { $0 + $1 }, held: tabsHeld)
         _inserts[i] = inserts
+        firstSpan = rl._spanCache[i]?.first.flatMap { $0.result.0 === span ? $0 : nil }
         // A right-to-left paragraph runs from the right, and its "left"
         // (Word's start) is the right edge.
         align = RichLayout._textAlign(style.alignment)

@@ -1713,12 +1713,51 @@ extension RichLayout {
                         continue
                     }
                 }
+                if let c = document.paragraphs[i].cell, i < _cells.count, let had = _cells[i], _painters[i] != nil, had.table == table,
+                   had.column == c.column, had.span == c.span, c.column < w.count,
+                   _keepAtWidth(i, document, had, colLeft: left + w.prefix(c.column).reduce(0, +),
+                                colWidth: w[c.column ..< min(w.count, c.column + c.span)].reduce(0, +)) {
+                    continue
+                }
                 _painters[i]?.dispose()
                 _painters[i] = nil
                 _firstDirty = min(_firstDirty ?? i, i)
                 _lastDirty = max(_lastDirty, i)
             }
         }
+    }
+
+    /// A cell whose column's width changed keeps its lines where they cannot depend on the width: an empty paragraph,
+    /// or one line set from the left that fits the new width whole. Its text edge, width and painter's box follow the
+    /// column. (Typing in one column of an autofit table moves every column's width at each key: zh-12f87285 set 776
+    /// cells again a key, 300 of them empty.)
+    func _keepAtWidth(_ i: Int, _ document: RichDocument, _ had: _CellGeo, colLeft: Double, colWidth: Double) -> Bool {
+        let p = document.paragraphs[i]
+        guard p.image == nil, p.inlineImages.isEmpty, had.direction == .horizontal, i < _textWidth.count, let painter = _painters[i],
+              p.style.alignment == .left, !p.style.rightToLeft, p.style.list == nil,
+              _hyphenPoints[i] == nil, _hyphenShown[i] == nil,
+              let k = had.textLeftParts, k.list == nil, had.colLeft + k.pad + k.own == _textLeft[i],
+              !p.text.utf16.contains(where: { $0 == 0x09 || $0 == 0xAD || $0 == 0xFFFC }) else { return false }
+        let lines = painter.computeLineMetrics()
+        guard lines.count <= 1, let right = had.textRight, let wasSlack = had.boxSlack, let tie = had.tie, let span = had.keepSpan,
+              painter.text === span.result.0,
+              max(1, had.colWidth - k.pad - had.pad.right - k.own - right) == _textWidth[i], painter.width == _textWidth[i] + wasSlack
+        else { return false }
+        let textWidth = max(1, colWidth - k.pad - had.pad.right - k.own - right)
+        guard textWidth > 1, painter.maxIntrinsicWidth <= textWidth, span.holds(at: textWidth) else { return false }
+        // (The slack as `_q3` decides it at the new room, in twips as it takes it.)
+        let tw = { (px: Double) -> Int in Int((px / self._px(1) * 20).rounded()) }
+        let slack = theme.wordRules ? _px(tie.slack(w: tw(textWidth + k.own + right))) : 0
+        // (The same line in the new box, or it is laid out again: the caller disposes of the painter.)
+        painter.layout(minWidth: textWidth + slack, maxWidth: textWidth + slack)
+        let now = painter.computeLineMetrics()
+        guard now.count == lines.count, zip(now, lines).allSatisfy({ $0.left == $1.left && $0.width == $1.width && $0.baseline == $1.baseline && $0.height == $1.height }) else { return false }
+        _textLeft[i] = colLeft + k.pad + k.own
+        _textWidth[i] = textWidth
+        _cells[i]!.colLeft = colLeft
+        _cells[i]!.colWidth = colWidth
+        _cells[i]!.boxSlack = slack
+        return true
     }
 
     /// Word's vertical writing: a line of the cell's text, laid out
