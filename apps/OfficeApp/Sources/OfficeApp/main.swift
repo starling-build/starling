@@ -552,7 +552,13 @@ if getenv("OFFICE_NOW") == nil, let table = getenv("OFFICE_NOW_TABLE"),
     let stem = CommandLine.arguments[i + 1].lastPathComponent.deletingPathExtension
     for line in text.split(separator: "\n") {
         let cols = line.split(separator: "\t")
-        if cols.count == 2, String(cols[0]) == stem { setenv("OFFICE_NOW", String(cols[1]), 1) }
+        if cols.count == 2, String(cols[0]) == stem {
+            #if os(Windows)
+            _ = _putenv_s("OFFICE_NOW", String(cols[1]))
+            #else
+            setenv("OFFICE_NOW", String(cols[1]), 1)
+            #endif
+        }
     }
 }
 
