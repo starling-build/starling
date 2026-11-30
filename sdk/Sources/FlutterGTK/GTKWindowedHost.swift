@@ -3,6 +3,7 @@
 
 import CGtk3
 import Flutter
+import FlutterGTKBridge
 import FlutterSwiftBridge
 import Foundation
 
@@ -35,13 +36,25 @@ public enum GTKWindowedHost {
             print("[\(title)] Starting (GTK host)")
             // Engine data is GTKHost's own business now — it is the thing that
             // starts the engine, and every way in has to arrive with it.
+            if let id = hostWindowAppId { flgtk_set_program_id(id) }
             guard let h = GTKHost(width: width, height: height, title: title) else {
-                fatalError("""
+                // A plain error and exit status 1, not a trap: no display is
+                // a user's situation (an ssh shell, a script), not a crash,
+                // and a trap makes the distro's crash reporter pop up.
+                fputs("""
                 [\(title)] Could not create a window — run inside a Wayland \
                 or X11 session (WAYLAND_DISPLAY/DISPLAY set).
-                """)
+
+                """, stderr)
+                exit(1)
             }
             host = h
+            var appId = hostWindowAppId
+            hostSetWindowAppId = { id in
+                guard id != appId else { return }
+                appId = id
+                h.setAppId(id)
+            }
             // Benchmark/dev knob: a fullscreen window (no chrome) is the only
             // way to give every terminal in a comparison the same pixel area
             // — width/height requests land wherever each toolkit's decoration

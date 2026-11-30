@@ -50,6 +50,18 @@ public nonisolated(unsafe) var hostScheduleEngineFrame: (() -> Void)? = nil
 /// title channel over the DMA-BUF socket is the plan's Phase 3 item).
 public nonisolated(unsafe) var hostSetWindowTitle: ((String) -> Void)? = nil
 
+/// The window's application id: its Wayland app_id and X11 WM_CLASS, which
+/// a desktop matches to the `.desktop` entry (its file name, or its
+/// `StartupWMClass`) to pick the dock icon. The APP sets it before
+/// runStarlingApp; a host that owns a window gives the window this id.
+/// nil keeps the toolkit's default (the executable's name).
+public nonisolated(unsafe) var hostWindowAppId: String? = nil
+
+/// Changes the window's application id after it is shown — one window
+/// switching from one of an app's entries to another (Writer to Sheets).
+/// Installed by the windowed hosts that can; nil elsewhere.
+public nonisolated(unsafe) var hostSetWindowAppId: ((String) -> Void)? = nil
+
 /// Asked when the user closes the host window — its X, Alt+F4. The APP
 /// installs it: false keeps the window open, for a document with unsaved
 /// changes while the app asks about them. Hosts that can intercept a close
