@@ -38,7 +38,8 @@ extension _StyledFrame {
                     word += _glyphWidth(s, Character(u))
                     k -= 1
                 }
-                let reach = min(whole - textWidth / 2, textWidth - word - _px(0.5))
+                let tw = textWidth.pinned
+                let reach = min(whole - tw / 2, tw - word - _px(0.5))
                 ctx.windowsShare = whole > 0 ? max(0, reach) / whole : 0
             }
             var plain = s.copyWith(decoration: TextDecoration.none)

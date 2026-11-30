@@ -242,13 +242,13 @@ extension RichLayout {
         }
         let percentStarts = _percentStarts(document)
         // (Nor inside Han text `_span` joins: `_hanJoins`.)
-        let hanJoins = wordRules ? Self._hanJoins(p, document, index: i, fitChars: _hanFitChars(p, named: _named(p, document), textWidth: width)) : []
+        let hanJoins = wordRules ? Self._hanJoins(p, document, index: i, fits: _hanFitChars(p, named: _named(p, document), textWidth: _SpanWidth(width))) : []
         // (And Thai `_span` keeps together, one piece as the engine has it:
         // set apart, each letter was judged a word of its own — Word for
         // Mac's p17 heading of zh-6a4fc013, "…ใช้วิธีคำนวณ…ใช่หรือไม่?", is
         // taken whole with its "：" squeezed and its "?" hung, where ours
         // held back the "ม" that started near the margin.)
-        let thaiJoins = _thaiJoins(p, document, named: _named(p, document), textWidth: width, lead: 0)
+        let thaiJoins = _thaiJoins(p, document, named: _named(p, document), textWidth: _SpanWidth(width), lead: 0)
         func thaiLetter(_ u: UInt16) -> Bool { u >= 0x0E01 && u <= 0x0E5B }
         func eastAsianRunAt(_ o: Int) -> Bool {
             guard o >= 0, o < runOf.count else { return false }
@@ -287,9 +287,9 @@ extension RichLayout {
                                        shapesPart: (document.compatibilityMode ?? 12) >= 15 || RichTextTheme.wordWindowsPages,
                                        latinQuotes: wordRules && !_setEastAsian(p, document, at: o - 1) && !_setEastAsian(p, document, at: o))
                 || (latinOnly && Self._breaksAfterHyphen(o > 1 ? Unicode.Scalar(units[o - 2]).map { Character($0) } : nil, Character(a), Character(b), letters: true))
-        }).union(_looseWordOffsets(p, document, textWidth: width, named: _named(p, document),
+        }).union(_looseWordOffsets(p, document, textWidth: _SpanWidth(width), named: _named(p, document),
                                    pitch: _offGrid(i, document) ? nil : _grid(i, document).pitch))
-          .union(_fittingWordHyphens(p, document, textWidth: width, named: _named(p, document),
+          .union(_fittingWordHyphens(p, document, textWidth: _SpanWidth(width), named: _named(p, document),
                                      pitch: _offGrid(i, document) ? nil : _grid(i, document).pitch))
           // (And automatic hyphenation's points, where the engine will part a
           // word: zh-147bdae0's cell paragraph ends its first line "（Peter
@@ -616,7 +616,7 @@ extension RichLayout {
         // (A word wider than the line opens a line of its own: `_wideWordStarts`, whose synthetic break the
         // spans carry. The lines here part where the rendered ones do: 6b74a903 p9's underscores after "saber,".)
         let wideLineStarts: Set<Int> = theme.wordRules && RichTextTheme.wordWindowsPages && !onCharacterGrid && !legacy && p.cell == nil
-            ? _wideWordStarts(p, document, textWidth: baseWidth, named: _named(p, document), pitch: nil) : []
+            ? _wideWordStarts(p, document, textWidth: _SpanWidth(baseWidth), named: _named(p, document), pitch: nil) : []
         for (pieceIndex, piece) in pieces.enumerated() {
             if wordRest > 0 { wordRest -= 1; continue }
             let a = piece.a, last = piece.last, w = piece.w
@@ -2961,7 +2961,7 @@ extension RichLayout {
     /// pixels — public for the tests, whose process has no ICU to part
     /// lines by.
     public func wideWordStarts(_ p: RichParagraph, _ document: RichDocument, textWidth: Double) -> Set<Int> {
-        _wideWordStarts(p, document, textWidth: textWidth, named: _named(p, document), pitch: nil)
+        _wideWordStarts(p, document, textWidth: _SpanWidth(textWidth), named: _named(p, document), pitch: nil)
     }
 
     /// Where a Latin word wider than the line may part after a hyphen
@@ -2977,7 +2977,7 @@ extension RichLayout {
     /// (zh-b2e0f286), "《2018-" / "2020 年" (zh-a917e13c), "電話：02-" /
     /// "87897530" (zh-e0ca7252) — some seventy such lines in the corpus. A
     /// word wider than the line is parted where the line ends instead.
-    func _fittingWordHyphens(_ p: RichParagraph, _ document: RichDocument, textWidth: Double,
+    func _fittingWordHyphens(_ p: RichParagraph, _ document: RichDocument, textWidth: _SpanWidth,
                                      named: RichNamedStyle?, pitch: Double?) -> Set<Int> {
         // (Not before 2013's layout in a document that compresses
         // punctuation: there Word keeps "电话0571-85455244" (zh-0104b952,
@@ -3015,7 +3015,7 @@ extension RichLayout {
         return out
     }
 
-    func _wideWordHyphens(_ p: RichParagraph, _ document: RichDocument, textWidth: Double,
+    func _wideWordHyphens(_ p: RichParagraph, _ document: RichDocument, textWidth: _SpanWidth,
                                   named: RichNamedStyle?, pitch: Double?) -> Set<Int> {
         guard theme.wordRules, textWidth > 1, !p.runs.isEmpty, p.text.utf16.contains(0x2D) else { return [] }
         let units = Array(p.text.utf16)
@@ -3054,7 +3054,7 @@ extension RichLayout {
     }
 
     /// The Devanagari words (UTF-16 ranges) of a paragraph wider than the column, which Word cuts where each line fills.
-    func _wideIndicWords(_ p: RichParagraph, _ document: RichDocument, textWidth: Double,
+    func _wideIndicWords(_ p: RichParagraph, _ document: RichDocument, textWidth: _SpanWidth,
                          named: RichNamedStyle?, pitch: Double?) -> [Range<Int>] {
         guard theme.wordRules, RichTextTheme.wordWindowsPages, document.readFromFile, textWidth > 1, !p.runs.isEmpty,
               p.text.unicodeScalars.contains(where: { $0.value >= 0x905 && $0.value <= 0x939 }) else { return [] }
@@ -3081,7 +3081,7 @@ extension RichLayout {
         return out
     }
 
-    func _wideWordStarts(_ p: RichParagraph, _ document: RichDocument, textWidth: Double,
+    func _wideWordStarts(_ p: RichParagraph, _ document: RichDocument, textWidth: _SpanWidth,
                                  named: RichNamedStyle?, pitch: Double?) -> Set<Int> {
         guard theme.wordRules, textWidth > 1, !p.runs.isEmpty else { return [] }
         let narrowCell = p.cell != nil && textWidth < _px(150)
@@ -3263,7 +3263,7 @@ extension RichLayout {
     /// its text counts against the line and wraps as characters: zh-621d8756's
     /// "陈述申辩人：（…）" + 56 spaces (line exactly 33 pt) is two lines in Word's
     /// print (about 51 spaces to a line), where ours hung all of them on one.
-    func _wordWrapOffClosingSpaces(_ p: RichParagraph, textWidth: Double) -> Set<Int> {
+    func _wordWrapOffClosingSpaces(_ p: RichParagraph, textWidth: _SpanWidth) -> Set<Int> {
         guard theme.wordRules, RichTextTheme.wordWindowsPages, p.style.eastAsian["w:wordWrap"] == "0",
               p.style.alignment != .right, p.style.alignment != .center else { return [] }
         let units = Array(p.text.utf16)
@@ -3284,7 +3284,7 @@ extension RichLayout {
         return units.count - 1
     }
 
-    func _looseWordOffsets(_ p: RichParagraph, _ document: RichDocument, textWidth: Double,
+    func _looseWordOffsets(_ p: RichParagraph, _ document: RichDocument, textWidth: _SpanWidth,
                                    named: RichNamedStyle?, pitch: Double?) -> Set<Int> {
         guard theme.wordRules else { return [] }
         let units = Array(p.text.utf16)

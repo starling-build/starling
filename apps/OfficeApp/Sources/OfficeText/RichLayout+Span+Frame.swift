@@ -22,7 +22,7 @@ final class _StyledFrame {
     let p: RichParagraph
     let index: Int?
     let document: RichDocument
-    let textWidth: Double
+    let textWidth: _SpanWidth
     let lead: Double
     let adjust: [Int: Double]
     let held: Set<Int>
@@ -207,6 +207,7 @@ final class _StyledFrame {
     func _normalChar(_ document: RichDocument) -> CharStyle? { rl._normalChar(document) }
     func _glyphWidth(_ style: TextStyle, _ ch: Character) -> Double { rl._glyphWidth(style, ch) }
     func _px(_ points: Double) -> Double { rl._px(points) }
+    func _px(_ points: _SpanWidth) -> _SpanWidth { rl._px(points) }
     func _indicSpaceStyle(base: TextStyle, spaceEm: Double, unit: Double, glyph: String = " ") -> TextStyle { rl._indicSpaceStyle(base: base, spaceEm: spaceEm, unit: unit, glyph: glyph) }
     func _lineJoiner(_ run: CharStyle, _ named: RichNamedStyle?, _ own: TextStyle, _ paragraph: RichParagraphStyle, _ pitch: Double?, _ scale: Double, ascent ems: Double, descent emsDown: Double, spacing: Bool = true, belowOnly: Bool = false, evenExtra: Bool = false) -> TextStyle? { rl._lineJoiner(run, named, own, paragraph, pitch, scale, ascent: ems, descent: emsDown, spacing: spacing, belowOnly: belowOnly, evenExtra: evenExtra) }
     func _clusterFitted(_ w: Substring, base: TextStyle, authored: Double, table: [String: Double], flatScale: Double, conjunctRatio: Double? = 0.85, block: UInt32 = 0x900, lowVowelsZero: Bool = false, spaceMarks: Bool = false) -> (style: TextStyle, flat: TextStyle)? { rl._clusterFitted(w, base: base, authored: authored, table: table, flatScale: flatScale, conjunctRatio: conjunctRatio, block: block, lowVowelsZero: lowVowelsZero, spaceMarks: spaceMarks) }

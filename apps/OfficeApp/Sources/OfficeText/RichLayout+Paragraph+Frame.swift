@@ -305,7 +305,7 @@ extension _ParaFrame {
     var _pastWiden: Double? { get { rl._pastWiden } set { rl._pastWiden = newValue } _modify { yield &rl._pastWiden } }
     func _pictureRoom(_ a0: ImageAttachment) -> (top: Double, bottom: Double, left: Double, right: Double) { rl._pictureRoom(a0) }
     func _pictureTextLineAdjust(_ a0: Int, _ a1: RichParagraph, multiple a2: Double, single a3: Double, bodyHeight a4: inout Double)  { rl._pictureTextLineAdjust(a0, a1, multiple: a2, single: a3, bodyHeight: &a4) }
-    func _picturesTakeLines(_ a0: RichParagraph, textWidth a1: Double) -> Bool { rl._picturesTakeLines(a0, textWidth: a1) }
+    func _picturesTakeLines(_ a0: RichParagraph, textWidth a1: Double) -> Bool { rl._picturesTakeLines(a0, textWidth: _SpanWidth(a1)) }
     func _px(_ a0: Double) -> Double { rl._px(a0) }
     var _rubyApply: Set<Int> { get { rl._rubyApply } set { rl._rubyApply = newValue } _modify { yield &rl._rubyApply } }
     var _rubyWiden: [Int : [Int : Double]] { get { rl._rubyWiden } set { rl._rubyWiden = newValue } _modify { yield &rl._rubyWiden } }

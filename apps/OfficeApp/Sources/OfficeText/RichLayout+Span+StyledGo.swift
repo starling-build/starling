@@ -406,7 +406,7 @@ extension _StyledFrame {
             tcFit = theme.wordRules && RichTextTheme.wordWindowsPages && textWidth > 1
                 && RichLayout._tcFitParagraph(p, index, document)
             fitGroup = theme.wordRules && RichTextTheme.wordWindowsPages
-                ? (RichLayout._fitText(run.keptXML) ?? (tcFit ? (textWidth / (theme.pixelsPerPoint * scale), "tc") : nil)) : nil
+                ? (RichLayout._fitText(run.keptXML) ?? (tcFit ? (textWidth.pinned / (theme.pixelsPerPoint * scale), "tc") : nil)) : nil
             fitPitch = nil
             fitBusy = false
             plainPiece = false

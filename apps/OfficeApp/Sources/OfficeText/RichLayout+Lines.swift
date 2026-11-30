@@ -2355,7 +2355,7 @@ extension RichLayout {
     /// In a table's cell no mark hangs; the marks inside a line give
     /// there as anywhere.
     /// The offsets `_span` keeps Thai together at (word joiners): see there.
-    func _thaiJoins(_ p: RichParagraph, _ document: RichDocument, named: RichNamedStyle?, textWidth: Double, lead: Double) -> Set<Int> {
+    func _thaiJoins(_ p: RichParagraph, _ document: RichDocument, named: RichNamedStyle?, textWidth: _SpanWidth, lead: Double) -> Set<Int> {
         var thaiJoins: Set<Int> = []
         if theme.wordRules, RichTextTheme.thaiBreaksAtSpaces, p.text.unicodeScalars.contains(where: { (0x0E01 ... 0x0E5B).contains($0.value) }) {
             let units = Array(p.text.utf16)
@@ -2421,16 +2421,16 @@ extension RichLayout {
     }
 
     /// How many full-width characters of the paragraph's first run fit one line.
-    func _hanFitChars(_ p: RichParagraph, named: RichNamedStyle?, textWidth: Double) -> Int {
+    func _hanFitChars(_ p: RichParagraph, named: RichNamedStyle?, textWidth: _SpanWidth) -> (Int) -> Bool {
         let em = (p.runs.first?.style.fontSize ?? named?.char.fontSize ?? theme.fontSize) * theme.pixelsPerPoint * scale
-        return em > 0 ? Int(textWidth / em) : Int.max
+        return { n in em > 0 ? textWidth.holds(n, per: em) : true }
     }
 
     /// `RichDocument.joinsHanAfterSpace`: the offsets (UTF-16) inside each
     /// stretch after a space, to the next space or tab, that holds Han
     /// text — kept together, the engine breaking one longer than a line
     /// where it fills. Empty where the document does not say so.
-    static func _hanJoins(_ p: RichParagraph, _ document: RichDocument, index: Int? = nil, fitChars: Int = Int.max) -> Set<Int> {
+    static func _hanJoins(_ p: RichParagraph, _ document: RichDocument, index: Int? = nil, fits: (Int) -> Bool = { _ in true }) -> Set<Int> {
         guard RichTextTheme.wordWindowsPages else { return [] }
         let fitJoined = _fitTextJoins(p, index, document)
         guard document.joinsHanAfterSpace else { return fitJoined }
@@ -2458,9 +2458,9 @@ extension RichLayout {
             if document.compatibilityMode == 12, han {
                 var em2 = 0
                 for o in start ..< end { em2 += (0x2E80 ... 0xFFEF).contains(units[o]) ? 2 : 1 }
-                if em2 <= 2 * fitChars { k = max(end, start); continue }
+                if fits((em2 + 1) / 2) { k = max(end, start); continue }
             }
-            if han, !kana || end - start <= fitChars { for o in (start + 1) ..< max(start + 1, end) { joins.insert(o) } }
+            if han, !kana || fits(end - start) { for o in (start + 1) ..< max(start + 1, end) { joins.insert(o) } }
             k = max(end, start)
         }
         return joins.union(fitJoined)
