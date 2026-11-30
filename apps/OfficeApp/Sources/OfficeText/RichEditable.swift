@@ -263,6 +263,11 @@ public final class RichEditableState: State<StatefulWidget> {
     /// The rotate knob's drag: the object, its centre on screen, the pointer's angle at the press and the turn it had.
     private var _rotateDrag: (index: Int, center: Offset, startAngle: Double, base: Double)? = nil
     private var _dragTurn: Double? = nil
+    /// Two fingers turning the selected floating object: the object and its centre on screen, its turn when they came
+    /// down, the fingers' last angle and the turn they have swept since, and whether it has begun (past `twistStart`).
+    private var _twist: (index: Int, center: Offset, base: Double, last: Double, total: Double, began: Bool)? = nil
+    /// How many degrees the fingers must turn before it is a twist and not a pinch that wobbled.
+    static let twistStart = 6.0
     /// A floating picture dragged by its body: which one, where the press was, and the live offset.
     private var _lastBoxRect: Rect?
     private var _lastContentHeight = -1.0
@@ -569,6 +574,51 @@ public final class RichEditableState: State<StatefulWidget> {
         guard pts.count >= 2 else { return nil }
         let dx = pts[0].dx - pts[1].dx, dy = pts[0].dy - pts[1].dy
         return ((dx * dx + dy * dy).squareRoot(), Offset((pts[0].dx + pts[1].dx) / 2, (pts[0].dy + pts[1].dy) / 2))
+    }
+
+    /// The angle of the line from the first finger to the second, in radians (nil with fewer than two).
+    private func _fingerAngle() -> Double? {
+        let pts = _fingerNow.sorted { $0.key < $1.key }.map(\.value)
+        guard pts.count >= 2 else { return nil }
+        return atan2(pts[1].dy - pts[0].dy, pts[1].dx - pts[0].dx)
+    }
+
+    /// Two fingers have just come down with a floating object selected: a twist may begin.
+    private func _armTwist() {
+        guard _twist == nil, let knob = _rotateKnob(), let angle = _fingerAngle() else { return }
+        _twist = (knob.index, knob.rect.center, _controller.objectRotation(at: knob.index), angle, 0, false)
+    }
+
+    /// The fingers moved: add the turn since last time (the short way round); once it passes `twistStart` the object
+    /// turns with them, a whole degree at a time. True while it is a twist, so the page neither zooms nor pans.
+    private func _updateTwist() -> Bool {
+        guard var t = _twist, let angle = _fingerAngle() else { return false }
+        var d = (angle - t.last) * 180 / Double.pi
+        if d > 180 { d -= 360 } else if d < -180 { d += 360 }
+        t.total += d
+        t.last = angle
+        if !t.began, abs(t.total) > Self.twistStart { t.began = true }
+        _twist = t
+        guard t.began else { return false }
+        var turn = (t.base + t.total).truncatingRemainder(dividingBy: 360)
+        if turn < 0 { turn += 360 }
+        turn = turn.rounded()
+        _rotateDrag = (t.index, t.center, 0, t.base)
+        _dragTurn = turn >= 360 ? turn - 360 : turn
+        _repaint.notifyListeners()
+        return true
+    }
+
+    /// A finger lifted: a twist that began is committed as one undo step; one that never did is dropped.
+    private func _endTwist() {
+        guard let t = _twist else { return }
+        _twist = nil
+        guard t.began, let drag = _rotateDrag else { return }
+        let turn = _dragTurn ?? drag.base
+        _rotateDrag = nil
+        _dragTurn = nil
+        _controller.setRotation(at: drag.index, degrees: turn)
+        _repaint.notifyListeners()
     }
 
     private func _syncLayout() {
@@ -1609,6 +1659,7 @@ public final class RichEditableState: State<StatefulWidget> {
         _fingers[event.pointer] = nil
         _fingerNow[event.pointer] = nil
         if _fingerNow.count < 2 { _pinch = nil }
+        _twist = nil
         if _fingers.isEmpty { _twoFingerActive = false }
         _twoFinger = nil
         let hadDrop = _dropPosition != nil || _columnDragWidths != nil || _rowDragHeight != nil || _dragSize != nil || _dragTurn != nil
@@ -1689,7 +1740,7 @@ public final class RichEditableState: State<StatefulWidget> {
             _fingerNow[event.pointer] = event.localPosition
             if _fingers.count >= 2 {
                 _touchX = nil
-                if _fingerNow.count >= 2, let pair = _pinchPair() { _pinch = pair }
+                if _fingerNow.count >= 2, let pair = _pinchPair() { _pinch = pair; _armTwist() }
                 // A second finger: what the first began (a scroll, a long press) is abandoned; if both lift in place
                 // soon, it was a two-finger tap.
                 _longPressGen += 1
@@ -1931,6 +1982,12 @@ public final class RichEditableState: State<StatefulWidget> {
         }
         if event.kind == .touch, _twoFingerActive {
             _fingerNow[event.pointer] = event.localPosition
+            if _twist != nil, _updateTwist() {
+                // Turning the selected object: the page stays where it is.
+                _twoFinger = nil
+                _pinch = _pinchPair()
+                return
+            }
             if let last = _pinch, let now = _pinchPair() {
                 // Two fingers: the page follows their midpoint, and spreading or pinching them zooms it.
                 _momentumGeneration += 1
@@ -2141,7 +2198,7 @@ public final class RichEditableState: State<StatefulWidget> {
         if event.kind == .touch {
             _fingers[event.pointer] = nil
             _fingerNow[event.pointer] = nil
-            if _fingerNow.count < 2 { _pinch = nil }
+            if _fingerNow.count < 2 { _pinch = nil; _endTwist() }
             if _objectHeld { _objectHeld = false; return }
             if _twoFingerActive {
                 if _fingers.isEmpty {

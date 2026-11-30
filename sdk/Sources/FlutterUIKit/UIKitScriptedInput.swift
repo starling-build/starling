@@ -11,7 +11,7 @@
 // the safe area (fluikit_host.m), so on an iPad it starts 24 pt below the screen's top (the status bar): a point on a
 // simulator screenshot (2 px per pt) is the view's y plus 24, and a UIKit touch arrives in the same view coordinates.
 //   <ms> tap  <view> <x> <y>
-//   <ms> drag <view> <x0> <y0> <x1> <y1> [steps]
+//   <ms> drag <view> <x0> <y0> <x1> <y1> [steps [hold-ms]]   (hold: rest there before lifting, for a screenshot)
 //   <ms> dtap <view> <x> <y>          (two taps back to back: a double tap)
 //   <ms> hold <view> <x> <y> [ms]     (one finger held still, default 700 ms: a long press)
 //   <ms> twotap <view> <x1> <y1> <x2> <y2>   (two fingers down and up together, in place)
@@ -159,8 +159,11 @@ enum UIKitScriptedInput {
                 report("after pinch")
             }
         case "drag" where nums.count >= 5:
+            // `drag <view> x0 y0 x1 y1 [steps [hold]]`: `hold` is how many ms the finger rests at the end before it lifts
+            // (a screenshot taken meanwhile sees what a held finger shows, such as a text magnifier).
             let v = Int(nums[0]), steps = nums.count > 5 ? max(1, Int(nums[5])) : 12
-            report("drag view \(v) \(nums[1]),\(nums[2]) -> \(nums[3]),\(nums[4])")
+            let hold = nums.count > 6 ? max(0, Int(nums[6])) : 0
+            report("drag view \(v) \(nums[1]),\(nums[2]) -> \(nums[3]),\(nums[4])\(hold > 0 ? " hold \(hold) ms" : "")")
             let id = pointerId()
             post(v, [(.add, nums[1], nums[2], id), (.down, nums[1], nums[2], id)])
             for s in 1...steps {
@@ -170,7 +173,7 @@ enum UIKitScriptedInput {
                     post(v, [(.move, x, y, id)])
                 }
             }
-            DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(16 * steps + 16)) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(16 * steps + 16 + hold)) {
                 post(v, [(.up, nums[3], nums[4], id), (.remove, nums[3], nums[4], id)])
                 report("after drag")
             }

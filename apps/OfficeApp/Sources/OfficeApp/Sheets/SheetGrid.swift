@@ -3501,6 +3501,7 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
         // The editor (in the active pane only, when the window is split).
         if let e = edit, !_inactivePane {
             _paintEditor(canvas, e, ink: ink, paper: paper, accent: accent, size: size)
+            if editLoupeShown { _paintEditLoupe(canvas, e, ink: ink, paper: paper, accent: accent, size: size) }
         }
         if let list = _pick, !_inactivePane { _paintPickList(canvas, list, ink: ink, paper: paper, accent: accent, size: size) }
         canvas.restore()
@@ -5029,6 +5030,51 @@ extension SheetGridState {
     }
 
     /// Knob centres: one at a caret, two (start, end) at a selection.
+    /// A finger is placing the caret or dragging a handle in the open cell: the magnifier shows.
+    var editLoupeShown: Bool {
+        guard _touchEditing else { return false }
+        switch _drag {
+        case .editHandle?: return true
+        case .editTouch(_, let moved, _)?: return moved
+        default: return false
+        }
+    }
+
+    /// The magnifier over a dragged caret or handle: the editor again, larger, in a circle above the cell (below it when
+    /// the cell is at the top edge), centred on the caret, so the text under a fingertip can be read and aimed at.
+    private func _paintEditLoupe(_ canvas: any Canvas, _ e: CellEdit, ink: Color, paper: Color, accent: Color, size: Size) {
+        let m = _editorMetrics(e)
+        let r = Self.loupeRadius, z = Self.loupeZoom
+        let src = Offset(m.box.left + m.pad + _textWidth(e, e.caret, m.style), m.top + m.height / 2)
+        let cx = min(max(src.dx, r + 4), max(r + 4, size.width - r - 4))
+        var cy = m.box.top - r - 24
+        if cy - r < 4 { cy = m.box.bottom + r + 60 }
+        let circle = RRect(fromRectAndRadius: Rect.fromLTWH(cx - r, cy - r, r * 2, r * 2), Radius(circular: r))
+        let shade = Paint()
+        shade.style = .fill
+        shade.color = Color(0x30000000)
+        canvas.drawCircle(Offset(cx, cy + 2), r + 1, shade)
+        canvas.save()
+        canvas.clipRRect(circle)
+        let back = Paint()
+        back.style = .fill
+        back.color = paper
+        canvas.drawRect(Rect.fromLTWH(cx - r, cy - r, r * 2, r * 2), back)
+        canvas.translate(cx, cy)
+        canvas.scale(z, z)
+        canvas.translate(-src.dx, -src.dy)
+        _paintEditor(canvas, e, ink: ink, paper: paper, accent: accent, size: size)
+        canvas.restore()
+        let ring = Paint()
+        ring.style = .stroke
+        ring.strokeWidth = 1.5
+        ring.color = accent
+        canvas.drawCircle(Offset(cx, cy), r, ring)
+    }
+
+    static let loupeRadius = 52.0
+    static let loupeZoom = 1.6
+
     fileprivate func _editKnobs(_ e: CellEdit, box: Rect, pad: Double, style: GridTextStyle, bottom: Double) -> [Offset] {
         let y = max(bottom, box.bottom - 2) + Self.knobRadius
         if let r = e.selection {
