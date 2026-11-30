@@ -62,8 +62,15 @@ enum OfficeVersion {
         #if os(Linux)
         if let real = try? FileManager.default.destinationOfSymbolicLink(atPath: "/proc/self/exe") { exe = real }
         #endif
-        let dir = exe.deletingLastPathComponent
-        for file in [dir + "/office-version", dir + "/../Resources/office-version"] {
+        #if os(Windows)
+        // argv[0] may be a bare "OfficeApp" (started from its own folder or
+        // PATH); the module's real path (GetModuleFileNameW) never is.
+        if let real = Bundle.main.executablePath, !real.isEmpty { exe = real }
+        let windows = true
+        #else
+        let windows = false
+        #endif
+        for file in versionFiles(executable: exe, windows: windows) {
             if let text = try? String(contentsOfFile: file, encoding: .utf8) {
                 let v = text.trimmingWhitespace()
                 if isCheckable(v) { return v }
@@ -71,6 +78,20 @@ enum OfficeVersion {
         }
         return nil
         #endif
+    }
+
+    /// Where a packaged build's `office-version` stamp may be, given the
+    /// executable's path: beside it, or in a macOS bundle's Resources. On
+    /// Windows the path has backslashes ("C:\Office\OfficeApp.exe"), which
+    /// the path helpers would read as one long name, leaving no folder and a
+    /// look for "/office-version" at the drive root; so they become forward
+    /// slashes first, which Windows also takes. A bare name (no folder) gives
+    /// no candidates rather than the root.
+    static func versionFiles(executable: String, windows: Bool) -> [String] {
+        let exe = windows ? String(executable.map { $0 == "\\" ? "/" : $0 }) : executable
+        let dir = exe.deletingLastPathComponent
+        guard !dir.isEmpty else { return [] }
+        return [dir + "/office-version", dir + "/../Resources/office-version"]
     }
 }
 

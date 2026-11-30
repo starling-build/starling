@@ -96,4 +96,19 @@ final class UpdateCheckTests: XCTestCase {
         XCTAssertNil(UpdateCheck.run(current: "0.10.0", store: Store(), now: { 0 }, fetch: { self.json }))
         XCTAssertNil(UpdateCheck.run(current: "0.11.0", store: Store(), now: { 0 }, fetch: { self.json }))
     }
+
+    /// The Windows zip's --version and update check read office-version
+    /// beside OfficeApp.exe; argv[0] there has backslashes.
+    func testVersionFileBesideTheExecutable() {
+        XCTAssertEqual(OfficeVersion.versionFiles(executable: "C:\\Users\\a\\starling-office-0.5.0\\OfficeApp.exe", windows: true),
+                       ["C:/Users/a/starling-office-0.5.0/office-version", "C:/Users/a/starling-office-0.5.0/../Resources/office-version"])
+        XCTAssertEqual(OfficeVersion.versionFiles(executable: "D:/Office/OfficeApp.exe", windows: true).first, "D:/Office/office-version")
+        XCTAssertEqual(OfficeVersion.versionFiles(executable: "/usr/lib/starling-office/starling-office", windows: false).first,
+                       "/usr/lib/starling-office/office-version")
+        // A backslash is part of a name on Linux and macOS, not a separator.
+        XCTAssertEqual(OfficeVersion.versionFiles(executable: "/opt/a\\b/starling-office", windows: false).first, "/opt/a\\b/office-version")
+        // A bare name has no folder: nothing to read, never the drive or file-system root.
+        XCTAssertEqual(OfficeVersion.versionFiles(executable: "OfficeApp", windows: true), [])
+        XCTAssertEqual(OfficeVersion.versionFiles(executable: "OfficeApp.exe", windows: false), [])
+    }
 }
