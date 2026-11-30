@@ -59,14 +59,26 @@ fi
 rm -f "$LOG"
 echo "$NOW" > "$STAMP"
 # Smoke test (amd-perf, 2026-11-22): an incremental build once produced an OfficeApp that segfaulted on every deck
-# while a plain build was fine. Run one small deck through the fresh binary; a crash fails the build loudly and
-# removes the incremental state so the next build is clean. Skipped when no corpus deck is present.
+# while a plain build was fine. Run one small deck AND one small Word document through the fresh binary; a crash
+# fails the build loudly and wipes the incremental state of EVERY module, plus the build plan (release.yaml) and the
+# build database (build.db), so the next build cannot reuse a stale module. Wiping only OfficeApp.build was not
+# enough: after a struct layout change in OfficeText, a stale OfficeText.build kept giving a binary that segfaulted
+# on every deck (amd-perf, 2026-11-30). Skipped when no corpus file is present.
 APP="$SCR/x86_64-unknown-linux-gnu/release/OfficeApp"
 SMOKE=$(ls test/corpus/pptx-wordart/*.pptx /data/corpus-cache/test/corpus/pptx-wordart/*.pptx 2>/dev/null | head -1)
-if [ -n "$SMOKE" ] && [ -x "$APP" ]; then
-  if ! "$APP" --deck-pdf "$SMOKE" "$(mktemp -u)".pdf >/dev/null 2>&1; then
-    echo "build-office-fast: SMOKE TEST FAILED: the new OfficeApp crashes on $SMOKE. Wiping its incremental state; rebuild (a clean build is slower)." >&2
-    rm -rf "$SCR"/x86_64-unknown-linux-gnu/release/OfficeApp.build "$SCR"/x86_64-unknown-linux-gnu/release/OfficeApp
+SMOKE_DOC=$(ls test/corpus/docx/docs/capitalized.docx /data/corpus-cache/test/corpus/docx/docs/capitalized.docx 2>/dev/null | head -1)
+if [ -x "$APP" ]; then
+  FAILED=
+  if [ -n "$SMOKE" ] && ! "$APP" --deck-pdf "$SMOKE" "$(mktemp -u)".pdf >/dev/null 2>&1; then FAILED=$SMOKE; fi
+  if [ -z "$FAILED" ] && [ -n "$SMOKE_DOC" ]; then
+    OUT=$(mktemp -u).pdf
+    if ! "$APP" --convert "$SMOKE_DOC" "$OUT" >/dev/null 2>&1; then FAILED=$SMOKE_DOC; fi
+    rm -f "$OUT"
+  fi
+  if [ -n "$FAILED" ]; then
+    echo "build-office-fast: SMOKE TEST FAILED: the new OfficeApp crashes on $FAILED. Wiping the incremental state of every module; rebuild (a clean build is slower)." >&2
+    rm -rf "$SCR"/x86_64-unknown-linux-gnu/release/*.build "$SCR"/x86_64-unknown-linux-gnu/release/OfficeApp \
+      "$SCR"/release.yaml "$SCR"/build.db
     exit 1
   fi
 fi
