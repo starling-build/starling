@@ -73,8 +73,12 @@ final class PictureDragTests: XCTestCase {
         let before = c.document
         let (ui, r) = try editor(c) { c.selectInlineImage(in: 0, id: image.id) }
         defer { ui.dispose() }
-        // Dropped on the next line.
-        ui.drag(from: r.center, to: Offset(r.center.dx, r.bottom + 14), kind: .mouse)
+        // Dropped on the next line: on its own text, wherever this platform's font metrics put it (a fixed offset below the
+        // picture is on the next line with one platform's line height and still on the picture's own with another's).
+        let st = try XCTUnwrap(ui.state(RichEditableState.self))
+        let line = try XCTUnwrap(st.caretRectOnScreen(RichPosition(paragraph: 1, offset: 2)))
+        let box = try XCTUnwrap(ui.elements().first { $0.widget is RichEditable }?.findRenderObject() as? RenderBox)
+        ui.drag(from: r.center, to: box.localToGlobal(line.center), kind: .mouse)
         ui.pump(); RunLoop.main.run(until: Date().addingTimeInterval(0.05))
         let p = c.document.paragraphs
         XCTAssertEqual(p[0].text, "abcd")
