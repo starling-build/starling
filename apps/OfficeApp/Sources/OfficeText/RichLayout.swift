@@ -2056,6 +2056,8 @@ public final class RichLayout {
     var _yuEndKern: [Int: [Int: Double]] = [:]
     /// Each table cell paragraph's last styled spans (`RichLayout+SpanCache`).
     var _spanCache: [Int: _SpanCacheEntry] = [:]
+    /// The document every `_spanCache` entry was styled in.
+    var _spanCacheDocument: RichDocument?
     /// A vertical section's ruby wider than its base: the width it adds after each character (paragraph offset), and the
     /// paragraphs whose layout sets it (see `_span`'s `rubyKeep`).
     var _rubyWiden: [Int: [Int: Double]] = [:]

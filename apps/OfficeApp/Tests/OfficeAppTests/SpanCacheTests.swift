@@ -54,6 +54,29 @@ final class SpanCacheTests: XCTestCase {
         XCTAssertEqual(second.0.toPlainText(), "Quarterly totals, revised")
     }
 
+    /// Typing gives the layout a new document at every keystroke. Each kept styling used to hold its own document and
+    /// compare it whole at every lookup, so a keystroke in a long table walked the document once per paragraph (85% of a
+    /// keystroke in zh-d5cc99a6, W-PERF-13). The cache now holds ONE document and drops every kept styling the first
+    /// time it is asked about another one.
+    func testAnotherDocumentDropsEveryKeptStylingAtOnce() {
+        var (l, doc) = layout("Quarterly totals")
+        var second = RichParagraph(text: "By region")
+        second.cell = CellRef(table: "t", row: 1, column: 0)
+        doc.paragraphs[1] = second
+        _ = l._span(for: doc.paragraphs[0], at: 0, doc, textWidth: 300)
+        _ = l._span(for: doc.paragraphs[1], at: 1, doc, textWidth: 300)
+        XCTAssertNotNil(l._spanCache[1])
+        var typed = doc
+        var x = RichParagraph(text: "Quarterly totalsx")
+        x.cell = doc.paragraphs[0].cell
+        typed.paragraphs[0] = x
+        let again = l._span(for: typed.paragraphs[0], at: 0, typed, textWidth: 300)
+        XCTAssertEqual(again.0.toPlainText(), "Quarterly totalsx")
+        XCTAssertNil(l._spanCache[1], "a styling kept for the older document is dropped, not compared at each lookup")
+        let kept = l._span(for: typed.paragraphs[1], at: 1, typed, textWidth: 300)
+        XCTAssertTrue(kept.0 === l._span(for: typed.paragraphs[1], at: 1, typed, textWidth: 300).0, "the new document's stylings are kept")
+    }
+
     func testAWidthIsReusedOnlyWhereEveryQuestionAnswersTheSame() {
         let log = _SpanWidthLog()
         let w = _SpanWidth(100_000, log)
@@ -63,7 +86,7 @@ final class SpanCacheTests: XCTestCase {
         XCTAssertEqual(set, 0)
         let entry = { (pinned: Bool) -> _SpanCacheEntry in
             if pinned { _ = w.pinned }
-            return _SpanCacheEntry(p: RichParagraph(text: ""), document: RichDocument(paragraphs: []), lead: 0, adjust: [:], held: [],
+            return _SpanCacheEntry(p: RichParagraph(text: ""), lead: 0, adjust: [:], held: [],
                                    spread: [:], fitProbe: false, state: RichLayout(theme: RichTextTheme(fontFamily: "Arial"), paragraphCount: 1)._spanCacheState(0),
                                    width: 100_000, log: log, result: (TextSpan(text: ""), [], []), autoSpaces: [], yuEndKernAfter: nil)
         }
