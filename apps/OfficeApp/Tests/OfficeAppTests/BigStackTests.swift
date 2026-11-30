@@ -72,6 +72,31 @@ final class BigStackTests: XCTestCase {
     }
     #endif
 
+    /// Layout hops once per `ensureLaidOut`, and typing lays out once per key: a new 64 MB thread for each hop was 4.8% of
+    /// the corpus's open-layout-type time (W-PERF-13). Calls one after another reuse a parked thread.
+    func testSequentialRunsReuseOneThread() {
+        var seen = Set<ObjectIdentifier>()
+        for _ in 0 ..< 20 { seen.insert(ObjectIdentifier(BigStack.run { Thread.current })) }
+        XCTAssertEqual(seen.count, 1, "one hop after another lands on the same parked thread")
+        XCTAssertFalse(BigStack.run { Thread.current } === Thread.current)
+    }
+
+    /// A parked thread still has the big stack, and a body that nests a call still runs inline on it.
+    func testAReusedThreadStillRecursesDeep() {
+        _ = BigStack.run { 0 }
+        for _ in 0 ..< 3 { XCTAssertGreaterThanOrEqual(BigStack.run { BigStack.run { self.descend(3_800) } }, 0) }
+    }
+
+    /// A body that waits on another caller's hop must not deadlock: a busy thread is not handed a second job.
+    func testABodyWaitingOnAnotherHopDoesNotDeadlock() {
+        let inner = expectation(description: "inner hop from another thread")
+        let r = BigStack.run { () -> Int in
+            DispatchQueue.global().async { _ = BigStack.run { 1 }; inner.fulfill() }
+            return XCTWaiter().wait(for: [inner], timeout: 30) == .completed ? 1 : 0
+        }
+        XCTAssertEqual(r, 1)
+    }
+
     func testAThrownErrorComesBack() {
         struct Boom: Error {}
         XCTAssertThrowsError(try BigStack.run { () throws -> Int in throw Boom() }) { XCTAssertTrue($0 is Boom) }
