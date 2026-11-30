@@ -167,7 +167,10 @@ public final class RichTextTheme {
     /// Pages break as Word for Windows breaks them where it differs from
     /// Word for Mac (OFFICE_WORD_FONTS=windows): an "at least" line that
     /// stands at its minimum ties on the foot as an exact line does.
-    public nonisolated(unsafe) static var wordWindowsPages = false
+    /// (Set once at startup, before any layout, and read in every per-character rule: unchecked, so a read is a load,
+    /// not a runtime exclusive-access check, which cost 2% of a Chinese document's layout. Those checks only catch an
+    /// overlapping access on the same thread, which a flag that is only assigned can never make.)
+    @exclusivity(unchecked) public nonisolated(unsafe) static var wordWindowsPages = false
     /// Default ON (2026-11-21). OFFICE_SECTION_COLUMNS=table restores the old one-row table. (was flow): a multi-column section is laid out as real columns by the
     /// paginator, not turned into a one-row table by the importer (docs/plans/section-columns.md, P1).
     /// Off by default; read once.
