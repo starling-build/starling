@@ -1686,15 +1686,39 @@ extension RichLayout {
                 widths[table] = w.enumerated().map { $0.element + gap + ($0.offset == 0 ? _px(sp) : 0) + ($0.offset == w.count - 1 ? _px(sp) : 0) }
             }
         }
-        for (table, w) in widths where _columnWidths[table] != w {
-            for i in document.paragraphs.indices where document.paragraphs[i].cell?.table == table {
+        // (A cell is laid out by its own column's edge and width alone (`_blk0`): when an autofit table's widths move
+        // at a key, a cell whose edge and width come out as it was laid out with keeps its lines. Typing in one column
+        // used to set every cell of the table again: 970 cells a key in zh-12f87285.)
+        let changed = widths.keys.filter { _columnWidths[$0] != widths[$0] }.sorted()
+        _columnWidths = widths
+        for table in changed {
+            let w = widths[table] ?? [], left = _tableLeft(table, document)
+            for i in _tableParagraphs[table] ?? [] {
+                if let c = document.paragraphs[i].cell, i < _cells.count, let had = _cells[i], _painters[i] != nil, had.table == table,
+                   had.column == c.column, had.span == c.span, c.column < w.count,
+                   had.colWidth == w[c.column ..< min(w.count, c.column + c.span)].reduce(0, +) {
+                    let colLeft = left + w.prefix(c.column).reduce(0, +)
+                    if had.colLeft == colLeft { continue }
+                    // (Moved but as wide: its lines are the same, set across by the move. Not a cell with a picture or a
+                    // box in it, which may stand against the page, nor one set down its height.)
+                    let p = document.paragraphs[i]
+                    func textLeft(_ x: Double, _ k: (pad: Double, own: Double, list: Double?)) -> Double {
+                        let l = x + k.pad + k.own
+                        return k.list.map { l + $0 } ?? l
+                    }
+                    if p.image == nil, p.inlineImages.isEmpty, had.direction == .horizontal, i < _textLeft.count,
+                       let k = had.textLeftParts, textLeft(had.colLeft, k) == _textLeft[i] {
+                        _textLeft[i] = textLeft(colLeft, k)
+                        _cells[i]!.colLeft = colLeft
+                        continue
+                    }
+                }
                 _painters[i]?.dispose()
                 _painters[i] = nil
                 _firstDirty = min(_firstDirty ?? i, i)
                 _lastDirty = max(_lastDirty, i)
             }
         }
-        _columnWidths = widths
     }
 
     /// Word's vertical writing: a line of the cell's text, laid out

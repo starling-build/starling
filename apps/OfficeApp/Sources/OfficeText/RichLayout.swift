@@ -1932,6 +1932,9 @@ public final class RichLayout {
         var rowHeight: Double = 0
         var colLeft: Double = 0
         var colWidth: Double = 0
+        /// What the text's left (`_textLeft`) adds to `colLeft`, in the order it adds them: the cell's padding, the
+        /// paragraph's own indent, and a centred list's hang. A cell moved across with its width kept is set by them again.
+        var textLeftParts: (pad: Double, own: Double, list: Double?)? = nil
         var firstInRow = false
         var span = 1
         var rowSpan = 1
