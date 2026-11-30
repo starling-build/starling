@@ -176,14 +176,14 @@ extension RichLayout {
     func _spanCacheAdopt(_ document: RichDocument) {
         defer { _spanCacheDocument = document; _spanCacheEdits = [] }
         guard !_spanCache.isEmpty, let old = _spanCacheDocument, let edits = _spanCacheEdits, !edits.isEmpty,
-              old.paragraphs.count == document.paragraphs.count else { _spanCache.removeAll(); return }
+              old.paragraphs.count == document.paragraphs.count else { _spanCache.removeAll(); _detachedMemo.removeAll(); return }
         let indic = { (q: RichParagraph) in q.text.unicodeScalars.contains(where: { $0.value >= 0x900 && $0.value <= 0xDFF }) }
         for i in edits where i < 0 || i >= document.paragraphs.count || indic(old.paragraphs[i]) || indic(document.paragraphs[i]) {
-            _spanCache.removeAll(); return
+            _spanCache.removeAll(); _detachedMemo.removeAll(); return
         }
         var same = old
         same.paragraphs = document.paragraphs
-        guard same == document else { _spanCache.removeAll(); return }
+        guard same == document else { _spanCache.removeAll(); _detachedMemo.removeAll(); return }
         for i in edits { for j in i - 1 ... i + 1 { _spanCache[j] = nil } }
     }
 

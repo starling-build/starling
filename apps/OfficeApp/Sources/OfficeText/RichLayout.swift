@@ -2273,6 +2273,8 @@ public final class RichLayout {
     /// The same narrowest under `_minContent`'s `contentFit` parting (a no-compat percentage table on Word for Windows), which
     /// the autofit asks of each such cell at every layout: unkept, it was measured afresh at every keystroke (W-PERF-15).
     var _cellFitMins: [Int: Double] = [:]
+    /// `_detachedHeight`'s answers, by paragraph, kept while the span cache keeps its stylings (W-PERF-16).
+    var _detachedMemo: [_DetachedKey: Double] = [:]
     /// Compat 14 and under: how far past its margin a paragraph's right or centre tab stop lies (px) as the clamped pass saw it,
     /// and the width the second, unclamped pass is given beyond the margin (nil in the first).
     var _pastNeed: [Int: Double] = [:]
@@ -2575,4 +2577,11 @@ extension RichTextTheme {
         guard let m = UnderlineMetrics.named[n + style] ?? UnderlineMetrics.named[n] else { return nil }
         return (m.0, m.1, m.2, m.3)
     }
+}
+
+struct _DetachedKey: Hashable {
+    let p: RichParagraph
+    let pair: Bool
+    let pxPerPoint: Double
+    let sidewaysDigits: Bool
 }
