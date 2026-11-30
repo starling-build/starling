@@ -57,6 +57,15 @@ for so in libinput.so.10 libmtdev.so.1 libwacom.so.9; do
     cp "/usr/share/doc/$pkg/copyright" "$APP/files/share/doc/starling-office/copyright.$pkg"
 done
 
+# The runtime's libcurl has no symbol-version names, so FoundationNetworking
+# would make the loader print "no version information available" on every
+# launch. A stand-in libcurl.so.4 beside it carries the names and loads the
+# runtime's real libcurl by full path (see build/tools/libcurl-compat.sh).
+RT_FILES=""
+if loc=$(flatpak info --show-location "$runtime" 2>/dev/null); then RT_FILES="$loc/files"; fi
+MULTIARCH="$(dpkg-architecture -qDEB_HOST_MULTIARCH)" "$REPO/build/tools/libcurl-compat.sh" \
+    "$APP/files/lib/starling-office/libFoundationNetworking.so" "$APP/files/lib/starling-office" $RT_FILES
+
 # Everything a Flatpak exports carries the app's id: the three menu entries
 # and their icons are renamed, Writer taking the bare id.
 for app in writer sheets slides; do
