@@ -2270,6 +2270,9 @@ public final class RichLayout {
     /// Each cell paragraph's narrowest and widest settings (px), for
     /// `_autofit`.
     var _cellMins: [Int: (min: Double, max: Double)] = [:]
+    /// The same narrowest under `_minContent`'s `contentFit` parting (a no-compat percentage table on Word for Windows), which
+    /// the autofit asks of each such cell at every layout: unkept, it was measured afresh at every keystroke (W-PERF-15).
+    var _cellFitMins: [Int: Double] = [:]
     /// Compat 14 and under: how far past its margin a paragraph's right or centre tab stop lies (px) as the clamped pass saw it,
     /// and the width the second, unclamped pass is given beyond the margin (nil in the first).
     var _pastNeed: [Int: Double] = [:]
