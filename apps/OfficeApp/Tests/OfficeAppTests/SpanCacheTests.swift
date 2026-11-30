@@ -172,6 +172,36 @@ final class SpanCacheTests: XCTestCase {
         XCTAssertEqual(l._detachedHeight(cont, listed), h, "a full relayout: measured again")
     }
 
+    /// Typing in a table re-ran the table update's scan of every paragraph at every key, reading each cell's border XML
+    /// (25% of the table update while typing over the corpus, W-PERF-17). A keystroke that leaves every cell where it was
+    /// keeps the scan; a cell that moved, a change the log cannot place, or a full relayout scans again.
+    func testATableScanIsKeptAcrossAKeystrokeThatMovesNoCell() {
+        let (l, next, _) = typedTable("Quarterly totalsx") { [.changed($0)] }
+        l._updateTables(next)
+        XCTAssertEqual(l._tableRows["t"], 3)
+        l._tableRows["t"] = 99
+        var typed = next
+        typed.paragraphs[0].text = "Quarterly totalsxy"
+        typed.paragraphs[0].runs = [Run(length: 18)]
+        l.apply([.changed(0)], paragraphCount: 4)
+        l._updateTables(typed)
+        XCTAssertEqual(l._tableRows["t"], 99, "kept across a keystroke that moves no cell")
+        var merged = typed
+        merged.paragraphs[0].cell?.rowSpan = 6
+        l.apply([.changed(0)], paragraphCount: 4)
+        l._updateTables(merged)
+        XCTAssertEqual(l._tableRows["t"], 5, "the edited paragraph's cell changed: scanned again")
+        XCTAssertEqual(l._tableMerged["t"], [0])
+        l._tableRows["t"] = 99
+        l.apply([.changed(0), .lists], paragraphCount: 4)
+        l._updateTables(merged)
+        XCTAssertEqual(l._tableRows["t"], 5, "a change the log cannot place: scanned again")
+        l._tableRows["t"] = 99
+        l.apply([.all], paragraphCount: 4)
+        l._updateTables(merged)
+        XCTAssertEqual(l._tableRows["t"], 5, "a full relayout: scanned again")
+    }
+
     func testAWidthIsReusedOnlyWhereEveryQuestionAnswersTheSame() {
         let log = _SpanWidthLog()
         let w = _SpanWidth(100_000, log)

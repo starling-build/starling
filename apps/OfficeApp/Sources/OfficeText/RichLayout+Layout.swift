@@ -211,6 +211,7 @@ extension RichLayout {
     public func apply(_ changes: [RichChange], paragraphCount: Int) {
         _sliceLeft = nil
         for change in changes {
+            if case .changed(let i) = change { _tableScanEdits?.insert(i) } else { _tableScanEdits = nil }
             switch change {
             case .all:
                 invalidateAll()
@@ -1337,31 +1338,37 @@ extension RichLayout {
     /// cell re-laid out.
     func _updateTables(_ document: RichDocument) {
         var columns: [String: Int] = [:]
-        _tableRows = [:]
-        _tableMerged = [:]
-        _tableFirstParagraph = [:]
-        _tableParagraphs = [:]
-        _tableOwnLeft = [:]
-        _tableOwnRight = [:]
-        var rightSides: [String: [(end: Int, side: (style: String, width: Double))]] = [:]
-        for k in document.paragraphs.indices {
-            if let c = document.paragraphs[k].cell {
-                _tableParagraphs[c.table, default: []].append(k)
-                if let own = Self._cellSide(c.bordersXML, "right") ?? Self._cellSide(c.rowBordersXML, "right") {
-                    rightSides[c.table, default: []].append((c.column + c.span, own))
+        defer { _tableScanDocument = document; _tableScanEdits = []; _tableScanColumns = columns }
+        if let old = _tableScanDocument, let edits = _tableScanEdits, !edits.isEmpty, old.paragraphs.count == document.paragraphs.count,
+           edits.allSatisfy({ $0 >= 0 && $0 < old.paragraphs.count && old.paragraphs[$0].cell == document.paragraphs[$0].cell }) {
+            columns = _tableScanColumns
+        } else {
+            _tableRows = [:]
+            _tableMerged = [:]
+            _tableFirstParagraph = [:]
+            _tableParagraphs = [:]
+            _tableOwnLeft = [:]
+            _tableOwnRight = [:]
+            var rightSides: [String: [(end: Int, side: (style: String, width: Double))]] = [:]
+            for k in document.paragraphs.indices {
+                if let c = document.paragraphs[k].cell {
+                    _tableParagraphs[c.table, default: []].append(k)
+                    if let own = Self._cellSide(c.bordersXML, "right") ?? Self._cellSide(c.rowBordersXML, "right") {
+                        rightSides[c.table, default: []].append((c.column + c.span, own))
+                    }
+                    if _tableFirstParagraph[c.table] == nil { _tableFirstParagraph[c.table] = k }
+                    // (Its first row's: sa1 f84c295b's grid has one row, the sixth, with a left double rule of its own, and Word's
+                    // print keeps the table's edge and every row's text where they stood, 1.1 pt left of ours.)
+                    if c.column == 0, c.row == 0, let own = Self._cellSide(c.bordersXML, "left") ?? Self._cellSide(c.rowBordersXML, "left"),
+                       own.width > _tableOwnLeft[c.table]?.width ?? 0 { _tableOwnLeft[c.table] = own }
+                    columns[c.table] = max(columns[c.table] ?? 1, c.column + c.span)
+                    _tableRows[c.table] = max(_tableRows[c.table] ?? 0, c.row + c.rowSpan - 1)
+                    if c.rowSpan > 1 { _tableMerged[c.table, default: []].append(k) }
                 }
-                if _tableFirstParagraph[c.table] == nil { _tableFirstParagraph[c.table] = k }
-                // (Its first row's: sa1 f84c295b's grid has one row, the sixth, with a left double rule of its own, and Word's
-                // print keeps the table's edge and every row's text where they stood, 1.1 pt left of ours.)
-                if c.column == 0, c.row == 0, let own = Self._cellSide(c.bordersXML, "left") ?? Self._cellSide(c.rowBordersXML, "left"),
-                   own.width > _tableOwnLeft[c.table]?.width ?? 0 { _tableOwnLeft[c.table] = own }
-                columns[c.table] = max(columns[c.table] ?? 1, c.column + c.span)
-                _tableRows[c.table] = max(_tableRows[c.table] ?? 0, c.row + c.rowSpan - 1)
-                if c.rowSpan > 1 { _tableMerged[c.table, default: []].append(k) }
             }
-        }
-        for (table, sides) in rightSides {
-            for r in sides where r.end >= columns[table] ?? 1 && r.side.width > _tableOwnRight[table]?.width ?? 0 { _tableOwnRight[table] = r.side }
+            for (table, sides) in rightSides {
+                for r in sides where r.end >= columns[table] ?? 1 && r.side.width > _tableOwnRight[table]?.width ?? 0 { _tableOwnRight[table] = r.side }
+            }
         }
         var widths: [String: [Double]] = [:]
         _tableFlowWidth = [:]

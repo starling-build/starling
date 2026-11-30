@@ -2325,6 +2325,12 @@ public final class RichLayout {
     var _tableOwnLeft: [String: (style: String, width: Double)] = [:]
     /// The widest right line a last-column cell states of its own, per table.
     var _tableOwnRight: [String: (style: String, width: Double)] = [:]
+    /// The paragraph scan `_updateTables` last made (each table's paragraphs, rows, merges, first paragraph, own rules and
+    /// column count), the document it scanned, and the paragraphs edited since: a keystroke that leaves every cell where it
+    /// was keeps the scan (W-PERF-17). Any change but `.changed(i)` makes it nil, and the next update scans afresh.
+    var _tableScanDocument: RichDocument?
+    var _tableScanEdits: Set<Int>? = []
+    var _tableScanColumns: [String: Int] = [:]
 
     /// Column widths (points) shown instead of the document's while a
     /// border is being dragged; the edit lands on release.
