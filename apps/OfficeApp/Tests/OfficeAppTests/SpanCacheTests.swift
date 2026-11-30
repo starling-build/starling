@@ -208,7 +208,7 @@ final class SpanCacheTests: XCTestCase {
     func testACellWhoseColumnMovesButKeepsItsWidthKeepsItsLines() {
         var (l, doc) = layout("Quarterly totals")
         doc.paragraphs = (0 ..< 4).map { k in
-            var q = RichParagraph(text: ["Region", "Total", "North", "1,200"][k])
+            var q = RichParagraph(text: ["Region of the far north and the coast", "Total", "North", "1,200"][k])
             q.cell = CellRef(table: "t", row: k / 2, column: k % 2)
             return q
         } + [RichParagraph(text: "")]
@@ -222,11 +222,45 @@ final class SpanCacheTests: XCTestCase {
         l._updateTables(wider)
         let now = l._columnWidths["t"]!
         XCTAssertNotEqual(now[0], was[0]); XCTAssertEqual(now[1], was[1])
-        XCTAssertNil(l._painters[0], "the widened column is laid out again")
+        XCTAssertNil(l._painters[0], "the widened column's cell of two lines is laid out again")
         XCTAssertNotNil(l._painters[1], "the moved column keeps its lines")
         XCTAssertNotNil(l._painters[3])
         XCTAssertEqual(l._cells[1]!.colLeft - colLeft, now[0] - was[0], accuracy: 1e-9)
         XCTAssertEqual(l._textLeft[1] - left, l._cells[1]!.colLeft - colLeft, accuracy: 1e-9)
+    }
+
+    /// When autofit widened a column at a keystroke, each of its cells was laid out again, though a one-line cell set
+    /// from the left breaks nowhere new in a wider box (W-PERF-19: zh-12f87285, 776 cells a key, most empty or one
+    /// line). Such a cell keeps its lines, its painter laid out in the new box; a cell of two lines is laid out again.
+    func testAOneLineCellKeepsItsLinesWhenItsColumnWidens() {
+        var (l, doc) = layout("Quarterly totals")
+        doc.paragraphs = (0 ..< 4).map { k in
+            var q = RichParagraph(text: ["Region", "", "North and the coast and the islands of the far north", "1,200"][k])
+            q.cell = CellRef(table: "t", row: k / 2, column: k % 2)
+            return q
+        } + [RichParagraph(text: "")]
+        doc.tableColumns = ["t": [100, 80]]
+        l.apply([.all], paragraphCount: doc.paragraphs.count)
+        l.ensureLaidOut(doc)
+        XCTAssertGreaterThan(l._painters[2]!.computeLineMetrics().count, 1)
+        let one = l._painters[0]!, empty = l._painters[1]!
+        let lines = one.computeLineMetrics().map { [$0.left, $0.width, $0.baseline, $0.height] }
+        var wider = doc
+        wider.tableColumns = ["t": [130, 110]]
+        l._updateTables(wider)
+        XCTAssertTrue(l._painters[0] === one, "the one-line cell keeps its painter")
+        XCTAssertTrue(l._painters[1] === empty, "the empty cell keeps its painter")
+        XCTAssertNil(l._painters[2], "a cell of many lines is laid out again")
+        XCTAssertEqual(one.computeLineMetrics().map { [$0.left, $0.width, $0.baseline, $0.height] }, lines)
+        let kept = (0 ..< 2).map { (l._textLeft[$0], l._textWidth[$0], l._painters[$0]!.width, l._cells[$0]!.colWidth) }
+        // A fresh layout at the new widths sets the same edges, widths and boxes.
+        let (f, _) = layout("Quarterly totals")
+        f.apply([.all], paragraphCount: wider.paragraphs.count)
+        f.ensureLaidOut(wider)
+        for k in 0 ..< 2 {
+            XCTAssertEqual(kept[k].0, f._textLeft[k]); XCTAssertEqual(kept[k].1, f._textWidth[k])
+            XCTAssertEqual(kept[k].2, f._painters[k]!.width); XCTAssertEqual(kept[k].3, f._cells[k]!.colWidth)
+        }
     }
 
     func testAWidthIsReusedOnlyWhereEveryQuestionAnswersTheSame() {
