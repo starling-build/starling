@@ -2058,6 +2058,8 @@ public final class RichLayout {
     var _spanCache: [Int: _SpanCacheEntry] = [:]
     /// The document every `_spanCache` entry was styled in.
     var _spanCacheDocument: RichDocument?
+    /// The paragraphs `apply` reported changed since `_spanCacheDocument`; nil when a change could reach any of them.
+    var _spanCacheEdits: Set<Int>? = []
     /// A vertical section's ruby wider than its base: the width it adds after each character (paragraph offset), and the
     /// paragraphs whose layout sets it (see `_span`'s `rubyKeep`).
     var _rubyWiden: [Int: [Int: Double]] = [:]

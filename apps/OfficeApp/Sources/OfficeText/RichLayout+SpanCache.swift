@@ -167,6 +167,26 @@ extension RichLayout {
             && !RuleTrace.isOn && !_verticalBody(i) && (i >= _cells.count || _cells[i]?.vertical != true)
     }
 
+    /// The layout is styling in `document`, not the one its kept stylings were styled in. Typing makes a new document at
+    /// every key and reports it as `.changed(i)`, which keeps every other paragraph's painter; the stylings follow: those
+    /// of the edited paragraphs and their neighbours (a Sinhala check reads the paragraph either side) are dropped, the
+    /// rest kept, and each kept one is still used only for its own unchanged paragraph. Everything is dropped when the
+    /// change log could not place the change, when anything but the paragraphs differs, or when an edited paragraph holds
+    /// an Indic letter before or after (a Devanagari check reads the whole document).
+    func _spanCacheAdopt(_ document: RichDocument) {
+        defer { _spanCacheDocument = document; _spanCacheEdits = [] }
+        guard !_spanCache.isEmpty, let old = _spanCacheDocument, let edits = _spanCacheEdits, !edits.isEmpty,
+              old.paragraphs.count == document.paragraphs.count else { _spanCache.removeAll(); return }
+        let indic = { (q: RichParagraph) in q.text.unicodeScalars.contains(where: { $0.value >= 0x900 && $0.value <= 0xDFF }) }
+        for i in edits where i < 0 || i >= document.paragraphs.count || indic(old.paragraphs[i]) || indic(document.paragraphs[i]) {
+            _spanCache.removeAll(); return
+        }
+        var same = old
+        same.paragraphs = document.paragraphs
+        guard same == document else { _spanCache.removeAll(); return }
+        for i in edits { for j in i - 1 ... i + 1 { _spanCache[j] = nil } }
+    }
+
     func _spanCacheState(_ i: Int) -> _SpanCacheState {
         _SpanCacheState(hyphenPoints: _hyphenPoints[i], hyphenShown: _hyphenShown[i], hanChunks: _hanChunks[i], trailCut: _trailCut[i],
                         partedFirstWord: _partedFirstWord[i], wwSpaceStarts: _wwSpaceStarts[i], yuEndKern: _yuEndKern[i],

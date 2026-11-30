@@ -407,9 +407,10 @@ extension RichLayout {
             return _spanFresh(for: p, at: index, document, textWidth: _SpanWidth(textWidth), lead: lead, adjust: adjust, held: held, spread: spread,
                               fitProbe: fitProbe, autoSpaces: autoSpaces)
         }
-        // (ONE document for every kept styling: another one drops them all at once. Each entry used to keep its own and
-        // compare it whole at every lookup, which made a keystroke in a long table walk the document once per paragraph.)
-        if _spanCacheDocument.map({ $0 != document }) ?? true { _spanCache.removeAll(); _spanCacheDocument = document }
+        // (ONE document for every kept styling: another one keeps only what its change log leaves alone, see
+        // `_spanCacheAdopt`. Each entry used to keep its own and compare it whole at every lookup, which made a keystroke
+        // in a long table walk the document once per paragraph.)
+        if _spanCacheDocument.map({ $0 != document }) ?? true { _spanCacheAdopt(document) }
         let state = _spanCacheState(i)
         if let e = _spanCache[i], e.lead == lead, e.fitProbe == fitProbe, e.state == state, e.holds(at: textWidth), e.held == held,
            e.adjust == adjust, e.spread == spread, e.p == p {
@@ -3573,4 +3574,5 @@ extension RichLayout {
         return above
     }
 }
+
 

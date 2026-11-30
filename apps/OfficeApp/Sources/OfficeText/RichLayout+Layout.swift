@@ -217,7 +217,9 @@ extension RichLayout {
                 _resize(paragraphCount)
             case .lists:
                 _listValid = false
+                _spanCacheEdits = nil
             case .changed(let i):
+                _spanCacheEdits?.insert(i)
                 if i < _painters.count {
                     _painters[i]?.dispose()
                     _painters[i] = nil
