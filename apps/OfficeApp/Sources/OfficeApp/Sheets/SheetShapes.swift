@@ -51,6 +51,9 @@ struct SheetShape: Equatable {
     /// `bodyPr@upright`: the shape turns, its text stays upright.
     var upright = false
     var anchor = "t"          // bodyPr@anchor: t, ctr, b
+    /// `bodyPr@vertOverflow` is clip or ellipsis: text past the bottom is cut off (Excel writes clip for a new shape;
+    /// with no attribute, text overflows the shape).
+    var clipsText = false
     var insets = (left: 7.2, top: 3.6, right: 7.2, bottom: 3.6)
     var textColor: Color? = nil
     var flipH = false, flipV = false
@@ -162,6 +165,7 @@ struct SheetShape: Equatable {
         if let body = sp.child("txBody") {
             if let b = body.child("bodyPr") {
                 s.anchor = b["anchor"] ?? "t"
+                s.clipsText = b["vertOverflow"] == "clip" || b["vertOverflow"] == "ellipsis"
                 s.upright = b["upright"] == "1"
                 func emu(_ k: String, _ d: Double) -> Double { b[k].flatMap(Double.init).map { $0 / 12700 } ?? d }
                 s.insets = (emu("lIns", 7.2), emu("tIns", 3.6), emu("rIns", 7.2), emu("bIns", 3.6))
