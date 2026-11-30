@@ -75,7 +75,8 @@ final class ControlSweepTests: XCTestCase {
             let s = ui.state(SlidesShellState.self)!
             // Zoomed in, so "Fit slide to window" has something to change.
             s.session.deck!.setViewZoom(percent: 150)
-            return (ui, { "\(s.session.deck!.revision) \(s.session.slidesSorter) \(s.session.deck!.viewPercent)" })
+            // The Draw tab's tool and colour are deck state too: a colour button picks the pen, which changes neither text nor tip.
+            return (ui, { "\(s.session.deck!.revision) \(s.session.slidesSorter) \(s.session.deck!.viewPercent) \(String(describing: s.session.deck!.drawTool)) \(s.session.deck!.drawColor.toARGB32())" })
         })
         let x = names(sweep("Sheets") {
             let ui = self.app(SheetsShell(initialPath: nil, onSwitch: { _, _ in }))
