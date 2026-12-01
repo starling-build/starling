@@ -199,16 +199,30 @@ public final class RichEditableState: State<StatefulWidget> {
     private var _ownedFocus: FocusNode?
     private var _focus: FocusNode!
     private let _chords = KeyChordTracker()
-    private var _layout: RichLayout!
-    /// The editor's layout, for tests.
-    public var _layoutForTests: RichLayout { _layout }
+    private var _layoutStore: RichLayout!
+    /// The layout, settled: anything that reads it (print, find, a page count, hit-testing, a caret moved by the
+    /// layout...) sees every cell a key left to settle set first (W-PERF-20). Only the key's own pass, the paint and
+    /// the caret's reveal read it while cells are left (`_interim`), and they read nothing past the screen.
+    private var _layout: RichLayout! {
+        get {
+            if _interim == 0, let l = _layoutStore, l.isDeferred { _settleLayout() }
+            return _layoutStore
+        }
+        set { _layoutStore = newValue }
+    }
+    private var _interim = 0
+    private var _settleScheduled = false
+    /// Off: every key sets every cell at once (tests compare).
+    public var defersCells = true
+    /// The editor's layout, for tests: as the key left it, cells and all.
+    public var _layoutForTests: RichLayout { _layoutStore }
     private let _repaint = ChangeNotifier()
     private var _painter: _RichEditablePainter!
     private var _controller: RichDocumentController!
     /// What the editor lays out and draws: the document, or in Show Markup > Original its old formatting (same text,
     /// same positions).
     private var _shownDocument: RichDocument {
-        _layout?.theme.markup == .original ? _controller.originalDocument : _controller.document
+        _layoutStore?.theme.markup == .original ? _controller.originalDocument : _controller.document
     }
 
     // Viewport state.
@@ -395,7 +409,8 @@ public final class RichEditableState: State<StatefulWidget> {
     }
 
     public var contentHeight: Double {
-        (_layout?.canvasSize.height ?? 0) + _w.padding.top + _w.padding.bottom
+        // (While cells settle, the last settled height: the scrollbar never shows an interim length.)
+        (_layoutStore.map { $0.isDeferred ? $0.settledCanvasHeight : $0.canvasSize.height } ?? 0) + _w.padding.top + _w.padding.bottom
     }
 
     /// Pages in the current layout (1 when continuous).
@@ -563,9 +578,13 @@ public final class RichEditableState: State<StatefulWidget> {
         if _controller.loads != _seenLoads { _seenLoads = _controller.loads; opening = true }
         if opening { _repaint.notifyListeners(); _textInput?.sync(); return }
         let t0 = Self._perf ? DispatchTime.now().uptimeNanoseconds : 0
+        _interim += 1
+        _setDeferPage()
         _syncLayout()
         if Self._perf { _lastLayoutMicros = Int((DispatchTime.now().uptimeNanoseconds - t0) / 1000) }
         _ensureCaretVisible()
+        _interim -= 1
+        _scheduleSettle()
         _caretVisible = true
         _restartBlink()
         _repaint.notifyListeners()
@@ -639,8 +658,43 @@ public final class RichEditableState: State<StatefulWidget> {
         _scrollX = PinchView.clamped(_scrollX, range: _maxScrollX)
     }
 
+    /// The last page on screen, for the layout to leave cells past (W-PERF-20); none while opening or unseen.
+    private func _setDeferPage() {
+        guard let l = _layoutStore else { return }
+        guard defersCells, l.isPaged, _viewport.height > 0, l.width > 0, l.count > 0 else { l.deferPastPage = nil; return }
+        l.deferPastPage = l.page(atCanvasY: _scrollY - _w.padding.top + _viewport.height)
+    }
+
+    /// Set the cells a key left, all of them now.
+    private func _settleLayout() {
+        guard let l = _layoutStore, l.isDeferred else { return }
+        _interim += 1
+        defer { _interim -= 1 }
+        _syncLayout()
+        l.settle(_shownDocument)
+    }
+
+    /// Set the cells a key left a slice at a time between frames, and repaint once they are: the status bar's page
+    /// count and the scrollbar show the settled layout's again.
+    private func _scheduleSettle() {
+        guard let l = _layoutStore, l.isDeferred, !_settleScheduled else { return }
+        _settleScheduled = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self._settleScheduled = false
+            guard let l = self._layoutStore, l.isDeferred, !self.opening else { return }
+            self._interim += 1
+            self._syncLayout()
+            let done = l.settleStep(self._shownDocument, until: DispatchTime.now().uptimeNanoseconds + 8_000_000)
+            self._interim -= 1
+            if done { self._repaint.notifyListeners() } else { self._scheduleSettle() }
+        }
+    }
+
     private func _ensureCaretVisible() {
         guard _viewport.height > 0, _layout.width > 0 else { return }
+        // (A caret at or past the cells left to settle: they are set first.)
+        if let l = _layoutStore, l.isDeferred, _controller.caret.paragraph >= l.deferGuardParagraph { _settleLayout() }
         let c = _layout.canvasCaretRect(_controller.caret, _shownDocument)
         let top = c.top + _w.padding.top
         let bottom = c.bottom + _w.padding.top
@@ -2615,6 +2669,10 @@ public final class RichEditableState: State<StatefulWidget> {
     // MARK: Paint
 
     fileprivate func _paint(_ canvas: any Canvas, _ size: Size) {
+        // (The paint reads the layout as the key left it; the pass sets the cells left first wherever the screen
+        // reaches within a page of them — a scroll after a key — so nothing on screen is interim.)
+        _interim += 1
+        defer { _interim -= 1 }
         let t0 = Self._perf ? DispatchTime.now().uptimeNanoseconds : 0
         defer {
             if Self._perf {
@@ -2647,6 +2705,7 @@ public final class RichEditableState: State<StatefulWidget> {
             _paintOpening(canvas, size, fraction: _layout.laidOutFraction)
             return
         }
+        _setDeferPage()
         _syncLayout()
         let canvasW = _layout.canvasSize.width
         // (Word's markup area: with comments to show, the pages move left to leave their balloons a strip.)
@@ -2665,6 +2724,10 @@ public final class RichEditableState: State<StatefulWidget> {
         }
         _clampScroll()
         if shrank { _ensureCaretVisible() }
+        if let l = _layoutStore, l.isDeferred, size.height > 0,
+           l.page(atCanvasY: _scrollY - pad.top + size.height) >= l.deferGuardPage - 1 {
+            _settleLayout()
+        }
         _originX = _originBaseX - (_maxScrollX > 0 ? _scrollX : 0)
         if _scrollX != _reportedScrollX {
             _reportedScrollX = _scrollX
@@ -3018,7 +3081,7 @@ public final class RichEditableState: State<StatefulWidget> {
             }
         }
         if let report = _w.onContentHeight {
-            let h = _layout.totalHeight
+            let h = _layout.settledTotalHeight
             if h != _lastContentHeight {
                 _lastContentHeight = h
                 DispatchQueue.main.async { report(h) }
@@ -3034,7 +3097,8 @@ public final class RichEditableState: State<StatefulWidget> {
         if let info = _w.onPageInfo {
             // Editing, the caret's page, as Word's status bar; reading, the
             // page at the top of the view, which is what scrolling changes.
-            let now = (_controller.readOnly ? visiblePage : caretPage, pageCount)
+            // (While cells settle, the last settled count: never an interim one.)
+            let now = (_controller.readOnly ? visiblePage : caretPage, _layoutStore.settledPageCount)
             if now != _lastPageInfo {
                 _lastPageInfo = now
                 DispatchQueue.main.async { info(now.0, now.1) }

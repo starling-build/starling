@@ -1851,6 +1851,27 @@ public final class RichLayout {
     /// where it was means nothing below moved, and both passes stop.
     var _lastDirty: Int = 0
     var _pagesValid = false
+    /// W-PERF-20: the last page on screen (a page counts its columns as one). When set, a key whose table's column
+    /// widths move leaves the cells two pages and more past it at their old lines (`_deferred`) and `settleStep`
+    /// finishes them; nil lays every cell out at once.
+    public var deferPastPage: Int? = nil
+    var _deferred: Set<Int> = []
+    /// The first page the deferred cells may change (`_deferGuard`): the pages before it are final.
+    var _deferGuardPage = Int.max
+    var _ensureDepth = 0
+    /// A pass that set paragraphs again by their pages (mirrored indents, text beside a frame...) has run: such a
+    /// document never defers.
+    var _fixupSeen = false
+    var _settledPageCount = 1
+    var _settledTotalHeight = 0.0
+    var _settledCanvasHeight = 0.0
+    var _deferGuardParagraph = Int.max
+    var _countFieldsFor: [RichHeaderFooter]? = nil
+    var _countFields = false
+    /// Cells `settleStep` has set since the last placement, which the last step places.
+    var _settleFirst: Int? = nil
+    var _settleLast = 0
+    var _deferCutPage = 0
 
     /// Called when a picture finished decoding and the view should repaint.
     public var onNeedsRepaint: (() -> Void)?
