@@ -201,5 +201,13 @@ final class SheetsChartGridlinesTests: XCTestCase {
         let (b, bi) = chartBook(.bar); b.setChartGridlines(bi, horizontal: true, vertical: true); try save(b, "bar-both.xlsx")
         let (s, si) = chartBook(.scatter); s.setChartGridlines(si, horizontal: true, vertical: true); try save(s, "scatter-both.xlsx")
         let (n, ni) = chartBook(); n.setChartGridlines(ni, horizontal: false, vertical: false); try save(n, "column-none.xlsx")
+        // Switch Row/Column: a made chart, one switched twice (the chart it was), a file's own chart switched and saved, a bar chart.
+        let (w, wi) = chartBook(); XCTAssertTrue(w.switchChartRowColumn(wi)); try save(w, "switch-column-made.xlsx")
+        let (w2, w2i) = chartBook(); XCTAssertTrue(w2.switchChartRowColumn(w2i)); XCTAssertTrue(w2.switchChartRowColumn(w2i)); try save(w2, "switch-twice.xlsx")
+        let (wm, _) = chartBook()
+        let wf = WorkbookController(); wf.load(try Xlsx.read(try Xlsx.write(wm.book)))
+        let wfi = try XCTUnwrap(wf.sheet.drawings.firstIndex(where: { $0.isChart }))
+        XCTAssertTrue(wf.switchChartRowColumn(wfi)); try save(wf, "switch-file-chart.xlsx")
+        let (wb2, wb2i) = chartBook(.bar); XCTAssertTrue(wb2.switchChartRowColumn(wb2i)); try save(wb2, "switch-bar.xlsx")
     }
 }

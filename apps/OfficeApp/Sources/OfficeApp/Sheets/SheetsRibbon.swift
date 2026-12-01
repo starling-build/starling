@@ -483,6 +483,13 @@ extension Ribbon {
         ]
         // (Only where the series are one block of cells that can be turned.)
         if wb.switchedChartSeries(i) != nil { dataRows.append(Chrome.textToggle("Switch Row/Column", false, fluent, style: cap) { wb.switchChartRowColumn(i) }) }
+        // Trendline: one kind on every series (where the chart can have one).
+        if let current = wb.chartTrendline(i) {
+            let kinds: [ChartTrendline.Kind] = [.linear, .exponential, .logarithmic, .polynomial(2), .power, .movingAverage(2)]
+            var items: [MenuFlyoutItemBase] = [MenuFlyoutItem(text: Text((current == nil ? "✓ " : "    ") + "None"), onPressed: { wb.setChartTrendline(i, nil) })]
+            for k in kinds { items.append(MenuFlyoutItem(text: Text((current == k ? "✓ " : "    ") + k.title), onPressed: { wb.setChartTrendline(i, k) })) }
+            elements.append(Chrome.rows([Chrome.menuButton(nil, "Trendline", "Add a trendline to the series", fluent, items: items)]))
+        }
         let sides = ["b": "Legend Bottom", "r": "Legend Right", "t": "Legend Top"].sorted { $0.value < $1.value }
         return [
             Chrome.group("Chart Elements", fluent, elements),

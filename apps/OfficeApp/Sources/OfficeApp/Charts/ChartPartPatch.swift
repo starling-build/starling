@@ -28,6 +28,12 @@ struct ChartGridEdit: Equatable {
     var category: Bool
 }
 
+/// A trendline added in Chart Design to every series of a chart (Excel asks which series only when it has several; here it is all of them);
+/// nil removes them.
+struct ChartTrendEdit: Equatable {
+    var kind: ChartTrendline.Kind?
+}
+
 /// One series of a chart as Select Data edits it: where it came from in the part (`source`, its position among the part's series; nil for a new one) and the cells it reads.
 /// A colour set in Format Data Series on a file's chart: a series of the part (its place in the first chart group), or one point of it; nil is automatic.
 /// Data Labels: what a chart's labels show and where they stand (the first chart group's series).
@@ -595,6 +601,32 @@ enum ChartPartPatch {
             ids.append(String(xml[a.upperBound ..< b.lowerBound])); at = b.upperBound
         }
         return ids.count >= 2 ? ids : nil
+    }
+
+    /// `edit`'s trendline on every series of the chart (the ones there taken out first), placed where the schema puts it: after the
+    /// series' points and labels, before its error bars and values.
+    static func trendlines(_ xml: String, _ edit: ChartTrendEdit) -> String {
+        guard let g = _firstGroup(xml) else { return xml }
+        var x = xml
+        for r in g.sers.reversed() {
+            var s = String(x[r])
+            while let a = s.findRange(of: "<c:trendline>", in: s.startIndex ..< s.endIndex), let b = s.findRange(of: "</c:trendline>", in: a.upperBound ..< s.endIndex) {
+                s.replaceSubrange(a.lowerBound ..< b.upperBound, with: "")
+            }
+            if let kind = edit.kind {
+                var el = "<c:trendline><c:spPr><a:ln w=\"19050\" cap=\"rnd\"/></c:spPr><c:trendlineType val=\"\(kind.typeName)\"/>"
+                if case .polynomial(let k) = kind { el += "<c:order val=\"\(k)\"/>" }
+                if case .movingAverage(let p) = kind { el += "<c:period val=\"\(p)\"/>" }
+                el += "<c:dispRSqr val=\"0\"/><c:dispEq val=\"0\"/></c:trendline>"
+                var at = s.endIndex
+                for t in ["<c:errBars>", "<c:cat>", "<c:val>", "<c:xVal>", "<c:yVal>", "<c:smooth", "<c:shape", "<c:bubbleSize>", "<c:extLst>"] {
+                    if let q = s.findRange(of: t, in: s.startIndex ..< s.endIndex), q.lowerBound < at { at = q.lowerBound }
+                }
+                s.insert(contentsOf: el, at: at)
+            }
+            x.replaceSubrange(r, with: s)
+        }
+        return x
     }
 
     /// The first group's major gridlines on its value axis and on its category (or x) axis, each put there or taken off. An axis that already

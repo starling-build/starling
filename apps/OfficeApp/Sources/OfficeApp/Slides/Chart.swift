@@ -57,7 +57,6 @@ struct PatternInk: Equatable {
     var background: Color
 }
 
-struct ChartTrendline: Equatable { var color: Color?; var width: Double }
 
 /// A series' error bars (`c:errBars`), by point: how far each reaches above (plus) and below (minus) its value, in the
 /// value's own units; nil or 0 draws none. The line is the file's (`c:spPr/a:ln`), the cap its `c:noEndCap`.
@@ -148,7 +147,7 @@ struct ChartSeries: Equatable {
     /// A line's own segments (`c:dPt` with a dashed `a:ln`): the segment that ends at the point, its dash and width in points.
     var segmentDash: [Int: SegmentDash] = [:]
     struct SegmentDash: Equatable { var dash: String; var width: Double? }
-    /// A linear trendline (`c:trendline`): its colour (nil follows the series') and width in points.
+    /// A trendline (`c:trendline`): its kind, colour (nil follows the series') and width in points.
     var trendline: ChartTrendline? = nil
     var errBars: ChartErrBars? = nil
     /// A scatter series' error bars along x (`c:errDir x`), by point.
@@ -1969,9 +1968,11 @@ enum ChartXML {
                     if !series.isEmpty, !pts.isEmpty, pts.allSatisfy({ $0 != nil }), pts != shared { s.xValues = pts.map { $0! } }
                 }
             }
-            if type == .scatter, let t = ser.first("c:trendline"), (t.first("c:trendlineType")?["val"] ?? "linear") == "linear" {
+            if [.scatter, .line, .column, .area].contains(type), let t = ser.first("c:trendline"),
+               let kind = ChartTrendline.kind(type: t.first("c:trendlineType")?["val"] ?? "linear", order: t.first("c:order")?["val"].flatMap(Int.init),
+                                              period: t.first("c:period")?["val"].flatMap(Int.init)) {
                 let ln = t.first("c:spPr")?.first("a:ln")
-                s.trendline = ChartTrendline(color: ln?.first("a:solidFill").flatMap { color($0) }, width: ln?["w"].flatMap(Double.init).map { $0 / 12700 } ?? 2.25)
+                s.trendline = ChartTrendline(kind: kind, color: ln?.first("a:solidFill").flatMap { color($0) }, width: ln?["w"].flatMap(Double.init).map { $0 / 12700 } ?? 2.25)
             }
             // (A line hidden, and its marks: chartex's stock chart sets its
             // three series' lines to none, Close marked by 3pt dots.)
@@ -3289,6 +3290,15 @@ enum ChartXML {
         func ownPoints(_ extra: String) -> String {
             c.pointColors.sorted { $0.key < $1.key }.map { "<c:dPt><c:idx val=\"\($0.key)\"/>\(extra)<c:spPr><a:solidFill>\(c.pointColorXML[$0.key] ?? "<a:srgbClr val=\"\(PptxText.hex($0.value))\"/>")</a:solidFill></c:spPr></c:dPt>" }.joined()
         }
+        // A series' trendline, where it has one (after the points' own parts, before its values).
+        func trend(_ i: Int) -> String {
+            guard let t = c.series[i].trendline, [.column, .area, .line, .scatter].contains(c.type) else { return "" }
+            let look = t.color.map { "<a:solidFill><a:srgbClr val=\"\(PptxText.hex($0))\"/></a:solidFill>" } ?? _solid(c, i)
+            var kind = "<c:trendlineType val=\"\(t.kind.typeName)\"/>"
+            if case .polynomial(let k) = t.kind { kind += "<c:order val=\"\(k)\"/>" }
+            if case .movingAverage(let p) = t.kind { kind += "<c:period val=\"\(p)\"/>" }
+            return "<c:trendline><c:spPr><a:ln w=\"\(Int((t.width * 12700).rounded()))\" cap=\"rnd\">\(look)<a:round/></a:ln></c:spPr>\(kind)<c:dispRSqr val=\"0\"/><c:dispEq val=\"0\"/></c:trendline>"
+        }
         for (i, s) in seriesList.enumerated() {
             let col = column(i + 1)
             let tx = "<c:tx><c:strRef><c:f>Sheet1!$\(col)$1</c:f><c:strCache><c:ptCount val=\"1\"/><c:pt idx=\"0\"><c:v>\(_esc(s.name))</c:v></c:pt></c:strCache></c:strRef></c:tx>"
@@ -3297,14 +3307,14 @@ enum ChartXML {
             let head = "<c:idx val=\"\(s.autoIndex ?? i)\"/><c:order val=\"\(i)\"/>\(tx)"
             switch c.type {
             case .column, .bar:
-                sers += "<c:ser>\(head)<c:spPr>\(_solid(c, i))\(_border(c, i))</c:spPr><c:invertIfNegative val=\"0\"/>\(i == 0 ? ownPoints("<c:invertIfNegative val=\"0\"/>") : "")<c:cat>\(catCache)</c:cat><c:val>\(val)</c:val></c:ser>"
+                sers += "<c:ser>\(head)<c:spPr>\(_solid(c, i))\(_border(c, i))</c:spPr><c:invertIfNegative val=\"0\"/>\(i == 0 ? ownPoints("<c:invertIfNegative val=\"0\"/>") : "")\(trend(i))<c:cat>\(catCache)</c:cat><c:val>\(val)</c:val></c:ser>"
             case .area:
-                sers += "<c:ser>\(head)<c:spPr>\(_solid(c, i))\(_border(c, i))</c:spPr>\(i == 0 ? ownPoints("") : "")<c:cat>\(catCache)</c:cat><c:val>\(val)</c:val></c:ser>"
+                sers += "<c:ser>\(head)<c:spPr>\(_solid(c, i))\(_border(c, i))</c:spPr>\(i == 0 ? ownPoints("") : "")\(trend(i))<c:cat>\(catCache)</c:cat><c:val>\(val)</c:val></c:ser>"
             case .line:
-                sers += "<c:ser>\(head)<c:spPr><a:ln w=\"28575\" cap=\"rnd\">\(_solid(c, i))<a:round/></a:ln></c:spPr><c:marker><c:symbol val=\"none\"/></c:marker><c:cat>\(catCache)</c:cat><c:val>\(val)</c:val><c:smooth val=\"0\"/></c:ser>"
+                sers += "<c:ser>\(head)<c:spPr><a:ln w=\"28575\" cap=\"rnd\">\(_solid(c, i))<a:round/></a:ln></c:spPr><c:marker><c:symbol val=\"none\"/></c:marker>\(trend(i))<c:cat>\(catCache)</c:cat><c:val>\(val)</c:val><c:smooth val=\"0\"/></c:ser>"
             case .scatter:
                 let join = c.series[i].joined ? _solid(c, i) : "<a:noFill/>"
-                sers += "<c:ser>\(head)<c:spPr><a:ln w=\"\(c.series[i].joined ? 19050 : 25400)\" cap=\"rnd\">\(join)<a:round/></a:ln></c:spPr><c:marker><c:symbol val=\"circle\"/><c:size val=\"5\"/><c:spPr>\(_solid(c, i))<a:ln w=\"9525\">\(_solid(c, i))</a:ln></c:spPr></c:marker><c:xVal>\(catCache)</c:xVal><c:yVal>\(val)</c:yVal><c:smooth val=\"0\"/></c:ser>"
+                sers += "<c:ser>\(head)<c:spPr><a:ln w=\"\(c.series[i].joined ? 19050 : 25400)\" cap=\"rnd\">\(join)<a:round/></a:ln></c:spPr><c:marker><c:symbol val=\"circle\"/><c:size val=\"5\"/><c:spPr>\(_solid(c, i))<a:ln w=\"9525\">\(_solid(c, i))</a:ln></c:spPr></c:marker>\(trend(i))<c:xVal>\(catCache)</c:xVal><c:yVal>\(val)</c:yVal><c:smooth val=\"0\"/></c:ser>"
             case .radar:
                 let look = c.radarFilled ? "\(_solid(c, i))<a:ln><a:noFill/></a:ln>" : "<a:ln w=\"28575\" cap=\"rnd\">\(_solid(c, i))<a:round/></a:ln>"
                 sers += "<c:ser>\(head)<c:spPr>\(look)</c:spPr><c:marker><c:symbol val=\"none\"/></c:marker><c:cat>\(catCache)</c:cat><c:val>\(val)</c:val></c:ser>"
@@ -7856,6 +7866,32 @@ enum ChartPainter {
                 }
             }
         }
+        // A series' trendline across a category chart: fitted on the points' numbers (1, 2, 3, ...) and drawn through the categories'
+        // centres (an area's points stand on the edges). Not on a stacked, percent or sideways chart.
+        func paintTrendlines(onEdges: Bool) {
+            guard !horizontal, !c.stacked, !c.percent, n >= 2 else { return }
+            for j in 0 ..< s {
+                guard let t = c.series[j].trendline else { continue }
+                let pts = (0 ..< n).compactMap { i in (c.series[j].values[safe: i] ?? nil).map { (x: Double(i + 1), y: $0) } }
+                guard let line = t.curve(pts), line.count >= 2 else { continue }
+                let tp = Paint()
+                tp.style = .stroke
+                tp.isAntiAlias = true
+                tp.strokeWidth = max(1, t.width * k)
+                tp.strokeCap = .round
+                tp.strokeJoin = .round
+                tp.color = t.color ?? c.lineColor(series: j, accents: theme.accents)
+                let vp = c.series[j].onSecondAxis ? vpos2 : vpos
+                let path = Path()
+                for (m, q) in line.enumerated() {
+                    let u = onEdges ? (q.x - 1) / Double(n - 1) : (q.x - 0.5) / Double(n)
+                    let px = plot.left + u * plot.width, py = vp(q.y)
+                    if m == 0 { path.moveTo(px, py) } else { path.lineTo(px, py) }
+                }
+                canvas.drawPath(path, tp)
+            }
+        }
+
         switch c.type {
         case .column where c.boxes != nil:
             Self._boxes(c, canvas, plot, k: k, theme: theme, vpos: vpos)
@@ -8210,6 +8246,7 @@ enum ChartPainter {
                     if c.series[j].labelParts[i] == nil, let t = c.series[j].cellLabels[i] { cellLabels.append((t, rect, c.series[j])) }
                 }
             }
+            paintTrendlines(onEdges: false)
             if !horizontal { paintOverlayLines() }
         case .line, .area:
             // An area's points sit on the category edges, a line's mid-slot.
@@ -8365,6 +8402,7 @@ enum ChartPainter {
                     }
                 }
             }
+            paintTrendlines(onEdges: onEdges)
             if c.type == .line || (c.type == .area && !c.lineSeries.isEmpty), !horizontal { paintOverlayLines() }
         case .scatter:
             for j in 0 ..< s {
@@ -8388,28 +8426,23 @@ enum ChartPainter {
                     }
                     canvas.drawPath(path, p)
                 }
-                // The series' linear trendline (least squares over its points), under its marks, across the x range of the points.
+                // The series' trendline (least squares over its points), under its marks, across the x range of the points.
                 if let t = c.series[j].trendline {
-                    let pts = (0 ..< n).compactMap { i in (c.series[j].values[safe: i] ?? nil).map { (c.x(j, i), $0) } }
-                    if pts.count >= 2 {
-                        let mx = pts.map(\.0).reduce(0, +) / Double(pts.count), my = pts.map(\.1).reduce(0, +) / Double(pts.count)
-                        let sxx = pts.map { ($0.0 - mx) * ($0.0 - mx) }.reduce(0, +)
-                        if sxx > 0 {
-                            let b1 = pts.map { ($0.0 - mx) * ($0.1 - my) }.reduce(0, +) / sxx, b0 = my - b1 * mx
-                            let x0 = pts.map(\.0).min()!, x1 = pts.map(\.0).max()!
-                            let tp = Paint()
-                            tp.style = .stroke
-                            tp.isAntiAlias = true
-                            tp.strokeWidth = max(1, t.width * k)
-                            tp.strokeCap = .round
-                            tp.color = t.color ?? fill.color
-                            let path = Path()
-                            for (m, xv) in [x0, x1].enumerated() {
-                                let px = plot.left + (xt(xv) - xs.lo) / (xs.hi - xs.lo) * plot.width, py = vpj(b0 + b1 * xv)
-                                if m == 0 { path.moveTo(px, py) } else { path.lineTo(px, py) }
-                            }
-                            canvas.drawPath(path, tp)
+                    let pts = (0 ..< n).compactMap { i in (c.series[j].values[safe: i] ?? nil).map { (x: c.x(j, i), y: $0) } }
+                    if let line = t.curve(pts), line.count >= 2 {
+                        let tp = Paint()
+                        tp.style = .stroke
+                        tp.isAntiAlias = true
+                        tp.strokeWidth = max(1, t.width * k)
+                        tp.strokeCap = .round
+                        tp.strokeJoin = .round
+                        tp.color = t.color ?? fill.color
+                        let path = Path()
+                        for (m, q) in line.enumerated() {
+                            let px = plot.left + (xt(q.x) - xs.lo) / (xs.hi - xs.lo) * plot.width, py = vpj(q.y)
+                            if m == 0 { path.moveTo(px, py) } else { path.lineTo(px, py) }
                         }
+                        canvas.drawPath(path, tp)
                     }
                 }
                 for i in 0 ..< n {
