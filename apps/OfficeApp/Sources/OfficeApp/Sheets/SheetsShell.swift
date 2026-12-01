@@ -108,6 +108,9 @@ final class SheetsShellState: State<StatefulWidget> {
     private var _chartForm: ChartFormKind? = nil
     private var _sparklineKind: SparklineGroup.Kind? = nil
     private var _dupOpen: (range: CellRange, hasHeader: Bool)?
+    /// New Cell Style (.some(nil)) or Modify (.some(name)) is open.
+    private var _cellStyleOpen: String??
+    private var _mergeStylesOpen = false
     private var _ttcOpen: CellRange?
     private var _subOpen: CellRange?
     private var _pvValueOpen: Int?
@@ -144,6 +147,10 @@ final class SheetsShellState: State<StatefulWidget> {
     override func initState() {
         super.initState()
         trackDocumentPath(session)
+        officeScene.setCellStyleSource({ [weak self] in
+            guard let self else { return ("", []) }
+            return (self.session.path.map { ($0 as NSString).lastPathComponent } ?? "Workbook", self.wb.book.cellStyleDefs)
+        }, owner: self)
         // Whatever AutoSave has not yet written: a window's host closing (or the app quitting) must not drop what is unsaved. On iPad
         // the workbook is written to its own file; on the Mac, to a recovery copy beside it (as Writer does) that the
         // next open offers, and the file itself is left as the user last saved it.
@@ -230,6 +237,7 @@ final class SheetsShellState: State<StatefulWidget> {
         officeScene.publishToolbar(nil, owner: self)
         officeScene.unregisterFlush(owner: self)
         officeScene.setPictureDrop(nil, owner: self)
+        officeScene.setCellStyleSource(nil, owner: self)
         officeScene.setDocumentPath(nil, owner: self)
         wb.removeListeners(owner: self)
         _formula.dispose()
@@ -585,6 +593,10 @@ final class SheetsShellState: State<StatefulWidget> {
             setState { _goalOpen = true }
         case .insertFunction:
             setState { _insertFunctionOpen = true }
+        case .cellStyleDialog(let name):
+            setState { _cellStyleOpen = .some(name) }
+        case .mergeStyles:
+            setState { _mergeStylesOpen = true }
         case .removeDuplicates:
             if let region = wb.sortRegion() { setState { _dupOpen = region } }
             else { _flash(DuplicatesProblem.nothingToCheck.message) }
@@ -1568,6 +1580,20 @@ final class SheetsShellState: State<StatefulWidget> {
             return Stack(children: [window, Positioned(left: 0, top: 0, right: 0, bottom: 0, child: GoalSeekDialog(
                 controller: wb, onClose: { [weak self] in
                     self?.setState { self?._goalOpen = false }
+                    self?._grid?.focus.requestFocus()
+                }))])
+        }
+        if let open = _cellStyleOpen {
+            return Stack(children: [window, Positioned(left: 0, top: 0, right: 0, bottom: 0, child: CellStyleDialog(
+                controller: wb, modifying: open, onClose: { [weak self] in
+                    self?.setState { self?._cellStyleOpen = nil }
+                    self?._grid?.focus.requestFocus()
+                }))])
+        }
+        if _mergeStylesOpen {
+            return Stack(children: [window, Positioned(left: 0, top: 0, right: 0, bottom: 0, child: MergeStylesDialog(
+                controller: wb, sources: OfficeScene.cellStyleSources(besides: officeScene), onClose: { [weak self] in
+                    self?.setState { self?._mergeStylesOpen = false }
                     self?._grid?.focus.requestFocus()
                 }))])
         }

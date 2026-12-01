@@ -43,6 +43,8 @@ enum SheetCommand {
     case goalSeek                  // Data → What-If Analysis → Goal Seek
     case insertFunction            // Formulas → Insert Function (Shift+F3, the formula bar's fx)
     case removeDuplicates          // Data → Remove Duplicates
+    case cellStyleDialog(String?)  // Home → Cell Styles → New Cell Style… (nil), or Modify… the named style
+    case mergeStyles               // Home → Cell Styles → Merge Styles…
     case textToColumns             // Data → Text to Columns
     case subtotal                  // Data → Subtotal
     case sortDialog                // Data → Sort…

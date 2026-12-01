@@ -104,7 +104,7 @@ enum Xlsx {
         // Styles: one CellStyle per cellXfs entry, in order, so a cell's
         // `s` is its index in the book's table.
         if let st = xml("xl/styles.xml") {
-            book.styles = _styles(st, theme: theme, themeFonts: themeFonts, themeless: themeless)
+            book.styles = _styles(st, theme: theme, themeFonts: themeFonts, themeless: themeless, defs: &book.cellStyleDefs)
             // The default font: the one a cell with no style of its own has.
             if let f = _defaultFont(st) {
                 if let n = _fontName(f, themeFonts, themeless: themeless), !n.isEmpty, n != OfficeFonts.defaultFamily { book.defaultFontName = n }
@@ -764,6 +764,13 @@ enum Xlsx {
     }
 
     static func _styles(_ st: XNode, theme: [UInt32], themeFonts: (minor: String?, major: String?) = (nil, nil), themeless: Bool = false) -> [CellStyle] {
+        var defs: [CellStyleDef] = []
+        return _styles(st, theme: theme, themeFonts: themeFonts, themeless: themeless, defs: &defs)
+    }
+
+    /// The format table, and the cell styles of the file's own (`cellStyle` elements with no `builtinId`) in `defs`.
+    static func _styles(_ st: XNode, theme: [UInt32], themeFonts: (minor: String?, major: String?) = (nil, nil), themeless: Bool = false,
+                        defs: inout [CellStyleDef]) -> [CellStyle] {
         // (A palette of the book's own: indexed colours are its entries, de-48adcf794a's input-cell fill indexed 43 is FFFFCC there, FFFF99 in the default.)
         let own = st.child("colors")?.child("indexedColors")?.kids("rgbColor").compactMap { $0["rgb"].flatMap { UInt32($0.suffix(6), radix: 16) } } ?? []
         customIndexed = own.count >= 56 ? own : nil
@@ -830,7 +837,7 @@ enum Xlsx {
         for cs in st.child("cellStyles")?.kids("cellStyle") ?? [] {
             if let xfId = cs["xfId"], let id = cs["builtinId"].flatMap({ Int($0) }), id != 0, let e = CellStyleCatalog.entry(id: id) { named[xfId] = e.name }
         }
-        for xf in st.child("cellXfs")?.kids("xf") ?? [] {
+        func make(_ xf: XNode) -> CellStyle {
             var s = CellStyle()
             if let linkXf, xf["xfId"] == linkXf { s.linkStyle = true }
             if let id = xf["xfId"], let n = named[id] { s.namedStyle = n }
@@ -871,8 +878,27 @@ enum Xlsx {
                 s.locked = pr["locked"] != "0" && pr["locked"] != "false"
                 s.formulaHidden = pr["hidden"] == "1" || pr["hidden"] == "true"
             }
-            out.append(s)
+            return s
         }
+        // The file's own cell styles: a name, a look (its `cellStyleXfs` entry), and what it includes (an `apply…` of
+        // "0" leaves that part to the cell).
+        let styleXfs = st.child("cellStyleXfs")?.kids("xf") ?? []
+        for cs in st.child("cellStyles")?.kids("cellStyle") ?? [] where cs["builtinId"] == nil {
+            guard let name = cs["name"], !name.isEmpty, name != "Normal", let xfId = cs["xfId"], let n = Int(xfId), n < styleXfs.count,
+                  !defs.contains(where: { $0.name == name }) else { continue }
+            let xf = styleXfs[n]
+            func on(_ attr: String) -> Bool { xf[attr] != "0" && xf[attr] != "false" }
+            var inc: Set<StyleAspect> = []
+            if on("applyNumberFormat") { inc.insert(.number) }
+            if on("applyFont") { inc.insert(.font) }
+            if on("applyFill") { inc.insert(.fill) }
+            if on("applyBorder") { inc.insert(.border) }
+            if on("applyAlignment") { inc.insert(.alignment) }
+            if on("applyProtection") { inc.insert(.protection) }
+            defs.append(CellStyleDef(name: name, from: make(xf), includes: inc))
+            named[xfId] = name
+        }
+        for xf in st.child("cellXfs")?.kids("xf") ?? [] { out.append(make(xf)) }
         return out
     }
 
@@ -2052,6 +2078,8 @@ enum Xlsx {
         var namedXfId: [String: String] = [:]
         var newNamed: [(name: String, builtin: Int, xfId: Int)] = []
         var namedLook: [String: (xf: String, exact: Bool)] = [:]
+        // The format a style's look is taken from, with the alignment and protection it would write.
+        var lookPending: (name: String, exact: Bool)? = nil
         for (i, st) in book.styles.enumerated() {
             // A format the file had, unchanged: exactly as it was.
             if let src, i < src.xfs.count, st.baseXf == i {
@@ -2133,9 +2161,14 @@ enum Xlsx {
             var xfId = base?.xf.attrs["xfId"] ?? "0"
             // A style the format was derived from wore that cell style; one chosen since has not.
             if st.namedStyle == nil, base?.style.namedStyle != nil { xfId = "0" }
-            if let name = st.namedStyle, let entry = CellStyleCatalog.entry(named: name) {
+            lookPending = nil
+            if let name = st.namedStyle, let named = book.cellStyleDef(named: name).map({ ($0.entry, $0 as CellStyleDef?) }) ?? CellStyleCatalog.entry(named: name).map({ ($0, nil) }) {
+                let (entry, def) = named
                 if namedXfId[name] == nil {
-                    if let id = fileStyleNames.first(where: { $0["builtinId"] == "\(entry.id)" })?["xfId"] { namedXfId[name] = id }
+                    let inFile = def == nil
+                        ? fileStyleNames.first(where: { $0["builtinId"] == "\(entry.id)" })?["xfId"]
+                        : fileStyleNames.first(where: { $0["name"] == name && $0["builtinId"] == nil })?["xfId"]
+                    if let id = inFile { namedXfId[name] = id }
                     else {
                         // (After the Hyperlink entry, which takes the next number when a link is found, not before: reserve it now.)
                         namedXfId[name] = "\(nextStyleXf)"
@@ -2144,14 +2177,11 @@ enum Xlsx {
                     }
                 }
                 xfId = namedXfId[name] ?? "0"
-                let exact = entry.matches(st)
-                if newNamed.contains(where: { $0.name == name }), namedLook[name] == nil || (exact && !(namedLook[name]?.exact ?? false)) {
-                    var look = "<xf numFmtId=\"\(fmtId)\" fontId=\"\(fontId)\" fillId=\"\(fillId)\" borderId=\"\(borderId)\""
-                    if fmtId != 0 { look += " applyNumberFormat=\"1\"" }
-                    if fontId != 0 { look += " applyFont=\"1\"" }
-                    if fillId != 0 { look += " applyFill=\"1\"" }
-                    if borderId != 0 { look += " applyBorder=\"1\"" }
-                    namedLook[name] = (look + "/>", exact)
+                let exact = def?.matches(st) ?? entry.matches(st)
+                // A new style takes its look from here; so does a changed one the file already had.
+                if newNamed.contains(where: { $0.name == name }) || def?.edited == true,
+                   namedLook[name] == nil || (exact && !(namedLook[name]?.exact ?? false)) {
+                    lookPending = (name, exact)
                 }
             }
             if st.linkStyle {
@@ -2190,6 +2220,25 @@ enum Xlsx {
                 protection = st.locked && !st.formulaHidden ? "" : "<protection" + (st.locked ? "" : " locked=\"0\"") + (st.formulaHidden ? " hidden=\"1\"" : "") + "/>"
             }
             if !protection.isEmpty { xf += " applyProtection=\"1\"" }
+            if let pending = lookPending {
+                let def = book.cellStyleDef(named: pending.name)
+                var look = "<xf numFmtId=\"\(fmtId)\" fontId=\"\(fontId)\" fillId=\"\(fillId)\" borderId=\"\(borderId)\""
+                var children = ""
+                if let def {
+                    // What the style includes is written as the format's own parts; what it leaves to the cell is "0".
+                    func flag(_ a: StyleAspect) -> String { def.includes.contains(a) ? "1" : "0" }
+                    look += " applyNumberFormat=\"\(flag(.number))\" applyFont=\"\(flag(.font))\" applyFill=\"\(flag(.fill))\" applyBorder=\"\(flag(.border))\""
+                    look += " applyAlignment=\"\(flag(.alignment))\" applyProtection=\"\(flag(.protection))\""
+                    if def.includes.contains(.alignment) { children += alignment }
+                    if def.includes.contains(.protection) { children += protection }
+                } else {
+                    if fmtId != 0 { look += " applyNumberFormat=\"1\"" }
+                    if fontId != 0 { look += " applyFont=\"1\"" }
+                    if fillId != 0 { look += " applyFill=\"1\"" }
+                    if borderId != 0 { look += " applyBorder=\"1\"" }
+                }
+                namedLook[pending.name] = (look + (children.isEmpty ? "/>" : ">" + children + "</xf>"), pending.exact)
+            }
             let inner = alignment + protection
             xf += inner.isEmpty ? "/>" : (alignment.isEmpty ? "" : " applyAlignment=\"1\"") + ">" + inner + "</xf>"
             xfs.append(xf)
@@ -2233,7 +2282,36 @@ enum Xlsx {
         }
         for n in newNamed {
             let look = namedLook[n.name]?.xf ?? "<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\"/>"
-            added.append((n.xfId, look, "<cellStyle name=\"\(_esc(n.name))\" xfId=\"\(n.xfId)\" builtinId=\"\(n.builtin)\"/>"))
+            added.append((n.xfId, look, "<cellStyle name=\"\(_esc(n.name))\" xfId=\"\(n.xfId)\"" + (n.builtin >= 0 ? " builtinId=\"\(n.builtin)\"" : "") + "/>"))
+        }
+        // A cell style of the workbook's own that the file already had and that was changed here: its look is rewritten in place.
+        for def in book.cellStyleDefs where def.edited {
+            guard let look = namedLook[def.name]?.xf,
+                  let id = fileStyleNames.first(where: { $0["name"] == def.name && $0["builtinId"] == nil })?["xfId"].flatMap({ Int($0) }),
+                  let text = styleXfs else { continue }
+            let sp = RawXML.split([UInt8](text.utf8))
+            var kids = sp.children.map(\.text)
+            guard kids.indices.contains(id) else { continue }
+            kids[id] = look
+            styleXfs = sp.rootStart + kids.joined() + "</cellStyleXfs>"
+        }
+        // One taken away here: its `cellStyle` goes (a format that wore it already writes the Normal number).
+        let kept = Set(book.cellStyleDefs.map(\.name))
+        let gone = Set(fileStyleNames.compactMap { c -> String? in
+            guard c["builtinId"] == nil, let n = c["name"], n != "Normal", !kept.contains(n) else { return nil }
+            return n
+        })
+        if !gone.isEmpty, let text = styleNames {
+            let sp = RawXML.split([UInt8](text.utf8))
+            let remaining = sp.children.filter { c in
+                guard c.name == "cellStyle", let n = XNode.parse(Data(c.text.utf8)), let name = n["name"] else { return true }
+                return !gone.contains(name)
+            }
+            var tag = sp.rootStart
+            if let r = tag.findRange(of: " count=\""), let q = tag.findRange(of: "\"", in: r.upperBound ..< tag.endIndex) {
+                tag.replaceSubrange(r.upperBound ..< q.lowerBound, with: "\(remaining.count)")
+            }
+            styleNames = tag + remaining.map(\.text).joined() + "</cellStyles>"
         }
         for a in added.sorted(by: { $0.id < $1.id }) {
             styleXfs = bumped(styleXfs ?? "<cellStyleXfs count=\"1\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\"/></cellStyleXfs>", adding: a.xf, before: "</cellStyleXfs>")
