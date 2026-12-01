@@ -69,6 +69,133 @@ final class FilePanelScrollTests: XCTestCase {
         XCTAssertTrue(ui.has(text: "file-000.docx"), "and back to the top")
     }
 
+    // MARK: Keyboard
+
+    func testTheArrowKeysChooseAndEnterOpens() {
+        var chosen: String?
+        let ui = panel(.open) { chosen = $0 }
+        for _ in 0 ..< 6 { ui.press(.down) }       // five folders, then file-000
+        XCTAssertTrue(ui.press(.enter))
+        XCTAssertEqual(chosen?.lastPathComponent, "file-000.docx")
+        ui.press(.up)                              // back to the last folder: nothing to open
+    }
+
+    func testEndPageDownAndHomeScrollTheSelectionIntoView() {
+        var chosen: String?
+        let ui = panel(.open) { chosen = $0 }
+        ui.press(.end)
+        XCTAssertTrue(ui.has(text: "file-299.docx"), "End shows the last file")
+        XCTAssertFalse(ui.has(text: "folder-0"))
+        ui.press(.home)
+        XCTAssertTrue(ui.has(text: "folder-0"), "Home shows the first entry")
+        for _ in 0 ..< 5 { ui.press(.pageDown) }
+        XCTAssertFalse(ui.has(text: "folder-0"), "Page Down moves a screenful at a time")
+        for _ in 0 ..< 100 { ui.press(.down) }
+        XCTAssertTrue(ui.press(.enter))
+        XCTAssertNotNil(chosen)
+        // Whatever the keys chose is on screen.
+        XCTAssertTrue(ui.has(text: chosen!.lastPathComponent), "the chosen row is scrolled into view")
+    }
+
+    func testTypingANameJumpsToIt() {
+        var chosen: String?
+        let ui = panel(.open) { chosen = $0 }
+        ui.type("file-2")
+        XCTAssertTrue(ui.press(.enter))
+        XCTAssertEqual(chosen?.lastPathComponent, "file-200.docx")
+    }
+
+    /// The keys the list does not use are the shell's (Esc closes the page, the Ctrl chords work): the panel takes no
+    /// focus of its own. (BrowserShortcutTests found it: Ctrl+O opened Open and every later chord was swallowed.)
+    func testKeysTheListDoesNotUseGoOnToTheFocusedEditor() {
+        let ui = panel(.open) { _ in }
+        var seen: [Int64] = []
+        let editor = FocusNode(debugLabel: "editor")
+        editor.onKeyData = { seen.append($0.logical); return true }
+        editor.requestFocus()
+        defer { editor.dispose() }
+        ui.press(.escape); ui.press(.tab)
+        XCTAssertEqual(seen.count, 4, "Esc and Tab, down and up each, reached the editor")
+        let main: Int64 = KeyModifiers.primary == .meta ? 0xFFE7 : 0xFFE3
+        _ = FocusManager.instance.dispatchKeyData(KeyData(timeStamp: 0, type: .down, physical: 0, logical: main, character: nil, synthesized: false))
+        ui.type("f")
+        _ = FocusManager.instance.dispatchKeyData(KeyData(timeStamp: 0, type: .up, physical: 0, logical: main, character: nil, synthesized: false))
+        XCTAssertTrue(seen.contains(Int64(("f" as Character).unicodeScalars.first!.value)), "a Ctrl chord is not the list's")
+        let before = seen.count
+        ui.press(.down)
+        XCTAssertEqual(seen.count, before + 1, "but the arrows are: its key-down was taken, only the key-up went on")
+    }
+
+    /// Save As: the name box has the keys until a row is clicked, so typing and the arrows edit the name.
+    func testSaveAsKeepsTheKeysInTheNameBoxUntilARowIsClicked() {
+        let ui = panel(.save) { _ in }
+        XCTAssertFalse(ui.press(.down), "no list keys before a row is clicked")
+        ui.type("zz")
+        XCTAssertTrue(ui.has(text: "file-000.docx"))
+    }
+
+    func testTheSaveListKeysWorkOnceARowIsClicked() {
+        var chosen: String?
+        let ui = panel(.save) { chosen = $0 }
+        XCTAssertTrue(ui.tap(text: "file-000.docx"))
+        ui.press(.down)
+        XCTAssertTrue(ui.press(.enter))
+        XCTAssertEqual(chosen?.lastPathComponent, "file-001.docx", "Down chose the next file and Enter saved over it")
+    }
+
+    // MARK: Scrollbar
+
+    private func scrollbar(_ ui: WidgetTester) -> (origin: Offset, size: Size)? {
+        guard let e = ui.elements().first(where: { $0.widget is PanelScrollbar }),
+              let box = e.findRenderObject() as? RenderBox else { return nil }
+        return (box.localToGlobal(Offset.zero), box.size)
+    }
+
+    func testTheThumbDragsAndTheTrackPages() {
+        let ui = panel(.open) { _ in }
+        guard let bar = scrollbar(ui) else { return XCTFail("a folder of 300 files has a scrollbar") }
+        let x = bar.origin.dx + bar.size.width - 5
+        ui.drag(from: Offset(x, bar.origin.dy + 10), to: Offset(x, bar.origin.dy + 110))
+        XCTAssertFalse(ui.has(text: "folder-0"), "dragging the thumb moved the list")
+        let before = ui.texts().first { $0.hasPrefix("file-") }
+        ui.tap(at: Offset(x, bar.origin.dy + bar.size.height - 5))
+        XCTAssertNotEqual(ui.texts().first { $0.hasPrefix("file-") }, before, "a click below the thumb pages down")
+    }
+
+    func testAShortFolderHasNoScrollbar() {
+        let few = NSTemporaryDirectory() + "filepanel-few-\(UUID().uuidString)"
+        try? FileManager.default.createDirectory(atPath: few, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(atPath: few) }
+        for i in 0 ..< 3 { FileManager.default.createFile(atPath: few + "/a\(i).docx", contents: Data()) }
+        let w = FluentFilePanel(mode: .open, initialDirectory: few, extensions: ["docx"], onDone: { _ in })
+        let ui = WidgetTester(FluentApp(theme: OfficeAppearance.theme(.light),
+            home: Padding(padding: EdgeInsets(all: 24), child: w), title: "Test"), size: Size(1000, 700))
+        addTeardownBlock { ui.replace(with: SizedBox(width: 1, height: 1)) }
+        XCTAssertTrue(ui.has(text: "a0.docx"))
+        XCTAssertNotNil(scrollbar(ui), "the track is there")
+        XCTAssertFalse(ui.elements().contains { ($0.widget as? Positioned)?.height != nil && $0.widget is Positioned && ($0.widget as! Positioned).left == 2 },
+                       "but it draws no thumb when everything fits")
+    }
+
+    /// A list inside a scrolling page: the fingers move the list under them, not the page too (the innermost scrollable
+    /// of an axis takes a trackpad gesture, as a drag does in Flutter); a page with nothing under the fingers still moves.
+    func testATrackpadMovesOnlyTheInnerListOfANest() {
+        let page = ScrollController(), inner = ScrollController()
+        let ui = WidgetTester(FluentApp(theme: OfficeAppearance.theme(.light), home: SingleChildScrollView(controller: page, child:
+            Column(children: [
+                SizedBox(width: 400, height: 300, child: ListView(controller: inner, itemExtent: 25, itemCount: 100) { _, i in Text("row \(i)") }),
+                SizedBox(width: 400, height: 2000, child: nil),
+            ])), title: "Test"), size: Size(600, 500))
+        addTeardownBlock { ui.replace(with: SizedBox(width: 1, height: 1)) }
+        ui.pump()
+        ui.trackpadScroll(at: Offset(100, 100), delta: Offset(0, -200))
+        XCTAssertEqual(inner.offset, 200, accuracy: 1, "the list under the fingers moved")
+        XCTAssertEqual(page.offset, 0, accuracy: 0.5, "and the page did not")
+        ui.trackpadScroll(at: Offset(100, 400), delta: Offset(0, -150))
+        XCTAssertEqual(page.offset, 150, accuracy: 1, "fingers over the page itself move the page")
+        XCTAssertEqual(inner.offset, 200, accuracy: 0.5)
+    }
+
     func testTheSavePanelListScrollsToo() {
         let ui = panel(.save) { _ in }
         for _ in 0 ..< 200 { ui.scroll(at: Offset(600, 300), delta: Offset(0, 400)) }
