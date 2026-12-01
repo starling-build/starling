@@ -10,6 +10,10 @@ import FlutterSwiftBridge
 final class SheetSideLegendTests: XCTestCase {
     private let longName = "Lorem ipsum dolor sit amet, consectetur adipiscing elit. Vestibulum viverra, diam sed sollicitudin sagittis, ipsum augue sagittis nisl, in iaculis dolor urna in risus."
 
+    /// The bridge's ICU starts empty on the Mac, and every paragraph then wraps between characters, not words: the long name would
+    /// not wrap at a third of the chart and the legend would stand off the left of it.
+    override func setUp() { initializeHeadlessText() }
+
     private func chart() throws -> Chart {
         let ns = "xmlns:c=\"http://schemas.openxmlformats.org/drawingml/2006/chart\" xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\""
         let xml = """
