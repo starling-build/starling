@@ -39,6 +39,7 @@ struct CellFormatEdit: Equatable {
     var wrap: CellFieldEdit<Bool> = .keep
     var shrink: CellFieldEdit<Bool> = .keep
     var justify: CellFieldEdit<Bool> = .keep
+    var centerAcross: CellFieldEdit<Bool> = .keep
     var indent: CellFieldEdit<Int> = .keep
     var rotation: CellFieldEdit<Int> = .keep
     var borderTop: CellFieldEdit<Bool> = .keep
@@ -68,7 +69,7 @@ struct CellFormatEdit: Equatable {
         var pattern: String?, patternColor: UInt32?
         var hAlign: CellStyle.HAlign, vAlign: CellStyle.VAlign
         var wrap: Bool, shrink: Bool
-        var justify: Bool, indent: Int, rotation: Int
+        var justify: Bool, centerAcross: Bool, indent: Int, rotation: Int
         var locked: Bool, formulaHidden: Bool
         var top: Bool, left: Bool, bottom: Bool, right: Bool
         /// The pen: the style and colour of the first drawn side ("thin", automatic when none is drawn).
@@ -79,7 +80,7 @@ struct CellFormatEdit: Equatable {
             color = s.color; fill = s.pattern.map { $0.background } ?? s.fill
             pattern = s.pattern?.kind; patternColor = s.pattern?.color
             hAlign = s.hAlign; vAlign = s.vAlign; wrap = s.wrap; shrink = s.shrink
-            justify = s.justify; indent = s.indent; rotation = s.rotation
+            justify = s.justify; centerAcross = s.centerAcross; indent = s.indent; rotation = s.rotation
             locked = s.locked; formulaHidden = s.formulaHidden
             top = s.borders.top; left = s.borders.left; bottom = s.borders.bottom; right = s.borders.right
             let b = s.borders
@@ -104,7 +105,7 @@ struct CellFormatEdit: Equatable {
         e.pattern = .diff(new.pattern, from: old.pattern); e.patternColor = .diff(new.patternColor, from: old.patternColor)
         e.hAlign = .diff(new.hAlign, from: old.hAlign); e.vAlign = .diff(new.vAlign, from: old.vAlign)
         e.wrap = .diff(new.wrap, from: old.wrap); e.shrink = .diff(new.shrink, from: old.shrink)
-        e.justify = .diff(new.justify, from: old.justify); e.indent = .diff(new.indent, from: old.indent)
+        e.justify = .diff(new.justify, from: old.justify); e.centerAcross = .diff(new.centerAcross, from: old.centerAcross); e.indent = .diff(new.indent, from: old.indent)
         e.rotation = .diff(new.rotation, from: old.rotation)
         e.locked = .diff(new.locked, from: old.locked); e.formulaHidden = .diff(new.formulaHidden, from: old.formulaHidden)
         e.borderTop = .diff(new.top, from: old.top); e.borderLeft = .diff(new.left, from: old.left)
@@ -127,7 +128,7 @@ struct CellFormatEdit: Equatable {
             else { s.pattern = nil; s.fill = bg }
         }
         hAlign.apply(&s.hAlign); vAlign.apply(&s.vAlign); wrap.apply(&s.wrap); shrink.apply(&s.shrink)
-        justify.apply(&s.justify); indent.apply(&s.indent); rotation.apply(&s.rotation)
+        justify.apply(&s.justify); centerAcross.apply(&s.centerAcross); indent.apply(&s.indent); rotation.apply(&s.rotation)
         locked.apply(&s.locked); formulaHidden.apply(&s.formulaHidden)
         Self._side(borderTop, "top", &s.borders, \.top)
         Self._side(borderLeft, "left", &s.borders, \.left)

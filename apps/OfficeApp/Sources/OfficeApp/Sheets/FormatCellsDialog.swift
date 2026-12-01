@@ -167,9 +167,12 @@ final class FormatCellsDialogState: State<StatefulWidget> {
         return _column([
             Text("Horizontal", style: fluent.typography.bodyStrong),
             Row(children: h.map { n, a in
-                _choice("fc-h-\(n)", n, selected: values.hAlign == a && !values.justify) { [weak self] in self?._set { $0.hAlign = a; $0.justify = false } }
+                _choice("fc-h-\(n)", n, selected: values.hAlign == a && !values.justify && !values.centerAcross) { [weak self] in self?._set { $0.hAlign = a; $0.centerAcross = false; $0.justify = false } }
             } + [
                 _choice("fc-h-Justify", "Justify", selected: values.justify) { [weak self] in self?._set { $0.hAlign = .left; $0.justify = true; $0.wrap = true } },
+            ]),
+            Row(children: [
+                _choice("fc-h-CenterAcross", "Center Across Selection", selected: values.centerAcross) { [weak self] in self?._set { $0.hAlign = .center; $0.centerAcross = true; $0.justify = false } },
             ]),
             Row(children: [
                 SizedBox(width: Chrome.labelWidth(60), child: Text("Indent")),

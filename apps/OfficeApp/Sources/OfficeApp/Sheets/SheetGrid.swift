@@ -4310,6 +4310,18 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
             if let v = d.numberFormat { st.numberFormat = v }
         }
         let ca = cols
+        // Center Across Selection: the text is centred over the cell and the empty cells after it that are formatted the
+        // same way, not in its own cell alone.
+        var r = r
+        if spill, st.centerAcross, !st.wrap, st.hAlign == .center, !rtl, !(printing && printMirror != nil) {
+            var col = a.col + 1
+            while col < CellAddress.maxCols, col - a.col <= 255 {
+                let n = CellAddress(row: a.row, col: col)
+                guard ws.cells[n]?.value.isEmpty ?? true, ws.cells[n].map({ book.style($0.style).centerAcross }) ?? false else { break }
+                r = Rect.fromLTRB(r.left, r.top, r.right + ca.size(col), r.bottom)
+                col += 1
+            }
+        }
         let left = r.left, right = r.right, top = r.top, bottom = r.bottom
         let width = right - left
         guard width > 2 else { return }
