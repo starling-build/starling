@@ -42,8 +42,10 @@ final class _SpanWidthLog {
     var checks = Set<_SpanWidthCheck>()
     var pinned = false
     /// Parts of the styling worked out from the width (`_SpanWidth.derived`): each says whether it comes out the same at
-    /// another width.
-    var derived: [(Double) -> Bool] = []
+    /// another width. Each takes the document it is asked in rather than keeping the one it was worked out in: a kept
+    /// document shares the controller's paragraph list, and the next edit would copy all of it (W-PERF-19). The two are
+    /// the same wherever an entry is used (`_spanCacheAdopt`).
+    var derived: [(Double, RichDocument) -> Bool] = []
 }
 
 /// The width a paragraph is styled at, as the span code sees it (see the file's note). Comparing it with a number
@@ -93,10 +95,10 @@ struct _SpanWidth {
 
     /// `f` at this width. A part of the styling with no side effects that asks many things of the width (or uses it
     /// as a number) is kept by its answer instead: another width reuses the result when `f` answers the same there.
-    func derived<T: Equatable>(_ f: @escaping (_SpanWidth) -> T) -> T {
-        guard let log, !log.pinned, offset == 0, m1 == 1, m2 == 1 else { return f(self) }
-        let r = f(_SpanWidth(width))
-        log.derived.append { w in f(_SpanWidth(w)) == r }
+    func derived<T: Equatable>(_ document: RichDocument, _ f: @escaping (_SpanWidth, RichDocument) -> T) -> T {
+        guard let log, !log.pinned, offset == 0, m1 == 1, m2 == 1 else { return f(self, document) }
+        let r = f(_SpanWidth(width), document)
+        log.derived.append { w, document in f(_SpanWidth(w), document) == r }
         return r
     }
 
@@ -149,10 +151,10 @@ struct _SpanCacheEntry {
     /// `_yuEndKern[i]` as the styling left it (it writes it).
     let yuEndKernAfter: [Int: Double]?
 
-    func holds(at w: Double) -> Bool {
+    func holds(at w: Double, in document: RichDocument) -> Bool {
         if log.pinned { return w == width }
         for c in log.checks where _SpanWidthCheck.ask(_SpanWidth.value(w, c.offset, c.m1, c.m2), c.op, c.value, c.n) != c.answer { return false }
-        for d in log.derived where !d(w) { return false }
+        for d in log.derived where !d(w, document) { return false }
         return true
     }
 }
@@ -173,18 +175,26 @@ extension RichLayout {
     /// rest kept, and each kept one is still used only for its own unchanged paragraph. Everything is dropped when the
     /// change log could not place the change, when anything but the paragraphs differs, or when an edited paragraph holds
     /// an Indic letter before or after (a Devanagari check reads the whole document).
+    /// The edits are trusted: every paragraph change reaches the layout through `apply`, as the painters already rely on
+    /// (a kept styling's own paragraph is compared again on use, but its neighbours and the document are not).
     func _spanCacheAdopt(_ document: RichDocument) {
-        defer { _spanCacheDocument = document; _spanCacheEdits = [] }
-        guard !_spanCache.isEmpty, let old = _spanCacheDocument, let edits = _spanCacheEdits, !edits.isEmpty,
-              old.paragraphs.count == document.paragraphs.count else { _spanCache.removeAll(); _detachedMemo.removeAll(); return }
         let indic = { (q: RichParagraph) in q.text.unicodeScalars.contains(where: { $0.value >= 0x900 && $0.value <= 0xDFF }) }
-        for i in edits where i < 0 || i >= document.paragraphs.count || indic(old.paragraphs[i]) || indic(document.paragraphs[i]) {
+        let n = document.paragraphs.count
+        var shell = document
+        shell.paragraphs = []
+        let flags = _spanCacheIndic?.count == n ? _spanCacheIndic : nil
+        defer {
+            if flags != nil { for i in _spanCacheEdits where i >= 0 && i < n { _spanCacheIndic![i] = indic(document.paragraphs[i]) } }
+            else { _spanCacheIndic = document.paragraphs.map(indic) }
+            _spanCacheShell = shell; _spanCacheCount = n; _spanCacheEdits = []; _spanCacheAll = false; _spanCacheSeen = _spanCacheRev
+        }
+        guard !_spanCache.isEmpty, !_spanCacheAll, let old = _spanCacheShell, let flags, _spanCacheCount == n
+        else { _spanCache.removeAll(); _detachedMemo.removeAll(); return }
+        for i in _spanCacheEdits where i < 0 || i >= n || flags[i] || indic(document.paragraphs[i]) {
             _spanCache.removeAll(); _detachedMemo.removeAll(); return
         }
-        var same = old
-        same.paragraphs = document.paragraphs
-        guard same == document else { _spanCache.removeAll(); _detachedMemo.removeAll(); return }
-        for i in edits { for j in i - 1 ... i + 1 { _spanCache[j] = nil } }
+        guard old == shell else { _spanCache.removeAll(); _detachedMemo.removeAll(); return }
+        for i in _spanCacheEdits { for j in i - 1 ... i + 1 { _spanCache[j] = nil } }
     }
 
     func _spanCacheState(_ i: Int) -> _SpanCacheState {

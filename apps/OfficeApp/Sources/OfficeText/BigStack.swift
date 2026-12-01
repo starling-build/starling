@@ -39,8 +39,15 @@ public enum BigStack {
         let job = { () -> Void in box.value = body() }
         if let parked = Parked.take() {
             parked.hand(job, done)
-        } else if !_spawn({ Parked.serve(first: job, done) }) {
-            return body()
+        } else {
+            let me = Parked()
+            me.job = job
+            me.done = done
+            if !_spawn({ Parked.serve(me) }) {
+                me.job = nil
+                me.done = nil
+                return body()
+            }
         }
         done.wait()
         return box.value!
@@ -59,8 +66,8 @@ public enum BigStack {
         nonisolated(unsafe) private static var idle: [Parked] = []
 
         private let wake = DispatchSemaphore(value: 0)
-        private var job: (() -> Void)?
-        private var done: DispatchSemaphore?
+        fileprivate var job: (() -> Void)?
+        fileprivate var done: DispatchSemaphore?
 
         /// An idle thread, or nil. `simulatedRefusals` (a test of the refusal path) bypasses the pool.
         static func take() -> Parked? {
@@ -75,18 +82,23 @@ public enum BigStack {
             wake.signal()
         }
 
-        /// The new thread's body: runs its first job, then parks for more until the pool is full. It parks BEFORE it
+        /// The new thread's body: runs its first job (handed in `me`, so the thread's start closure holds no job), then parks for more until the pool is full. It parks BEFORE it
         /// signals the caller, so the caller's next `run` finds it idle.
-        static func serve(first: @escaping () -> Void, _ firstDone: DispatchSemaphore) {
+        static func serve(_ me: Parked) {
             BigStack._markBigStack()
-            let me = Parked()
-            var next: (job: () -> Void, done: DispatchSemaphore)? = (first, firstDone)
-            while let (j, done) = next {
+            // The job is dropped before the thread parks: a parked thread that kept its last job kept everything the job
+            // captured (a layout's document, so the next key's edit copied every paragraph: 14% of a key in bug65649, W-PERF-19).
+            var next = me.job
+            var done = me.done!
+            me.job = nil
+            me.done = nil
+            while next != nil {
                 #if canImport(Darwin)
-                autoreleasepool { j() }
+                autoreleasepool { next!() }
                 #else
-                j()
+                next!()
                 #endif
+                next = nil
                 lock.lock()
                 let stay = idle.count < keep
                 if stay { idle.append(me) }
@@ -94,7 +106,8 @@ public enum BigStack {
                 done.signal()
                 if !stay { return }
                 me.wake.wait()
-                next = (me.job!, me.done!)
+                next = me.job
+                done = me.done!
                 me.job = nil
                 me.done = nil
             }

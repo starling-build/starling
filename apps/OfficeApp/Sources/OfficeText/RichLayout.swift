@@ -2088,10 +2088,18 @@ public final class RichLayout {
     var _yuEndKern: [Int: [Int: Double]] = [:]
     /// Each paragraph's last few styled spans, latest first (`RichLayout+SpanCache`).
     var _spanCache: [Int: [_SpanCacheEntry]] = [:]
-    /// The document every `_spanCache` entry was styled in.
-    var _spanCacheDocument: RichDocument?
-    /// The paragraphs `apply` reported changed since `_spanCacheDocument`; nil when a change could reach any of them.
-    var _spanCacheEdits: Set<Int>? = []
+    /// The document every `_spanCache` entry was styled in, with its paragraphs left out: holding them would share the
+    /// controller's paragraph list, and the next edit would copy all of it (14% of a key in bug65649, W-PERF-19).
+    var _spanCacheShell: RichDocument?
+    /// That document's paragraph count, and whether each paragraph held an Indic letter.
+    var _spanCacheCount = -1
+    var _spanCacheIndic: [Bool]?
+    /// The paragraphs `apply` reported changed since then, and whether a change could reach any of them.
+    var _spanCacheEdits: Set<Int> = []
+    var _spanCacheAll = false
+    /// Bumped by every reported change; the kept stylings are checked against the document once per bump.
+    var _spanCacheRev = 0
+    var _spanCacheSeen = -1
     /// A vertical section's ruby wider than its base: the width it adds after each character (paragraph offset), and the
     /// paragraphs whose layout sets it (see `_span`'s `rubyKeep`).
     var _rubyWiden: [Int: [Int: Double]] = [:]
@@ -2358,9 +2366,11 @@ public final class RichLayout {
     /// The widest right line a last-column cell states of its own, per table.
     var _tableOwnRight: [String: (style: String, width: Double)] = [:]
     /// The paragraph scan `_updateTables` last made (each table's paragraphs, rows, merges, first paragraph, own rules and
-    /// column count), the document it scanned, and the paragraphs edited since: a keystroke that leaves every cell where it
-    /// was keeps the scan (W-PERF-17). Any change but `.changed(i)` makes it nil, and the next update scans afresh.
-    var _tableScanDocument: RichDocument?
+    /// column count), each paragraph's cell as it scanned them, and the paragraphs edited since: a keystroke that leaves
+    /// every cell where it was keeps the scan (W-PERF-17). Any change but `.changed(i)` makes it nil, and the next update
+    /// scans afresh. (Only the cells are kept, not the document: a kept document shares its paragraphs with the
+    /// controller's, so the next edit copied all of them, 14% of a key in bug65649.)
+    var _tableScanCells: [CellRef?]?
     var _tableScanEdits: Set<Int>? = []
     var _tableScanColumns: [String: Int] = [:]
 
