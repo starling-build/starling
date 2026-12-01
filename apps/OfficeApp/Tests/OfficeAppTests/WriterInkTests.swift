@@ -212,6 +212,34 @@ final class WriterInkTests: XCTestCase {
         XCTAssertFalse(session.controller.inkWithTouch)
     }
 
+    /// Word writes a trace as differences (`247 247,'7126'0`: a point, then a step), a highlighter as a rectangular tip with
+    /// transparency, and its box and fallback as it likes; the reader must come to the same strokes.
+    func testAStrokeWordSavedInCompressedInkMLIsReadAsItsPenOrHighlighter() throws {
+        let c = controller()
+        c.addInk(page: [72, 86, 274, 86], color: Color(0x80FFE600), width: 12, highlighter: true, at: RichPosition(paragraph: 0, offset: 0))
+        let entries = try Zip.read(try saved(c).data)
+        let word = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<inkml:ink xmlns:inkml=\"http://www.w3.org/2003/InkML\"><inkml:definitions>"
+            + "<inkml:context xml:id=\"ctx0\"><inkml:inkSource xml:id=\"inkSrc0\"><inkml:traceFormat><inkml:channel name=\"X\" type=\"integer\" max=\"32767\" units=\"cm\"/>"
+            + "<inkml:channel name=\"Y\" type=\"integer\" max=\"32767\" units=\"cm\"/></inkml:traceFormat><inkml:channelProperties>"
+            + "<inkml:channelProperty channel=\"X\" name=\"resolution\" value=\"1000\" units=\"1/cm\"/><inkml:channelProperty channel=\"Y\" name=\"resolution\" value=\"1000\" units=\"1/cm\"/>"
+            + "</inkml:channelProperties></inkml:inkSource></inkml:context><inkml:brush xml:id=\"br0\"><inkml:brushProperty name=\"width\" value=\"0.4233\" units=\"cm\"/>"
+            + "<inkml:brushProperty name=\"height\" value=\"0.4233\" units=\"cm\"/><inkml:brushProperty name=\"color\" value=\"#FFE600\"/><inkml:brushProperty name=\"transparency\" value=\"127\"/>"
+            + "<inkml:brushProperty name=\"tip\" value=\"rectangle\"/><inkml:brushProperty name=\"rasterOp\" value=\"maskPen\"/><inkml:brushProperty name=\"ignorePressure\" value=\"1\"/></inkml:brush>"
+            + "</inkml:definitions><inkml:trace contextRef=\"#ctx0\" brushRef=\"#br0\">247 247,'7126'0</inkml:trace></inkml:ink>"
+        let rewritten = entries.map { e -> ZipEntry in
+            guard e.name.hasPrefix("word/ink/") else { return e }
+            return ZipEntry(name: e.name, data: Data(word.utf8))
+        }
+        let back = RichDocumentController(document: try DocxFormat.read(try Zip.write(rewritten)).document)
+        let s = try XCTUnwrap(ink(back).first?.ink?.first)
+        XCTAssertTrue(s.highlighter)
+        XCTAssertEqual(s.color.toARGB32(), 0x80FFE600)
+        XCTAssertEqual(s.width, 12, accuracy: 0.05)
+        XCTAssertEqual(s.points.count, 4, "a point, then the step from it")
+        XCTAssertEqual(s.points[2] - s.points[0], 7.126 * 72 / 2.54, accuracy: 0.05, "the step is 7.126 cm")
+        XCTAssertEqual(s.points[3], s.points[1], accuracy: 0.01, "and level")
+    }
+
     func testTheWriterRibbonHasADrawTab() {
         XCTAssertTrue(RibbonTab.strip(for: .document).contains(.draw))
     }
