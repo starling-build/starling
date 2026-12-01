@@ -9,6 +9,10 @@ addition is that PNGs a reply names (`render`'s files, `uishot`'s out) also come
 sees the pages.
 
     python3 build/office-mcp.py [--app PATH] [file.docx]
+    python3 build/office-mcp.py [--app PATH] --socket PATH      # drive the OPEN Writer window instead
+
+With --socket the server connects to the window's agent endpoint (the status bar's "Let an agent control this window"
+switch; the path is shown in its tooltip) and edits the user's own document; --app is still used for the op list.
 
 PATH defaults to $OFFICE_APP, then .build-shared/release/OfficeApp beside this script's repo. Registering it with
 Claude Code: build/office-mcp.md.
@@ -128,11 +132,53 @@ def images(reply):
     return content
 
 
+class SocketSession(Session):
+    """The same request/reply lines, over the open window's Unix socket instead of a child process."""
+
+    def __init__(self, path):
+        self.path = path
+        self.sock = None
+        self.next_id = 0
+
+    def call(self, request):
+        import socket
+        if self.sock is None:
+            try:
+                self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                self.sock.connect(self.path)
+                self.rfile = self.sock.makefile("r", encoding="utf-8")
+            except OSError as e:
+                self.sock = None
+                return {"ok": False, "error": f"cannot reach the window's agent endpoint at {self.path}: {e} (is the switch on?)"}
+        self.next_id += 1
+        request = dict(request, id=self.next_id)
+        try:
+            self.sock.sendall((json.dumps(request) + "\n").encode())
+            while True:
+                line = self.rfile.readline()
+                if not line:
+                    raise OSError("closed")
+                try:
+                    reply = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(reply, dict) and reply.get("id") == self.next_id:
+                    return reply
+        except OSError:
+            self.sock = None
+            return {"ok": False, "error": "the window closed the agent endpoint (the next call reconnects if it is switched on again)"}
+
+
 def main():
     argv = sys.argv[1:]
     app = default_app()
-    if argv[:1] == ["--app"]:
-        app, argv = argv[1], argv[2:]
+    sock = None
+    while argv[:1] in (["--app"], ["--socket"]):
+        if argv[0] == "--app":
+            app = argv[1]
+        else:
+            sock = argv[1]
+        argv = argv[2:]
     file = argv[0] if argv else None
     ops = ops_table(app)
     names = {op["name"] for op in ops}
@@ -140,7 +186,7 @@ def main():
               "description": op["summary"] + (" (an edit: one undo step)" if op["edits"] else "")
               + (f". Arguments: {op['args']}" if op["args"] else ""),
               "inputSchema": schema(op["args"])} for op in ops]
-    session = Session(app, file)
+    session = SocketSession(sock) if sock else Session(app, file)
 
     def respond(mid, result=None, error=None):
         msg = {"jsonrpc": "2.0", "id": mid}

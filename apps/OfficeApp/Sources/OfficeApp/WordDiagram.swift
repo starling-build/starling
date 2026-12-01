@@ -61,10 +61,16 @@ enum WordDiagram {
         }
     }
 
-    /// The sides a link between `a` and `b` leaves and enters by: top and bottom when `b` stands more above or below
-    /// `a` than beside it, else left and right.
+    /// The sides a link between `a` and `b` leaves and enters by: left and right when the boxes stand side by side (their
+    /// heights overlap), else bottom and top. (By centre distance alone, a link from the end of one row to the start
+    /// of the next, wider apart than tall, ran right to left across every box in between.)
     private static func sides(_ a: Node, _ b: Node) -> (Character, Character) {
         let dx = (b.x + b.width / 2) - (a.x + a.width / 2), dy = (b.y + b.height / 2) - (a.y + a.height / 2)
+        let sideBySide = b.y < a.y + a.height && a.y < b.y + b.height
+        let stacked = b.x < a.x + a.width && a.x < b.x + b.width
+        if !sideBySide { return dy >= 0 ? ("b", "t") : ("t", "b") }
+        if !stacked { return dx >= 0 ? ("r", "l") : ("l", "r") }
+        // (Overlapping boxes: by centre distance.)
         if abs(dy) >= abs(dx) { return dy >= 0 ? ("b", "t") : ("t", "b") }
         return dx >= 0 ? ("r", "l") : ("l", "r")
     }

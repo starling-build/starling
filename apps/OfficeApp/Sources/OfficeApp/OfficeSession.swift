@@ -264,6 +264,12 @@ final class OfficeSession {
     var hostReturnLabel: String? = nil
     var onClose: (() -> Void)?
 
+    /// The agent endpoint (a Unix socket an outside agent drives this window through): whether it listens, how many
+    /// clients are attached, and the shell's switch for it (nil where there is none: the web build, Sheets, Slides).
+    var agentOn = false
+    var agentClients = 0
+    var onToggleAgent: (() -> Void)?
+
     // Set by the shell.
     var onZoom: ((Double) -> Void)?
     var onViewMode: ((ViewMode) -> Void)?

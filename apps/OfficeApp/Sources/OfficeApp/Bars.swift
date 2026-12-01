@@ -164,7 +164,18 @@ final class StatusBar: StatelessWidget {
             left.append(Chrome.gap(20))
             left.append(Text(message, style: dim))
         }
-        let right: [Widget] = [
+        if session.agentOn {
+            left.append(Chrome.gap(20))
+            left.append(Text(session.agentClients == 0 ? "Agent: listening"
+                             : session.agentClients == 1 ? "Agent connected" : "\(session.agentClients) agents connected",
+                             style: session.agentClients == 0 ? dim : caption?.copyWith(color: fluent.accentColor.defaultBrushFor(fluent.brightness))))
+        }
+        var agent: [Widget] = []
+        if let toggle = session.onToggleAgent {
+            agent = [Chrome.toggle(FluentSystemIcons.link, session.agentOn ? "Stop letting an agent control this window" : "Let an agent control this window", session.agentOn, fluent, action: toggle),
+                     Chrome.gap(12)]
+        }
+        let right: [Widget] = agent + [
             Chrome.toggle(FluentSystemIcons.onePage, "Print Layout", session.viewMode == .printLayout, fluent) { [session] in session.onViewMode?(.printLayout) },
             Chrome.toggle(FluentSystemIcons.document, "Web Layout", session.viewMode == .webLayout, fluent) { [session] in session.onViewMode?(.webLayout) },
             Chrome.toggle(FluentSystemIcons.readMode, "Read Mode", session.viewMode == .readMode, fluent) { [session] in session.onViewMode?(.readMode) },

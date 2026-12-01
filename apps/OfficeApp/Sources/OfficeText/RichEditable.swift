@@ -418,6 +418,11 @@ public final class RichEditableState: State<StatefulWidget> {
     /// Pages in the current layout (1 when continuous).
     public var pageCount: Int { _layout?.pageCount ?? 1 }
 
+    /// Pictures asked for by a paint and still being decoded off to the side (painted as grey boxes meanwhile);
+    /// `applyDecodedPictures` takes in those that arrived. A headless screenshot waits on these.
+    public var hasPendingPictures: Bool { _layoutStore?.hasPendingImages ?? false }
+    public func applyDecodedPictures() { _layoutStore?.applyDecodedPictures() }
+
     /// The page the caret is on, 1-based.
     public var caretPage: Int {
         guard let layout = _layout, layout.isPaged, layout.width > 0 else { return 1 }

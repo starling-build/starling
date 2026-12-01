@@ -20,12 +20,15 @@ final class FontDialog: StatefulWidget {
     let initial: RichDocumentController.CharFormat
     /// The run's own style, for the Text Effects page: the effects it has now (as the file wrote them).
     let style: CharStyle
+    /// The face the text draws with when it has none of its own (its style's, else the theme's body font): shown in
+    /// Font as Word shows it, and not applied as a direct font unless it is changed.
+    let inheritedFamily: String?
     /// OK: the format, and the text effects the Text Effects page changed (`w14:` element name, its new XML or nil to take it off).
     let onOK: (RichDocumentController.CharFormat, [String: String?]) -> Void
     let onCancel: () -> Void
-    init(initial: RichDocumentController.CharFormat, style: CharStyle = CharStyle(),
+    init(initial: RichDocumentController.CharFormat, style: CharStyle = CharStyle(), inheritedFamily: String? = nil,
          onOK: @escaping (RichDocumentController.CharFormat, [String: String?]) -> Void, onCancel: @escaping () -> Void) {
-        self.initial = initial; self.style = style; self.onOK = onOK; self.onCancel = onCancel
+        self.initial = initial; self.style = style; self.inheritedFamily = inheritedFamily; self.onOK = onOK; self.onCancel = onCancel
         super.init()
     }
     override func createState() -> State<StatefulWidget> { FontDialogState() }
@@ -53,17 +56,21 @@ final class FontDialogState: State<StatefulWidget> {
     override func initState() {
         super.initState()
         v = _w.initial
-        _family.text = v.family ?? ""
+        _family.text = v.family ?? _w.inheritedFamily ?? ""
         _eastAsia.text = v.eastAsiaFamily ?? ""
         _complex.text = v.complexFamily ?? ""
         _scale.text = String(Int(((v.scale ?? 1) * 100).rounded()))
     }
 
+    /// What the Font box shows.
+    var familyText: String { _family.text }
+
     /// The format the dialog would apply now: the typed face and scale folded in.
     var result: RichDocumentController.CharFormat {
         var f = v
         let face = _family.text.trimmingWhitespace()
-        f.family = face.isEmpty ? nil : face
+        // (The inherited face left as shown stays inherited: OK does not pin it on as a direct font.)
+        f.family = face.isEmpty || (v.family == nil && face == _w.inheritedFamily) ? nil : face
         let asian = _eastAsia.text.trimmingWhitespace()
         f.eastAsiaFamily = asian.isEmpty ? nil : asian
         let cs = _complex.text.trimmingWhitespace()
