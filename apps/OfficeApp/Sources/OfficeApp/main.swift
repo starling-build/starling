@@ -865,9 +865,24 @@ func headlessWordTheme() -> RichTextTheme {
 
 // `--agent [file]`: an agent writes a Writer document, one JSON request per stdin line, one reply per stdout line
 // (AgentSession; docs/plans/writer-agent-api.md). `--agent --help` lists the ops.
+// `--ui-shot <spec.json> <out.png>`: a screenshot of the app's own UI with no window (UIShot: the shell, steps, crop).
+if let i = CommandLine.arguments.firstIndex(of: "--ui-shot"), i + 2 < CommandLine.arguments.count {
+    initializeHeadlessText()
+    do {
+        guard let data = FileManager.default.contents(atPath: CommandLine.arguments[i + 1]),
+              let spec = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw UIShot.Failure(message: "the spec is not a JSON object") }
+        try UIShot.shoot(spec).write(to: URL(fileURLWithPath: CommandLine.arguments[i + 2]))
+        exit(0)
+    } catch {
+        FileHandle.standardError.write("ui-shot failed: \((error as? UIShot.Failure)?.message ?? "\(error)")\n".data(using: .utf8)!)
+        exit(1)
+    }
+}
+
 if let i = CommandLine.arguments.firstIndex(of: "--agent") {
     let rest = Array(CommandLine.arguments[(i + 1)...])
     if rest.first == "--help" { print(AgentSession.help); exit(0) }
+    if rest.first == "--ops-json" { print(AgentSession.opsJSON); exit(0) }
     initializeHeadlessText()
     let session = AgentSession()
     if let file = rest.first {

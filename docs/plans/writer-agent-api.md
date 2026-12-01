@@ -206,3 +206,25 @@ it, and save it. No charts, shapes, SmartArt, MCP or UI shots yet.
 Each task is its own PR with its failing-before tests. Next milestones, in
 order: charts + shapes + SmartArt; MCP wrapper; `--ui-shot`; then the
 office-suite document itself.
+
+## 8. Milestone 2 (done, 2026-12-01)
+
+Ops added in `AgentDrawingOps.swift`, tests in `AgentDrawingTests` and
+`UIShotTests`:
+
+- `chart`: type, title, categories, series (name and values, null for a
+  gap), axis titles, size; one call, one undo step.
+- `shape`: a preset shape with text, fill, line and position on the page.
+- `diagram`: boxes and connectors as one in-line Word group
+  (`WordDiagram.swift`). Connectors are glued to the boxes, straight or
+  elbow, and join facing sides only (top with bottom, left with right).
+- `smartart`: layout, colours, style and an outline of items (two levels).
+- `uishot` and `OfficeApp --ui-shot <spec.json> <out.png>` (`UIShot.swift`):
+  Writer, Sheets or Slides built headless, driven by steps (`tap`, `tip`,
+  `id`, `type`, `press`, `at`), cropped to a widget id or a box. With
+  `document: true` the agent's own document is opened in the window.
+  Pixels come from `WidgetTester.png(scale:crop:)`
+  (`sdk/.../Testing/WidgetTester+Pixels.swift`), which replays the layer
+  tree (pictures, transforms, leader offsets, clips, opacity) onto one
+  canvas and rasterises it with `Picture.toImageSync`; no GPU needed.
+

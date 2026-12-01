@@ -63,13 +63,21 @@ enum WordSmartArt {
     /// Inserts a new diagram of `layout` at the caret as one undo step, and selects it as Word leaves it.
     @discardableResult
     static func insert(_ layout: SmartArtCatalog.Layout, into c: RichDocumentController) -> Bool {
-        guard let made = make(layout, in: c.document) else { return false }
+        insert(layout, colors: SmartArtCatalog.colors[0], style: SmartArtCatalog.styles[0], into: c) != nil
+    }
+
+    /// Inserts a new diagram of `layout` in `colors` and `style`, `width` x `height` points, as `insert(_:into:)` does;
+    /// the new attachment, nil where it could not be made.
+    @discardableResult
+    static func insert(_ layout: SmartArtCatalog.Layout, colors: SmartArtCatalog.Colors, style: SmartArtCatalog.Style,
+                       width: Double = 432, height: Double = 252, into c: RichDocumentController) -> ImageAttachment? {
+        guard let made = make(layout, colors: colors, style: style, in: c.document, width: width, height: height) else { return nil }
         c.edit {
             c.setKeptParts(made.parts, label: "Insert SmartArt", types: made.types)
             c.insertImage(made.image)
         }
         if let i = c.document.paragraphs.firstIndex(where: { $0.image?.id == made.image.id }) { c.selectImage(at: i) }
-        return true
+        return made.image
     }
 
     /// The diagram at paragraph `index`: its data part's path and its model.

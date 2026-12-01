@@ -61,7 +61,7 @@ final class AgentSession {
         Op(name: "select", args: "at | from+to", summary: "move the cursor or select a range; replies with the selected text") { s, _ in
             ["text": s.controller.selectedText]
         },
-    ] + editOps + readOps + objectOps + tableOps + pageOps
+    ] + editOps + readOps + objectOps + drawingOps + tableOps + pageOps
 
     static let opsByName: [String: Op] = Dictionary(uniqueKeysWithValues: ops.map { ($0.name, $0) })
 
@@ -71,6 +71,14 @@ final class AgentSession {
                      "Ops:"]
         for op in ops { lines.append("  \(op.name)(\(op.args)): \(op.summary)") }
         return lines.joined(separator: "\n")
+    }
+
+    /// The same table as JSON, one object per op (name, args, summary, edits): what `OfficeApp --agent --ops-json` prints
+    /// and the MCP wrapper (build/office-mcp.py) builds its tools from, so the two can never list different ops.
+    static var opsJSON: String {
+        let table: [[String: Any]] = ops.map { ["name": $0.name, "args": $0.args, "summary": $0.summary, "edits": $0.edits] }
+        guard let data = try? JSONSerialization.data(withJSONObject: table, options: [.sortedKeys, .withoutEscapingSlashes]) else { return "[]" }
+        return String(decoding: data, as: UTF8.self)
     }
 
     /// One request line in, one reply line out. Never throws: a bad line is an error reply.

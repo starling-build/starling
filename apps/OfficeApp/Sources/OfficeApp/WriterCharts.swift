@@ -1158,6 +1158,13 @@ enum WriterGroups {
         return entries[attachment.id] != nil
     }
 
+    /// The fill and line colours each shape of `attachment` paints with, in order (for tests).
+    static func colors(_ attachment: ImageAttachment) -> [(fill: Color?, line: Color?)] {
+        lock.lock()
+        defer { lock.unlock() }
+        return entries[attachment.id]?.shapes.map { ($0.fill, $0.line) } ?? []
+    }
+
     /// A linked picture's description, as Word's PDF holds it: 1.2pt Calibri text, a 1.44pt line each (a blank one too), the first
     /// standing on the picture's top, from its left; fully transparent there, so it is only in the text layer (search, readers).
     /// Alpha 1/255 stands in for it (the PDF backend leaves out a paint of alpha 0; text mode 3 would need the engine's help).
