@@ -1,6 +1,8 @@
 // Copyright the Starling authors
 // SPDX-License-Identifier: Apache-2.0
 
+import Flutter
+import FlutterSwiftBridge
 import Foundation
 
 /// W-FD-2: a table of contents made from the headings, and brought up to date. The field's instruction rides on the first
@@ -86,13 +88,15 @@ extension RichDocumentController {
                 taken.insert(name!)
                 marks[i] = name!
             }
+            // (A TOC entry's link is drawn in the text's own colour with no underline, as Word prints it and as the
+            // reader takes a saved TOC entry: lab/agent report.docx came out blue and underlined live, black reopened.)
             var heading = CharStyle.plain
-            if options.hyperlinks { heading.link = "#" + name! }
+            if options.hyperlinks { heading.link = "#" + name!; heading.color = Color(0xFF000000); heading.off.insert(.underline) }
             var text = p.text.replacingAll("\t", with: " ")
             var runs = [Run(length: text.utf16.count, style: heading)]
             if options.showPageNumbers {
                 var tabStyle = CharStyle.plain
-                if options.hyperlinks { tabStyle.link = "#" + name! }
+                if options.hyperlinks { tabStyle = heading }
                 var pageStyle = tabStyle
                 pageStyle.field = "PAGEREF \(name!) \\h"
                 let page = pageOf(i) ?? "1"

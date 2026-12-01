@@ -53,6 +53,26 @@ final class ContentsInsertTests: XCTestCase {
         XCTAssertTrue(xml.contains("w:val=\"toc 2\""))
     }
 
+    /// A linked entry looks as Word prints it and as the same entry reads back from the saved file: the text's colour,
+    /// no underline (lab/agent report.docx: blue and underlined live, black once reopened, black in Word's print).
+    func testLinkedEntriesAreDrawnAsWordPrintsThemNotAsLinks() throws {
+        let c = controller()
+        XCTAssertTrue(c.insertTableOfContents(ContentsOptions(), width: 400, pageOf: { _ in "1" }))
+        let live = c.document.paragraphs[0].runs.map(\.style)
+        XCTAssertTrue(live.allSatisfy { $0.link != nil })
+        for s in live {
+            XCTAssertEqual(s.color, Color(0xFF000000), "not the link blue")
+            XCTAssertTrue(s.off.contains(.underline), "not underlined")
+        }
+        let data = try DocxFormat.write(c.document, pageSetup: .letter)
+        let back = try DocxFormat.read(data).document.paragraphs.first { $0.text.hasPrefix("Intro") }!
+        for s in back.runs.map(\.style) where s.link != nil {
+            XCTAssertEqual(s.color, Color(0xFF000000)); XCTAssertTrue(s.off.contains(.underline))
+        }
+        let xml = String(decoding: try XCTUnwrap(Zip.read(data).first { $0.name == "word/document.xml" }).data, as: UTF8.self)
+        XCTAssertTrue(xml.contains("w:val=\"Hyperlink\""), "saved with the Hyperlink style, as Word saves it")
+    }
+
     func testInsertListsHeadingsAndSavesAsAField() throws {
         let c = controller()
         XCTAssertTrue(c.insertTableOfContents(ContentsOptions(), width: 400, pageOf: { _ in "7" }))
