@@ -11,7 +11,7 @@ import OfficeText
 import Foundation
 
 enum TextEffects {
-    static let shadowName = "w14:shadow", reflectionName = "w14:reflection", glowName = "w14:glow", outlineName = "w14:textOutline"
+    static let shadowName = "w14:shadow", reflectionName = "w14:reflection", glowName = "w14:glow", outlineName = "w14:textOutline", fillName = "w14:textFill"
 
     // MARK: The presets
 
@@ -59,6 +59,56 @@ enum TextEffects {
             + "<w14:solidFill><w14:srgbClr w14:val=\"\(rgb)\"/></w14:solidFill><w14:prstDash w14:val=\"solid\"/><w14:round/></w14:textOutline>"
     }
 
+    // MARK: Text Fill
+
+    /// Fill colours (RRGGBB), as the outline's plus white.
+    static let fillColors: [(name: String, rgb: String)] = outlineColors + [("White", "FFFFFF")]
+
+    /// Gradient bases and directions (`w14:lin w14:ang`, sixty-thousandths of a degree, clockwise from the right).
+    static let gradientColors: [(name: String, rgb: String)] = [
+        ("Blue", "4472C4"), ("Orange", "ED7D31"), ("Gold", "FFC000"), ("Green", "70AD47"), ("Gray", "7F7F7F"), ("Red", "C00000"),
+    ]
+    static let gradientDirections: [(name: String, angle: Int)] = [
+        ("Linear Down", 5400000), ("Linear Up", 16200000), ("Linear Right", 0), ("Linear Left", 10800000), ("Linear Diagonal", 2700000),
+    ]
+
+    /// `rgb` mixed `t` of the way to white (t > 0) or to black (t < 0).
+    static func tinted(_ rgb: String, _ t: Double) -> String {
+        guard rgb.count == 6, let v = Int(rgb, radix: 16) else { return rgb }
+        func part(_ shift: Int) -> Int {
+            let c = Double((v >> shift) & 0xFF)
+            return Int((t >= 0 ? c + (255 - c) * t : c * (1 + t)).rounded())
+        }
+        let n = (part(16) << 16) | (part(8) << 8) | part(0)
+        let hex = String(n, radix: 16, uppercase: true)
+        return String(repeating: "0", count: 6 - hex.count) + hex
+    }
+
+    static func solidFill(rgb: String) -> String { "<w14:textFill><w14:solidFill><w14:srgbClr w14:val=\"\(rgb)\"/></w14:solidFill></w14:textFill>" }
+    static let noFill = "<w14:textFill><w14:noFill/></w14:textFill>"
+
+    /// A three-stop gradient of `rgb`, light to dark, along `angle`.
+    static func gradientFill(rgb: String, angle: Int) -> String {
+        let stops = [(0, tinted(rgb, 0.5)), (50000, rgb), (100000, tinted(rgb, -0.4))]
+        return "<w14:textFill><w14:gradFill><w14:gsLst>"
+            + stops.map { "<w14:gs w14:pos=\"\($0.0)\"><w14:srgbClr w14:val=\"\($0.1)\"/></w14:gs>" }.joined()
+            + "</w14:gsLst><w14:lin w14:ang=\"\(angle)\" w14:scaled=\"0\"/></w14:gradFill></w14:textFill>"
+    }
+
+    enum Fill: Equatable { case none, hollow, solid(String), gradient(angle: Int) }
+
+    /// The text fill a run has: nothing set, no fill, a solid colour, or a gradient.
+    static func currentFill(_ style: CharStyle) -> Fill {
+        guard let el = element(style, fillName) else { return .none }
+        if el.containsSubstring("<w14:noFill") { return .hollow }
+        if el.containsSubstring("<w14:gradFill") {
+            let ang = el.rangeOfSubstring("w14:ang=\"").flatMap { at in el[at.upperBound...].firstIndex(of: "\"").map { Int(el[at.upperBound ..< $0]) } } ?? 0
+            return .gradient(angle: ang ?? 0)
+        }
+        if let at = el.rangeOfSubstring("<w14:srgbClr w14:val=\""), let end = el[at.upperBound...].firstIndex(of: "\"") { return .solid(String(el[at.upperBound ..< end])) }
+        return .none
+    }
+
     // MARK: Reading what a run has
 
     /// The effect element `name` a run has, as written, nil for none.
@@ -95,13 +145,21 @@ enum TextEffects {
             s.textGlow = read.textGlow
             s.reflection = read.reflection
             s.textLine = read.textLine
+            if name == fillName {
+                s.noFill = read.noFill
+                s.textGradient = read.textGradient
+                if case .solid(let rgb) = currentFill(s), let v = Int(rgb, radix: 16) {
+                    s.color = Color(argb: 0xFF, (v >> 16) & 0xFF, (v >> 8) & 0xFF, v & 0xFF)
+                    s.off.remove(.autoColor)
+                }
+            }
         }
         return s
     }
 }
 
 extension RichDocumentController {
-    /// Sets (or, with nil, takes off) the effect `name` (`w14:shadow`, `w14:reflection`, `w14:glow`, `w14:textOutline`) on the
+    /// Sets (or, with nil, takes off) the effect `name` (`w14:shadow`, `w14:reflection`, `w14:glow`, `w14:textOutline`, `w14:textFill`) on the
     /// selection, or on what is typed next; one undo step.
     func setTextEffect(_ name: String, to xml: String?) {
         applyCharStyle { s in s = TextEffects.setting(s, name, to: xml) }
@@ -110,7 +168,7 @@ extension RichDocumentController {
     /// Clears every text effect from the selection.
     func clearTextEffects() {
         applyCharStyle { s in
-            for name in [TextEffects.glowName, TextEffects.shadowName, TextEffects.reflectionName, TextEffects.outlineName] {
+            for name in [TextEffects.glowName, TextEffects.shadowName, TextEffects.reflectionName, TextEffects.outlineName, TextEffects.fillName] {
                 s = TextEffects.setting(s, name, to: nil)
             }
         }

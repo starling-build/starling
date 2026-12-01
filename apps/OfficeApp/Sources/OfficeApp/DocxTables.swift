@@ -248,6 +248,13 @@ extension DocxFormat {
             let parts = _keptRunProperties(kept).filter { $0.key != "w:w" && $0.key != "w:position" }
             kept = parts.keys.sorted().map { parts[$0]! }.joined()
         }
+        // A solid Text Fill that is a plain colour (no alpha) is saved the way Word re-saves it: as `w:color` alone, the w14:textFill gone.
+        // Gradients, no fill and a solid with transparency keep their element as written.
+        if let fill = _keptRunProperties(kept)["w14:textFill"], fill.containsSubstring("<w14:solidFill>"), !fill.containsSubstring("<w14:alpha"),
+           !fill.containsSubstring("<w14:schemeClr"), s.color != nil {
+            let parts = _keptRunProperties(kept).filter { $0.key != "w14:textFill" }
+            kept = parts.keys.sorted { (_rPrOrder[$0] ?? 1_000, $0) < (_rPrOrder[$1] ?? 1_000, $1) }.map { parts[$0]! }.joined()
+        }
         // (A fitText or eastAsianLayout the Asian Layout menu sets belongs before the typed elements that follow it in the schema.)
         if kept.containsSubstring("<w:fitText ") || kept.containsSubstring("<w:eastAsianLayout ") { rPr = _mergeRPr(rPr, kept) } else { rPr += kept }
     } else if let langXML { rPr += langXML }

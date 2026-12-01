@@ -158,6 +158,11 @@ final class TextEffectsTests: XCTestCase {
         lines.append(("Outline and shadow and glow", [(TextEffects.outlineName, TextEffects.outline(rgb: "0070C0", points: 1)),
                                                       (TextEffects.shadowName, TextEffects.shadow(dir: 2700000, dist: 38100)),
                                                       (TextEffects.glowName, TextEffects.glow(rgb: "FFC000", points: 8))]))
+        lines.append(("Fill: solid dark red", [(TextEffects.fillName, TextEffects.solidFill(rgb: "C00000"))]))
+        for d in TextEffects.gradientDirections { lines.append(("Fill: blue gradient, \(d.name)", [(TextEffects.fillName, TextEffects.gradientFill(rgb: "4472C4", angle: d.angle))])) }
+        lines.append(("Fill: gold gradient with a dark outline", [(TextEffects.fillName, TextEffects.gradientFill(rgb: "FFC000", angle: 5400000)),
+                                                                  (TextEffects.outlineName, TextEffects.outline(rgb: "7F6000", points: 0.75))]))
+        lines.append(("Fill: none, outline only", [(TextEffects.fillName, TextEffects.noFill), (TextEffects.outlineName, TextEffects.outline(rgb: "0070C0", points: 1))]))
         let c = RichDocumentController(document: RichDocument(paragraphs: lines.map { RichParagraph(text: $0.0) }))
         for (i, line) in lines.enumerated() {
             c.selection = RichSelection(anchor: RichPosition(paragraph: i, offset: 0), focus: RichPosition(paragraph: i, offset: line.0.utf16.count))
@@ -168,7 +173,7 @@ final class TextEffectsTests: XCTestCase {
         if let path = ProcessInfo.processInfo.environment["TEXTEFFECTS_SAMPLE"] { try data.write(to: URL(fileURLWithPath: path)) }
         let back = try DocxFormat.read(data).document
         for (i, line) in lines.enumerated() where !line.1.isEmpty {
-            XCTAssertTrue(back.paragraphs[i].runs.contains { $0.style.shadow != nil || $0.style.reflection != nil || $0.style.textLine != nil }, line.0)
+            XCTAssertTrue(back.paragraphs[i].runs.contains { $0.style.shadow != nil || $0.style.reflection != nil || $0.style.textLine != nil || $0.style.textGradient != nil || $0.style.color != nil }, line.0)
         }
     }
 }

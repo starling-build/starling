@@ -76,7 +76,7 @@ final class AccessibleNameSweepTests: XCTestCase {
             ("Hyperlink", HyperlinkDialog(hooks: hooks, onClose: {})),
             ("Find", FindReplaceDialog(initialQuery: "", hooks: find, onClose: {})),
             ("Paragraph", ParagraphDialog(initial: RichParagraphStyle(), onOK: { _ in }, onCancel: {})),
-            ("Font", FontDialog(initial: RichDocumentController.CharFormat(CharStyle()), onOK: { _ in }, onCancel: {})),
+            ("Font", FontDialog(initial: RichDocumentController.CharFormat(CharStyle()), onOK: { _, _ in }, onCancel: {})),
             ("PageSetup", PageSetupDialog(initial: .letter, onOK: { _ in }, onCancel: {})),
         ]
         defer { XCTAssertGreaterThan(fields, 8, "the sweep must really see the fields") }
@@ -96,7 +96,7 @@ final class AccessibleNameSweepTests: XCTestCase {
             ("Hyperlink", HyperlinkDialog(hooks: hooks, onClose: {})),
             ("Find", FindReplaceDialog(initialQuery: "", hooks: find, onClose: {})),
             ("Paragraph", ParagraphDialog(initial: RichParagraphStyle(), onOK: { _ in }, onCancel: {})),
-            ("Font", FontDialog(initial: RichDocumentController.CharFormat(CharStyle()), onOK: { _ in }, onCancel: {})),
+            ("Font", FontDialog(initial: RichDocumentController.CharFormat(CharStyle()), onOK: { _, _ in }, onCancel: {})),
             ("PageSetup", PageSetupDialog(initial: .letter, onOK: { _ in }, onCancel: {})),
             ("Print", PrintDialog(hooks: print, onClose: {})),
             ("Shortcuts", ShortcutListDialog(table: ShortcutTable.writer, onClose: {})),
