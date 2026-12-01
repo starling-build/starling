@@ -139,3 +139,21 @@ final class SlideNumberingStartTests: XCTestCase {
         XCTAssertEqual(xml.components(separatedBy: "<a:buAutoNum type=\"arabicPeriod\" startAt=\"5\"/>").count - 1, 3, xml)
     }
 }
+
+/// PowerPoint's print of Wingdings 0x76 is four diamonds (❖), not a triangle; 0xD8 is the half-outlined arrowhead (➢).
+final class SlideWingdingsBulletTests: XCTestCase {
+    func testWingdings76IsFourDiamondsAndD8TheArrowhead() {
+        var s = LevelStyle()
+        s.bulletFont = "Wingdings"
+        s.bulletChar = "v"
+        XCTAssertEqual(s.bulletGlyph, "❖")
+        XCTAssertEqual(s.bulletInk?.first, 7, "four diamonds, not the right-pointing triangle (kind 6)")
+        s.bulletChar = "Ø"
+        XCTAssertEqual(s.bulletGlyph, "➢")
+        XCTAssertEqual(s.bulletInk?.first, 3)
+        s.bulletChar = "ü"
+        XCTAssertEqual(s.bulletGlyph, "✓")
+        s.bulletChar = "§"
+        XCTAssertEqual(s.bulletGlyph, "▪")
+    }
+}
