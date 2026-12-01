@@ -155,6 +155,7 @@ enum ShortcutTable {
         ShortcutEntry("Font", "Bold (selected shapes)", "b"),
         ShortcutEntry("Font", "Italic (selected shapes)", "i"),
         ShortcutEntry("Font", "Underline (selected shapes)", "u"),
+        ShortcutEntry("Font", "Font dialog", "t"),
         ShortcutEntry("Paragraph", "Center", "e"),
         ShortcutEntry("Paragraph", "Align left", "l"),
         ShortcutEntry("Paragraph", "Align right", "r"),
