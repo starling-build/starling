@@ -361,6 +361,10 @@ struct Cell: Sendable {
     var dynamic = false
     private var _x: CellExtra? = nil
 
+    /// An array formula entered with Ctrl+Shift+Enter (or read from a file that wrote it without a dynamic-array
+    /// marker): fixed to its range, shown as {=…}, and no spill of its own.
+    var isLegacyArray: Bool { arrayRef != nil && keptAttrs["cm"] == nil }
+
     /// An array formula's range, as the file had it (t="array" ref=…).
     var arrayRef: String? {
         get { _x?.arrayRef }

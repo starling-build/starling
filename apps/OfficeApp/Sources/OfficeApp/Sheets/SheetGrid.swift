@@ -2015,6 +2015,23 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
                 // Alt+Enter: a line break inside the cell, as Excel's (which
                 // turns its Wrap Text on; setInputs does).
                 _pointRef = nil; _insert("\n"); return true
+            case .enter where (_chords.control || _chords.primary) && _chords.shift:
+                // Ctrl+Shift+Enter: an array formula over the selection (one cell when the edit is outside it).
+                var text = String(e.text)
+                if text.hasPrefix("=") {
+                    let open = text.filter { $0 == "(" }.count - text.filter { $0 == ")" }.count
+                    if open > 0 { text += String(repeating: ")", count: open) }
+                    let sel = c.selection
+                    let range = sel.contains(e.cell) ? sel : CellRange(top: e.cell.row, left: e.cell.col, bottom: e.cell.row, right: e.cell.col)
+                    cancelEdit()
+                    c.setArrayFormula(text, over: range)
+                    c.select(range: range, active: CellAddress(row: range.top, col: range.left))
+                } else {
+                    commitEdit()
+                    c.advance(rows: 1, cols: 0)
+                }
+                reveal(c.active)
+                return true
             case .enter where _chords.control || (_chords.primary && !_chords.shift):
                 // ⌃↩ / ⌘↩: what was typed goes into every selected cell.
                 let text = String(e.text)

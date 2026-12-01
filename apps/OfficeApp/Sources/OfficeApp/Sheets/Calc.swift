@@ -543,7 +543,9 @@ final class CalcEngine {
         if let old = cell.spillRange { _unspill(ws, addr, old) }
         let result = evaluate(f, ctx)
         var v: CellValue
-        if cell.dynamic, let g = spillGrid(result, ctx), g.count > 1 || (g.first?.count ?? 0) > 1 {
+        // ({=…} over one cell computes as an array and shows one value; it does not spill.)
+        let oneCell = cell.isLegacyArray && (cell.arrayRef.flatMap { CellRange($0) }?.isSingle ?? false)
+        if cell.dynamic, !oneCell, let g = spillGrid(result, ctx), g.count > 1 || (g.first?.count ?? 0) > 1 {
             v = _spill(ws, sheet, addr, g)
         } else {
             v = scalar(result, ctx)
