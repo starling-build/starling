@@ -32,6 +32,8 @@ enum ChartType: String, CaseIterable {
     }
 
     var hasAxes: Bool { !isPie }
+    /// Horizontal and vertical gridlines to switch on and off: a chart with two axes (a radar's web is one set of lines).
+    var hasGridlineToggles: Bool { hasAxes && self != .radar }
     /// Wedges of one series: a pie, or a doughnut (a pie with a hole).
     var isPie: Bool { self == .pie || self == .doughnut }
 
@@ -7375,10 +7377,10 @@ enum ChartPainter {
             wp.color = wf
             canvas.drawRect(Rect.fromLTRB(plot.left + box.dx, plot.top - box.dy, plot.right + box.dx, vpos(max(sc.lo, min(sc.hi, 0))) - box.dy), wp)
         }
-        // (A slide's category gridlines stand at every category boundary, the plot's two edges included, under the value
+        // (A slide's (and a sheet's) category gridlines stand at every category boundary, the plot's two edges included, under the value
         // gridlines' look: chart-fonts slide 2 in PowerPoint's print, five lines for a bar chart's four categories. A line or area
         // chart whose points stand on the axis' marks has them through the points.)
-        if c.onSlide, c.categoryGrid, [.column, .bar, .line, .area].contains(c.type), box == .zero, c.categories.count > 0 {
+        if c.onSlide || c.onSheet, c.categoryGrid, [.column, .bar, .line, .area].contains(c.type), box == .zero, c.categories.count > 0 {
             RuleTrace.hit("slide-category-gridlines-at-every-category-boundary")
             let m = c.categories.count
             let onPoints = c.onEdges

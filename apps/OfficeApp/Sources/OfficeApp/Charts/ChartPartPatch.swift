@@ -21,6 +21,13 @@ struct ChartAxisEdit: Equatable {
     var format: String? = nil
 }
 
+/// Major gridlines set in Chart Design: on the value axis, and on the category axis (a scatter's x axis). A chart with neither axis
+/// kind (a pie) has none to set.
+struct ChartGridEdit: Equatable {
+    var value: Bool
+    var category: Bool
+}
+
 /// One series of a chart as Select Data edits it: where it came from in the part (`source`, its position among the part's series; nil for a new one) and the cells it reads.
 /// A colour set in Format Data Series on a file's chart: a series of the part (its place in the first chart group), or one point of it; nil is automatic.
 /// Data Labels: what a chart's labels show and where they stand (the first chart group's series).
@@ -576,6 +583,52 @@ enum ChartPartPatch {
             if !tag.hasSuffix("/") { depth += 1 }
         }
         return ax.endIndex
+    }
+
+    /// The ids the first group names after its series: its category (or x) axis first, its value axis second.
+    private static func _axisIds(_ xml: String) -> [String]? {
+        guard let g = _firstGroup(xml), let first = g.sers.first,
+              let close = xml.findRange(of: "</c:\(g.tag)>", in: first.upperBound ..< xml.endIndex) else { return nil }
+        var ids: [String] = []
+        var at = first.upperBound
+        while let a = xml.findRange(of: "<c:axId val=\"", in: at ..< close.lowerBound), let b = xml.findRange(of: "\"", in: a.upperBound ..< close.lowerBound) {
+            ids.append(String(xml[a.upperBound ..< b.lowerBound])); at = b.upperBound
+        }
+        return ids.count >= 2 ? ids : nil
+    }
+
+    /// The first group's major gridlines on its value axis and on its category (or x) axis, each put there or taken off. An axis that already
+    /// is as asked keeps its gridlines as they are (colour and width); a new one takes the axis' default look.
+    static func gridlines(_ xml: String, _ edit: ChartGridEdit) -> String {
+        guard let ids = _axisIds(xml) else { return xml }
+        var x = xml
+        for (id, want) in [(ids[1], edit.value), (ids[0], edit.category)] {
+            for tag in ["valAx", "catAx", "dateAx"] {
+                var from = x.startIndex
+                while let a = x.findRange(of: "<c:\(tag)>", in: from ..< x.endIndex), let b = x.findRange(of: "</c:\(tag)>", in: a.upperBound ..< x.endIndex) {
+                    from = b.upperBound
+                    var ax = String(x[a.lowerBound ..< b.upperBound])
+                    guard ax.containsSubstring("<c:axId val=\"\(id)\"/>") else { continue }
+                    let has = ax.containsSubstring("<c:majorGridlines")
+                    if has == want { break }
+                    if want {
+                        let pos: String.Index
+                        if let p = ax.findRange(of: "<c:axPos ", in: ax.startIndex ..< ax.endIndex), let e = ax.findRange(of: "/>", in: p.upperBound ..< ax.endIndex) { pos = e.upperBound }
+                        else { pos = _axisInsertion(ax, before: ["c:minorGridlines", "c:title", "c:numFmt", "c:majorTickMark", "c:minorTickMark", "c:tickLblPos", "c:spPr", "c:txPr", "c:crossAx"]) }
+                        ax.insert(contentsOf: "<c:majorGridlines/>", at: pos)
+                    } else if let q = ax.findRange(of: "<c:majorGridlines", in: ax.startIndex ..< ax.endIndex),
+                              let open = ax.findRange(of: ">", in: q.upperBound ..< ax.endIndex) {
+                        // A short element (`<c:majorGridlines/>`, with or without a space before the slash), or one with its look inside.
+                        let selfClosing = ax[ax.index(before: open.lowerBound)] == "/"
+                        if selfClosing { ax.removeSubrange(q.lowerBound ..< open.upperBound) }
+                        else if let e = ax.findRange(of: "</c:majorGridlines>", in: open.upperBound ..< ax.endIndex) { ax.removeSubrange(q.lowerBound ..< e.upperBound) }
+                    }
+                    x.replaceSubrange(a.lowerBound ..< b.upperBound, with: ax)
+                    break
+                }
+            }
+        }
+        return x
     }
 
     /// The first group's value axis (the one its second `c:axId` names; a scatter's y axis) with its scale and number format set.

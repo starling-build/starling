@@ -63,6 +63,8 @@ struct SheetChart: Equatable {
     var labelEdit: ChartLabelEdit? = nil
     /// Axis options set on the file's own chart; the save patches its value axis.
     var axisEdit: ChartAxisEdit? = nil
+    /// Major gridlines set in Chart Design on the file's own chart; the save patches its axes.
+    var gridEdit: ChartGridEdit? = nil
     /// Every `<c:f>` in that part (series, titles, labels…): as read → as
     /// it reads now, after rows, columns or sheets moved. A save rewrites
     /// the part's references through it and keeps everything else.
@@ -84,7 +86,7 @@ struct SheetChart: Equatable {
     var pivotSeries: [String] = []
 
     static func == (a: SheetChart, b: SheetChart) -> Bool {
-        a.chart == b.chart && a.path == b.path && a.titleEdit == b.titleEdit && a.colorEdit == b.colorEdit && a.labelEdit == b.labelEdit && a.axisEdit == b.axisEdit && a.legendEdit == b.legendEdit && a.catTitleEdit == b.catTitleEdit && a.valTitleEdit == b.valTitleEdit && a.seriesEdit == b.seriesEdit && a.formulas == b.formulas && a.refs.count == b.refs.count
+        a.chart == b.chart && a.path == b.path && a.titleEdit == b.titleEdit && a.colorEdit == b.colorEdit && a.labelEdit == b.labelEdit && a.axisEdit == b.axisEdit && a.gridEdit == b.gridEdit && a.legendEdit == b.legendEdit && a.catTitleEdit == b.catTitleEdit && a.valTitleEdit == b.valTitleEdit && a.seriesEdit == b.seriesEdit && a.formulas == b.formulas && a.refs.count == b.refs.count
             && zip(a.refs, b.refs).allSatisfy { $0.name == $1.name && $0.cat == $1.cat && $0.val == $1.val }
     }
 }
@@ -694,7 +696,7 @@ extension SheetDrawingsXML {
         var shapeId = 2
         for d in ws.drawings {
             shapeId += 1
-            if case .chart(let sc) = d.kind, let path = sc.path, sc.formulasChanged || sc.retype != nil || sc.variant != nil || sc.titleEdit != nil || sc.legendEdit != nil || sc.catTitleEdit != nil || sc.valTitleEdit != nil || sc.seriesEdit != nil || !sc.colorEdit.isEmpty || sc.labelEdit != nil || sc.axisEdit != nil, let bytes = original[path] {
+            if case .chart(let sc) = d.kind, let path = sc.path, sc.formulasChanged || sc.retype != nil || sc.variant != nil || sc.titleEdit != nil || sc.legendEdit != nil || sc.catTitleEdit != nil || sc.valTitleEdit != nil || sc.seriesEdit != nil || !sc.colorEdit.isEmpty || sc.labelEdit != nil || sc.axisEdit != nil || sc.gridEdit != nil, let bytes = original[path] {
                 // The file's own chart, its references moved with the cells.
                 var xml = String(decoding: bytes, as: UTF8.self)
                 if sc.formulasChanged { xml = _rewriteFormulas(xml, sc.formulas) }
@@ -702,6 +704,7 @@ extension SheetDrawingsXML {
                 if let e = sc.seriesEdit { xml = ChartPartPatch.series(xml, e) }
                 if let e = sc.labelEdit { xml = ChartPartPatch.labels(xml, e) }
                 if let e = sc.axisEdit { xml = ChartPartPatch.valueAxis(xml, e) }
+                if let e = sc.gridEdit { xml = ChartPartPatch.gridlines(xml, e) }
                 if sc.retype != nil { xml = ChartPartType.retype(xml, to: sc.chart) ?? xml }
                 if let v = sc.variant { xml = ChartPartType.apply(xml, v, type: sc.chart.type) ?? xml }
                 if let e = sc.titleEdit { xml = ChartPartPatch.title(xml, e) }
@@ -1235,7 +1238,7 @@ extension WorkbookController {
                 sc.path = nil
                 sc.retype = nil; sc.variant = nil
                 sc.titleEdit = nil; sc.legendEdit = nil; sc.catTitleEdit = nil; sc.valTitleEdit = nil
-                sc.seriesEdit = nil; sc.colorEdit = []; sc.labelEdit = nil; sc.axisEdit = nil
+                sc.seriesEdit = nil; sc.colorEdit = []; sc.labelEdit = nil; sc.axisEdit = nil; sc.gridEdit = nil
                 d.kind = .chart(sc)
             default: break
             }
@@ -1271,6 +1274,9 @@ extension WorkbookController {
             if chart.valueAxisTitle != sc.chart.valueAxisTitle { sc.valTitleEdit = chart.valueAxisTitle.map { .set($0) } ?? .remove }
             if chart.legend != sc.chart.legend || chart.legendPosition != sc.chart.legendPosition {
                 sc.legendEdit = chart.legend ? .set(chart.legendPosition) : .remove
+            }
+            if chart.valueGrid != sc.chart.valueGrid || chart.categoryGrid != sc.chart.categoryGrid || chart.scatterXGrid != sc.chart.scatterXGrid {
+                sc.gridEdit = ChartGridEdit(value: chart.valueGrid, category: chart.type == .scatter ? chart.scatterXGrid : chart.categoryGrid)
             }
         }
         sc.chart = chart
@@ -1524,6 +1530,29 @@ extension WorkbookController {
             $0.title = title; $0.autoTitle = false
             if $0.type.hasAxes { $0.categoryAxisTitle = category; $0.valueAxisTitle = value; $0.sizeNewAxisTitles() }
         }
+    }
+    /// The selected drawing, when it is a chart (the Chart Design tab is for it).
+    var selectedChartIndex: Int? {
+        guard let i = selectedDrawing, sheet.drawings.indices.contains(i), case .chart = sheet.drawings[i].kind else { return nil }
+        return i
+    }
+    /// Chart Design → Add Chart Element → Gridlines: the lines that run across the plot, `horizontal` and `vertical` as they are drawn (a bar
+    /// chart's value axis stands along the bottom, so its gridlines are the vertical ones). One undo step; nothing on a chart without axes.
+    func setChartGridlines(_ index: Int, horizontal: Bool, vertical: Bool) {
+        editChart(index) {
+            guard $0.type.hasGridlineToggles else { return }
+            let valueIsHorizontalLines = $0.type != .bar
+            $0.valueGrid = valueIsHorizontalLines ? horizontal : vertical
+            let other = valueIsHorizontalLines ? vertical : horizontal
+            if $0.type == .scatter { $0.scatterXGrid = other } else { $0.categoryGrid = other }
+        }
+    }
+    /// The gridlines a chart draws, as `setChartGridlines` takes them; nil where it has no axes.
+    func chartGridlines(_ index: Int) -> (horizontal: Bool, vertical: Bool)? {
+        guard sheet.drawings.indices.contains(index), case .chart(let sc) = sheet.drawings[index].kind, sc.chart.type.hasGridlineToggles else { return nil }
+        let c = sc.chart
+        let other = c.type == .scatter ? c.scatterXGrid : c.categoryGrid
+        return c.type == .bar ? (horizontal: other, vertical: c.valueGrid) : (horizontal: c.valueGrid, vertical: other)
     }
     func setChartLegend(_ index: Int, position: String?) {
         editChart(index) {
