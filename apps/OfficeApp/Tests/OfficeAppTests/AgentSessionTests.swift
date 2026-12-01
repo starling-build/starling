@@ -557,4 +557,67 @@ final class AgentSessionTests: XCTestCase {
         XCTAssertTrue(s.controller.bookmarkEntries().isEmpty)
         fails(send(s, ["id": 5, "op": "bookmark", "name": "Beta", "delete": true]), "no bookmark")
     }
+
+    /// Every op of the first milestone on one document, as an agent would write a short report.
+    private func writeReport(_ s: AgentSession, picture: String) throws {
+        let steps: [[String: Any]] = [
+            ["op": "pageSetup", "size": "a4", "marginLeft": 64, "marginRight": 64],
+            ["op": "headerFooter", "header": "Quarterly report", "footer": "Page {PAGE} of {NUMPAGES}"],
+            ["op": "text", "at": "start", "text": "Quarterly report", "style": "Title"],
+            ["op": "text", "text": "Summary", "style": "Heading1", "newParagraph": true],
+            ["op": "bookmark", "from": ["heading": "Summary"], "to": ["heading": "Summary", "end": true], "name": "Summary"],
+            ["op": "text", "at": ["heading": "Summary", "end": true], "text": "Sales rose in every region.", "style": "Normal", "newParagraph": true],
+            ["op": "format", "from": ["heading": "Summary", "end": true], "to": "end", "bold": true],
+            ["op": "text", "at": "end", "text": "North\nSouth", "newParagraph": true],
+            ["op": "list", "from": ["heading": "Summary", "end": true], "to": "end", "kind": "bullet"],
+            ["op": "text", "at": "end", "text": "Figures", "style": "Heading1", "newParagraph": true],
+            ["op": "list", "kind": "none"],
+            ["op": "text", "text": "", "style": "Normal", "newParagraph": true],
+            ["op": "picture", "path": picture, "width": 200, "alt": "A rendered page"],
+            ["op": "text", "at": "end", "text": "Table", "style": "Heading2", "newParagraph": true],
+            ["op": "text", "text": "", "style": "Normal", "newParagraph": true],
+            ["op": "table", "rows": 3, "columns": 2, "cells": [["Region", "Sales"], ["North", "120"], ["South", "95"]],
+             "header": true, "style": "GridTable4-Accent1"],
+            ["op": "pageBreak", "at": "end"],
+            ["op": "text", "text": "Appendix", "style": "Heading1"],
+            ["op": "paragraph", "align": "center", "spaceAfter": 12],
+        ]
+        for (i, step) in steps.enumerated() {
+            let r = send(s, step.merging(["id": i]) { a, _ in a })
+            XCTAssertEqual(r["ok"] as? Bool, true, "step \(i) \(step["op"] ?? ""): \(r["error"] ?? "")")
+        }
+        // The caption goes under the picture, the contents after the title.
+        let pic = try XCTUnwrap(s.controller.document.paragraphs.firstIndex { $0.image != nil })
+        ok(send(s, ["id": 100, "op": "caption", "at": ["para": id(s, pic)], "title": ": A rendered page"]))
+        ok(send(s, ["id": 101, "op": "toc", "at": ["para": id(s, 0)]]))
+        ok(send(s, ["id": 102, "op": "updateToc", "pagesOnly": true]))
+    }
+
+    func testADocumentBuiltByTheAgentSavesByteStable() throws {
+        let png = try pngFile("rt-png")
+        let s = AgentSession()
+        try writeReport(s, picture: png)
+        let a = dir.appendingPathComponent("a.docx").path, b = dir.appendingPathComponent("b.docx").path
+        ok(send(s, ["id": 1, "op": "save", "path": a]))
+        // The first open + save may spell the XML differently (attribute order, part ids, values equal to the style's
+        // left out); from then on open + save gives the file back byte for byte.
+        let t = AgentSession()
+        ok(send(t, ["id": 2, "op": "open", "path": a]))
+        ok(send(t, ["id": 3, "op": "save", "path": b]))
+        let c = dir.appendingPathComponent("c.docx").path
+        let u = AgentSession()
+        ok(send(u, ["id": 4, "op": "open", "path": b]))
+        ok(send(u, ["id": 5, "op": "save", "path": c]))
+        let db = try Data(contentsOf: URL(fileURLWithPath: b)), dc = try Data(contentsOf: URL(fileURLWithPath: c))
+        XCTAssertEqual(db, dc, "open + save of an agent-built docx changes nothing")
+        // And what it reads back is what was written.
+        let doc = t.controller.document
+        XCTAssertEqual(doc.header, "Quarterly report")
+        XCTAssertTrue(doc.paragraphs.contains { $0.image != nil })
+        XCTAssertTrue(doc.paragraphs.contains { $0.text == "Figure 1: A rendered page" })
+        XCTAssertTrue(doc.paragraphs.contains { $0.style.contentsStart != nil })
+        XCTAssertEqual(t.controller.bookmarkEntries().map(\.name).filter { !$0.hasPrefix("_") }, ["Summary"])
+        XCTAssertEqual(Set(doc.tableStyleIds.values), ["GridTable4-Accent1"])
+        XCTAssertEqual(t.pageSetup.width, PageSetup.a4.width, accuracy: 0.1)
+    }
 }
