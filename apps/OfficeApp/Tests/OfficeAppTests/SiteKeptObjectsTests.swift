@@ -34,6 +34,21 @@ final class SiteKeptObjectsTests: XCTestCase {
             + "</wpg:wgp></a:graphicData></a:graphic></wp:inline></w:drawing>"
     }
 
+    /// A group of one box and one WordArt shape (a wave warp) with its text.
+    private var wordArtGroup: String {
+        "<w:drawing><wp:inline distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\" \(ns)><wp:extent cx=\"2540000\" cy=\"1270000\"/>"
+            + "<wp:docPr id=\"11\" name=\"Group 11\"/><a:graphic><a:graphicData uri=\"http://schemas.microsoft.com/office/word/2010/wordprocessingGroup\">"
+            + "<wpg:wgp><wpg:cNvGrpSpPr/><wpg:grpSpPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"2540000\" cy=\"1270000\"/>"
+            + "<a:chOff x=\"0\" y=\"0\"/><a:chExt cx=\"2540000\" cy=\"1270000\"/></a:xfrm></wpg:grpSpPr>"
+            + "<wps:wsp><wps:cNvPr id=\"12\" name=\"Box\"/><wps:cNvSpPr/><wps:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"635000\" cy=\"635000\"/></a:xfrm>"
+            + "<a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val=\"4472C4\"/></a:solidFill></wps:spPr><wps:bodyPr/></wps:wsp>"
+            + "<wps:wsp><wps:cNvPr id=\"13\" name=\"Art\"/><wps:cNvSpPr/><wps:spPr><a:xfrm><a:off x=\"635000\" y=\"0\"/><a:ext cx=\"1905000\" cy=\"1270000\"/></a:xfrm>"
+            + "<a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></wps:spPr>"
+            + "<wps:txbx><w:txbxContent><w:p><w:r><w:rPr><w:sz w:val=\"48\"/></w:rPr><w:t>Wavy words</w:t></w:r></w:p></w:txbxContent></wps:txbx>"
+            + "<wps:bodyPr fromWordArt=\"1\"><a:prstTxWarp prst=\"textWave1\"><a:avLst/></a:prstTxWarp></wps:bodyPr></wps:wsp>"
+            + "</wpg:wgp></a:graphicData></a:graphic></wp:inline></w:drawing>"
+    }
+
     private var chartDrawing: String {
         "<w:drawing><wp:inline distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\" \(ns)><wp:extent cx=\"3810000\" cy=\"2540000\"/>"
             + "<wp:docPr id=\"10\" name=\"Chart 10\"/><a:graphic><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/chart\">"
@@ -41,13 +56,13 @@ final class SiteKeptObjectsTests: XCTestCase {
     }
 
     /// A .docx of three paragraphs: text, the group, the chart (a column chart of two series).
-    private func docx() throws -> Data {
+    private func docx(_ drawings: [String]? = nil) throws -> Data {
         let base = try DocxFormat.write(RichDocument(paragraphs: [RichParagraph(text: "text"), RichParagraph(image: ImageAttachment(data: png, width: 100, height: 50)),
-                                                                  RichParagraph(image: ImageAttachment(data: png, width: 100, height: 50))]), pageSetup: .letter)
+                                                                  RichParagraph(image: ImageAttachment(data: png, width: 100, height: 50))].prefix(drawings.map { $0.count + 1 } ?? 3).map { $0 }), pageSetup: .letter)
         var entries = try Zip.read(base)
         let di = try XCTUnwrap(entries.firstIndex { $0.name == "word/document.xml" })
         var xml = String(decoding: entries[di].data, as: UTF8.self)
-        for drawing in [group, chartDrawing] {
+        for drawing in drawings ?? [group, chartDrawing] {
             let start = try XCTUnwrap(xml.rangeOfSubstring("<w:drawing>"))
             let end = try XCTUnwrap(xml.rangeOfSubstring("</w:drawing>", in: start.upperBound ..< xml.endIndex))
             xml.replaceSubrange(start.lowerBound ..< end.upperBound, with: drawing.replacingOccurrences(of: "<w:drawing>", with: "<w:drawing >"))
@@ -93,5 +108,20 @@ final class SiteKeptObjectsTests: XCTestCase {
         XCTAssertTrue(WriterCharts.has(c), "the decoded page draws the chart")
         let drawn = try XCTUnwrap(WriterCharts.chart(c.id), "with its data")
         XCTAssertEqual(drawn.series.map(\.values), [[1, 2], [3, 4]])
+    }
+
+    /// The warped text of a WordArt shape in a group comes back with the page too: the reader draws it through the
+    /// shape painter and keeps it out of the group's text box, so a decoded page lost it.
+    func testADecodedPageDrawsItsWordArtInAGroup() throws {
+        let read = try DocxFormat.read(try docx([wordArtGroup])).document
+        let att = try XCTUnwrap(attachments(read).first { $0.sourceXML?.containsSubstring("fromWordArt") ?? false })
+        XCTAssertEqual(WriterGroups.warpedText(att).map(\.text), ["Wavy words"], "the reader draws the warped text")
+        var json = String(decoding: try RichDocumentEnvelope.encode(read, pageSetup: .letter), as: UTF8.self)
+        json = json.replacingOccurrences(of: "\"\(att.id)\"", with: "\"\(att.id)-stored\"")
+        let page = try XCTUnwrap(SiteFiles.decodePage(Data(json.utf8)))
+        let g = try XCTUnwrap(attachments(page.document).first { $0.id == att.id + "-stored" })
+        let drawn = WriterGroups.warpedText(g)
+        XCTAssertEqual(drawn.map(\.text), ["Wavy words"], "the decoded page draws the warped text")
+        XCTAssertEqual(drawn.map(\.preset), ["textWave1"])
     }
 }

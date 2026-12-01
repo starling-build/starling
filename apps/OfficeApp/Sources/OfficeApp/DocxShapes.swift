@@ -75,6 +75,40 @@ extension DocxFormat {
         "word/_rels/document.xml.rels",
     ]
 
+    /// The warped text of the shapes in a drawing: what the shape painter draws, kept out of the text box.
+    static func _wordArt(_ node: XNode, _ base: RichParagraphStyle,
+                         _ styleIds: [String: String], _ styleNums: [String: (numId: String, ilvl: Int, left: Double?, first: Double?)],
+                         _ sheet: RichStyleSheet, _ nums: [String: [Int: ListKind]],
+                         _ rels: [String: String], _ media: (String) -> Data?, _ notes: _Shared) -> [ObjectIdentifier: WriterGroups.DrawingWordArt] {
+        var drawingWordArt: [ObjectIdentifier: WriterGroups.DrawingWordArt] = [:]
+        let saved = (notes.seenFootnotes, notes.seenEndnotes, notes.openComments, notes.pendingBookmarks, notes.pendingBookmarkMarkers, notes.fields,
+                     notes.seenComments, notes.fieldShown)
+        notes.inTextBox = true
+        defer {
+            notes.inTextBox = false
+            (notes.seenFootnotes, notes.seenEndnotes, notes.openComments, notes.pendingBookmarks, notes.pendingBookmarkMarkers, notes.fields,
+             notes.seenComments, notes.fieldShown) = saved
+        }
+        for shape in node.descendants("wps:wsp") {
+            guard let warp = WriterGroups.textWarp(shape),
+                  // (Word for Windows sets a slanted text box that is turned as plain glyphs, turned: zh-b24b396a's
+                  // "（全宗名称）" — see `RichTextBox.Part.rotation`.)
+                  !(Self.wordOnWindows && warp.preset == "textSlantDown" && shape.first("wps:spPr")?.first("a:xfrm")?["rot"] != nil),
+                  let content = shape.first("wps:txbx")?.first("w:txbxContent") else { continue }
+            notes.fields = []
+            let paragraphs = content.all("w:p").flatMap {
+                _paragraphs($0, base, styleIds, styleNums, sheet, nums, rels, media, 0, notes, CharStyle(), nil).map(\.paragraph)
+            }
+            if paragraphs.contains(where: { !$0.text.isEmpty }) {
+                let body = shape.first("wps:bodyPr")
+                func inset(_ name: String, _ fallback: Double) -> Double { Double(body?[name] ?? "").map { $0 / 12700 } ?? fallback }
+                let insets = EdgeInsets.fromLTRB(inset("lIns", 7.2), inset("tIns", 3.6), inset("rIns", 7.2), inset("bIns", 3.6))
+                drawingWordArt[ObjectIdentifier(shape)] = WriterGroups.DrawingWordArt(warp: warp, paragraphs: paragraphs, styles: sheet, insets: insets)
+            }
+        }
+        return drawingWordArt
+    }
+
     static func _paragraphs(_ p: XNode, _ base: RichParagraphStyle,
                                     _ styleIds: [String: String], _ styleNums: [String: (numId: String, ilvl: Int, left: Double?, first: Double?)],
                                     _ sheet: RichStyleSheet,
@@ -705,31 +739,7 @@ extension DocxFormat {
                 att.outline = nil
             }
             if !notes.inTextBox, node.descendant("wpg:wgp") != nil || att.outline == nil {
-                let saved = (notes.seenFootnotes, notes.seenEndnotes, notes.openComments, notes.pendingBookmarks, notes.pendingBookmarkMarkers, notes.fields,
-                             notes.seenComments, notes.fieldShown)
-                notes.inTextBox = true
-                defer {
-                    notes.inTextBox = false
-                    (notes.seenFootnotes, notes.seenEndnotes, notes.openComments, notes.pendingBookmarks, notes.pendingBookmarkMarkers, notes.fields,
-                     notes.seenComments, notes.fieldShown) = saved
-                }
-                for shape in node.descendants("wps:wsp") {
-                    guard let warp = WriterGroups.textWarp(shape),
-                          // (Word for Windows sets a slanted text box that is turned as plain glyphs, turned: zh-b24b396a's
-                          // "（全宗名称）" — see `RichTextBox.Part.rotation`.)
-                          !(Self.wordOnWindows && warp.preset == "textSlantDown" && shape.first("wps:spPr")?.first("a:xfrm")?["rot"] != nil),
-                          let content = shape.first("wps:txbx")?.first("w:txbxContent") else { continue }
-                    notes.fields = []
-                    let paragraphs = content.all("w:p").flatMap {
-                        _paragraphs($0, base, styleIds, styleNums, sheet, nums, rels, media, 0, notes, CharStyle(), nil).map(\.paragraph)
-                    }
-                    if paragraphs.contains(where: { !$0.text.isEmpty }) {
-                        let body = shape.first("wps:bodyPr")
-                        func inset(_ name: String, _ fallback: Double) -> Double { Double(body?[name] ?? "").map { $0 / 12700 } ?? fallback }
-                        let insets = EdgeInsets.fromLTRB(inset("lIns", 7.2), inset("tIns", 3.6), inset("rIns", 7.2), inset("bIns", 3.6))
-                        drawingWordArt[ObjectIdentifier(shape)] = WriterGroups.DrawingWordArt(warp: warp, paragraphs: paragraphs, styles: sheet, insets: insets)
-                    }
-                }
+                drawingWordArt = _wordArt(node, base, styleIds, styleNums, sheet, nums, rels, media, notes)
             }
             // (A lone warped box that takes its text's size (`wrap="none"` with `spAutoFit`) is still sized as a text box, its
             // text drawn by the shape painter alone: Word's print of lab wobwarp fits all 18 of its boxes, 6 warps at 3 stored
