@@ -2279,6 +2279,14 @@ enum PptxText {
             inner += "<a:spcBef><a:spcPts val=\"\(Int((st.spaceBefore * 100).rounded()))\"/></a:spcBef>"
             inner += "<a:spcAft><a:spcPts val=\"\(Int((st.spaceAfter * 100).rounded()))\"/></a:spcAft>"
             inner += bulletXML(doc, st)
+            // The tab stops, after the bullet and before the defaults (CT_TextParagraphProperties order); PowerPoint's four kinds.
+            if !st.tabStops.isEmpty {
+                inner += "<a:tabLst>" + st.tabStops.map { t in
+                    let algn: String
+                    switch t.alignment { case .center: algn = "ctr"; case .right: algn = "r"; case .decimal: algn = "dec"; case .left: algn = "l" }
+                    return "<a:tab pos=\"\(Int((t.position * Pptx.emu).rounded()))\" algn=\"\(algn)\"/>"
+                }.joined() + "</a:tabLst>"
+            }
             out += "<a:p><a:pPr\(pPr)>\(inner)</a:pPr>"
             var offset = 0
             let utf16 = Array(p.text.utf16)
