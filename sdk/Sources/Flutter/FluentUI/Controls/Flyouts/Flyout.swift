@@ -457,6 +457,18 @@ private final class _FlyoutLayoutDelegate: SingleChildLayoutDelegate {
         }
         x = min(max(margin, x), max(margin, size.width - childSize.width - margin))
         y = min(max(margin, y), max(margin, size.height - childSize.height - margin))
+        // A context menu never opens under its own pointer, as a native one does not: a menu too tall to fit above or
+        // below is pushed up over the click point, and the item that lands there (Delete Table, after a right-click
+        // under a table) would take the next click. Step it aside, to the right of the point or else to its left.
+        if resolved == .corner {
+            let gap = 2.0
+            let covers = { (x: Double) in target.left >= x - gap && target.left <= x + childSize.width + gap
+                && target.top >= y - gap && target.top <= y + childSize.height + gap }
+            if covers(x) {
+                if target.right + gap + childSize.width <= size.width - margin { x = target.right + gap }
+                else if target.left - gap - childSize.width >= margin { x = target.left - gap - childSize.width }
+            }
+        }
         return Offset(x, y)
     }
 
