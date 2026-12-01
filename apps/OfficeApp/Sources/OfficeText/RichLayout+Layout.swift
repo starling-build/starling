@@ -1806,7 +1806,8 @@ extension RichLayout {
     }
 
     /// A cell whose column's width changed keeps its lines where they cannot depend on the width: an empty paragraph,
-    /// or one line that fits the new width whole, set from the left, centred or to the right (it moves across with the box). Its text edge, width and painter's box follow the
+    /// or one line that fits the new width whole, set from the left, centred or to the right (it moves across with the box);
+    /// or several lines set from the left, centred or to the right that break at the same characters at the new width (W-PERF-23). Its text edge, width and painter's box follow the
     /// column. (Typing in one column of an autofit table moves every column's width at each key: zh-12f87285 set 776
     /// cells again a key, 300 of them empty.)
     func _keepAtWidth(_ i: Int, _ document: RichDocument, _ had: _CellGeo, colLeft: Double, colWidth: Double) -> Bool {
@@ -1817,12 +1818,25 @@ extension RichLayout {
               let k = had.textLeftParts, k.list == nil, had.colLeft + k.pad + k.own == _textLeft[i],
               !p.text.utf16.contains(where: { $0 == 0x09 || $0 == 0xAD || $0 == 0xFFFC }) else { return false }
         let lines = painter.computeLineMetrics()
-        guard lines.count <= 1, let right = had.textRight, let wasSlack = had.boxSlack, let tie = had.tie, let span = had.keepSpan?.entry,
+        guard let right = had.textRight, let wasSlack = had.boxSlack, let tie = had.tie, let span = had.keepSpan?.entry,
               painter.text === span.result.0,
               max(1, had.colWidth - k.pad - had.pad.right - k.own - right) == _textWidth[i], painter.width == _textWidth[i] + wasSlack
         else { return false }
+        if lines.count > 1 {
+            // (Several lines: kept only where nothing past the engine's breaking weighs a line against the width — no
+            // first line set in, nothing beside it or paired, no ruby widening, no underlined spaces held, no Korean
+            // or Thai pass. The East Asian line-end fit is asked again below, at the new width.)
+            guard theme.wordRules, painter.lineIndents.allSatisfy({ $0.left == 0 && $0.right == 0 }),
+                  RichLayout._pairedLines[ObjectIdentifier(painter)] == nil, i < _besideLead.count, _besideLead[i] == 0, !_besideRightSide[i],
+                  _besideRightAt[i] == nil, _boxFirstLineShift[i] == 0, firstLineIndent(p, at: i, document) == 0,
+                  _rubyWiden[i]?.isEmpty ?? true,
+                  !(document.underlinesTrailingSpaces && p.text.utf16.contains(0x20) && p.runs.contains { $0.style.underline }),
+                  !p.text.utf16.contains(where: { $0 >= 0xAC00 && $0 <= 0xD7A3 || $0 >= 0x0E00 && $0 <= 0x0E7F })
+            else { return false }
+        }
         let textWidth = max(1, colWidth - k.pad - had.pad.right - k.own - right)
-        guard textWidth > 1, painter.maxIntrinsicWidth <= textWidth, span.holds(at: textWidth, in: document) else { return false }
+        let starts = lines.count > 1 ? _lineStarts(painter, _map(i), count: p.text.utf16.count) : []
+        guard textWidth > 1, lines.count > 1 || painter.maxIntrinsicWidth <= textWidth, span.holds(at: textWidth, in: document) else { return false }
         // (The slack as `_q3` decides it at the new room, in twips as it takes it.)
         let tw = { (px: Double) -> Int in Int((px / self._px(1) * 20).rounded()) }
         let slack = theme.wordRules ? _px(tie.slack(w: tw(textWidth + k.own + right))) : 0
@@ -1838,7 +1852,9 @@ extension RichLayout {
         // change or all of it. Its own width and height stay: zh-505b9619's figures, 671 of the 1,335 cells a key.)
         let moved = (textWidth + slack) - (_textWidth[i] + wasSlack)
         let shift = p.style.alignment == .center ? moved / 2 : p.style.alignment == .right ? moved : 0
-        guard now.count == lines.count, zip(now, lines).allSatisfy({ abs($0.left - ($1.left + shift)) < 0.01 && $0.width == $1.width && $0.baseline == $1.baseline && $0.height == $1.height }) else { return false }
+        guard now.count == lines.count, lines.count <= 1 || _lineStarts(painter, _map(i), count: p.text.utf16.count) == starts, zip(now, lines).allSatisfy({ abs($0.left - ($1.left + shift)) < 0.01 && $0.width == $1.width && $0.baseline == $1.baseline && $0.height == $1.height }) else { return false }
+        // (The same lines at the new width, and the line-end fit still finds nothing to hang or squeeze there.)
+        if lines.count > 1, !_fitEastAsianLines(p, at: i, document, textWidth: textWidth, first: painter, leadWidth: 0).isEmpty { return false }
         _textLeft[i] = colLeft + k.pad + k.own
         _textWidth[i] = textWidth
         _cells[i]!.colLeft = colLeft
