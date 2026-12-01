@@ -314,6 +314,9 @@ struct Chart: Equatable {
     var axisTitleDefaultBold = false
     var axisTitleBoldOut = false   // (written bold: axis titles typed in Sheets, as Excel writes them)
     var axisTitleBold = false   // (a sheet's axis title that states b="1" is drawn bold)
+    /// Whether the axis titles are drawn bold: a sheet's or a Word chart's as their title states (`b="1"`, Word's print of
+    /// lab agent2-m2: a 10 pt b="1" "Score" is bold), a slide's where PowerPoint makes an unsized title bold.
+    var axisTitleDrawsBold: Bool { onSlide ? axisTitleDefaultBold : axisTitleBold }
     var axisTitleColor: Color? = nil   // (Word's own: the title's run, else its default run properties)
     /// An axis title the file places itself (`c:title/c:layout`, edge-mode
     /// x and y of the chart's frame), set across and in its own size: the
@@ -4662,7 +4665,7 @@ enum ChartPainter {
             _pie(c, canvas, area, k: k, theme: theme, text: text, frame: r, ink: ink)
         } else {
             _axes(c, canvas, area, frame: r, k: k, theme: theme, titleLines: titleLines, grid: c.gridColor ?? grid, text: text,
-                   titleText: { styled($0, c.onSheet && c.bareAxisTitle ? $1 * 0.9 : $1, $2, bold: c.onSheet && c.axisTitleBold || c.onSlide && c.axisTitleDefaultBold, color: c.onSlide || c.onSheet ? nil : c.axisTitleColor, family: c.onSheet && c.bareAxisTitle ? "Arial" : nil) },
+                   titleText: { styled($0, c.onSheet && c.bareAxisTitle ? $1 * 0.9 : $1, $2, bold: c.axisTitleDrawsBold, color: c.onSlide || c.onSheet ? nil : c.axisTitleColor, family: c.onSheet && c.bareAxisTitle ? "Arial" : nil) },
                   categoryText: { styled($0, $1, $2, bold: c.categoryLabelBold, color: c.categoryLabelColor, part: "cat", windowsLines: true, mixedLine: 1.494, tall: true) },
                   valueText: { styled($0, $1, $2, bold: c.valueLabelBold, color: c.valueLabelColor, part: "val", tall: true) })
         }

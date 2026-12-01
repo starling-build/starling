@@ -333,6 +333,29 @@ final class WordChartEditTests: XCTestCase {
     }
 
     /// The Insert > Chart lab: new charts saved here, for Word to open and print (WORD_CHART_INSERT_LAB_OUT).
+    /// A blank document with an inserted chart saves the theme its scheme colours name (Word with no theme part
+    /// paints them in its own current default accents), and a Word chart's b="1" axis title draws bold, as Word's print
+    /// of lab agent2-m2 does.
+    func testInsertedChartSavesItsThemeAndDrawsBoldAxisTitles() throws {
+        WriterCharts.installHooks()
+        let c = RichDocumentController(document: RichDocument(paragraphs: [RichParagraph(text: "")]))
+        var chart = Chart.sample(.column)
+        chart.categoryAxisTitle = "Set"
+        chart.valueAxisTitle = "Score"
+        chart.sizeNewAxisTitles()
+        let image = try XCTUnwrap(WordChartInsert.insert(chart, into: c))
+        let saved = try Zip.read(try DocxFormat.write(c.document, pageSetup: .letter))
+        func text(_ name: String) -> String { String(decoding: saved.first { $0.name == name }?.data ?? Data(), as: UTF8.self) }
+        XCTAssertTrue(text("word/charts/chart1.xml").containsSubstring("<a:schemeClr"), "the chart paints with the theme")
+        XCTAssertTrue(text("word/theme/theme1.xml").containsSubstring("<a:accent1><a:srgbClr val=\"4472C4\"/>"))
+        XCTAssertTrue(text("word/_rels/document.xml.rels").containsSubstring("relationships/theme\" Target=\"theme/theme1.xml\""))
+        XCTAssertTrue(text("[Content_Types].xml").containsSubstring("/word/theme/theme1.xml"))
+        let read = try XCTUnwrap(WordChartEdit.chart(image, in: c.document))
+        XCTAssertFalse(read.onSheet || read.onSlide)
+        XCTAssertTrue(read.axisTitleBold)
+        XCTAssertTrue(read.axisTitleDrawsBold, "a Word chart draws its b=\"1\" axis title bold")
+    }
+
     func testWriteInsertChartLab() throws {
         guard let out = ProcessInfo.processInfo.environment["WORD_CHART_INSERT_LAB_OUT"] else { throw XCTSkip("no WORD_CHART_INSERT_LAB_OUT") }
         WriterCharts.installHooks()

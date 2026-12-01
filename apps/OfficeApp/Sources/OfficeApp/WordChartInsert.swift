@@ -50,10 +50,17 @@ enum WordChartInsert {
     /// could not be made.
     @discardableResult
     static func insert(_ type: ChartType, into c: RichDocumentController) -> Bool {
-        var chart = Chart.sample(type)
+        insert(Chart.sample(type), into: c) != nil
+    }
+
+    /// Inserts `chart` (its data, title and kind as given) at the caret, `width` x `height` points, as one undo step:
+    /// what Insert > Chart and then Edit Data make. The new attachment, nil where it could not be made.
+    @discardableResult
+    static func insert(_ chart: Chart, into c: RichDocumentController, width: Double = 432, height: Double = 252) -> ImageAttachment? {
+        var chart = chart
         // Word's new chart titles itself at 14 pt (its chart style 201: sz 1400), not Slides' 18.62.
         chart.titleSize = 14
-        guard let made = make(chart, in: c.document) else { return false }
+        guard let made = make(chart, in: c.document, width: width, height: height) else { return nil }
         c.edit {
             c.setKeptParts(made.parts, label: "Insert Chart", types: made.types)
             c.insertImage(made.image)
@@ -63,6 +70,6 @@ enum WordChartInsert {
         }
         // The chart selected, as Word leaves it, so Chart Design and Edit Data act on it.
         if let i = c.document.paragraphs.firstIndex(where: { $0.image?.id == made.image.id }) { c.selectImage(at: i) }
-        return true
+        return made.image
     }
 }
