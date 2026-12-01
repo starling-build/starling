@@ -253,6 +253,7 @@ extension Ribbon {
             ]),
         ])])
         let styles = Chrome.group("Styles", fluent, [
+            wb.cellStylesGallery(fluent), Chrome.gap(4),
             Chrome.menuButton(FluentSystemIcons.paintBrush, "Conditional Formatting", "Conditional formatting", fluent, items: [
                 MenuFlyoutItem(text: Text("New Rule…"), onPressed: { wb.onCommand?(.conditionalFormat) }),
                 MenuFlyoutItem(text: Text("Manage Rules…"), onPressed: { wb.onCommand?(.conditionalRules) }),

@@ -825,9 +825,15 @@ enum Xlsx {
         }
         var out: [CellStyle] = []
         let linkXf = st.child("cellStyles")?.kids("cellStyle").first { $0["builtinId"] == "8" }?["xfId"]
+        // The built-in styles the file names, by the number Excel gives them (a localised file names them in its own language).
+        var named: [String: String] = [:]
+        for cs in st.child("cellStyles")?.kids("cellStyle") ?? [] {
+            if let xfId = cs["xfId"], let id = cs["builtinId"].flatMap({ Int($0) }), id != 0, let e = CellStyleCatalog.entry(id: id) { named[xfId] = e.name }
+        }
         for xf in st.child("cellXfs")?.kids("xf") ?? [] {
             var s = CellStyle()
             if let linkXf, xf["xfId"] == linkXf { s.linkStyle = true }
+            if let id = xf["xfId"], let n = named[id] { s.namedStyle = n }
             if xf["pivotButton"] == "1" { s.pivotButton = true }
             if let id = Int(xf["numFmtId"] ?? "0") { s.numberFormat = formats[id] ?? "General" }
             if let fi = Int(xf["fontId"] ?? "0"), fi < fonts.count {
@@ -2038,6 +2044,14 @@ enum Xlsx {
         var xfs: [String] = []
         var styleXfs = src?.cellStyleXfs, styleNames = src?.cellStyles
         var linkXfId: String? = nil, newLinkXf: String? = nil
+        // Built-in cell styles the file did not have: each gets a `cellStyleXfs` entry (after the file's own, and the
+        // Hyperlink one) and a `cellStyle`. Its look is taken from the first format that has it exactly, else the first
+        // one that wears it.
+        var nextStyleXf = styleXfs.flatMap { XNode.parse(Data($0.utf8)) }.map { $0.kids("xf").count } ?? 1
+        let fileStyleNames = styleNames.flatMap { XNode.parse(Data($0.utf8)) }?.kids("cellStyle") ?? []
+        var namedXfId: [String: String] = [:]
+        var newNamed: [(name: String, builtin: Int, xfId: Int)] = []
+        var namedLook: [String: (xf: String, exact: Bool)] = [:]
         for (i, st) in book.styles.enumerated() {
             // A format the file had, unchanged: exactly as it was.
             if let src, i < src.xfs.count, st.baseXf == i {
@@ -2117,13 +2131,36 @@ enum Xlsx {
                 if let c = custom[st.numberFormat] { fmtId = c } else { fmtId = nextFmt; nextFmt += 1; custom[st.numberFormat] = fmtId }
             }
             var xfId = base?.xf.attrs["xfId"] ?? "0"
+            // A style the format was derived from wore that cell style; one chosen since has not.
+            if st.namedStyle == nil, base?.style.namedStyle != nil { xfId = "0" }
+            if let name = st.namedStyle, let entry = CellStyleCatalog.entry(named: name) {
+                if namedXfId[name] == nil {
+                    if let id = fileStyleNames.first(where: { $0["builtinId"] == "\(entry.id)" })?["xfId"] { namedXfId[name] = id }
+                    else {
+                        // (After the Hyperlink entry, which takes the next number when a link is found, not before: reserve it now.)
+                        namedXfId[name] = "\(nextStyleXf)"
+                        newNamed.append((name, entry.id, nextStyleXf))
+                        nextStyleXf += 1
+                    }
+                }
+                xfId = namedXfId[name] ?? "0"
+                let exact = entry.matches(st)
+                if newNamed.contains(where: { $0.name == name }), namedLook[name] == nil || (exact && !(namedLook[name]?.exact ?? false)) {
+                    var look = "<xf numFmtId=\"\(fmtId)\" fontId=\"\(fontId)\" fillId=\"\(fillId)\" borderId=\"\(borderId)\""
+                    if fmtId != 0 { look += " applyNumberFormat=\"1\"" }
+                    if fontId != 0 { look += " applyFont=\"1\"" }
+                    if fillId != 0 { look += " applyFill=\"1\"" }
+                    if borderId != 0 { look += " applyBorder=\"1\"" }
+                    namedLook[name] = (look + "/>", exact)
+                }
+            }
             if st.linkStyle {
                 if linkXfId == nil {
                     // The file's own Hyperlink cell style (builtinId 8), or one added after the others.
                     if let id = styleNames.flatMap({ XNode.parse(Data($0.utf8)) })?.kids("cellStyle").first(where: { $0["builtinId"] == "8" })?["xfId"] { linkXfId = id }
                     else {
-                        let count = styleXfs.flatMap { XNode.parse(Data($0.utf8)) }.map { $0.kids("xf").count } ?? 1
-                        linkXfId = "\(count)"
+                        linkXfId = "\(nextStyleXf)"
+                        nextStyleXf += 1
                         newLinkXf = "<xf numFmtId=\"0\" fontId=\"\(fontId)\" fillId=\"0\" borderId=\"0\" applyNumberFormat=\"0\" applyFill=\"0\" applyBorder=\"0\" applyAlignment=\"0\" applyProtection=\"0\"/>"
                     }
                 }
@@ -2189,10 +2226,18 @@ enum Xlsx {
             if let c = t.findRange(of: close) { t.insert(contentsOf: item, at: c.lowerBound) }
             return t
         }
-        if let x = newLinkXf {
-            styleXfs = bumped(styleXfs ?? "<cellStyleXfs count=\"1\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\"/></cellStyleXfs>", adding: x, before: "</cellStyleXfs>")
-            styleNames = bumped(styleNames ?? "<cellStyles count=\"1\"><cellStyle name=\"Normal\" xfId=\"0\" builtinId=\"0\"/></cellStyles>",
-                                adding: "<cellStyle name=\"Hyperlink\" xfId=\"\(linkXfId ?? "1")\" builtinId=\"8\"/>", before: "</cellStyles>")
+        // New cell styles go in by number: the Hyperlink one, then the built-in ones in the order they were met.
+        var added: [(id: Int, xf: String, cellStyle: String)] = []
+        if let x = newLinkXf, let id = linkXfId.flatMap({ Int($0) }) {
+            added.append((id, x, "<cellStyle name=\"Hyperlink\" xfId=\"\(id)\" builtinId=\"8\"/>"))
+        }
+        for n in newNamed {
+            let look = namedLook[n.name]?.xf ?? "<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\"/>"
+            added.append((n.xfId, look, "<cellStyle name=\"\(_esc(n.name))\" xfId=\"\(n.xfId)\" builtinId=\"\(n.builtin)\"/>"))
+        }
+        for a in added.sorted(by: { $0.id < $1.id }) {
+            styleXfs = bumped(styleXfs ?? "<cellStyleXfs count=\"1\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\"/></cellStyleXfs>", adding: a.xf, before: "</cellStyleXfs>")
+            styleNames = bumped(styleNames ?? "<cellStyles count=\"1\"><cellStyle name=\"Normal\" xfId=\"0\" builtinId=\"0\"/></cellStyles>", adding: a.cellStyle, before: "</cellStyles>")
         }
         s += styleXfs ?? "<cellStyleXfs count=\"1\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\"/></cellStyleXfs>"
         s += open("cellXfs", xfs.count) + xfs.joined() + "</cellXfs>"

@@ -44,6 +44,9 @@ struct CellStyle: Hashable, Sendable {
     var doubleUnderline = false
     /// The cell wears the built-in Hyperlink cell style (`cellStyle` builtinId 8).
     var linkStyle = false
+    /// The built-in cell style the cell wears (Good, Heading 1, 20% - Accent1…): its name in `CellStyleCatalog`; nil for Normal.
+    /// The file records it as the format's `xfId` and a `cellStyle` with the style's `builtinId`.
+    var namedStyle: String? = nil
     /// A pivot's field button (the page field's name, the Row and Column Labels headings): `pivotButton="1"` on the xf.
     var pivotButton = false
     /// The underline is an accounting one: 1 single, 2 double (they sit at
