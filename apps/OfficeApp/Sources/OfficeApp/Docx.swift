@@ -294,7 +294,7 @@ enum DocxFormat {
         // Comments: the part (and Word's extended parts) kept whole; the
         // ranges ride on the runs. Word prints them as balloons, which
         // scale the page (WordWithAttachments, delins, testComment).
-        for p in ["word/comments.xml", "word/commentsExtended.xml", "word/commentsIds.xml", "word/commentsExtensible.xml"] {
+        for p in ["word/comments.xml", "word/commentsExtended.xml", "word/commentsIds.xml", "word/commentsExtensible.xml", "word/people.xml", "word/customizations.xml"] {
             if let data = part(p), _wellFormed(data) { notes.keep(p) }
         }
         // Theme fonts: "minorHAnsi" in a run or style means the theme's
@@ -1170,11 +1170,17 @@ enum DocxFormat {
         // and cell controls): the wrapper is transparent here.
         var inWrapperBody = false
         var wrapperIndent = 0.0
-        func unwrapped(_ parent: XNode, _ name: String) -> [XNode] {
+        var cellWrappers: [ObjectIdentifier: [String]] = [:]   // a cell's content controls, kept for the save
+        func unwrapped(_ parent: XNode, _ name: String, _ wraps: [String] = []) -> [XNode] {
             var out: [XNode] = []
             for c in parent.children {
-                if c.name == name { out.append(c) }
-                else if c.name == "w:sdt", let inner = c.first("w:sdtContent") { out += unwrapped(inner, name) }
+                if c.name == name {
+                    out.append(c)
+                    if name == "w:tc", !wraps.isEmpty { cellWrappers[ObjectIdentifier(c)] = wraps }
+                }
+                else if c.name == "w:sdt", let inner = c.first("w:sdtContent") {
+                    out += unwrapped(inner, name, name == "w:tc" ? wraps + [c.first("w:sdtPr").map { PptxXML.serialize($0) } ?? "<w:sdtPr/>"] : wraps)
+                }
             }
             return out
         }
@@ -2497,6 +2503,7 @@ enum DocxFormat {
                         let vAlign = tcPr?.first("w:vAlign")?["w:val"].flatMap { ["center", "bottom"].contains($0) ? $0 : nil } ?? (tcPr?.first("w:vAlign") == nil ? ((r == 0 && firstRowOn ? cond.headerVAlign : nil) ?? cond.cellVAlign) : nil)
                         currentCell = CellRef(table: id, row: r, column: column, span: span, fill: fill, edges: ownEdges, verticalAlign: vAlign)
                         if fromStyle { currentCell?.styleFilled = true }
+                        currentCell?.sdtWrappers = cellWrappers[ObjectIdentifier(tc)]
                         if let shd = tcPr?.first("w:shd"), shd["w:fill"] == nil || shd["w:fill"]?.lowercased() == "auto", fill == nil { currentCell?.fillNoneXML = PptxXML.serialize(shd) }
                         if let shd = tcPr?.first("w:shd"), shd["w:fill"]?.count == 6, shd["w:themeFill"] != nil {
                             currentCell?.fillThemeAttrs = ["w:themeFill", "w:themeFillTint", "w:themeFillShade"].compactMap { k in shd[k].map { " \(k)=\"\(_esc($0))\"" } }.joined()

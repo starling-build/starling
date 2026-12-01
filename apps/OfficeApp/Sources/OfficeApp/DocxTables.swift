@@ -1965,7 +1965,7 @@ extension DocxFormat {
                     let d = (image.rotation.truncatingRemainder(dividingBy: 360) + 360).truncatingRemainder(dividingBy: 360)
                     return d == 0 ? "" : " rot=\"\(Int((d * 60000).rounded()))\""
                 }()
-                return "<w:r><w:drawing><wp:inline distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\"><wp:extent cx=\"\(cx)\" cy=\"\(cy)\"/><wp:docPr id=\"\(n)\" name=\"Picture \(n)\"\(image.altText.isEmpty ? "" : " descr=\"\(Self._esc(image.altText))\"")\(image.altTitle.isEmpty ? "" : " title=\"\(Self._esc(image.altTitle))\"")/><a:graphic xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\"><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/picture\"><pic:pic xmlns:pic=\"http://schemas.openxmlformats.org/drawingml/2006/picture\"><pic:nvPicPr><pic:cNvPr id=\"0\" name=\"\(name)\"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed=\"\(rid)\"/>\(Self._srcRectXML(image.crop))<a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm\(turn)><a:off x=\"0\" y=\"0\"/><a:ext cx=\"\(cx)\" cy=\"\(cy)\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>"
+                return "<w:r><w:drawing><wp:inline distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\"><wp:extent cx=\"\(cx)\" cy=\"\(cy)\"/><wp:docPr id=\"\(n)\" name=\"Picture \(n)\"\(image.altText.isEmpty ? "" : " descr=\"\(Self._esc(image.altText))\"")\(image.altTitle.isEmpty ? "" : " title=\"\(Self._esc(image.altTitle))\"")/><a:graphic xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\"><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/picture\"><pic:pic xmlns:pic=\"http://schemas.openxmlformats.org/drawingml/2006/picture\"><pic:nvPicPr><pic:cNvPr id=\"0\" name=\"\(Self._esc(image.name.isEmpty ? name : image.name))\"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed=\"\(rid)\"/>\(Self._srcRectXML(image.crop))<a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm\(turn)><a:off x=\"0\" y=\"0\"/><a:ext cx=\"\(cx)\" cy=\"\(cy)\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>"
             }
             if let image = p.image {
                 body += drawingXML(image) + "</w:p>"
@@ -1979,8 +1979,13 @@ extension DocxFormat {
             // The last tracked insertion or deletion written (its kind, author and date) and where it closed.
             var revisionKey = "", revisionClosedAt = -1
             var dropCapPrefix = ""
+            // (A page break in a table cell is drawn as nothing, and written back where the file had it.)
+            let cellCuts = p.cell != nil ? p.style.cellBreaks.sorted() : []
+            var nextCut = 0
+            let pageBreakRun = "<w:r><w:br w:type=\"page\"/></w:r>"
             for (runIndex, run) in p.runs.enumerated() where run.length > 0 {
                 body += markersXML(at: pos)
+                while nextCut < cellCuts.count, cellCuts[nextCut] <= pos { body += pageBreakRun; nextCut += 1 }
                 let a = utf16.index(utf16.startIndex, offsetBy: pos)
                 let b = utf16.index(a, offsetBy: run.length)
                 let piece = String(utf16[a ..< b]) ?? ""
@@ -2094,6 +2099,18 @@ extension DocxFormat {
                     if prior != ruby { runXML += "<w:r>\(rPrXML)<w:ruby>\(ruby.xml.isEmpty ? Self._rubyXML(ruby, baseSize: s.fontSize ?? doc.styles[RichNamedStyle.normalId]?.char.fontSize ?? 10.5) : ruby.xml)<w:rubyBase>" }
                     runXML += "<w:r>\(rPrXML)\(_text(piece))</w:r>"
                     if later != ruby { runXML += "</w:rubyBase></w:ruby></w:r>" }
+                } else if nextCut < cellCuts.count, cellCuts[nextCut] < pos {
+                    // A break inside the run: the run's text on either side of it, the break between.
+                    let start = pos - run.length
+                    var from = piece.utf16.startIndex
+                    runXML = ""
+                    while nextCut < cellCuts.count, cellCuts[nextCut] < pos {
+                        let cut = piece.utf16.index(piece.utf16.startIndex, offsetBy: cellCuts[nextCut] - start)
+                        if cut > from { runXML += "<w:r>\(rPrXML)\(_text(String(piece.utf16[from ..< cut]) ?? ""))</w:r>" }
+                        runXML += pageBreakRun
+                        from = cut; nextCut += 1
+                    }
+                    if from < piece.utf16.endIndex { runXML += "<w:r>\(rPrXML)\(_text(String(piece.utf16[from...]) ?? ""))</w:r>" }
                 } else {
                     runXML = "<w:r>\(rPrXML)\(_text(piece))</w:r>"
                 }
@@ -2211,6 +2228,7 @@ extension DocxFormat {
                 if commentsKept { body += closeComments(except: commentsAfter(index, runIndex, in: p)) }
             }
             body += markersXML(at: p.length)
+            while nextCut < cellCuts.count { body += pageBreakRun; nextCut += 1 }
             if breakRidesOnPrevious(index + 1) {
                 let next = doc.paragraphs[index + 1].style
                 body += "<w:r>\(next.breakRunPropertiesXML ?? "")<w:br w:type=\"\(next.columnBreak ? "column" : "page")\"/></w:r>"
@@ -2363,6 +2381,8 @@ extension DocxFormat {
                     let ref = cell.first.flatMap { doc.paragraphs[$0].cell }
                     let span = min(cols - c, max(1, ref?.span ?? 1))
                     let w = twips[c ..< c + span].reduce(0, +)
+                    let sdts = ref?.sdtWrappers ?? []
+                    for pr in sdts { xml += "<w:sdt>" + pr + "<w:sdtContent>" }
                     xml += "<w:tc><w:tcPr>" + tcW(w, kept: ref?.widthXML, under: ref?.widthKeptUnder)
                     if span > 1 { xml += "<w:gridSpan w:val=\"\(span)\"/>" }
                     if (ref?.rowSpan ?? 1) > 1 { xml += "<w:vMerge w:val=\"restart\"/>" }
@@ -2406,6 +2426,7 @@ extension DocxFormat {
                     }
                     if endedWithTable { xml += "<w:p/>" }   // a cell ends in a paragraph
                     xml += "</w:tc>"
+                    for _ in sdts { xml += "</w:sdtContent></w:sdt>" }
                     c += span
                 }
                 xml += "</w:tr>"
@@ -2654,6 +2675,12 @@ extension DocxFormat {
             case "word/commentsExtensible.xml":
                 relsXML += "<Relationship Id=\"rIdCommentsExtensible\" Type=\"http://schemas.microsoft.com/office/2018/08/relationships/commentsExtensible\" Target=\"commentsExtensible.xml\"/>"
                 extraOverrides += "<Override PartName=\"/word/commentsExtensible.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.commentsExtensible+xml\"/>"
+            case "word/people.xml":
+                relsXML += "<Relationship Id=\"rIdPeople\" Type=\"http://schemas.microsoft.com/office/2011/relationships/people\" Target=\"people.xml\"/>"
+                extraOverrides += "<Override PartName=\"/word/people.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.people+xml\"/>"
+            case "word/customizations.xml":
+                relsXML += "<Relationship Id=\"rIdKeyMap\" Type=\"http://schemas.microsoft.com/office/2006/relationships/keyMapCustomizations\" Target=\"customizations.xml\"/>"
+                extraOverrides += "<Override PartName=\"/word/customizations.xml\" ContentType=\"application/vnd.ms-word.keyMapCustomizations+xml\"/>"
             case "word/fontTable.xml":
                 relsXML += "<Relationship Id=\"rIdFontTable\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/fontTable\" Target=\"fontTable.xml\"/>"
                 extraOverrides += "<Override PartName=\"/word/fontTable.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.fontTable+xml\"/>"

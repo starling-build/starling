@@ -331,21 +331,30 @@ enum PptxWriter {
         var body = ""
         // Members of a group read from the file, still side by side, are
         // grouped again under the group's own id.
-        var i = 0
         var written = Set<Int>()
-        while i < shapes.count {
-            guard var g = shapes[i].group else {
-                body += w.shape(shapes[i], media: &media, builder: &b)
-                i += 1
-                continue
+        // Groups nest: members side by side under the same outer group are written together, then again by the next one in.
+        func put(_ list: ArraySlice<ShapeState>, depth: Int) -> String {
+            var out = ""
+            var i = list.startIndex
+            while i < list.endIndex {
+                let chain = list[i].group?.chain ?? []
+                guard chain.count > depth else {
+                    out += w.shape(list[i], media: &media, builder: &b)
+                    i += 1
+                    continue
+                }
+                var g = chain[depth]
+                var j = i
+                while j < list.endIndex, let c = list[j].group?.chain, c.count > depth, c[depth].key == g.key { j += 1 }
+                // A group split by reordering is written as two groups: the second must not repeat the id.
+                if !written.insert(g.key).inserted { g.fileId = nil }
+                let inner = put(list[i ..< j], depth: depth + 1)
+                out += w.group(g, members: Array(list[i ..< j]), inner: inner, builder: &b)
+                i = j
             }
-            var j = i
-            while j < shapes.count, shapes[j].group?.key == g.key { j += 1 }
-            // A group split by reordering is written as two groups: the second must not repeat the id.
-            if !written.insert(g.key).inserted { g.fileId = nil }
-            body += w.group(g, members: Array(shapes[i ..< j]), media: &media, builder: &b)
-            i = j
+            return out
         }
+        body += put(shapes[...], depth: 0)
         var bg = ""
         if let xml = slide.backgroundXML, let src = slide.carryPart, let p = source {
             bg = w.kept(xml, sourcePart: src, package: p, builder: &b, patch: nil)
@@ -1382,11 +1391,8 @@ private struct SlideXML {
 
     /// A group around `members`, its child space the same as the slide's
     /// (the members carry their slide positions).
-    mutating func group(_ g: ShapeGroup, members: [ShapeState], media: inout MediaParts,
-                        builder: inout PackageBuilder) -> String {
+    mutating func group(_ g: ShapeGroup, members: [ShapeState], inner: String, builder: inout PackageBuilder) -> String {
         let id = _id(g.fileId)
-        var inner = ""
-        for m in members { inner += shape(m, media: &media, builder: &builder) }
         let fs = members.map(\.frame)
         let l = fs.map { min($0.left, $0.right) }.min() ?? 0, t = fs.map { min($0.top, $0.bottom) }.min() ?? 0
         let r = fs.map { max($0.left, $0.right) }.max() ?? 0, b = fs.map { max($0.top, $0.bottom) }.max() ?? 0

@@ -928,6 +928,9 @@ public struct RichParagraphStyle: Hashable, Codable, Sendable {
     /// Word sets no break (the reader drops it) but, from 2013's layout,
     /// takes the paragraph's space before off: zh-ab9cbe66.
     public var cellBreakOpens = false
+    /// Where (UTF-16 offsets in the text) the file had page-break characters in a table cell, where Word sets none and the
+    /// reader draws none; kept so a save writes them back.
+    public var cellBreaks: [Int] = []
     /// That break character is a COLUMN break (`w:br w:type="column"`):
     /// a new page here, where a page is one column, and written back as
     /// the column break it was.
@@ -1644,6 +1647,8 @@ public struct CellRef: Hashable, Codable, Sendable {
     /// Cell properties kept as written (`w:noWrap`, `w:tcFitText`,
     /// `w:hideMark`): no-wrap decides how Word autofits the column.
     public var keptPropertiesXML: String? = nil
+    /// The content controls (`w:sdt`) that wrapped this cell in its row, outermost first, each as its `w:sdtPr` XML, written back round the cell.
+    public var sdtWrappers: [String]? = nil
     public var widthKeptUnder: Int? = nil
     public var continuationBordersXML: [String?] = []
     /// The shading (`w:shd`) of each continuation cell of a merged-down cell, as the file wrote it, kept for the save.
