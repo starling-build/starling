@@ -6,6 +6,15 @@ import Glibc
 import Darwin
 #endif
 
+/// `SOCK_STREAM` as `socket(2)` takes it: glibc imports it as an enum (`__socket_type`), Darwin as a plain Int32.
+let agentStreamSocketType: Int32 = {
+    #if os(Linux)
+    return Int32(SOCK_STREAM.rawValue)
+    #else
+    return SOCK_STREAM
+    #endif
+}()
+
 /// The agent endpoint of the running window (W-AGENT-4 phase c, docs/plans/writer-agent-api.md section 10): a Unix
 /// domain socket, mode 0600 so only this user can connect, carrying the `--agent` protocol (one JSON object per line
 /// in, one per line out). Reading happens on background threads; every request runs `handler` on the main thread, one
@@ -33,7 +42,7 @@ final class AgentSocketServer {
     }
 
     func start() throws {
-        let fd = socket(AF_UNIX, Int32(SOCK_STREAM.rawValue), 0)
+        let fd = socket(AF_UNIX, agentStreamSocketType, 0)
         guard fd >= 0 else { throw Failure(message: "no socket: \(String(cString: strerror(errno)))") }
         var addr = sockaddr_un()
         addr.sun_family = sa_family_t(AF_UNIX)
