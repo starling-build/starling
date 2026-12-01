@@ -442,4 +442,61 @@ final class AgentSessionTests: XCTestCase {
         XCTAssertEqual(s.controller.document.paragraphs[p].text, "Table 1 Data", "above the picture")
         fails(send(s, ["id": 4, "op": "caption", "place": "left"]), "below or above")
     }
+
+    func testTableInsertsFillsCellsByRowAndColumnAndStyles() throws {
+        let s = session(["Before", "After"])
+        let r = send(s, ["id": 1, "op": "table", "at": ["para": id(s, 0), "end": true], "rows": 3, "columns": 2,
+                         "cells": [["Name", "Age"], ["Ann", "31"]], "header": true, "style": "Grid Table 4 - Accent 1"])
+        ok(r)
+        let key = try XCTUnwrap(r["table"] as? String)
+        let doc = s.controller.document
+        func text(_ row: Int, _ col: Int) -> String? {
+            doc.cellParagraphs(table: key, row: row, column: col).first.map { doc.paragraphs[$0].text }
+        }
+        XCTAssertEqual(text(0, 0), "Name")
+        XCTAssertEqual(text(0, 1), "Age")
+        XCTAssertEqual(text(1, 0), "Ann")
+        XCTAssertEqual(text(1, 1), "31")
+        XCTAssertEqual(text(2, 1), "")
+        XCTAssertEqual(doc.tableStyleIds[key], "GridTable4-Accent1")
+        XCTAssertEqual(s.controller.tableLook(of: key) & TableLook.firstRow, TableLook.firstRow)
+        XCTAssertEqual(doc.tableStyles[key]?.headerRow, true, "the header row repeats on each page")
+        XCTAssertEqual(texts(s).first, "Before")
+        XCTAssertEqual(texts(s).last, "After")
+        let after = try XCTUnwrap(r["after"] as? String)
+        XCTAssertEqual((r["cursor"] as? [String: Any])?["para"] as? String, after, "the cursor leaves the table")
+        ok(send(s, ["id": 2, "op": "undo"]))
+        XCTAssertFalse(s.controller.document.paragraphs.contains { $0.cell != nil }, "a table op is one undo step")
+        fails(send(s, ["id": 3, "op": "table", "rows": 2, "columns": 2, "style": "No Such"]), "no table style")
+        fails(send(s, ["id": 4, "op": "table", "rows": 1, "columns": 1, "cells": [["a", "b"]]]), "more rows or columns")
+    }
+
+    func testCellOpAndCellPlaceAddressByRowAndColumn() throws {
+        let s = session(["x"])
+        let r = send(s, ["id": 1, "op": "table", "at": "end", "rows": 2, "columns": 3])
+        let key = try XCTUnwrap(r["table"] as? String)
+        ok(send(s, ["id": 2, "op": "cell", "table": key, "row": 1, "col": 2, "text": "Total"]))
+        ok(send(s, ["id": 3, "op": "cell", "table": key, "row": 1, "col": 2, "text": "Sum\nof all"]))
+        let doc = s.controller.document
+        XCTAssertEqual(doc.cellParagraphs(table: key, row: 1, column: 2).map { doc.paragraphs[$0].text }, ["Sum", "of all"],
+                       "replaced, and \\n starts a paragraph in the cell")
+        ok(send(s, ["id": 4, "op": "text", "at": ["table": key, "row": 0, "col": 1], "text": "Head"]))
+        XCTAssertEqual(s.controller.document.cellParagraphs(table: key, row: 0, column: 1).map { s.controller.document.paragraphs[$0].text }, ["Head"])
+        fails(send(s, ["id": 5, "op": "cell", "table": key, "row": 5, "col": 0, "text": "x"]), "no cell at row 5")
+        fails(send(s, ["id": 6, "op": "cell", "table": "nope", "row": 0, "col": 0, "text": "x"]), "no table")
+        ok(send(s, ["id": 7, "op": "tableStyle", "table": key, "style": "TableGrid", "header": false]))
+        XCTAssertEqual(s.controller.document.tableStyleIds[key], "TableGrid")
+        XCTAssertEqual(s.controller.tableLook(of: key) & TableLook.firstRow, 0)
+    }
+
+    func testCellPositionCoversMergedCells() {
+        var doc = RichDocument(paragraphs: [RichParagraph()])
+        var a = RichParagraph(text: "wide"); a.cell = CellRef(table: "t", row: 0, column: 0, span: 2)
+        var b = RichParagraph(text: "c"); b.cell = CellRef(table: "t", row: 1, column: 0)
+        var c = RichParagraph(text: "d"); c.cell = CellRef(table: "t", row: 1, column: 1)
+        doc.paragraphs = [a, b, c, RichParagraph()]
+        XCTAssertEqual(doc.cellParagraphs(table: "t", row: 0, column: 1), [0], "a cell merged across answers for both columns")
+        XCTAssertEqual(doc.cellParagraphs(table: "t", row: 1, column: 1), [2])
+        XCTAssertEqual(doc.cellParagraphs(table: "t", row: 2, column: 0), [])
+    }
 }

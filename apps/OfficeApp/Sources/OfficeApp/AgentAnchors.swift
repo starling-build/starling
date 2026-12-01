@@ -10,6 +10,7 @@ import OfficeText
 ///     {"para":"3F2A91C0"}  {"para":"3F2A91C0","offset":5}  {"para":"3F2A91C0","end":true}
 ///     {"bookmark":"name"}  {"bookmark":"name","end":true}
 ///     {"heading":"exact heading text"}  {"heading":"...","end":true}
+///     {"table":"<key>","row":0,"col":1}  {"table":"<key>","row":0,"col":1,"end":true}   (a cell, 0-based)
 ///
 /// An id, bookmark or heading that is not there is an error, never a silent fallback to the cursor.
 extension AgentSession {
@@ -64,7 +65,12 @@ extension AgentSession {
             guard hits.count == 1 else { throw Failure("\(hits.count) headings read \"\(text)\": address one by \"para\"") }
             return RichPosition(paragraph: hit.index, offset: atEnd ? paras[hit.index].length : 0)
         }
-        throw Failure("a place needs \"para\", \"bookmark\" or \"heading\"")
+        if a["table"] != nil {
+            let cell = try cellParagraphs(a)
+            let last = cell[cell.count - 1]
+            return atEnd ? RichPosition(paragraph: last, offset: paras[last].length) : RichPosition(paragraph: cell[0], offset: 0)
+        }
+        throw Failure("a place needs \"para\", \"bookmark\", \"heading\" or \"table\"")
     }
 
     /// Move the cursor where a request says, before its op runs: `at` (a caret) or `from` + `to` (a range).
