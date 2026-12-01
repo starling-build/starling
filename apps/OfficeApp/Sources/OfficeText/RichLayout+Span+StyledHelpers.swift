@@ -444,9 +444,10 @@ extension _StyledFrame {
                 s = s.copyWith(debugLabel: (s.debugLabel ?? "") + " mixed-latin-line")
             }
         }
-        // (A run with emphasis marks makes its line 0.31 em taller on their side: off a grid, single spacing, horizontal.)
+        // (A run with emphasis marks makes its line 0.31 em taller on their side: off a grid, single spacing or Word's default 1.08
+        // (its print of the East Asian sample: a 12pt MS Mincho line with dots over is 2.9pt taller at 1.08), horizontal.)
         if theme.wordRules, run.emphasis != nil, run.ruby == nil, s.fontSize ?? 0 > 0.5, gridPitchIsNil(pitch), p.style.lineHeightPoints == nil,
-           abs(p.style.lineSpacing - 1) < 0.005, s.ascentOverride == nil, !(index.map { _verticalBody($0) } ?? false),
+           p.style.lineSpacing > 0.995, p.style.lineSpacing < 1.1, s.ascentOverride == nil, !(index.map { _verticalBody($0) } ?? false),
            let h = theme.emphasisLine(for: run, in: p.style, named: named, eastAsian: kind < 0, gridPitch: pitch), let size = s.fontSize {
             s = s.copyWith(ascentOverride: size * (h.height - h.descent), descentOverride: size * h.descent, height: h.height, leadingDistribution: .even)
         }

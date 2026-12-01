@@ -267,6 +267,33 @@ extension RichLayout {
         return image
     }
 
+    /// The box for a run set horizontal in vertical (`w:eastAsianLayout w:vert`) in a horizontal line: the run turned a
+    /// quarter to read upward, as Word's print has it (a 12pt "令和12年" stands sideways, 4 em tall and a line wide, its
+    /// middle level with the line's). A turned text box one line wide, as long as the text is set.
+    func _vertBox(_ text: String, _ run: CharStyle, _ p: RichParagraph, named: RichNamedStyle?, _ document: RichDocument) -> ImageAttachment? {
+        let size = run.fontSize ?? named?.char.fontSize ?? _normalChar(document)?.fontSize ?? theme.fontSize
+        let key = "vert|\(text)|\(size)|\(scale)|\(run.hashValue)"
+        if let hit = _combineBoxes[key] { return hit }
+        var plain = run
+        plain.keptXML = nil
+        plain.hidden = false
+        var lineStyle = RichParagraphStyle(alignment: .left, spaceAfter: 0, lineSpacing: 1.0)
+        lineStyle.named = p.style.named
+        var box = RichTextBox(paragraphs: [RichParagraph(text: text, runs: [Run(length: text.utf16.count, style: plain)], style: lineStyle)])
+        box.insetLeft = 0; box.insetTop = 0; box.insetRight = 0; box.insetBottom = 0
+        box.textDirection = .up
+        // (Measured as the box sets it, each run in its own face, as a combined run's.)
+        var probe = ImageAttachment(data: Data(), width: 20, height: 1e5, name: "vert")
+        probe.textBox = box
+        guard let open = _textBox(probe, document) else { return nil }
+        let metrics = open.layout.geometry(0).painter.computeLineMetrics()
+        guard let length = metrics.map({ $0.width }).max(), let thick = metrics.first?.height, length > 0, thick > 0 else { return nil }
+        var image = ImageAttachment(data: Data(), width: thick / _px(1) + 0.5, height: length / _px(1) + 0.05, name: "vert")
+        image.textBox = box
+        _combineBoxes[key] = image
+        return image
+    }
+
     func _canCorrectFixedBoxIndent(_ text: RichTextBox) -> Bool {
         // Upright ideographs use a separate painter. Word's rotated
         // unequal-inset frames also have another clip transform; measured

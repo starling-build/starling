@@ -119,12 +119,63 @@ extension RichDocumentController {
     }
 
     /// Fit Text: the selection set to exactly `points` wide, its letters spaced to it (`w:fitText`); nil takes it off.
+    /// Word saves a fitted group as it lays it out: the spacing (`w:spacing`) on every character but the last, which is
+    /// its own run, and `w:fitText` on all of them. Written so, a reader that spaces by `w:spacing` alone draws the group
+    /// the width it was asked, and one that fits by `w:fitText` starts from the same run structure Word's own files have.
     public func setFitText(width points: Double?) {
         let fresh = max(1_000_000_000, _maxID("w:fitText", "w:id")) + 1
-        applyCharStyle { s in
-            guard let points, points > 0 else { s.keptXML = RunPropertyXML.setting(s.keptXML, "w:fitText", to: nil); return }
-            let id = RunPropertyXML.attribute(s.keptXML, "w:fitText", "w:id") ?? String(fresh)
-            s.keptXML = RunPropertyXML.setting(s.keptXML, "w:fitText", to: "<w:fitText w:val=\"\(Int((points * 20).rounded()))\" w:id=\"\(id)\"/>")
+        guard !selection.isCollapsed else {
+            applyCharStyle { s in
+                guard let points, points > 0 else { s.keptXML = RunPropertyXML.setting(s.keptXML, "w:fitText", to: nil); return }
+                let id = RunPropertyXML.attribute(s.keptXML, "w:fitText", "w:id") ?? String(fresh)
+                s.keptXML = RunPropertyXML.setting(s.keptXML, "w:fitText", to: "<w:fitText w:val=\"\(Int((points * 20).rounded()))\" w:id=\"\(id)\"/>")
+            }
+            return
+        }
+        let normalSize = document.styles[RichNamedStyle.normalId]?.char.fontSize ?? 10.5
+        edit {
+            let a = document.clamped(selection.start), b = document.clamped(selection.end)
+            let block = selection.block != nil
+            for i in document.paragraphIndices(in: selection) {
+                let lo = !block && i == a.paragraph ? a.offset : 0
+                let hi = min(!block && i == b.paragraph ? b.offset : document.paragraphs[i].length, document.paragraphs[i].length)
+                guard hi > lo else { continue }
+                var para = document.paragraphs[i]
+                let old = para.runs
+                guard let points, points > 0 else {
+                    para.applyStyle(lo ..< hi) {
+                        if RunPropertyXML.attribute($0.keptXML, "w:fitText", "w:val") != nil { $0.letterSpacing = nil }
+                        $0.keptXML = RunPropertyXML.setting($0.keptXML, "w:fitText", to: nil)
+                    }
+                    if para.runs != old { perform(.setRuns(i, old: old, new: para.runs)) }
+                    continue
+                }
+                // The group's natural width: an East Asian character an em, any other half of one; then the spacing that
+                // brings it to `points`, over the gaps between its characters (none after the last).
+                let units = Array(para.text.utf16)
+                let text = String(decoding: units[lo ..< hi], as: UTF16.self)
+                var at = 0, natural = 0.0
+                var sizes: [(lo: Int, hi: Int, size: Double)] = []
+                for run in para.runs where run.length > 0 { sizes.append((at, at + run.length, run.style.fontSize ?? normalSize)); at += run.length }
+                var pos = lo
+                var lastStart = lo
+                for ch in text {
+                    let n = String(ch).utf16.count
+                    let size = sizes.first(where: { $0.lo <= pos && pos < $0.hi })?.size ?? normalSize
+                    natural += RichLayout.isEastAsian(ch, hinted: false) ? size : size / 2
+                    lastStart = pos
+                    pos += n
+                }
+                let gaps = text.count - 1
+                let spacing = gaps > 0 ? ((points - natural) / Double(gaps) * 20).rounded() / 20 : nil
+                para.applyStyle(lo ..< hi) { s in
+                    let id = RunPropertyXML.attribute(s.keptXML, "w:fitText", "w:id") ?? String(fresh)
+                    s.keptXML = RunPropertyXML.setting(s.keptXML, "w:fitText", to: "<w:fitText w:val=\"\(Int((points * 20).rounded()))\" w:id=\"\(id)\"/>")
+                }
+                if lastStart > lo { para.applyStyle(lo ..< lastStart) { $0.letterSpacing = spacing } }
+                para.applyStyle(lastStart ..< hi) { $0.letterSpacing = nil }
+                if para.runs != old { perform(.setRuns(i, old: old, new: para.runs)) }
+            }
         }
     }
 

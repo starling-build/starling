@@ -2606,6 +2606,24 @@ extension _ParaFrame {
                     RuleTrace.hit("word-symbol-bullet-line-at-a-line-multiple-stands-on-symbols-ascent")
                     target = ms * 1.005
                 }
+                // (Marks over the first line's text (`w:em` dot, comma, circle) stand in room Word adds over the line, 0.31 em: the line
+                // grows by it (`emphasisLine`), and the baseline stands that much lower in it. Left at the plain line's, the marks stood
+                // above the paragraph's rows and were cut at its edge: Word's print of the East Asian sample has them clear over each
+                // character.)
+                if theme.wordRules, style.lineHeightPoints == nil, pitch == nil, style.lineSpacing > 0.995, style.lineSpacing < 1.1, !_verticalBody(i) {
+                    var at = 0
+                    let firstEnd = painter.getLineBoundary(TextPosition(offset: 0)).end - _lead(i)
+                    for run in p.runs where run.length > 0 {
+                        defer { at += run.length }
+                        guard at < firstEnd else { break }
+                        guard let em = run.style.emphasis, em != "underDot", run.style.ruby == nil,
+                              theme.emphasisLine(for: run.style, in: style, named: named, eastAsian: true, gridPitch: pitch) != nil else { continue }
+                        let size = run.style.fontSize ?? named?.char.fontSize ?? _normalChar(document)?.fontSize ?? theme.fontSize
+                        RuleTrace.hit("word-emphasis-marks-over-the-first-line-stand-in-their-own-room")
+                        target += 0.31 * size
+                        break
+                    }
+                }
                 _inkShift[i] = _px(target) - line.baseline
                 // (A vertical ruby column on a grid is laid out as the tall column it is: the plain line's baseline is not its own,
                 // and the column shift is applied at paint time per glyph (`vshift=`). Lab rgrid.)
