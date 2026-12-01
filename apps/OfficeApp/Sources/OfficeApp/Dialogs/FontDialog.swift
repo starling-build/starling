@@ -18,11 +18,14 @@ private final class FKeyed: StatelessWidget {
 
 final class FontDialog: StatefulWidget {
     let initial: RichDocumentController.CharFormat
-    let onOK: (RichDocumentController.CharFormat) -> Void
+    /// The run's own style, for the Text Effects page: the effects it has now (as the file wrote them).
+    let style: CharStyle
+    /// OK: the format, and the text effects the Text Effects page changed (`w14:` element name, its new XML or nil to take it off).
+    let onOK: (RichDocumentController.CharFormat, [String: String?]) -> Void
     let onCancel: () -> Void
-    init(initial: RichDocumentController.CharFormat,
-         onOK: @escaping (RichDocumentController.CharFormat) -> Void, onCancel: @escaping () -> Void) {
-        self.initial = initial; self.onOK = onOK; self.onCancel = onCancel
+    init(initial: RichDocumentController.CharFormat, style: CharStyle = CharStyle(),
+         onOK: @escaping (RichDocumentController.CharFormat, [String: String?]) -> Void, onCancel: @escaping () -> Void) {
+        self.initial = initial; self.style = style; self.onOK = onOK; self.onCancel = onCancel
         super.init()
     }
     override func createState() -> State<StatefulWidget> { FontDialogState() }
@@ -35,6 +38,8 @@ final class FontDialogState: State<StatefulWidget> {
     private let _scale = TextEditingController()
     private let _eastAsia = TextEditingController()
     private let _complex = TextEditingController()
+    /// The text effects changed on the Text Effects page so far, by element name; nil is "take it off".
+    private(set) var effects: [String: String?] = [:]
 
     /// Emphasis marks by their `w:em` names, as the Font page offers them: a small mark over each character (or under it, for
     /// "underDot"), as East Asian text is emphasised where Western text takes italics.
@@ -82,6 +87,94 @@ final class FontDialogState: State<StatefulWidget> {
         return Column(crossAxisAlignment: .start, children: [
             row("Underline style", Array(kinds[..<4])), row("", Array(kinds[4...])), row("Underline colour", colors),
         ])
+    }
+
+    /// The run's style with the page's changes so far, so the page shows what OK would leave.
+    private var effectStyle: CharStyle {
+        var s = _w.style
+        for (name, xml) in effects { s = TextEffects.setting(s, name, to: xml) }
+        return s
+    }
+
+    /// The Text Effects page: fill, outline, shadow, reflection and glow, each as the menu offers it (the same presets, the same
+    /// `w14:` elements); a choice here is one more change to the run, applied with the rest by OK.
+    private func effectsPage(_ toggle: (String, String, Bool, @escaping (inout RichDocumentController.CharFormat) -> Void) -> Widget,
+                             _ row: (String, [Widget]) -> Widget, _ fluent: FluentThemeData) -> Widget {
+        typealias T = TextEffects
+        let style = effectStyle
+        func pick(_ id: String, _ label: String, _ on: Bool, _ name: String, _ xml: String?) -> Widget {
+            FKeyed(id, Chrome.textToggle(label, on, fluent) { [weak self] in self?.setState { self?.effects[name] = .some(xml) } })
+        }
+        let fill = T.currentFill(style), fillXML = T.element(style, T.fillName) ?? ""
+        let outline = T.currentOutline(style), glow = T.currentGlow(style)
+        func attr(_ name: String, _ a: String) -> Int? { T.attribute(style, name, a).flatMap { Int($0) } }
+        func colors(_ id: String, _ list: [(name: String, rgb: String)], _ isOn: @escaping (String) -> Bool, _ xml: @escaping (String) -> (String, String?)) -> [Widget] {
+            list.map { c in
+                let v = Int(c.rgb, radix: 16) ?? 0
+                let (name, x) = xml(c.rgb)
+                return FKeyed("\(id)-\(c.rgb)", FlatButton(child: Chrome.swatch(Color(argb: 0xFF, (v >> 16) & 0xFF, (v >> 8) & 0xFF, v & 0xFF), fluent), tip: c.name,
+                                                             checked: isOn(c.rgb), width: 22) { [weak self] in self?.setState { self?.effects[name] = .some(x) } })
+            }
+        }
+        var gradientRGB = "4472C4"
+        for c in T.gradientColors where fillXML.containsSubstring("w14:val=\"\(c.rgb)\"") { gradientRGB = c.rgb }
+        var gradientAngle = 5400000
+        if case .gradient(let a) = fill { gradientAngle = a }
+        var solidRGB = "000000"
+        if case .solid(let c) = fill { solidRGB = c }
+        let weight = outline?.points ?? 0.75
+        let shadowOn = T.element(style, T.shadowName) != nil
+        let reflectionOn = T.element(style, T.reflectionName) != nil
+        let sizeEnd = attr(T.reflectionName, "w14:endPos") ?? 35000, dist = attr(T.reflectionName, "w14:dist") ?? 0
+        let radius = glow?.points ?? 8, glowRGB = glow?.rgb ?? "4472C4"
+        var page: [Widget] = [
+            row("Text fill", [
+                pick("fx-fill-auto", "Automatic", fill == .none, T.fillName, nil),
+                pick("fx-fill-none", "No fill", fill == .hollow, T.fillName, T.noFill),
+                pick("fx-fill-solid", "Solid", { if case .solid = fill { return true }; return false }(), T.fillName, T.solidFill(rgb: solidRGB)),
+                pick("fx-fill-grad", "Gradient", { if case .gradient = fill { return true }; return false }(), T.fillName, T.gradientFill(rgb: gradientRGB, angle: gradientAngle)),
+            ]),
+        ]
+        if case .solid = fill {
+            page.append(row("Fill colour", colors("fx-fc", T.fillColors, { $0 == solidRGB }, { (T.fillName, T.solidFill(rgb: $0)) })))
+        }
+        if case .gradient = fill {
+            page.append(row("Gradient colour", colors("fx-gc", T.gradientColors, { $0 == gradientRGB }, { (T.fillName, T.gradientFill(rgb: $0, angle: gradientAngle)) })))
+            page.append(row("Direction", T.gradientDirections.prefix(3).map { d in
+                pick("fx-gd-\(d.angle)", d.name, d.angle == gradientAngle, T.fillName, T.gradientFill(rgb: gradientRGB, angle: d.angle)) }))
+            page.append(row("", T.gradientDirections.suffix(2).map { d in
+                pick("fx-gd-\(d.angle)", d.name, d.angle == gradientAngle, T.fillName, T.gradientFill(rgb: gradientRGB, angle: d.angle)) }))
+        }
+        page.append(row("Text outline", [
+            pick("fx-ol-none", "None", outline == nil, T.outlineName, nil),
+            pick("fx-ol-solid", "Solid line", outline != nil, T.outlineName, T.outline(rgb: outline?.rgb ?? "000000", points: weight)),
+        ]))
+        if outline != nil {
+            page.append(row("Outline colour", colors("fx-oc", T.outlineColors, { $0 == outline?.rgb }, { (T.outlineName, T.outline(rgb: $0, points: weight)) })))
+            page.append(row("Outline weight", T.outlineWeights.prefix(4).map { w in
+                pick("fx-ow-\(w)", "\(w == w.rounded() ? String(Int(w)) : NumberFormat.fixed(w, decimals: 2)) pt", abs(weight - w) < 0.001, T.outlineName, T.outline(rgb: outline?.rgb ?? "000000", points: w)) }))
+            page.append(row("", T.outlineWeights.suffix(3).map { w in
+                pick("fx-ow-\(w)", "\(w == w.rounded() ? String(Int(w)) : NumberFormat.fixed(w, decimals: 2)) pt", abs(weight - w) < 0.001, T.outlineName, T.outline(rgb: outline?.rgb ?? "000000", points: w)) }))
+        }
+        page.append(row("Shadow", [pick("fx-sh-none", "None", !shadowOn, T.shadowName, nil)] + T.shadowPlacements.prefix(3).map { p in
+            pick("fx-sh-\(p.name)", p.name, shadowOn && attr(T.shadowName, "w14:dir") == p.dir && attr(T.shadowName, "w14:dist") == p.dist, T.shadowName, T.shadow(dir: p.dir, dist: p.dist)) }))
+        for chunk in [Array(T.shadowPlacements[3 ..< 6]), Array(T.shadowPlacements[6 ..< 9])] {
+            page.append(row("", chunk.map { p in
+                pick("fx-sh-\(p.name)", p.name, shadowOn && attr(T.shadowName, "w14:dir") == p.dir && attr(T.shadowName, "w14:dist") == p.dist, T.shadowName, T.shadow(dir: p.dir, dist: p.dist)) }))
+        }
+        page.append(row("Reflection", [pick("fx-rf-none", "None", !reflectionOn, T.reflectionName, nil)] + T.reflectionSizes.map { z in
+            pick("fx-rf-\(z.name)", z.name, reflectionOn && sizeEnd == z.endPos, T.reflectionName, T.reflection(startAlpha: z.startAlpha, endPos: z.endPos, dist: dist)) }))
+        if reflectionOn {
+            let z = T.reflectionSizes.first { $0.endPos == sizeEnd } ?? T.reflectionSizes[0]
+            page.append(row("Reflection offset", T.reflectionOffsets.map { o in
+                pick("fx-ro-\(o.name)", o.name, dist == o.dist, T.reflectionName, T.reflection(startAlpha: z.startAlpha, endPos: z.endPos, dist: o.dist)) }))
+        }
+        page.append(row("Glow", [pick("fx-gl-none", "None", glow == nil, T.glowName, nil)] + T.glowRadii.map { r in
+            pick("fx-gl-\(r)", "\(r) pt", glow?.points == r, T.glowName, T.glow(rgb: glowRGB, points: r)) }))
+        if glow != nil {
+            page.append(row("Glow colour", colors("fx-gc2", T.glowColors, { $0 == glowRGB }, { (T.glowName, T.glow(rgb: $0, points: radius)) })))
+        }
+        return Column(crossAxisAlignment: .start, children: page)
     }
 
     override func build(_ context: any BuildContext) -> Widget {
@@ -140,9 +233,10 @@ final class FontDialogState: State<StatefulWidget> {
             ]),
             v.kerningFrom == nil ? Chrome.gap(0) : spin("ft-kern-size", "Points and above", v.kerningFrom ?? 11, 1, 1638) { [weak self] n in self?.v.kerningFrom = n },
         ])
-        return DialogShell(title: "Font", tabs: [DialogTab(title: "Font", page: fontPage), DialogTab(title: "Advanced", page: advancedPage)],
+        return DialogShell(title: "Font", tabs: [DialogTab(title: "Font", page: fontPage), DialogTab(title: "Advanced", page: advancedPage),
+                                                 DialogTab(title: "Text Effects", page: effectsPage(toggle, row, fluent))],
                            width: 540,
-                           onOK: { [weak self] in guard let self else { return }; self._w.onOK(self.result) },
+                           onOK: { [weak self] in guard let self else { return }; self._w.onOK(self.result, self.effects) },
                            onCancel: { [weak self] in self?._w.onCancel() })
     }
 }

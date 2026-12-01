@@ -1679,7 +1679,8 @@ extension Ribbon {
         let shadowOn = T.element(style, T.shadowName) != nil
         let reflectionOn = T.element(style, T.reflectionName) != nil
         let weight = outline?.points ?? 0.75
-        let anyEffect = shadowOn || reflectionOn || glow != nil || outline != nil
+        let fill = T.currentFill(style)
+        let anyEffect = shadowOn || reflectionOn || glow != nil || outline != nil || fill != .none
 
         let outlineItems: [MenuFlyoutItemBase] = [
             MenuFlyoutItem(text: Text("No Outline"), onPressed: { c.setTextEffect(T.outlineName, to: nil) }, selected: outline == nil),
@@ -1719,7 +1720,22 @@ extension Ribbon {
                                selected: glow.map { $0.rgb == color.rgb && $0.points == r } ?? false)
             })
         }
+        let fillItems: [MenuFlyoutItemBase] = [
+            MenuFlyoutItem(text: Text("Automatic"), onPressed: { c.setTextEffect(T.fillName, to: nil) }, selected: fill == .none),
+            MenuFlyoutItem(text: Text("No Fill"), onPressed: { c.setTextEffect(T.fillName, to: T.noFill) }, selected: fill == .hollow),
+            MenuFlyoutSeparator(),
+            MenuFlyoutSubItem(text: Text("Solid Fill"), items: T.fillColors.map { name, rgb in
+                MenuFlyoutItem(text: Text(name), onPressed: { c.setTextEffect(T.fillName, to: T.solidFill(rgb: rgb)) }, selected: fill == .solid(rgb))
+            }),
+            MenuFlyoutSubItem(text: Text("Gradient Fill"), items: T.gradientColors.map { color in
+                MenuFlyoutSubItem(text: Text(color.name), items: T.gradientDirections.map { d in
+                    MenuFlyoutItem(text: Text(d.name), onPressed: { c.setTextEffect(T.fillName, to: T.gradientFill(rgb: color.rgb, angle: d.angle)) },
+                                   selected: fill == .gradient(angle: d.angle) && T.element(style, T.fillName)?.containsSubstring("w14:val=\"\(color.rgb)\"") == true)
+                })
+            }),
+        ]
         return Chrome.menuButton(FluentSystemIcons.textEffects, nil, "Text Effects", fluent, items: [
+            MenuFlyoutSubItem(text: Text("Fill"), items: fillItems),
             MenuFlyoutSubItem(text: Text("Outline"), items: outlineItems),
             MenuFlyoutSubItem(text: Text("Shadow"), items: shadowItems),
             MenuFlyoutSubItem(text: Text("Reflection"), items: reflectionItems),

@@ -2802,7 +2802,7 @@ public final class RichDocumentController: ChangeNotifier {
         }
     }
 
-    public func setCharFormat(_ f: CharFormat) {
+    public func setCharFormat(_ f: CharFormat, also extra: ((inout CharStyle) -> Void)? = nil) {
         applyCharStyle { s in
             s.fontFamily = f.family; s.fontSize = f.size
             s.bold = f.bold; s.italic = f.italic; s.underline = f.underline
@@ -2821,6 +2821,7 @@ public final class RichDocumentController: ChangeNotifier {
             s.eastAsiaFontFamily = f.eastAsiaFamily
             s.complexFontFamily = f.complexFamily; s.complexFontSize = f.complexSize
             s.emphasis = f.emphasis
+            extra?(&s)
         }
     }
 
@@ -2881,7 +2882,15 @@ public final class RichDocumentController: ChangeNotifier {
     }
 
     public func setTextColor(_ color: Color?) {
-        applyCharStyle { $0.color = color }
+        applyCharStyle {
+            $0.color = color
+            // (A Font Color chosen over a Text Fill takes the fill off, as in Word: the fill would otherwise still paint over it.)
+            if $0.keptXML?.containsSubstring("<w14:textFill") == true {
+                $0.keptXML = RunPropertyXML.setting($0.keptXML, "w14:textFill", to: nil)
+                $0.noFill = false
+                $0.textGradient = nil
+            }
+        }
     }
 
     public func setHighlight(_ color: Color?) {

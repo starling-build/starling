@@ -2634,9 +2634,10 @@ final class OfficeShellState: State<StatefulWidget> {
                 window,
                 Positioned(left: 0, top: 0, right: 0, bottom: 0, child: FontDialog(
                     initial: RichDocumentController.CharFormat(controller.currentCharStyle),
-                    onOK: { [weak self] f in
+                    style: controller.currentCharStyle,
+                    onOK: { [weak self] f, effects in
                         guard let self else { return }
-                        self.controller.setCharFormat(f)
+                        self.controller.setCharFormat(f, also: { s in for (name, xml) in effects { s = TextEffects.setting(s, name, to: xml) } })
                         self.setState { self._fontOpen = false }
                         self._editorFocus.requestFocus()
                     },
