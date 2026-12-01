@@ -303,12 +303,12 @@ which machine the app is running on
 (`docs/plans/word-status-gap-analysis-2026-10-28.md`). Sheets and Slides
 have the same kind of switch (`STARLING_XLSX_MAC`, `STARLING_PPT_MAC`).
 
-**Hyphenation.** `Hyphenator.swift` enables patterns for US English,
-Spanish and French. `apps/OfficeApp/NOTICE-hyphenation.md` lists six
-languages and says only US English is on, so that notice is behind the
-code. The October plan documents and the status report still list
-automatic hyphenation as not done; its effect on scores has not been
-re-measured for this document.
+**Hyphenation.** Automatic hyphenation (`w:autoHyphenation`) is done
+since 2026-11-02: `Hyphenator.swift` enables patterns for English (every
+region as US English), Spanish and French, the languages the reference
+Word has dictionaries for; `apps/OfficeApp/NOTICE-hyphenation.md` lists
+the six bundled pattern sets and which are on. Its effect on scores has
+not been re-measured for this document.
 
 **Speed while typing.** Layout is incremental and the work on it is
 logged as W-PERF items on the board. Linux release builds, per key

@@ -18,9 +18,12 @@ an open licence:
 The document keeps the name it came with ("Times New Roman" stays "Times
 New Roman", and is written back as such); `OfficeFonts.substitute` picks
 the face at render time. This is how Google Docs handles the same fonts.
-There is no system-font path at all: a family not in this table draws
-with the nearest of the six, and on Linux and the web there is nothing
-else to draw with.
+On a desktop the app draws with the machine's own installed face when the
+file's family is installed (the default, File › Options › Fonts, or
+`OFFICE_FONT_SOURCE=local`), and with these stand-ins otherwise. With
+`OFFICE_FONT_SOURCE=bundled` (every test harness) or on the web, only the
+bundled faces are used: a family not in this table draws with the nearest
+of them (`OfficeFonts.fontSource`).
 
 DejaVu Sans is the one that is not a clone: it and Verdana come of the
 same design, and its widths are within a hundredth of Verdana's word for
