@@ -121,7 +121,8 @@ final class KeyboardCoverTests: XCTestCase {
         let box = try XCTUnwrap(ui.elements().first { $0.widget is SheetGrid }?.findRenderObject() as? RenderBox)
         // The lowest row wholly in view: there the keyboard covers it.
         var row = 1
-        while grid.rect(CellAddress(row: row + 1, col: 1)).bottom < grid.size.height { row += 1 }
+        while row < 500, grid.rect(CellAddress(row: row + 1, col: 1)).bottom < grid.size.height { row += 1 }
+        XCTAssertLessThan(row, 500, "no row ever ends below the grid: it is \(grid.size) tall and row 500 is \(grid.rect(CellAddress(row: 500, col: 1)))")
         let a = CellAddress(row: row, col: 1)
         func bottom() -> Double { box.localToGlobal(Offset(0, grid.rect(a).bottom)).dy }
         XCTAssertGreaterThan(bottom(), Self.keyboardTop)
