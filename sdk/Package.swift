@@ -334,7 +334,6 @@ products += [
     .executable(name: "TerminalTiling", targets: ["TerminalTiling"]),
     .executable(name: "StartupNamerApp", targets: ["StartupNamerApp"]),
     .executable(name: "TodosApp", targets: ["TodosApp"]),
-    .executable(name: "YouTubeApp", targets: ["YouTubeApp"]),
     // The calendar package (a kalender port: day/week/month views) as a
     // library plus its demo app.
     .library(name: "CalendarKit", targets: ["CalendarKit"]),
@@ -926,6 +925,13 @@ targets += [
 // above. (TaskManagerApp lived here as an example; it moved to the desktop's
 // apps/TaskManagerApp, booting through runStarlingApp — same code, either
 // backend.)
+// FLUTTER_SWIFT_NO_GSTREAMER=1 leaves the YouTube example out, for a box with
+// no GStreamer development headers: every other target, the tests included,
+// still builds. tools/run-tests.sh sets it when pkg-config cannot find
+// gstreamer-app-1.0, since `swift test` builds every target in the package.
+let withGStreamer = env("FLUTTER_SWIFT_NO_GSTREAMER", default: "0") != "1"
+if withGStreamer {
+products += [.executable(name: "YouTubeApp", targets: ["YouTubeApp"])]
 targets += [
     // System GStreamer (core + appsink) via pkg-config, for the YouTube
     // example's software video path. Lives in Examples/ because only the
@@ -956,6 +962,7 @@ targets += [
         linkerSettings: engineLinkSettings
     ),
 ]
+}
 
 // The calendar port, appended separately for the same type-checker-budget
 // reason as the block above.

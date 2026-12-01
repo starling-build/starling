@@ -833,6 +833,39 @@ def check_office_local_types() -> None:
                 fail("office-local-types", f"{path.name}:{n}: local type inside a function; move it to file scope (slows every build)")
 
 
+def check_linux_xctest_main_actor() -> None:
+    """On Linux, SwiftPM's generated XCTest list force-casts every test method to
+    `(Self) -> () -> ()`. A synchronous @MainActor test method (or any test in a
+    @MainActor XCTestCase class) has a different function type, so the cast aborts
+    the test binary while it LISTS the tests and not one test in the package runs
+    (sdk TextInputChannelTests, 2026-12-01). Async test methods go through a
+    different wrapper and are fine. Apple-only test targets are skipped."""
+    apple_only = ("FlutterCocoaTests", "FlutterUIKitTests")
+    roots = [REPO / "sdk/Tests", *sorted((REPO / "apps").glob("*/Tests")), REPO / "shell/Tests"]
+    cls = re.compile(r"@MainActor\s+(?:(?:final|public|open|internal)\s+)*class\s+(\w+)\s*:\s*XCTestCase")
+    meth = re.compile(r"@MainActor\s+(?:(?:override|public|internal|final)\s+)*func\s+(test\w*)\s*\(\s*\)([^{]*)\{")
+    count = 0
+    for root in roots:
+        if not root.is_dir():
+            continue
+        for path in sorted(root.rglob("*.swift")):
+            if any(part in apple_only for part in path.parts):
+                continue
+            src = path.read_text(errors="replace")
+            if "XCTest" not in src:
+                continue
+            count += 1
+            rel = path.relative_to(REPO)
+            src = "\n".join(line.split("//", 1)[0] for line in src.splitlines())
+            sync_test = re.search(r"func\s+test\w*\s*\(\s*\)(?![^{]*async)[^{]*\{", src)
+            for m in cls.finditer(src) if sync_test else ():
+                fail("linux-xctest-main-actor", f"{rel}: @MainActor XCTestCase class {m.group(1)} aborts the Linux test listing; drop it (XCTest runs tests on the main thread) or make every test async")
+            for m in meth.finditer(src):
+                if "async" not in m.group(2):
+                    fail("linux-xctest-main-actor", f"{rel}: synchronous @MainActor {m.group(1)}() aborts the Linux test listing; drop @MainActor or make it async")
+    ok(f"linux-xctest-main-actor: {count} XCTest files")
+
+
 def main() -> int:
     print("starling lint")
     check_catalog()
@@ -843,6 +876,7 @@ def main() -> int:
     check_gpu_offload()
     check_script_syntax()
     check_office_local_types()
+    check_linux_xctest_main_actor()
 
     for check, msg in notes:
         print(f"\n  note [{check}] {msg}")
