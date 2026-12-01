@@ -68,18 +68,34 @@ struct ChartErrBars: Equatable {
     var width = 0.75
     /// The rule the bars follow (set in Chart Design, or read from the file), so they are worked out again when the cells change; nil for a file's own lists.
     var spec: ChartErrSpec? = nil
+    /// Where a point's bar runs when it is not an offset from the point: Excel draws a standard deviation's bars the same on every
+    /// point, from the series' mean less one deviation to the mean plus one, whatever each point's own value. Empty for the others.
+    var spans: [ChartErrSpan?] = []
+
+    /// A point's bar as value-space segments: each from the point's value out to an end, or one span with a cap at both ends.
+    func segments(_ i: Int, value v: Double) -> [(from: Double, to: Double, capFrom: Bool)] {
+        if !spans.isEmpty { return (spans[safe: i] ?? nil).map { [($0.lo, $0.hi, true)] } ?? [] }
+        var out: [(from: Double, to: Double, capFrom: Bool)] = []
+        if let a = plus[safe: i] ?? nil, a != 0 { out.append((v, v + abs(a), false)) }
+        if let a = minus[safe: i] ?? nil, a != 0 { out.append((v, v - abs(a), false)) }
+        return out
+    }
 }
 
+struct ChartErrSpan: Equatable { var lo: Double; var hi: Double }
+
 /// One error bar's stroke from `from` to `end` across `at` (vertical along y, else along x), with PowerPoint's 5 pt caps.
-func chartErrBarPath(_ eb: ChartErrBars, k: Double, vertical: Bool, at: Double, from: Double, end: Double) -> Path {
+func chartErrBarPath(_ eb: ChartErrBars, k: Double, vertical: Bool, at: Double, from: Double, end: Double, capFrom: Bool = false) -> Path {
     let cap = (eb.noCap ? 0 : 2.5) * k
     let q = Path()
     if vertical {
         q.moveTo(at, from); q.lineTo(at, end)
         if cap > 0 { q.moveTo(at - cap, end); q.lineTo(at + cap, end) }
+        if cap > 0, capFrom { q.moveTo(at - cap, from); q.lineTo(at + cap, from) }
     } else {
         q.moveTo(from, at); q.lineTo(end, at)
         if cap > 0 { q.moveTo(end, at - cap); q.lineTo(end, at + cap) }
+        if cap > 0, capFrom { q.moveTo(from, at - cap); q.lineTo(from, at + cap) }
     }
     return q
 }
@@ -3124,7 +3140,14 @@ enum ChartXML {
         let ln = eb.first("c:spPr")?.first("a:ln")
         out.color = ln?.first("a:solidFill").flatMap { color($0) }
         out.width = ln?["w"].flatMap(Double.init).map { $0 / 12700 } ?? 0.75
-        if let k = ChartErrSpec.Kind(rawValue: kind) { out.spec = ChartErrSpec(kind: k, amount: amount, type: type) }
+        if let k = ChartErrSpec.Kind(rawValue: kind) {
+            out.spec = ChartErrSpec(kind: k, amount: amount, type: type)
+            // A standard deviation's bars are one span about the series' mean, not an offset from each point.
+            if k == .stdDev, var centred = Optional(ChartErrBars.make(out.spec!, values: values)), !centred.spans.isEmpty {
+                centred.noCap = out.noCap; centred.color = out.color; centred.width = out.width
+                return centred
+            }
+        }
         return out
     }
 
@@ -5886,6 +5909,7 @@ enum ChartPainter {
                 for (i, v) in ser.values.enumerated() {
                     guard let v else { continue }
                     all.append(v + ((eb.plus[safe: i] ?? nil) ?? 0)); all.append(v - ((eb.minus[safe: i] ?? nil) ?? 0))
+                    if let sp = eb.spans[safe: i] ?? nil { all.append(sp.lo); all.append(sp.hi) }
                 }
             }
             lo = all.min() ?? 0; hi = all.max() ?? 1
@@ -8274,7 +8298,13 @@ enum ChartPainter {
                             canvas.drawPath(q, ln)
                         }
                         // (A negative value's "plus" runs up the page all the same: the file's plus is on the value axis' positive side.)
-                        errLine(eb.plus[safe: i] ?? nil, 1); errLine(eb.minus[safe: i] ?? nil, -1)
+                        if let sp = eb.spans[safe: i] ?? nil {
+                            let x = rect.center.dx, y = rect.center.dy
+                            canvas.drawPath(horizontal ? chartErrBarPath(eb, k: k, vertical: false, at: y, from: vpos(sp.lo), end: vpos(sp.hi), capFrom: true)
+                                                       : chartErrBarPath(eb, k: k, vertical: true, at: x, from: vpos(sp.lo), end: vpos(sp.hi), capFrom: true), ln)
+                        } else {
+                            errLine(eb.plus[safe: i] ?? nil, 1); errLine(eb.minus[safe: i] ?? nil, -1)
+                        }
                     }
                     // (A point's own label, written out, takes the place of the cell-range text drawn inside the bar.)
                     if c.series[j].labelParts[i] == nil, let t = c.series[j].cellLabels[i] { cellLabels.append((t, rect, c.series[j])) }
@@ -8420,7 +8450,7 @@ enum ChartPainter {
                     }
                 }
             }
-            if c.type == .line {
+            if c.type == .line || c.type == .area {
                 for j in 0 ..< s {
                     guard let eb = c.series[j].errBars else { continue }
                     let ln = Paint()
@@ -8429,9 +8459,8 @@ enum ChartPainter {
                     ln.color = eb.color ?? Color(0xFF595959)
                     for i in 0 ..< n {
                         guard let v = tops[j][i], c.series[j].values[safe: i] ?? nil != nil else { continue }
-                        for (amount, sign) in [(eb.plus[safe: i] ?? nil, 1.0), (eb.minus[safe: i] ?? nil, -1.0)] {
-                            guard let amount, amount != 0 else { continue }
-                            canvas.drawPath(chartErrBarPath(eb, k: k, vertical: true, at: xAt(i), from: vpos(v), end: vpos(v + sign * abs(amount))), ln)
+                        for g in eb.segments(i, value: v) {
+                            canvas.drawPath(chartErrBarPath(eb, k: k, vertical: true, at: xAt(i), from: vpos(g.from), end: vpos(g.to), capFrom: g.capFrom), ln)
                         }
                     }
                 }
@@ -8488,13 +8517,12 @@ enum ChartPainter {
                         ln.style = .stroke
                         ln.strokeWidth = max(0.25, eb.width * k)
                         ln.color = eb.color ?? Color(0xFF595959)
-                        for (amount, sign) in [(eb.plus[safe: i] ?? nil, 1.0), (eb.minus[safe: i] ?? nil, -1.0)] {
-                            guard let amount, amount != 0 else { continue }
+                        for g in eb.segments(i, value: vertical ? v : c.x(j, i)) {
                             if vertical {
-                                canvas.drawPath(chartErrBarPath(eb, k: k, vertical: true, at: x, from: vpj(v), end: vpj(v + sign * abs(amount))), ln)
+                                canvas.drawPath(chartErrBarPath(eb, k: k, vertical: true, at: x, from: vpj(g.from), end: vpj(g.to), capFrom: g.capFrom), ln)
                             } else {
-                                let ex = plot.left + (xt(c.x(j, i) + sign * abs(amount)) - xs.lo) / (xs.hi - xs.lo) * plot.width
-                                canvas.drawPath(chartErrBarPath(eb, k: k, vertical: false, at: vpj(v), from: x, end: ex), ln)
+                                func px(_ xv: Double) -> Double { plot.left + (xt(xv) - xs.lo) / (xs.hi - xs.lo) * plot.width }
+                                canvas.drawPath(chartErrBarPath(eb, k: k, vertical: false, at: vpj(v), from: px(g.from), end: px(g.to), capFrom: g.capFrom), ln)
                             }
                         }
                     }

@@ -36,8 +36,10 @@ struct ChartErrSpec: Equatable {
     func xml(dir: String?) -> String {
         let d = dir.map { "<c:errDir val=\"\($0)\"/>" } ?? ""
         let v = kind == .stdErr ? "" : "<c:val val=\"\(Self.number(amount))\"/>"
-        return "<c:errBars>\(d)<c:errBarType val=\"\(type)\"/><c:errValType val=\"\(kind.rawValue)\"/><c:noEndCap val=\"0\"/>\(v)</c:errBars>"
+        return "<c:errBars>\(d)<c:errBarType val=\"\(type)\"/><c:errValType val=\"\(kind.rawValue)\"/><c:noEndCap val=\"0\"/>\(v)\(Self.look)</c:errBars>"
     }
+    /// Excel's own look for new bars: the text colour at 65%, a 0.75 pt line.
+    static let look = "<c:spPr><a:ln w=\"9525\" cap=\"flat\"><a:solidFill><a:schemeClr val=\"tx1\"><a:lumMod val=\"65000\"/><a:lumOff val=\"35000\"/></a:schemeClr></a:solidFill><a:round/></a:ln></c:spPr>"
     static func number(_ v: Double) -> String { v == v.rounded() && abs(v) < 1e9 ? String(Int(v)) : String(v) }
 
     /// How far each point's bar reaches (one number for both sides), nil where the rule cannot be applied (a deviation of fewer than two points).
@@ -57,9 +59,18 @@ struct ChartErrSpec: Equatable {
 }
 
 extension ChartErrBars {
-    /// This rule's bars over `values`.
+    /// This rule's bars over `values`. A standard deviation's are one span for every point, centred on the series' mean (as Excel draws them).
     static func make(_ spec: ChartErrSpec, values: [Double?]) -> ChartErrBars {
         let d = ChartErrSpec.reach(kind: spec.kind.rawValue, amount: spec.amount, values: values) ?? []
+        if spec.kind == .stdDev, let reach = d.compactMap({ $0 }).first {
+            let nums = values.compactMap { $0 }
+            let mean = nums.reduce(0, +) / Double(nums.count)
+            // (Plus only runs from the mean up to its end, minus only from the end down to the mean.)
+            let span = ChartErrSpan(lo: spec.type == "plus" ? mean : mean - reach, hi: spec.type == "minus" ? mean : mean + reach)
+            var eb = ChartErrBars(plus: [], minus: [], spans: values.map { $0 == nil ? nil : span })
+            eb.spec = spec
+            return eb
+        }
         var eb = ChartErrBars(plus: spec.type == "minus" ? [] : d, minus: spec.type == "plus" ? [] : d)
         eb.spec = spec
         return eb

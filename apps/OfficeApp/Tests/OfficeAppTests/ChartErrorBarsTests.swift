@@ -20,9 +20,47 @@ final class ChartErrorBarsTests: XCTestCase {
         XCTAssertNil(ChartErrSpec.reach(kind: "stdDev", amount: 1, values: [3]), "a deviation needs two points")
     }
 
+    /// Excel's print of err-line-stddev: Sales (mean 7.6, sample deviation 2.408) spans 5.19 to 10.01 on every category, Cost (mean 5.8, 2.387) 3.41 to 8.19.
+    func testStandardDeviationBarsAreCentredOnTheSeriesMeanNotOnEachPoint() throws {
+        let sales = ChartErrBars.make(ChartErrSpec(kind: .stdDev), values: [5, 7, 6, 9, 11])
+        XCTAssertTrue(sales.plus.isEmpty && sales.minus.isEmpty)
+        XCTAssertEqual(sales.spans.count, 5)
+        for sp in sales.spans { XCTAssertEqual(try XCTUnwrap(sp).lo, 7.6 - 2.408319, accuracy: 1e-5); XCTAssertEqual(try XCTUnwrap(sp).hi, 7.6 + 2.408319, accuracy: 1e-5) }
+        let two = ChartErrBars.make(ChartErrSpec(kind: .stdDev, amount: 2), values: [3, 4, 6, 7, 9])
+        XCTAssertEqual(try XCTUnwrap(two.spans[0]).lo, 5.8 - 2 * 2.387467, accuracy: 1e-5)
+        XCTAssertEqual(two.segments(0, value: 3).count, 1, "one span, capped at both ends")
+        XCTAssertEqual(two.segments(0, value: 3).first?.capFrom, true)
+        // The others stay offsets from each point (standard error 1.077 for Sales).
+        let se = ChartErrBars.make(ChartErrSpec(kind: .stdErr), values: [5, 7, 6, 9, 11])
+        XCTAssertTrue(se.spans.isEmpty)
+        XCTAssertEqual(try XCTUnwrap(se.plus[1]), 1.0770, accuracy: 1e-3)
+        XCTAssertEqual(se.segments(1, value: 7).map(\.from), [7, 7]); XCTAssertEqual(se.segments(1, value: 7).map(\.to)[0], 8.077, accuracy: 1e-3)
+    }
+
+    /// Every chart type that takes bars draws them.
+    func testEveryChartTypePaintsItsBars() throws {
+        for type in [ChartType.column, .bar, .line, .area, .scatter] {
+            let (c, i) = chartBook(type)
+            func strokes() throws -> Int {
+                var chart = try live(c, i); chart.onSheet = true
+                let canvas = TrendSpyCanvas()
+                ChartPainter.paint(chart, canvas, Rect.fromLTWH(0, 0, 480, 300), pxPerPt: 1, theme: DeckTheme())
+                return canvas.paths
+            }
+            let without = try strokes()
+            for kind in [ChartErrSpec.Kind.fixedVal, .stdDev] {
+                c.setChartErrorBars(i, ChartErrSpec(kind: kind))
+                // 2 series x 5 points, x bars as well on a scatter: a path each way from the point for a fixed amount (a gridline may come or go
+                // with the axis' range), a single span for a standard deviation.
+                let drawn = try strokes() - without, points = type == .scatter ? 20 : 10
+                if kind == .stdDev { XCTAssertEqual(drawn, points, "\(type) \(kind)") } else { XCTAssertGreaterThanOrEqual(drawn, 2 * points, "\(type) \(kind)") }
+            }
+        }
+    }
+
     func testTheElementIsWrittenInSchemaOrder() {
         XCTAssertEqual(ChartErrSpec(kind: .percentage).xml(dir: "y"),
-                       "<c:errBars><c:errDir val=\"y\"/><c:errBarType val=\"both\"/><c:errValType val=\"percentage\"/><c:noEndCap val=\"0\"/><c:val val=\"5\"/></c:errBars>")
+                       "<c:errBars><c:errDir val=\"y\"/><c:errBarType val=\"both\"/><c:errValType val=\"percentage\"/><c:noEndCap val=\"0\"/><c:val val=\"5\"/>\(ChartErrSpec.look)</c:errBars>")
         XCTAssertFalse(ChartErrSpec(kind: .stdErr).xml(dir: nil).contains("<c:val"), "a standard error has no amount")
         XCTAssertFalse(ChartErrSpec(kind: .fixedVal).xml(dir: nil).contains("errDir"))
     }

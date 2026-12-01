@@ -156,7 +156,7 @@ final class ChartTrendlineTests: XCTestCase {
     }
 }
 
-private final class TrendSpyCanvas: Canvas {
+final class TrendSpyCanvas: Canvas {
     var paths = 0
     func save() {}
     func saveLayer(_ bounds: Rect?, _ paint: Paint) {}
