@@ -388,7 +388,7 @@ final class Backstage: StatelessWidget {
         let s = session.summary
         let rows: [(String, String)] = [
             ("Location", session.path.map { _hasHostBrowser ? "In your Files" : $0.displayPath } ?? "Not saved yet"),
-            ("Pages", "\(session.pageInfo.count)"),
+            ("Pages", session.pageInfo.count == 0 ? "…" : "\(session.pageInfo.count)"),
             ("Words", "\(s.words)"),
             ("Characters", "\(s.characters)"),
             ("Paragraphs", "\(s.paragraphs)"),

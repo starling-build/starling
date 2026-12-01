@@ -22,6 +22,8 @@ extension RichLayout {
     /// The page count and height of the last settled layout while cells are left, so a status bar and a scrollbar
     /// never show an interim number; the live ones otherwise.
     public var settledPageCount: Int { _deferred.isEmpty ? pageCount : _settledPageCount }
+    /// True while the first full layout is still settling: no real page count exists yet.
+    public var pageCountPending: Bool { !_deferred.isEmpty && !_everSettled }
     public var settledTotalHeight: Double { _deferred.isEmpty ? totalHeight : _settledTotalHeight }
     public var settledCanvasHeight: Double { _deferred.isEmpty ? canvasSize.height : _settledCanvasHeight }
 
@@ -133,6 +135,7 @@ extension RichLayout {
         }
         if _deferred.isEmpty {
             _settledPageCount = pageCount
+            _everSettled = true
             _settledTotalHeight = totalHeight
             _settledCanvasHeight = canvasSize.height
         }

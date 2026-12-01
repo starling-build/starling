@@ -154,7 +154,7 @@ final class StatusBar: StatelessWidget {
         let caption = fluent.typography.caption?.copyWith(color: OfficeAppearance.ink(fluent))
         let dim = caption?.copyWith(color: OfficeAppearance.secondary(fluent))
         var left: [Widget] = [
-            Text("Page \(session.pageInfo.page) of \(session.pageInfo.count)", style: caption),
+            Text("Page \(session.pageInfo.page) of \(session.pageInfo.count == 0 ? "…" : String(session.pageInfo.count))", style: caption),
             Chrome.gap(20),
             Text(s.words == 1 ? "1 word" : "\(s.words) words", style: caption),
             Chrome.gap(20),

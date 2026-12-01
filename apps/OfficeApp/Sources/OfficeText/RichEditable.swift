@@ -3111,7 +3111,7 @@ public final class RichEditableState: State<StatefulWidget> {
             // Editing, the caret's page, as Word's status bar; reading, the
             // page at the top of the view, which is what scrolling changes.
             // (While cells settle, the last settled count: never an interim one.)
-            let now = (_controller.readOnly ? visiblePage : caretPage, _layoutStore.settledPageCount)
+            let now = (_controller.readOnly ? visiblePage : caretPage, _layoutStore.pageCountPending ? 0 : _layoutStore.settledPageCount)   // (0: still counting)
             if now != _lastPageInfo {
                 _lastPageInfo = now
                 DispatchQueue.main.async { info(now.0, now.1) }

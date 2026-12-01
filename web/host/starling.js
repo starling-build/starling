@@ -351,7 +351,7 @@ window.addEventListener('beforeunload', (event) => {
   event.returnValue = '';
 });
 
-export async function startStarling({ canvas, app, appBrotli, preloaded, immutableAssets = false, skwasmBase, skwasmBrotli, fonts = [], args = [], onProgress, onPhase, onFontStatus, initialRoute, initialFiles = [], captureTab = true }) {
+export async function startStarling({ canvas, app, appBrotli, preloaded, immutableAssets = false, skwasmBase, skwasmBrotli, fonts = [], args = [], onProgress, onPhase, onStage, onFontStatus, initialRoute, initialFiles = [], captureTab = true }) {
   const startupFiles = Promise.all(initialFiles.map(async file => {
     const response = await fetch(file.url);
     if (!response.ok) throw new Error(`starling: ${file.url}: ${response.status}`);
@@ -368,6 +368,12 @@ export async function startStarling({ canvas, app, appBrotli, preloaded, immutab
     loadRecentNames(),
     new Promise(resolve => setTimeout(() => resolve([]), 2000)),
   ]).catch(() => []);
+  const t0 = performance.now();
+  const stage = (name, detail = '') => {
+    console.info(`starling: ${name} ${detail} (+${Math.round(performance.now() - t0)} ms)`.replace(/ +/g, ' '));
+    onStage?.(name, detail);
+  };
+  stage('download');
   onPhase?.('Loading editor and fonts…');
   // --- skwasm, single-threaded. Threads need a cross-origin-isolated page
   // (COOP/COEP headers); without them skwasm renders on the main thread,
@@ -385,18 +391,34 @@ export async function startStarling({ canvas, app, appBrotli, preloaded, immutab
       onProgress(progress.app[0] + progress.skwasm[0], known ? progress.app[1] + progress.skwasm[1] : 0);
     }
   };
+  // Which copy of a module to fetch. A page that names only app.wasm (a site
+  // page, a local stage) still gets the smallest copy its browser can inflate:
+  // the Brotli copy, else the gzip copy, each beside the original and tried in
+  // that order, the original last. A host like GitHub Pages cannot send
+  // Content-Encoding, so without this every visitor would take the raw file
+  // (61 MB for app.wasm against 21.5 MB gzipped, 13.6 MB Brotli).
+  const copiesOf = (original, brotli) => {
+    const base = String(original);
+    const copies = [];
+    const canBrotli = (() => { try { new DecompressionStream('brotli'); return true; } catch { return false; } })();
+    const named = brotli || (/\.wasm(\?|$)/.test(base) ? base.replace(/\.wasm(\?|$)/, '.wasm.br$1') : null);
+    if (named && canBrotli) copies.push(named);
+    if (/\.wasm(\?|$)/.test(base)) copies.push(base.replace(/\.wasm(\?|$)/, '.wasm.gz$1'));
+    return copies;
+  };
   const compileModule = (original, brotli, kind) => {
-    let url = original;
-    if (brotli) {
-      try { new DecompressionStream('brotli'); url = brotli; } catch { /* use the original */ }
-    }
-    const module = WebAssembly.compileStreaming(fetchWithProgress(url, report(kind), preloaded, immutableAssets))
-      .catch(error => {
-        if (url === original) throw error;
-        console.warn(`starling: Brotli ${kind} unavailable; retrying original`, error);
-        report(kind)(0, 0);
-        return WebAssembly.compileStreaming(fetchWithProgress(original, report(kind), undefined, immutableAssets));
-      });
+    const urls = [...copiesOf(original, brotli), original];
+    const attempt = (i) => {
+      const url = urls[i];
+      return WebAssembly.compileStreaming(fetchWithProgress(url, report(kind), preloaded, immutableAssets))
+        .catch(error => {
+          if (i === urls.length - 1) throw error;
+          console.warn(`starling: ${kind} copy ${url} unavailable; trying the next`, error);
+          report(kind)(0, 0);
+          return attempt(i + 1);
+        });
+    };
+    const module = attempt(0);
     module.catch(() => {}); // observed below even if another startup asset fails
     return module;
   };
@@ -954,7 +976,10 @@ export async function startStarling({ canvas, app, appBrotli, preloaded, immutab
   for (const name of ['pdf_write', 'paragraphStyle_setFractionalLineHeights', 'textStyle_setScaleX', 'textStyle_setBaselineShift', 'paragraphStyle_addLineIndent', 'textStyle_setMetricsOverride', 'paragraph_getGlyphInkBounds', 'paragraph_getGlyphPath', 'paragraphStyle_setFitReserve', 'typeface_createWithIndex']) {
     if (typeof skImports[name] !== 'function') skImports[name] = () => 0;
   }
-  const instance = await WebAssembly.instantiate(await appModule, {
+  let compiled;
+  try { compiled = await appModule; } catch (error) { stage('failed', `download or compile: ${error?.message || error}`); throw error; }
+  stage('instantiate');
+  const instance = await WebAssembly.instantiate(compiled, {
     wasi_snapshot_preview1: makeWasi(() => swift.memory, args),
     skwasm: skImports,
     starling: host,
@@ -1095,6 +1120,7 @@ export async function startStarling({ canvas, app, appBrotli, preloaded, immutab
   window.visualViewport?.addEventListener('resize', resize);
 
   // --- the app's main. It mounts the widget tree and returns.
+  stage('first-frame');
   onPhase?.('Drawing document…');
   swift.__main_argc_argv(0, 0);
 

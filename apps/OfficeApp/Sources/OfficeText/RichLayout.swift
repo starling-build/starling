@@ -1863,6 +1863,8 @@ public final class RichLayout {
     /// document never defers.
     var _fixupSeen = false
     var _settledPageCount = 1
+    /// Whether a layout has ever finished with no cells left (until then the settled count is only its starting 1).
+    var _everSettled = false
     var _settledTotalHeight = 0.0
     var _settledCanvasHeight = 0.0
     var _deferGuardParagraph = Int.max

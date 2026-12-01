@@ -18,6 +18,10 @@
 //   downloads DIR        let downloads land in DIR (Office's Save)
 //   eval JS              print the expression's value as JSON, `eval: …`
 //   settle NAME          wait for the opened Office document and quiet fonts
+//   ready MS             wait up to MS for the app to start (loading cover gone),
+//                        print ready: ms-since-navigation
+//   opened NAME          wait for the opened Office document only (fonts may
+//                        still be loading: a slow network's first keys)
 //   dump KIND FILE       write starling.debug(KIND) to FILE (Office:
 //                        'layout' — the same text `OfficeApp --layout`
 //                        prints natively)
@@ -441,6 +445,12 @@ try {
       }
     } else if (op === 'downloads') {
       await send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: args.shift(), eventsEnabled: true });
+    } else if (op === 'ready') {
+      // ready MS: wait up to MS for the real page (the app has started and the
+      // reader's loading cover is gone); print the ms since navigation, `ready: N`.
+      const limit = +args.shift();
+      const ok = await until(limit, async () => await evaluate('!!window.starling && !document.getElementById("loading")'));
+      console.log('ready:', ok ? Date.now() - navStart : 'TIMEOUT');
     } else if (op === 'wait') {
       await sleep(+args.shift());
     } else if (op === 'canvas') {
