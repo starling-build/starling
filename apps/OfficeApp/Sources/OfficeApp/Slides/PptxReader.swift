@@ -567,7 +567,7 @@ struct LevelStyle {
     /// symbol face (Wingdings, Symbol) shows for that code; nil for a code
     /// in such a face this app does not know, which draws the level's own.
     /// Wingdings' common bullets as our own shapes, from the face's measured
-    /// ink box (metrics only): kind (0 round, 1 square, 2 diamond), x0, y0, x1, y1 in ems, then (optional) the character PowerPoint writes for the bullet in its text layer (its print: Wingdings 6C is U+26AB, A7 U+25AA; Wingdings 2/3 keep their private-use code).
+    /// ink box (metrics only): kind (0 round, 1 square, 2 diamond, 3 arrowhead ➢, 4 check ✓, 5 ring, 6 right triangle, 7 four diamonds ❖, 8 shadowed square ❑ — one shape each, the painter's `switch`), x0, y0, x1, y1 in ems, then (optional) the character PowerPoint writes for the bullet in its text layer (its print: Wingdings 6C is U+26AB, A7 U+25AA; Wingdings 2/3 keep their private-use code).
     var bulletInk: [Double]? {
         guard let ch = bulletChar, let scalar = ch.unicodeScalars.first else { return nil }
         let face = (bulletFont ?? "").lowercased()
@@ -596,8 +596,8 @@ struct LevelStyle {
         case 0x6E: return [1, 0.0845, 0.0723, 0.6626, 0.6504, 0x25FC]
         case 0xA7: return [1, 0.0845, 0.2168, 0.3735, 0.5059, 0x25AA]
         case 0x75: return [2, 0.0845, -0.0474, 0.9023, 0.7705]
-        case 0x71: return [5, 0.0845, 0.0, 0.8071, 0.7227]
-        case 0x76: return [6, 0.0845, 0.0, 0.8071, 0.7227]
+        case 0x71: return [8, 0.0845, 0.0, 0.8071, 0.7227]   // ❑, the shadowed square (its own kind: 5 is the ring)
+        case 0x76: return [7, 0.0900, 0.0, 0.8100, 0.7200]   // ❖, four diamonds (PowerPoint's print, 18 pt)
         case 0xD8: return [3, 0.0845, 0.0, 0.7104, 0.7227]
         case 0xA2: return [5, 0.0845, 0.0, 0.8071, 0.7227]
         case 0xFC: return [4, 0.0723, 0.1226, 0.7495, 0.7656]

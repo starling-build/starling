@@ -2385,14 +2385,32 @@ enum PptxText {
         var inner = ""
         if let c = st.bulletColor { inner += "<a:buClr><a:srgbClr val=\"\(PptxText.hex(c))\"/></a:buClr>" }
         if let k = st.bulletScale { inner += "<a:buSzPct val=\"\(Int((k * 100000).rounded()))\"/>" }
-        return inner + (st.list == .bullet
-            ? "<a:buFont typeface=\"\(PptxXML.escape(st.bulletFontFamily ?? "Arial", attribute: true))\"/><a:buChar char=\"\(PptxXML.escape(st.bulletText ?? "•", attribute: true))\"/>"
-            : "<a:buFont typeface=\"+mj-lt\"/>" + Self._autoNum(doc, st))
+        if st.list == .bullet {
+            // A bullet picked from the library (or defined in the dialog) lives in the list's level format, not in the paragraph:
+            // the glyph chosen is the one saved, in the face PowerPoint's own gallery writes it in (Wingdings' codes for the
+            // square, diamond, arrow and tick), which this app's reader turns back into the same glyph.
+            let chosen = st.bulletText == nil && st.bulletFontFamily == nil
+                ? st.listId.flatMap { doc.listFormats[$0]?[min(8, max(0, st.listLevel))]?.text } : nil
+            if let g = chosen, let (face, code) = Self._wingdingsBullets[g] {
+                return inner + "<a:buFont typeface=\"\(face)\" pitchFamily=\"2\" charset=\"2\"/><a:buChar char=\"\(code)\"/>"
+            }
+            return inner + "<a:buFont typeface=\"\(PptxXML.escape(st.bulletFontFamily ?? "Arial", attribute: true))\"/><a:buChar char=\"\(PptxXML.escape(st.bulletText ?? chosen ?? "•", attribute: true))\"/>"
+        }
+        return inner + "<a:buFont typeface=\"+mj-lt\"/>" + Self._autoNum(doc, st)
     }
+
+    /// PowerPoint's own bullet gallery writes these glyphs as Wingdings codes.
+    private static let _wingdingsBullets: [String: (String, String)] = [
+        "▪": ("Wingdings", "§"), "❖": ("Wingdings", "v"), "➢": ("Wingdings", "Ø"), "✓": ("Wingdings", "ü"),
+    ]
 
     private static func _autoNum(_ doc: RichDocument, _ st: RichParagraphStyle) -> String {
         let lvl = min(8, max(0, st.listLevel))
-        guard let id = st.listId, let f = doc.listFormats[id]?[lvl] else { return "<a:buAutoNum type=\"arabicPeriod\"/>" }
+        // (A list that was only switched on has no format yet; its start value, from Set Numbering Value, still counts.)
+        guard let id = st.listId, let f = doc.listFormats[id]?[lvl] else {
+            let start = st.listId.flatMap { doc.listRestarts[$0]?[lvl] }.map { " startAt=\"\($0)\"" } ?? ""
+            return "<a:buAutoNum type=\"arabicPeriod\"\(start)/>"
+        }
         let scheme: String
         switch f.format {
         case .lowerLetter: scheme = "alphaLc"

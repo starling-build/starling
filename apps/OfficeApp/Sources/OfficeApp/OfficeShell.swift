@@ -556,7 +556,7 @@ final class OfficeShellState: State<StatefulWidget> {
         }
         session.onFormatPainter = { [weak self] in
             guard let self else { return }
-            let now = ProcessInfo.processInfo.systemUptime
+            let now = self.session.painterClock()
             let double = now - self.session.lastPainterPress < 0.45
             self.session.lastPainterPress = now
             if self.session.paintedStyle != nil && double {

@@ -2010,10 +2010,29 @@ extension RichLayout {
                     d.moveTo(r.left, r.top); d.lineTo(r.right, cy); d.lineTo(r.left, r.bottom); d.close()
                     canvas.drawPath(d, paint)
                 case 3:
-                    // The arrowhead (Wingdings D8): a dart, its tip at the right middle, a notch in its tail.
-                    let d = Path(), w = r.right - r.left, cy = (r.top + r.bottom) / 2
-                    d.moveTo(r.left, r.top); d.lineTo(r.right, cy); d.lineTo(r.left, r.bottom); d.lineTo(r.left + w * 0.3, cy); d.close()
-                    canvas.drawPath(d, paint)
+                    // The arrowhead (Wingdings D8, ➢; PowerPoint's print): the lower half solid, the upper half an outline of the same dart,
+                    // its tip at the right middle and its notch 0.35 of the way in.
+                    let w = r.right - r.left, cy = (r.top + r.bottom) / 2
+                    let notch = r.left + w * 0.351
+                    let lower = Path()
+                    lower.moveTo(notch, cy); lower.lineTo(r.right, cy); lower.lineTo(r.left, r.bottom); lower.close()
+                    canvas.drawPath(lower, paint)
+                    let sw = w * 0.065
+                    let upper = Path()
+                    upper.moveTo(r.left + sw * 0.5, r.top + sw * 0.5); upper.lineTo(r.right - sw * 0.6, cy); upper.lineTo(notch + sw * 0.2, cy); upper.close()
+                    paint.style = .stroke
+                    paint.strokeWidth = sw
+                    paint.strokeJoin = .miter
+                    canvas.drawPath(upper, paint)
+                case 7:
+                    // Four diamonds (Wingdings 76, ❖; PowerPoint's print): each a fifth of the box across, at the four compass points.
+                    let w = r.right - r.left, h = r.bottom - r.top
+                    for (fx, fy) in [(0.5, 0.204), (0.204, 0.5), (0.796, 0.5), (0.5, 0.796)] {
+                        let cx = r.left + w * fx, cy = r.top + h * fy, hx = w * 0.204, hy = h * 0.204
+                        let d = Path()
+                        d.moveTo(cx, cy - hy); d.lineTo(cx + hx, cy); d.lineTo(cx, cy + hy); d.lineTo(cx - hx, cy); d.close()
+                        canvas.drawPath(d, paint)
+                    }
                 case 5:
                     // The ring (Wingdings A2): a thick round outline, its hole about 0.55 of the ink box (measured on PowerPoint's print).
                     let dia = min(r.right - r.left, r.bottom - r.top), sw = dia * 0.21
@@ -2029,7 +2048,7 @@ extension RichLayout {
                     paint.style = .stroke
                     paint.strokeWidth = max(1, h * 0.16)
                     canvas.drawPath(d, paint)
-                case 5:
+                case 8:
                     // The shadowed square (Wingdings 71): a square with its top-right and bottom-left corners cut, a window in it.
                     let d = Path(), w = r.right - r.left, h = r.bottom - r.top
                     func pt(_ x: Double, _ y: Double) -> (Double, Double) { (r.left + w * x, r.top + h * y) }
@@ -2047,15 +2066,6 @@ extension RichLayout {
                     d.close()
                     d.fillType = .evenOdd
                     canvas.drawPath(d, paint)
-                case 6:
-                    // Four diamonds (Wingdings 76): top, left, right, bottom.
-                    let w = r.right - r.left, h = r.bottom - r.top
-                    for (fx, fy) in [(0.5, 0.196), (0.202, 0.494), (0.798, 0.494), (0.5, 0.792)] {
-                        let d = Path()
-                        let cx = r.left + w * fx, cy = r.top + h * fy, a = w * 0.2025
-                        d.moveTo(cx, cy - a); d.lineTo(cx + a, cy); d.lineTo(cx, cy + a); d.lineTo(cx - a, cy); d.close()
-                        canvas.drawPath(d, paint)
-                    }
                 default: canvas.drawRect(r, paint)
                 }
             }

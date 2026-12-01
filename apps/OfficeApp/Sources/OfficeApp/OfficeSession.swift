@@ -241,6 +241,9 @@ final class OfficeSession {
     /// Double-clicked on: stays on for several applications until Esc.
     var paintSticky = false
     var lastPainterPress = 0.0
+    /// The clock the Format Painter's "second press at once" reads (a test holds it still: two taps a loaded machine
+    /// pumps half a second apart are still one double press).
+    var painterClock: () -> Double = { ProcessInfo.processInfo.systemUptime }
     var pageInfo = (page: 1, count: 1)
     /// How far the pages are scrolled sideways (zoomed in past the window's width): the ruler above them follows it.
     let pageScrollX = ValueNotifier<Double>(0)
@@ -533,6 +536,8 @@ final class OfficeSession {
     var onUpdateFields: (() -> Void)?
     /// Opens Define New Number Format (false) or Define New Bullet (true).
     var onListFormatDialog: ((Bool) -> Void)?
+    /// Opens Bullet Size and Color (Slides): the size and colour of a list item's bullet or number.
+    var onBulletLookDialog: (() -> Void)?
     /// Opens Define New Multilevel List.
     var onMultilevelDialog: (() -> Void)?
     /// Multilevel List > Define New List Style…

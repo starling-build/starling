@@ -186,6 +186,11 @@ final class SlidesShellState: State<StatefulWidget> {
     private var _symbolOpen = false
     /// Home > Line Spacing Options…: the Paragraph dialog for the text being edited (S-TX-3).
     private var _paragraphOpen = false
+    /// Home > Bullets / Numbering > Define New Bullet or Number Format (true: a bullet), Set Numbering Value, Bullet Size and Color (S-TX-3).
+    private var _listFormatOpen: Bool? = nil
+    private var _listSymbolPick: ((String, String?) -> Void)? = nil
+    private var _numberingValueOpen = false
+    private var _bulletLookOpen = false
     private var _printOpen = false
     private var _shortcutsOpen = false
     private let _findQuery = TextEditingController()
@@ -315,7 +320,7 @@ final class SlidesShellState: State<StatefulWidget> {
         // Format Painter: a click picks the look up; a second click at once keeps it on; a click while on puts it down.
         session.onFormatPainter = { [weak self] in
             guard let self else { return }
-            let now = ProcessInfo.processInfo.systemUptime
+            let now = self.session.painterClock()
             let double = now - self.session.lastPainterPress < 0.45
             self.session.lastPainterPress = now
             if self.deck.formatPainterOn && double {
@@ -332,6 +337,22 @@ final class SlidesShellState: State<StatefulWidget> {
             guard let self, self._active?.text != nil || self._notesActive else { return }
             self.session.controller.breakUndoCoalescing()
             self.setState { self._paragraphOpen = true }
+        }
+        // The list dialogs act on the text being edited, as the Paragraph dialog does.
+        session.onListFormatDialog = { [weak self] bullet in
+            guard let self, self._active?.text != nil || self._notesActive else { return }
+            self.session.controller.breakUndoCoalescing()
+            self.setState { self._listFormatOpen = bullet }
+        }
+        session.onNumberingValueDialog = { [weak self] in
+            guard let self, self._active?.text != nil || self._notesActive else { return }
+            self.session.controller.breakUndoCoalescing()
+            self.setState { self._numberingValueOpen = true }
+        }
+        session.onBulletLookDialog = { [weak self] in
+            guard let self, self._active?.text != nil || self._notesActive else { return }
+            self.session.controller.breakUndoCoalescing()
+            self.setState { self._bulletLookOpen = true }
         }
         session.onSymbolDialog = { [weak self] in
             guard let self, self._active != nil || self._notesActive else { return }
@@ -2206,6 +2227,59 @@ final class SlidesShellState: State<StatefulWidget> {
                         self.setState { self._paragraphOpen = false }
                     },
                     onCancel: { [weak self] in self?.setState { self?._paragraphOpen = false } })),
+            ])
+        }
+        if let bullet = _listFormatOpen {
+            let c = session.controller
+            var layers: [Widget] = [
+                IgnorePointer(ignoring: true, child: window),
+                Positioned(left: 0, top: 0, right: 0, bottom: 0, child: ListFormatDialog(
+                    bullet: bullet,
+                    initial: c.currentListFormat ?? (bullet ? ListLevelFormat.bulletLibrary[0] : ListLevelFormat.numberingLibrary[0]),
+                    pickSymbol: { [weak self] done in self?.setState { self?._listSymbolPick = done } },
+                    onOK: { [weak self] f in
+                        guard let self else { return }
+                        self.session.controller.setListFormat(f)
+                        self.setState { self._listFormatOpen = nil }
+                    },
+                    onCancel: { [weak self] in self?.setState { self?._listFormatOpen = nil } })),
+            ]
+            if let pick = _listSymbolPick {
+                layers.append(Positioned(left: 0, top: 0, right: 0, bottom: 0, child: SymbolPicker(
+                    hooks: SymbolHooks(
+                        fonts: ["(current font)"] + OfficeFonts.families(including: c.currentCharStyle.fontFamily ?? OfficeFonts.defaultFamily),
+                        insert: { [weak self] text, font in
+                            pick(text, font)
+                            self?.setState { self?._listSymbolPick = nil }
+                        }),
+                    onClose: { [weak self] in self?.setState { self?._listSymbolPick = nil } })))
+            }
+            return Stack(children: layers)
+        }
+        if _numberingValueOpen {
+            return Stack(children: [
+                IgnorePointer(ignoring: true, child: window),
+                Positioned(left: 0, top: 0, right: 0, bottom: 0, child: NumberingValueDialog(
+                    initial: session.controller.currentNumberValue,
+                    onOK: { [weak self] n in
+                        guard let self else { return }
+                        self.session.controller.setNumberingValue(n)
+                        self.setState { self._numberingValueOpen = false }
+                    },
+                    onCancel: { [weak self] in self?.setState { self?._numberingValueOpen = false } })),
+            ])
+        }
+        if _bulletLookOpen {
+            return Stack(children: [
+                IgnorePointer(ignoring: true, child: window),
+                Positioned(left: 0, top: 0, right: 0, bottom: 0, child: BulletLookDialog(
+                    initial: session.controller.currentBulletLook,
+                    onOK: { [weak self] scale, color in
+                        guard let self else { return }
+                        self.session.controller.setBulletLook(scale: scale, color: color)
+                        self.setState { self._bulletLookOpen = false }
+                    },
+                    onCancel: { [weak self] in self?.setState { self?._bulletLookOpen = false } })),
             ])
         }
         if _symbolOpen {
