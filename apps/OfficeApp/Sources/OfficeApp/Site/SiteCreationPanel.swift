@@ -58,6 +58,32 @@ private final class _SiteCreationState: State<StatefulWidget> {
         worker.start()
     }
 
+    /// The Mac's own panel where the host has one, else the in-app panel on the next build.
+    private func _chooseSource() {
+        guard let pick = OfficeScene.of(context).pickRequested else { setState { _choosingSource = true }; return }
+        pick(false, ["docx"], _source?.deletingLastPathComponent ?? _parent) { [weak self] path in
+            guard let self, self.mounted, let path else { return }
+            self.setState { self._adoptSource(path) }
+        }
+    }
+
+    private func _chooseFolder() {
+        guard let pick = OfficeScene.of(context).pickRequested else { setState { _choosingFolder = true }; return }
+        pick(true, [], _parent) { [weak self] path in
+            guard let self, self.mounted, let path else { return }
+            self.setState { self._parent = path }
+        }
+    }
+
+    private func _adoptSource(_ path: String) {
+        if _title.text.trimmingWhitespace().isEmpty || _title.text == _source?.lastPathComponent.deletingPathExtension {
+            _title.text = path.lastPathComponent.deletingPathExtension
+        }
+        _source = path
+        _chosen = true
+        _error = nil
+    }
+
     override func build(_ context: any BuildContext) -> Widget {
         let fluent = FluentTheme.of(context)
         if _choosingSource {
@@ -67,14 +93,7 @@ private final class _SiteCreationState: State<StatefulWidget> {
                 Expanded(child: FluentFilePanel(mode: .open, initialDirectory: _source?.deletingLastPathComponent ?? _parent, extensions: ["docx"], onDone: { [weak self] path in
                     guard let self else { return }
                     self.setState {
-                        if let path {
-                            if self._title.text.trimmingWhitespace().isEmpty || self._title.text == self._source?.lastPathComponent.deletingPathExtension {
-                                self._title.text = path.lastPathComponent.deletingPathExtension
-                            }
-                            self._source = path
-                            self._chosen = true
-                            self._error = nil
-                        }
+                        if let path { self._adoptSource(path) }
                         self._choosingSource = false
                     }
                 })),
@@ -94,7 +113,7 @@ private final class _SiteCreationState: State<StatefulWidget> {
             Text("What would you like to publish?", style: fluent.typography.title), Chrome.vgap(12),
             Text("Bring a report, handbook or manuscript from Word, or start a new document here.", style: fluent.typography.body),
             Chrome.vgap(24), Wrap(spacing: 12, runSpacing: 8, children: [
-                FilledButton(onPressed: _creating ? nil : { [weak self] in self?.setState { self?._choosingSource = true } }, child: Text(_source == nil ? "Choose a Word document…" : "Choose a different document…")),
+                FilledButton(onPressed: _creating ? nil : { [weak self] in self?._chooseSource() }, child: Text(_source == nil ? "Choose a Word document…" : "Choose a different document…")),
                 Button(onPressed: _creating ? nil : { [weak self] in
                     self?.setState { self?._chosen = true; self?._source = nil; self?._error = nil }
                 }, child: Text("Start blank")),
@@ -107,7 +126,7 @@ private final class _SiteCreationState: State<StatefulWidget> {
                 Chrome.vgap(20), Text("Publication title", style: fluent.typography.bodyStrong), Chrome.vgap(8),
                 FluentTextBox(controller: _title, placeholderText: "e.g. Product handbook", onChanged: { [weak self] _ in self?.setState {} }, autofocus: true),
                 Chrome.vgap(16), Text("Local copy: " + destination, style: fluent.typography.caption), Chrome.vgap(8),
-                Button(onPressed: _creating ? nil : { [weak self] in self?.setState { self?._choosingFolder = true } }, child: Text("Change save location…")),
+                Button(onPressed: _creating ? nil : { [weak self] in self?._chooseFolder() }, child: Text("Change save location…")),
                 Chrome.vgap(20), Text("Nothing is uploaded yet. Review and edit your draft, then choose Publish when you're ready to share it.", style: fluent.typography.body),
             ]
         }

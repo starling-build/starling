@@ -628,8 +628,15 @@ final class OfficeShellState: State<StatefulWidget> {
                     ?? self.session.title.deletingPathExtension + ".docx"
                 ask(name, { [weak self] path, finished in
                     guard let self else { finished(false); return }
+                    #if os(macOS)
+                    // The Mac's panel names the real place: save there as the in-app Save As does (the path, Recent
+                    // and recovery copies follow). The iPad's hands a temporary path and moves the file itself.
+                    self._saveTo(path)
+                    finished(self.session.path.map { FileManager.default.fileExists(atPath: $0) } ?? false)
+                    #else
                     finished((try? OfficeFormats.write(self.controller.document, to: path,
                                                        pageSetup: self.session.pageSetup)) != nil)
+                    #endif
                 }, true) { _ in }
                 return
             }

@@ -287,6 +287,12 @@ final class SheetsShellState: State<StatefulWidget> {
                     ?? self.session.title.deletingPathExtension + ".xlsx"
                 ask(name, { [weak self] path, finished in
                     guard let self else { finished(false); return }
+                    #if os(macOS)
+                    // The Mac's panel names the real place: save there as the in-app Save As does.
+                    self._saveTo(path)
+                    finished(self.session.path.map { FileManager.default.fileExists(atPath: $0) } ?? false)
+                    return
+                    #else
                     let ext = path.pathExtension.lowercased()
                     let data: Data?
                     if ext == "csv" || ext == "tsv" {
@@ -295,6 +301,7 @@ final class SheetsShellState: State<StatefulWidget> {
                         data = try? Xlsx.write(self.wb.book)
                     }
                     finished((try? data?.write(to: URL(fileURLWithPath: path))) != nil)
+                    #endif
                 }, true) { _ in }
                 return
             }
