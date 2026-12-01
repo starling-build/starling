@@ -187,6 +187,26 @@ public final class WidgetTester {
         pump()
     }
 
+    /// A two-finger trackpad scroll over `position`: the fingers move by `delta` (positive dy is down, so the content
+    /// follows them and the view moves toward its start), as start, `steps` updates and end of a pan/zoom, each going
+    /// to every target under the pointer as the shell's real trackpad events do.
+    public func trackpadScroll(at position: Offset, delta: Offset, steps: Int = 6) {
+        func dispatch(_ event: PointerEvent, _ hit: HitTestResult) {
+            for entry in hit.path { entry.target.handleEvent(event.transformed(entry.transform), entry: entry) }
+        }
+        let hit = HitTestResult()
+        _ = renderView.hitTest(hit, position: position)
+        dispatch(PointerPanZoomStartEvent(pointer: 1, position: position), hit)
+        var pan = Offset.zero
+        let step = Offset(delta.dx / Double(steps), delta.dy / Double(steps))
+        for _ in 0 ..< steps {
+            pan = Offset(pan.dx + step.dx, pan.dy + step.dy)
+            dispatch(PointerPanZoomUpdateEvent(pointer: 1, position: position, pan: pan, panDelta: step), hit)
+        }
+        dispatch(PointerPanZoomEndEvent(pointer: 1, position: position), hit)
+        pump()
+    }
+
     private static let modifierKeys: [(KeyModifiers, Int64)] =
         [(.shift, 0xFFE1), (.control, 0xFFE3), (.alt, 0xFFE9), (.meta, 0xFFE7)]
 

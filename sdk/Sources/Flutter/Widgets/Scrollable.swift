@@ -308,6 +308,28 @@ public class ScrollableState: State<StatefulWidget>, TickerProvider {
     }
 }
 
+/// Which scrollable a trackpad gesture belongs to. Pan/zoom events go to every `Listener` under the pointer; as with
+/// a drag in Flutter, only the innermost scrollable of an axis takes the gesture, so a list inside a scrolling page
+/// does not move the page as well. Keyed by axis, since a horizontal scrollable and a vertical one take different
+/// motions of the same fingers.
+private enum _PanClaim {
+    private static var claims: [Int: (pointer: Int, time: Duration, owner: ObjectIdentifier)] = [:]
+
+    static func claim(axis: Int, _ e: PointerPanZoomStartEvent, owner: ObjectIdentifier) -> Bool {
+        if let c = claims[axis], c.pointer == e.pointer, c.time == e.timeStamp, c.owner != owner { return false }
+        claims[axis] = (e.pointer, e.timeStamp, owner)
+        return true
+    }
+    static func owns(axis: Int, _ e: PointerPanZoomUpdateEvent, owner: ObjectIdentifier) -> Bool {
+        claims[axis]?.owner == owner
+    }
+    static func release(axis: Int, _ e: PointerPanZoomEndEvent, owner: ObjectIdentifier) -> Bool {
+        guard claims[axis]?.owner == owner else { return false }
+        claims[axis] = nil
+        return true
+    }
+}
+
 // MARK: - Scroll Listener Widgets
 
 /// A widget that wraps its child with vertical drag detection and pointer signal
@@ -380,6 +402,26 @@ private class _VerticalScrollListenerState: State<StatefulWidget> {
             onPointerCancel: { [weak self] _ in
                 guard let self = self else { return }
                 self._isDown = false
+            },
+            // A trackpad's two-finger scroll arrives as pan/zoom events, not pointer moves: the pan's
+            // delta is the finger's, so it drives the same drag. (Without this, nothing scrolled under a
+            // MacBook trackpad.)
+            onPointerPanZoomStart: { [weak self] event in
+                guard let self = self, _PanClaim.claim(axis: 0, event, owner: ObjectIdentifier(self)) else { return }
+                self._isDown = true
+                w.onDragStart(DragStartDetails(globalPosition: event.position, localPosition: event.localPosition))
+            },
+            onPointerPanZoomUpdate: { [weak self] event in
+                guard let self = self, self._isDown, _PanClaim.owns(axis: 0, event, owner: ObjectIdentifier(self)) else { return }
+                // The drag follows positions: where the fingers began, moved by the pan so far.
+                w.onDragUpdate(DragUpdateDetails(globalPosition: event.position + event.pan,
+                                                 localPosition: event.localPosition + event.pan,
+                                                 delta: event.panDelta))
+            },
+            onPointerPanZoomEnd: { [weak self] event in
+                guard let self = self, self._isDown, _PanClaim.release(axis: 0, event, owner: ObjectIdentifier(self)) else { return }
+                self._isDown = false
+                w.onDragEnd(DragEndDetails(velocity: .zero))
             },
             onPointerSignal: { event in
                 w.onPointerSignal(event)
@@ -454,6 +496,26 @@ private class _HorizontalScrollListenerState: State<StatefulWidget> {
             onPointerCancel: { [weak self] _ in
                 guard let self = self else { return }
                 self._isDown = false
+            },
+            // A trackpad's two-finger scroll arrives as pan/zoom events, not pointer moves: the pan's
+            // delta is the finger's, so it drives the same drag. (Without this, nothing scrolled under a
+            // MacBook trackpad.)
+            onPointerPanZoomStart: { [weak self] event in
+                guard let self = self, _PanClaim.claim(axis: 1, event, owner: ObjectIdentifier(self)) else { return }
+                self._isDown = true
+                w.onDragStart(DragStartDetails(globalPosition: event.position, localPosition: event.localPosition))
+            },
+            onPointerPanZoomUpdate: { [weak self] event in
+                guard let self = self, self._isDown, _PanClaim.owns(axis: 1, event, owner: ObjectIdentifier(self)) else { return }
+                // The drag follows positions: where the fingers began, moved by the pan so far.
+                w.onDragUpdate(DragUpdateDetails(globalPosition: event.position + event.pan,
+                                                 localPosition: event.localPosition + event.pan,
+                                                 delta: event.panDelta))
+            },
+            onPointerPanZoomEnd: { [weak self] event in
+                guard let self = self, self._isDown, _PanClaim.release(axis: 1, event, owner: ObjectIdentifier(self)) else { return }
+                self._isDown = false
+                w.onDragEnd(DragEndDetails(velocity: .zero))
             },
             onPointerSignal: { event in
                 w.onPointerSignal(event)
