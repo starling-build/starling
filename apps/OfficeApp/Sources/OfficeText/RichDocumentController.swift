@@ -507,6 +507,22 @@ public final class RichDocumentController: ChangeNotifier {
 
     public var pendingShape: ((_ x: Double, _ y: Double, _ width: Double, _ height: Double) -> ImageAttachment?)? = nil
 
+    // MARK: Draw tab (ink)
+
+    /// What the pointer does on the page while the Draw tab is up; nil is the ordinary pointer.
+    public var inkTool: InkTool? { didSet { if inkTool != oldValue { notifyListeners() } } }
+    /// The pen's and highlighter's colour (opaque: the highlighter is drawn half seen through).
+    public var inkColor = Color(0xFF000000) { didSet { if inkColor != oldValue { notifyListeners() } } }
+    public var penWeight = 1.5 { didSet { if penWeight != oldValue { notifyListeners() } } }
+    public var highlighterWeight = 12.0 { didSet { if highlighterWeight != oldValue { notifyListeners() } } }
+    /// Whether a finger draws (otherwise it scrolls and only a pen or mouse draws).
+    public var inkWithTouch = true { didSet { if inkWithTouch != oldValue { notifyListeners() } } }
+    /// While set, every edit after the first joins the one undo step the first began (one eraser drag, one step).
+    var _joiningEdits = false
+    var _joinedFirst = false
+    public func beginJoinedEdits() { _joiningEdits = true; _joinedFirst = false }
+    public func endJoinedEdits() { _joiningEdits = false; _joinedFirst = false }
+
     /// Put the pending shape (if any) at that corner and size on the page, select it, and stop waiting.
     @discardableResult
     public func placePendingShape(x: Double, y: Double, width: Double, height: Double, at position: RichPosition) -> Bool {
@@ -667,6 +683,7 @@ public final class RichDocumentController: ChangeNotifier {
             _inEdit = true
             _redo.removeAll()
             let coalesce: Bool = {
+                if _joiningEdits, _joinedFirst, !_undo.isEmpty { return true }
                 guard undoKind != .other, let last = _undo.last, last.kind == undoKind,
                       let cont = last.continuation, cont == selection.focus,
                       selection.isCollapsed else { return false }
@@ -701,6 +718,7 @@ public final class RichDocumentController: ChangeNotifier {
                 _undo.removeLast()
             } else {
                 revision += 1
+                if _joiningEdits { _joinedFirst = true }
             }
             notifyListeners()
         }

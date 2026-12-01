@@ -65,7 +65,7 @@ final class ControlSweepTests: XCTestCase {
                 let ui = self.app(OfficeShell(initialPath: nil, startBlank: true))
                 let s = ui.state(OfficeShellState.self)!
                 if selected { s.session.controller.insertText("Some text to format"); s.session.controller.selectAll() }
-                return (ui, { "\(s.session.controller.revision) \(s.session.zoom) \(s.session.viewMode) \(s.session.showMarks)" })
+                return (ui, { "\(s.session.controller.revision) \(s.session.zoom) \(s.session.viewMode) \(s.session.showMarks) \(String(describing: s.session.controller.inkTool)) \(s.session.controller.inkColor.toARGB32())" })
             }
         }
         // Dead on an empty page and still dead with text selected.

@@ -1439,6 +1439,8 @@ extension DocxFormat {
         var rels: [(id: String, target: String)] = []
         var media: [ZipEntry] = []
         var mediaRels: [(id: String, target: String)] = []
+        /// The InkML parts of strokes drawn here (a stroke read from a file keeps the part it came with).
+        var inkParts: [ZipEntry] = []
         var keptRels = "", keptRelCount = 0
         var checkboxCount = 0   // FORMCHECKBOX fields written, for their names
         var keptDocPrCount = 100_000   // kept drawings' docPr ids start here, above the generated pictures'
@@ -1899,6 +1901,23 @@ extension DocxFormat {
                     image.sourceCrop = image.crop
                 }
                 let unresized = image.sourceWidth == nil || (image.sourceWidth == image.width && image.sourceHeight == image.height)
+                // Ink: the drawing over its InkML part, with the strokes again as VML in the fallback (Word's own wrapping).
+                if image.ink != nil, var xml = image.sourceXML {
+                    if !unresized, let patched = Self._resizedDrawingXML(xml, width: image.width, height: image.height, sourceWidth: image.sourceWidth, sourceHeight: image.sourceHeight, turned: nil) {
+                        xml = patched.xml
+                    }
+                    var rels = image.sourceRels
+                    if rels.isEmpty, xml.containsSubstring("\"\(WriterInk.newPartRelID)\"") {
+                        // A stroke drawn here: its part is made now, named clear of every kept one.
+                        var n = inkParts.count + 1
+                        while doc.keptParts.keys.contains("word/ink/ink\(n).xml") || inkParts.contains(where: { $0.name == "word/ink/ink\(n).xml" }) { n += 1 }
+                        inkParts.append(ZipEntry(name: "word/ink/ink\(n).xml", data: Data(WriterInk.inkML(image).utf8)))
+                        rels = [KeptRel(id: WriterInk.newPartRelID, type: InkML.relationship, target: "ink/ink\(n).xml", external: false)]
+                    }
+                    let kept = keptFragmentXML(xml, rels)
+                    return "<w:r>\(image.sourceRunPropertiesXML ?? "")<mc:AlternateContent><mc:Choice Requires=\"w14\">\(kept)</mc:Choice>"
+                        + "<mc:Fallback>\(WriterInk.fallbackXML(image))</mc:Fallback></mc:AlternateContent></w:r>"
+                }
                 // (An equation stands in the paragraph itself, not in a run.)
                 if let xml = image.sourceXML, image.name == "m:oMath" || image.name == "m:oMathPara" {
                     return keptFragmentXML(xml, image.sourceRels)
@@ -2514,6 +2533,10 @@ extension DocxFormat {
         }
         var extraParts: [ZipEntry] = []
         var extraOverrides = ""
+        for part in inkParts {
+            extraParts.append(part)
+            extraOverrides += "<Override PartName=\"/\(part.name)\" ContentType=\"\(InkML.contentType)\"/>"
+        }
         if writeHeader {
             relsXML += "<Relationship Id=\"rIdHeader\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/header\" Target=\"\(headerName)\"/>"
             extraParts.append(ZipEntry(name: "word/\(headerName)", data: Data((editedHF(.header).map { _richHeaderFooterPart("w:hdr", $0.paragraphs, width: pageSetup.contentWidth) } ?? _headerFooterPart("w:hdr", doc.header, center: false, width: pageSetup.contentWidth)).utf8)))
@@ -2537,8 +2560,9 @@ extension DocxFormat {
         // A kept picture part nothing points at any more (its picture was replaced or deleted) is not written back.
         let relTexts = [relsXML, keptRels] + doc.keptParts.filter { $0.key.hasSuffix(".rels") }.map { String(decoding: $0.value, as: UTF8.self) }
         func orphanMedia(_ name: String) -> Bool {
-            guard name.hasPrefix("word/media/") else { return false }
-            let target = "media/" + name.dropFirst("word/media/".count)
+            // (An ink part too: a stroke erased leaves its InkML part with nothing pointing at it.)
+            guard name.hasPrefix("word/media/") || name.hasPrefix("word/ink/") else { return false }
+            let target = String(name.dropFirst("word/".count))
             return !relTexts.contains { $0.containsSubstring("\"\(target)\"") || $0.containsSubstring("\"/\(name)\"") || $0.containsSubstring("\"../\(target)\"") }
         }
         // A theme-linked table colour in a document with no theme part: Word would fall back on ITS default

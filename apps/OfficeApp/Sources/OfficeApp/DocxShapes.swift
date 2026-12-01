@@ -538,6 +538,8 @@ extension DocxFormat {
             }
             att.sourceXML = frag.xml
             att.sourceRels = frag.rels
+            // (Ink: Word's InkML part, read back into strokes the layout draws and the eraser takes.)
+            if let ink = WriterInk.read(node, rels: frag.rels, part: { notes.part($0) }, width: w, height: h) { att.ink = ink }
             // (A SmartArt diagram is read as the group of shapes Word drew
             // it as, after its markup is kept for the save: zh-77079ee8's
             // organisation chart — 22 boxes and connectors in its drawing

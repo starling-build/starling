@@ -279,6 +279,10 @@ public final class RichEditableState: State<StatefulWidget> {
     private var _tableDragDelta: Offset? = nil
     /// A shape waiting from Insert > Shapes, pressed on the page: where the press was and where the mouse is now.
     private var _shapeDraw: (start: Offset, now: Offset)? = nil
+    /// The Draw tab: the stroke being drawn (canvas points) and the pointer drawing it, and whether the eraser is down.
+    private var _inkLive: (pointer: Int, points: [Offset])? = nil
+    private var _inkErasing: (pointer: Int, hitAny: Bool)? = nil
+    private var _inkEraseLast: Offset? = nil
     // Touch selection: a long press selects the word under the finger, a double
     // tap does too, and a selection shows a handle at each end to drag.
     private var _touchMode = false
@@ -1653,9 +1657,113 @@ public final class RichEditableState: State<StatefulWidget> {
         }
     }
 
+    // MARK: The Draw tab
+
+    /// Whether this pointer draws while a Draw tool is in hand: a pen or the mouse's left button always, a finger when
+    /// Draw with Touch is on (otherwise it scrolls the page as it always did).
+    private func _inkPointer(_ event: PointerEvent) -> Bool {
+        guard _controller.inkTool != nil, !_controller.readOnly, _layout.width > 0 else { return false }
+        switch event.kind {
+        case .touch: return _controller.inkWithTouch
+        case .stylus, .invertedStylus: return true
+        default: return event.buttons & 1 != 0
+        }
+    }
+
+    private func _inkDown(_ event: PointerEvent) -> Bool {
+        // A second finger gives the stroke up (it was a pinch coming).
+        if event.kind == .touch, _inkLive != nil || _inkErasing != nil, _inkLive?.pointer != event.pointer {
+            _inkLive = nil
+            if _inkErasing != nil { _inkErasing = nil; _controller.endJoinedEdits() }
+            _repaint.notifyListeners()
+            return true
+        }
+        guard _inkPointer(event), let tool = _controller.inkTool else { return false }
+        _focus.requestFocus()
+        _syncLayoutIfNeeded()
+        if tool == .eraser {
+            _controller.beginJoinedEdits()
+            _inkEraseLast = nil
+            _inkErasing = (event.pointer, false)
+            _inkEraseAt(event.localPosition, touch: event.kind == .touch)
+        } else {
+            _inkLive = (event.pointer, [_canvasPoint(event.localPosition)])
+            _repaint.notifyListeners()
+        }
+        return true
+    }
+
+    private func _inkMove(_ event: PointerEvent) -> Bool {
+        if let live = _inkLive, live.pointer == event.pointer {
+            let p = _canvasPoint(event.localPosition)
+            if let last = live.points.last, (last - p).distance < 1 { return true }
+            _inkLive?.points.append(p)
+            _repaint.notifyListeners()
+            return true
+        }
+        if let e = _inkErasing, e.pointer == event.pointer {
+            _inkEraseAt(event.localPosition, touch: event.kind == .touch)
+            return true
+        }
+        return _inkLive != nil || _inkErasing != nil
+    }
+
+    private func _inkUp(_ event: PointerEvent) -> Bool {
+        if let e = _inkErasing, e.pointer == event.pointer {
+            _inkErasing = nil
+            _controller.endJoinedEdits()
+            return true
+        }
+        guard let live = _inkLive, live.pointer == event.pointer else { return _inkLive != nil || _inkErasing != nil }
+        _inkLive = nil
+        _syncLayoutIfNeeded()
+        let pt = _layout.theme.pixelsPerPoint * _layout.scale
+        let first = live.points[0]
+        let origin = _layout.pageRect(_layout.page(atCanvasY: first.dy))
+        var pts: [Double] = []
+        for p in live.points { pts.append((p.dx - origin.left) / pt); pts.append((p.dy - origin.top) / pt) }
+        if pts.count == 2 { pts += pts }   // a tap is a dot
+        let hi = _controller.inkTool == .highlighter
+        _controller.addInk(page: pts, color: hi ? Color(0x80000000 | (_controller.inkColor.toARGB32() & 0xFFFFFF)) : _controller.inkColor,
+                           width: hi ? _controller.highlighterWeight : _controller.penWeight, highlighter: hi,
+                           at: _layout.canvasPosition(at: first, _shownDocument))
+        _repaint.notifyListeners()
+        return true
+    }
+
+    /// The eraser at `local`: every ink object whose stroke it touches is taken out, all of a drag as one undo step.
+    private func _inkEraseAt(_ local: Offset, touch: Bool) {
+        _syncLayoutIfNeeded()
+        let p = _canvasPoint(local)
+        let pt = _layout.theme.pixelsPerPoint * _layout.scale
+        // A quick drag skips over strokes between two events: every few points of the way is tried, as if it were slow.
+        let from = _inkEraseLast ?? p
+        _inkEraseLast = p
+        let steps = max(1, Int(((p - from).distance / (3 * pt)).rounded(.up)))
+        var hits: [(paragraph: Int, id: String)] = []
+        for k in 1 ... steps {
+            let t = Double(k) / Double(steps)
+            _inkHits(Offset(from.dx + (p.dx - from.dx) * t, from.dy + (p.dy - from.dy) * t), pt: pt, touch: touch, into: &hits)
+        }
+        if !hits.isEmpty, _controller.removeInk(hits) { _inkErasing?.hitAny = true; _syncLayoutIfNeeded(); _repaint.notifyListeners() }
+    }
+
+    private func _inkHits(_ p: Offset, pt: Double, touch: Bool, into hits: inout [(paragraph: Int, id: String)]) {
+        for o in _controller.inkObjects() {
+            guard let strokes = o.image.ink, let flow = _layout.inlineFloatRect(o.paragraph, id: o.id),
+                  let box = _layout.floatCanvasRect(o.paragraph, flow), box.width > 0, box.height > 0 else { continue }
+            // Where the eraser is on the object, in the object's own points (it may have been resized).
+            let x = (p.dx - box.left) / pt * (o.image.width / (box.width / pt))
+            let y = (p.dy - box.top) / pt * (o.image.height / (box.height / pt))
+            if !hits.contains(where: { $0.id == o.id }), strokes.contains(where: { $0.touches(x: x, y: y, radius: touch ? 10 : 6) }) { hits.append((o.paragraph, o.id)) }
+        }
+    }
+
     /// A cancelled pointer (the window lost the pointer mid-press) ends
     /// every drag; nothing from it may hijack the next gesture.
     private func _pointerCancel(_ event: PointerEvent) {
+        if _inkLive?.pointer == event.pointer { _inkLive = nil; _repaint.notifyListeners() }
+        if _inkErasing?.pointer == event.pointer { _inkErasing = nil; _controller.endJoinedEdits() }
         _fingers[event.pointer] = nil
         _fingerNow[event.pointer] = nil
         if _fingerNow.count < 2 { _pinch = nil }
@@ -1695,6 +1803,7 @@ public final class RichEditableState: State<StatefulWidget> {
             _openPasteOptions()
             return
         }
+        if _inkDown(event) { return }
         // A comment's card in the margin opens it for editing (left button or a finger).
         if event.kind == .touch || event.buttons & 1 != 0, !_chords.shift,
            let activate = _w.onCommentActivate, let b = _balloon(at: event.localPosition) {
@@ -1969,6 +2078,7 @@ public final class RichEditableState: State<StatefulWidget> {
     }
 
     private func _pointerMove(_ event: PointerEvent) {
+        if _inkMove(event) { return }
         if _drawFrom != nil { return }
         if let m = _marquee {
             _marquee = (m.from, _canvasPoint(event.localPosition))
@@ -2182,6 +2292,7 @@ public final class RichEditableState: State<StatefulWidget> {
     }
 
     private func _pointerUp(_ event: PointerEvent) {
+        if _inkUp(event) { return }
         if let m = _marquee {
             _marquee = nil
             let picked = objectsForMarquee(from: m.from, to: _canvasPoint(event.localPosition))
@@ -2792,6 +2903,25 @@ public final class RichEditableState: State<StatefulWidget> {
             line.strokeWidth = 1
             line.color = _layout.theme.selectionColor.withOpacity(1)
             canvas.drawRect(r, line)
+        }
+
+        // The Draw tab's stroke while it is being drawn.
+        if let live = _inkLive, let first = live.points.first {
+            let pt = _layout.theme.pixelsPerPoint * _layout.scale
+            let hi = _controller.inkTool == .highlighter
+            let line = Paint()
+            line.style = .stroke
+            line.strokeWidth = (hi ? _controller.highlighterWeight : _controller.penWeight) * pt
+            line.strokeCap = hi ? .square : .round
+            line.strokeJoin = .round
+            line.isAntiAlias = true
+            line.color = hi ? Color(0x80000000 | (_controller.inkColor.toARGB32() & 0xFFFFFF)) : _controller.inkColor
+            let path = Path()
+            func at(_ o: Offset) -> Offset { Offset(o.dx + _originX, o.dy + _w.padding.top - _scrollY) }
+            path.moveTo(at(first).dx, at(first).dy)
+            if live.points.count == 1 { path.lineTo(at(first).dx + 0.01, at(first).dy) }
+            for o in live.points.dropFirst() { path.lineTo(at(o).dx, at(o).dy) }
+            canvas.drawPath(path, line)
         }
 
         // A placed caret: a knob under it, to drag.

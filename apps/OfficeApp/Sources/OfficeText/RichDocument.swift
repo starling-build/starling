@@ -1372,6 +1372,37 @@ public struct MathInk: Hashable, Codable, Sendable {
     public init(_ up: Double, _ down: Double) { self.up = up; self.down = down }
 }
 
+/// A pen or highlighter stroke of a drawing laid on the page (Word's ink): its points in points from the top left of the
+/// object that holds it, the colour (a highlighter's half seen through), and the nib's width.
+public struct DocInkStroke: Hashable, Codable, Sendable {
+    /// x, y, x, y… in points from the object's top left corner.
+    public var points: [Double]
+    public var color: Color
+    public var width: Double
+    public var highlighter: Bool
+    public init(points: [Double], color: Color, width: Double, highlighter: Bool) {
+        self.points = points; self.color = color; self.width = width; self.highlighter = highlighter
+    }
+    /// Whether `(x, y)` (points, from the object's top left) is within `radius` of the stroke's line or its nib.
+    public func touches(x: Double, y: Double, radius: Double) -> Bool {
+        let reach = radius + width / 2
+        var i = 0
+        if points.count == 2 { return hypot(points[0] - x, points[1] - y) <= reach }
+        while i + 3 < points.count {
+            let ax = points[i], ay = points[i + 1], bx = points[i + 2], by = points[i + 3]
+            let dx = bx - ax, dy = by - ay
+            let len2 = dx * dx + dy * dy
+            let t = len2 == 0 ? 0 : max(0, min(1, ((x - ax) * dx + (y - ay) * dy) / len2))
+            if hypot(ax + t * dx - x, ay + t * dy - y) <= reach { return true }
+            i += 2
+        }
+        return false
+    }
+}
+
+/// What the pointer does on the page while the Draw tab is up.
+public enum InkTool: Sendable { case pen, highlighter, eraser }
+
 public struct ImageAttachment: Hashable, Codable, Sendable {
     public private(set) var id: String
     /// The order the attachments were made in — the order a file's reader meets them, which is document
@@ -1475,6 +1506,9 @@ public struct ImageAttachment: Hashable, Codable, Sendable {
     /// box (a page number in a footer's text box, a letterhead's lines).
     /// The box itself — its outline, its fill — stays the kept markup's.
     public var textBox: RichTextBox? = nil
+    /// For ink (a drawing whose content is Word's InkML, `wpi:contentPart`): the strokes it draws, in points from its top
+    /// left. nil for any other object.
+    public var ink: [DocInkStroke]? = nil
 
     public init(data: Data, width: Double, height: Double, name: String = "image.png",
                 naturalWidth: Double? = nil, naturalHeight: Double? = nil) {
