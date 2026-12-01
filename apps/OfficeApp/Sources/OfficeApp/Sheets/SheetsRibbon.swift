@@ -260,7 +260,11 @@ extension Ribbon {
             ]),
         ])
         let editing = Chrome.group("Editing", fluent, [Chrome.rows([
-            Chrome.menuButton(FluentSystemIcons.mathFormula, "AutoSum", "AutoSum (Alt+=)", fluent, items: Self._autoSumItems(wb)),
+            Chrome.menu(Text("AutoSum", style: fluent.typography.caption), Icon(FluentSystemIcons.mathFormula, size: Chrome.iconSize,
+                        color: fluent.resources.textFillColorPrimary), fluent,
+                        Self.autoSumChoices.map { c in (c.title, { Self._autoSum(wb, function: c.function) }) },
+                        tip: "AutoSum (Alt+=)",
+                        tail: [MenuFlyoutSeparator(), MenuFlyoutItem(text: Text("More Functions…"), onPressed: { wb.onCommand?(.insertFunction) })]),
             Chrome.menu(Text("Fill", style: fluent.typography.caption), Icon(FluentSystemIcons.grid, size: Chrome.iconSize,
                         color: fluent.resources.textFillColorPrimary), fluent, [
                 ("Down (⌘D)".keys, { wb.fillDown() }),

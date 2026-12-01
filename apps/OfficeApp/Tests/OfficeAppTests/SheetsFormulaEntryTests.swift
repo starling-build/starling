@@ -117,6 +117,16 @@ final class SheetsFormulaEntryTests: XCTestCase {
         XCTAssertEqual(back.engine.value(0, CellAddress("B3")!), .number(30))
     }
 
+    /// FORMULAENTRY_SAMPLE=<path>: a workbook for Excel to open (test/xlsx-excel.sh): array formulas over one cell and a range.
+    func testSampleWorkbookForExcel() throws {
+        guard let path = ProcessInfo.processInfo.environment["FORMULAENTRY_SAMPLE"], !path.isEmpty else { throw XCTSkip("FORMULAENTRY_SAMPLE not set") }
+        let c = values()
+        c.setArrayFormula("=SUM(A1:A3*2)", over: CellRange("C1")!)
+        c.setArrayFormula("=A1:A3*10", over: CellRange("D1:D3")!)
+        c.setInput("=SUM(A1:A3)", at: CellAddress("E1")!)
+        try Xlsx.write(c.book).write(to: URL(fileURLWithPath: path))
+    }
+
     // MARK: The keys, through the whole shell
 
     private func shell(_ test: XCTestCase) throws -> (WidgetTester, SheetsShellState) {
