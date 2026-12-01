@@ -239,3 +239,23 @@ no headings inserts Word's placeholder and `update` fills it; the Font dialog
 shows the inherited face and OK does not pin it as a direct font; the status
 bar counts the document's pages; a picture is decoded before a `--ui-shot`
 even behind a dialog.
+
+## 10. Phase (c): the agent inside the running window (design, 2026-12-01)
+
+Goal: an outside agent drives the document the user is looking at, with the same ops as `--agent`, and the user sees it happen.
+
+- **Off by default.** Nothing listens until the user clicks the Agent button in the status bar (it stays off across launches; no
+  flag or environment variable turns it on). Click again to stop: the socket is closed and every client dropped.
+- **Local only.** A Unix domain socket, not TCP: `$XDG_RUNTIME_DIR/starling-office-agent-<pid>.sock` (else the temp folder), mode 0600,
+  so only the same user can connect and nothing is reachable from the network. Removed when stopped or on quit.
+- **Indicator.** The status bar shows "Agent connected" (with the count if several) while a client is attached, and "Agent: listening"
+  while none is; the button is lit while the endpoint is on.
+- **Same protocol.** One JSON object per line in, one per line out, the ops of `AgentSession`. The endpoint binds an `AgentSession` to the
+  window's own `RichDocumentController`, so an op is an ordinary edit: it shows at once, and is one undo step for the user too.
+  If the window's document is replaced (New, Open) the next request binds to the new one. Writer only: Sheets and Slides answer
+  `{"ok":false,"error":"the agent endpoint drives Writer documents"}`.
+- **Threads.** Accept and read on background threads; every request runs on the main thread (`DispatchQueue.main.sync`), one at a
+  time, so ops never race the UI.
+- **MCP.** `build/office-mcp.py --socket <path>` relays the MCP tools to that socket instead of spawning `OfficeApp --agent`.
+- **Native only** (`#if !os(WASI)`): no sockets on the web build.
+- Not in scope: authentication beyond the file mode, remote access, Sheets and Slides ops.

@@ -29,6 +29,14 @@ final class AgentSession {
         self.theme = theme
     }
 
+    /// A session over a document the window already shows: its own controller, so every op is an ordinary edit the
+    /// user sees at once and can undo (the running app's agent endpoint, `AgentSocketServer`).
+    init(controller: RichDocumentController, pageSetup: PageSetup, theme: RichTextTheme = headlessWordTheme()) {
+        self.controller = controller
+        self.pageSetup = pageSetup
+        self.theme = theme
+    }
+
     // MARK: Protocol
 
     struct Failure: Error { let message: String; init(_ message: String) { self.message = message } }

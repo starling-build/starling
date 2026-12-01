@@ -425,7 +425,46 @@ final class OfficeShellState: State<StatefulWidget> {
             context: context), owner: self)
     }
 
+    #if !os(WASI)
+    /// The agent endpoint (docs/plans/writer-agent-api.md section 10): off until the user switches it on in the status bar.
+    private var _agentServer: AgentSocketServer?
+    private var _agentSession: AgentSession?
+    var agentSocketPath: String? { _agentServer?.path }
+
+    func _toggleAgent() {
+        if let server = _agentServer {
+            server.stop()
+            _agentServer = nil; _agentSession = nil
+            setState { session.agentOn = false; session.agentClients = 0 }
+            return
+        }
+        let server = AgentSocketServer { [weak self] line in self?._agentHandle(line) ?? "{\"ok\":false,\"error\":\"the window is gone\"}" }
+        server.onClients = { [weak self] n in self?.setState { self?.session.agentClients = n } }
+        do { try server.start() } catch let f as AgentSocketServer.Failure {
+            setState { _status = f.message }
+            return
+        } catch { return }
+        _agentServer = server
+        setState { session.agentOn = true; session.agentClients = 0 }
+    }
+
+    /// A request from the endpoint, on the main thread: bound to the window's document as it is now (a new or opened
+    /// one gets a fresh binding).
+    private func _agentHandle(_ line: String) -> String {
+        guard session.kind == .document else { return "{\"ok\":false,\"error\":\"the agent endpoint drives Writer documents\"}" }
+        if _agentSession?.controller !== session.controller {
+            _agentSession = AgentSession(controller: session.controller, pageSetup: session.pageSetup)
+        }
+        _agentSession?.pageSetup = session.pageSetup
+        return _agentSession!.handle(line)
+    }
+    #endif
+
     override func dispose() {
+        #if !os(WASI)
+        _agentServer?.stop()
+        _agentServer = nil
+        #endif
         _endPasteKeys()
         officeScene.publishToolbar(nil, owner: self)
         officeScene.unregisterFlush(owner: self)
@@ -470,6 +509,9 @@ final class OfficeShellState: State<StatefulWidget> {
             guard let self else { return }
             self.setState { self.session.zoom = max(0.5, min(3.0, (z * 10).rounded() / 10)) }
         }
+        #if !os(WASI)
+        if session.kind == .document { session.onToggleAgent = { [weak self] in self?._toggleAgent() } }
+        #endif
         session.onViewMode = { [weak self] m in
             guard let self else { return }
             self.setState {
