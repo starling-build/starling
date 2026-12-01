@@ -80,6 +80,9 @@ final class FluentFilePanelState: State<StatefulWidget> {
         super.dispose()
     }
 
+    /// Shows `dir` (the panel's own folder navigation, for a host or a test to start somewhere else).
+    func show(folder dir: String) { _load(dir) }
+
     private func _load(_ dir: String) {
         let fm = FileManager.default
         #if os(WASI)
@@ -218,7 +221,7 @@ final class FluentFilePanelState: State<StatefulWidget> {
                     child: FlyoutListTile(onPressed: { [weak self] in self?._load(path) },
                                           icon: Icon(FluentSystemIcons.folderOpen, size: 16,
                                                      color: fluent.resources.textFillColorPrimary),
-                                          text: Text(name), selected: path == _dir))
+                                          text: Text(name, style: fluent.typography.body), selected: path == _dir))
         })
 
         let crumbs = Row(crossAxisAlignment: .center, children: [
@@ -240,7 +243,7 @@ final class FluentFilePanelState: State<StatefulWidget> {
                 onPressed: { [weak self] in self?._activate(e) },
                 icon: Icon(e.isDirectory ? FluentSystemIcons.folderOpen : FluentSystemIcons.document,
                            size: 16, color: fluent.resources.textFillColorPrimary),
-                text: Text(e.name),
+                text: Text(e.name, style: fluent.typography.body),
                 margin: EdgeInsets(left: 0, top: 0, right: 0, bottom: 1),
                 selected: e.path == self._selected)
         }
