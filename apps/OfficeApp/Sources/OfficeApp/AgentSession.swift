@@ -55,6 +55,9 @@ final class AgentSession {
         Op(name: "save", args: "path?, pdf?", summary: "save as .docx (path, default the opened file) and/or PDF (pdf)") { s, a in
             try s.save(path: a.optionalString("path"), pdf: a.optionalString("pdf"))
         },
+        Op(name: "select", args: "at | from+to", summary: "move the cursor or select a range; replies with the selected text") { s, _ in
+            ["text": s.controller.selectedText]
+        },
     ]
 
     static let opsByName: [String: Op] = Dictionary(uniqueKeysWithValues: ops.map { ($0.name, $0) })
@@ -90,8 +93,17 @@ final class AgentSession {
     func run(_ request: Args) throws -> Reply {
         let name = try request.string("op")
         guard let op = Self.opsByName[name] else { throw Failure("unknown op \"\(name)\"") }
-        let reply = try op.run(self, request)
+        try placeCursor(request)
+        let before = Set(controller.document.paragraphs.map(\.id))
+        var reply = try op.run(self, request)
         controller.assignParagraphIDs()
+        // Every reply says where the cursor is now, and which paragraphs the op made (new ids, in document order),
+        // so an agent never has to count paragraphs. `open` replaces the document, so nothing there is "made".
+        if reply["cursor"] == nil { reply["cursor"] = cursorReply() }
+        if name != "open" {
+            let made = controller.document.paragraphs.filter { !before.contains($0.id) }.map { Self.idString($0.id) }
+            if !made.isEmpty { reply["made"] = made }
+        }
         return reply
     }
 
