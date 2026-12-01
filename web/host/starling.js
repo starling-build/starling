@@ -12,7 +12,7 @@
 // as, ask the browser where text may break, and drive frames and input.
 
 // The query versions the new helper export for cached standalone deployments.
-import { createFontLoader, fetchFontBytes, fetchAssetResponse } from './font-loader.js?v=asset-cache-1';
+import { createFontLoader, fetchFontBytes, fetchAssetResponse, cjkScriptOf } from './font-loader.js?v=cjk-first-paint-1';
 import { PHYSICAL, LOGICAL, LOGICAL_BY_LOCATION } from './keymap.js';
 import { createA11y } from './a11y.js';
 
@@ -431,6 +431,22 @@ export async function startStarling({ canvas, app, appBrotli, preloaded, immutab
         if (!response.ok) throw new Error(`starling: ${fonts}: ${response.status}`);
         return response.json();
       }) : Promise.resolve(fonts);
+  // A reader whose browser speaks Chinese, Japanese or Korean is likely to
+  // type it: the small first-paint cut of the CJK face is fetched now, beside
+  // the app (2 MB; on a slow line it would take seconds after it), so the
+  // first characters typed show at once. The font loader takes these bytes.
+  const typedScript = cjkScriptOf(navigator.languages ?? [navigator.language]);
+  const earlyFonts = new Map();
+  if (typedScript) {
+    fontManifest.then(entries => {
+      for (const entry of entries) {
+        if (!entry.firstPaint || !entry.scripts?.includes(typedScript)) continue;
+        const bytes = fetchFontBytes(entry);
+        bytes.catch(() => {}); // the loader fetches again if it failed
+        earlyFonts.set(entry.url, bytes);
+      }
+    }).catch(() => {});
+  }
   const fontFiles = fontManifest.then(entries => Promise.all(entries.filter(entry => !entry.lazy).map(async entry => {
     return { ...entry, bytes: await fetchFontBytes(entry) };
   })));
@@ -746,6 +762,10 @@ export async function startStarling({ canvas, app, appBrotli, preloaded, immutab
   // once the app runs (below, with the input handlers).
   let softKeyboard = () => {};
   host.soft_keyboard = (show) => softKeyboard(show);
+  // The caret's box (the canvas's CSS pixels): the hidden field goes there,
+  // so the input method's candidate window opens beside the caret.
+  let imeRect = () => {};
+  host.ime_rect = (x, y, width, height) => imeRect(x, y, width, height);
   // Screen readers (a11y.js): the app sends its semantics tree and announcements; the layer is made once the
   // app runs, with the input handlers, and anything sent before that is kept until then.
   let a11y = null;
@@ -961,6 +981,8 @@ export async function startStarling({ canvas, app, appBrotli, preloaded, immutab
 
   host.script_pending = (pointer, length) =>
     fontLoader.scriptPending(utf8.decode(appBytes().subarray(pointer, pointer + length))) ? 1 : 0;
+  host.glyph_pending = (pointer, length, codePoint) =>
+    fontLoader.glyphPending(utf8.decode(appBytes().subarray(pointer, pointer + length)), codePoint) ? 1 : 0;
 
   // (Counted from the request, synchronously: an export that has just laid
   // its text out asks this before it writes.)
@@ -1052,6 +1074,11 @@ export async function startStarling({ canvas, app, appBrotli, preloaded, immutab
     throw new Error('starling: script fonts require a rebuilt app.wasm');
   }
   fontLoader = createFontLoader(manifest, {
+    fetchBytes: (url, entry) => {
+      const early = earlyFonts.get(url);
+      earlyFonts.delete(url);
+      return early ?? fetchFontBytes(entry, url);
+    },
     register: registerFont,
     registerFile,
     changed: () => swift.starling_fonts_changed(),
@@ -1066,6 +1093,13 @@ export async function startStarling({ canvas, app, appBrotli, preloaded, immutab
     appBytes().set(name, pointer);
     swift.starling_font_fallback(pointer, name.length);
     swift.starling_free(pointer);
+  }
+  // The early first-paint download (above) joins the loader now, and the
+  // full face follows it.
+  if (typedScript && fontLoader.hasFirstPaint(typedScript)) {
+    fontLoader.loadFirstPaint(typedScript)
+      .then(() => fontLoader.requestScript(typedScript))
+      .catch(error => console.warn('starling: font download failed', error));
   }
 
   const transfer = (bytes, callback) => {
@@ -1261,10 +1295,55 @@ export async function startStarling({ canvas, app, appBrotli, preloaded, immutab
   const imeOwns = (dom) => dom.isComposing || dom.keyCode === 229 || dom.key === 'Process' || dom.key === 'Unidentified';
   ime.addEventListener('keydown', (dom) => { if (!imeOwns(dom)) key(dom); });
   ime.addEventListener('keyup', (dom) => { if (!imeOwns(dom)) key(dom); });
-  ime.addEventListener('compositionstart', () => { composing = true; });
+  imeRect = (x, y, width, height) => {
+    const box = canvas.getBoundingClientRect();
+    ime.style.left = `${Math.round(box.left + x)}px`;
+    ime.style.top = `${Math.round(box.top + y)}px`;
+    // The field's line is the caret's, so the candidate window sits under
+    // it; never under 16px (iOS zooms the page to focus a smaller field).
+    ime.style.height = `${Math.max(1, Math.round(height))}px`;
+    ime.style.width = `${Math.max(1, Math.round(width))}px`;
+  };
+  // The marked text as the input method composes it, drawn by the field
+  // inline (starling_compose); compositionend commits it, or with no text
+  // (Escape) takes it away.
+  const compose = (text, cursor) => {
+    const bytes = encoder.encode(text);
+    const pointer = bytes.length ? swift.starling_alloc(bytes.length) : 0;
+    if (pointer) appBytes().set(bytes, pointer);
+    swift.starling_compose?.(pointer, bytes.length, cursor);
+    if (pointer) swift.starling_free(pointer);
+  };
+  // An input method starting is the cue that CJK characters are coming:
+  // the first-paint cut of the face is fetched now, not after the first
+  // character is laid out.
+  const imeScript = cjkScriptOf(navigator.languages ?? [navigator.language]) ?? 'cjk-sc';
+  let composeFrom = 0, marked = '';
+  ime.addEventListener('compositionstart', () => {
+    composing = true;
+    composeFrom = ime.selectionStart ?? 0;
+    marked = '';
+    if (fontLoader?.hasFirstPaint(imeScript)) {
+      fontLoader.loadFirstPaint(imeScript).catch(error => console.warn('starling: font download failed', error));
+    }
+  });
+  // compositionupdate comes before the field holds the new marked text, so
+  // its selection is the previous step's: the caret goes to the end of the
+  // marked text, and the input event after it moves the caret back if the
+  // input method placed it inside (a Japanese clause being converted).
+  ime.addEventListener('compositionupdate', (dom) => {
+    marked = dom.data ?? '';
+    compose(marked, marked.length);
+  });
+  ime.addEventListener('input', () => {
+    if (!composing || !marked) return;
+    const cursor = (ime.selectionEnd ?? 0) - composeFrom;
+    if (Number.isInteger(cursor) && cursor >= 0 && cursor < marked.length) compose(marked, cursor);
+  });
   ime.addEventListener('compositionend', (dom) => {
     composing = false;
-    sendText(dom.data ?? '');
+    marked = '';
+    if (dom.data) sendText(dom.data); else compose('', 0);
     ime.value = '';
   });
   ime.addEventListener('beforeinput', (dom) => {

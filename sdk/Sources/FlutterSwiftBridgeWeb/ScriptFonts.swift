@@ -49,18 +49,27 @@ public enum ScriptFonts {
         return bytes.withUnsafeBytes { starling_host_script_pending($0.baseAddress, UInt32($0.count)) } != 0
     }
 
+    /// Whether one character of a script still has no glyph: the script is
+    /// downloading and the page's small first-paint face lacks it too.
+    static func glyphPending(_ name: String, _ value: UInt32) -> Bool {
+        let bytes = Array(name.utf8)
+        return bytes.withUnsafeBytes { starling_host_glyph_pending($0.baseAddress, UInt32($0.count), value) } != 0
+    }
+
     /// Whether any font the page was asked for (a family by name, or a
     /// script's fallback) is still downloading. A request counts from the
     /// moment layout makes it, so an export that has just laid its text out
     /// can ask this, wait, and lay out again in the faces that arrived.
     public static var anyPending: Bool { starling_host_fonts_pending() != 0 }
 
-    /// `text` cut into (substring, hidden) pieces: hidden pieces are the runs
-    /// whose script is still downloading, drawn transparent rather than as
-    /// boxes. Nil when nothing needs hiding (the usual case).
+    /// `text` cut into (substring, hidden) pieces: hidden pieces are the
+    /// characters whose script is still downloading, drawn transparent rather
+    /// than as boxes, unless the first-paint face (a small cut of the CJK face
+    /// the page fetches first) has them. Nil when nothing needs hiding.
     static func hiddenRuns(in text: String) -> [(String, Bool)]? {
         if text.utf8.allSatisfy({ $0 < 0x80 }) { return nil }
         var cache: [String: Bool] = [:]
+        var glyphs: [UInt32: Bool] = [:]
         var pieces: [(String, Bool)] = []
         var current = String.UnicodeScalarView()
         var currentHidden = false
@@ -69,7 +78,10 @@ public enum ScriptFonts {
             var hidden = false
             if scalar.value >= 0x0590, let name = script(of: scalar.value) {
                 if cache[name] == nil { cache[name] = pending(name) }
-                hidden = cache[name]!
+                if cache[name]! {
+                    if glyphs[scalar.value] == nil { glyphs[scalar.value] = glyphPending(name, scalar.value) }
+                    hidden = glyphs[scalar.value]!
+                }
             }
             if hidden != currentHidden, !current.isEmpty {
                 pieces.append((String(current), currentHidden))

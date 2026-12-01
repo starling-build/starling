@@ -71,6 +71,10 @@ HOST(request_font) void starling_host_request_font(const void* utf8, uint32_t le
 HOST(request_script) void starling_host_request_script(const void* utf8, uint32_t length);
 /* 1 while the file(s) behind a requested script are still downloading. */
 HOST(script_pending) int32_t starling_host_script_pending(const void* utf8, uint32_t length);
+/* 1 while one character of a requested script has no glyph yet: its script is
+   still downloading and the small first-paint face (web-font-manifest.py's
+   firstPaint entry) does not have it either. */
+HOST(glyph_pending) int32_t starling_host_glyph_pending(const void* utf8, uint32_t length, uint32_t codepoint);
 /* How many requested fonts (families or scripts) are still downloading. */
 HOST(fonts_pending) int32_t starling_host_fonts_pending(void);
 
@@ -166,6 +170,9 @@ HOST(push_route) void starling_host_push_route(const void* utf8, uint32_t length
 // What is typed there comes back through our exported
 // starling_text(utf8, length, milliseconds) and starling_key.
 HOST(soft_keyboard) void starling_host_soft_keyboard(uint32_t show);
+// Where the caret is, in the canvas's logical pixels: the hidden field moves
+// there, so the input method's candidate window opens beside the caret.
+HOST(ime_rect) void starling_host_ime_rect(double x, double y, double width, double height);
 
 // The system clipboard (Clipboard.provider): text and, when there are,
 // HTML and a PNG picture written together; a read answers through our

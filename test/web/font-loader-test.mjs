@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createFontLoader, fetchFontBytes, fetchAssetResponse } from '../../web/host/font-loader.js';
-import { brotliCompressSync, createBrotliDecompress } from 'node:zlib';
+import { createFontLoader, fetchFontBytes, fetchAssetResponse, cmapCodepoints, cjkScriptOf } from '../../web/host/font-loader.js';
+import { brotliCompressSync, createBrotliDecompress, gzipSync, createGunzip } from 'node:zlib';
+import { readFileSync } from 'node:fs';
 import { Duplex } from 'node:stream';
 
 const entries = [
@@ -238,4 +239,86 @@ test('a request counts as pending at once, before its download starts', async t 
   release();
   await loader.load('Mono');
   assert.equal(counts.at(-1), 0);
+});
+
+// R-WEB-2: Chrome 158 has no Brotli DecompressionStream, and GitHub Pages sends
+// a .ttc uncompressed, so the 19.5 MB CJK file came raw.
+test('without Brotli, a font with a gzip copy is fetched compressed', async t => {
+  const requests = [], bytes = new Uint8Array([1,2,3,4]);
+  t.mock.method(globalThis, 'DecompressionStream', function(format) {
+    if (format !== 'gzip') throw new TypeError('unsupported');
+    return Duplex.toWeb(createGunzip());
+  });
+  t.mock.method(globalThis, 'fetch', async url => { requests.push(url); return new Response(url.endsWith('.gz') ? gzipSync(bytes) : bytes); });
+  assert.deepEqual(await fetchFontBytes({url:'cjk.ttc', brotli:'cjk.ttc.br', gzipped:'cjk.ttc.gz'}), bytes);
+  assert.deepEqual(requests, ['cjk.ttc.gz']);
+});
+
+test('a URL other than the entry\'s own (its .gz) is fetched as is, never re-decoded', async t => {
+  const requests = [];
+  t.mock.method(globalThis, 'DecompressionStream', function() { return Duplex.toWeb(createBrotliDecompress()); });
+  t.mock.method(globalThis, 'fetch', async url => { requests.push(url); return new Response(new Uint8Array([7])); });
+  assert.deepEqual(await fetchFontBytes({url:'cjk.ttc', gzip:true, brotli:'cjk.ttc.br'}, 'cjk.ttc.gz'), new Uint8Array([7]));
+  assert.deepEqual(requests, ['cjk.ttc.gz']);
+});
+
+test('the first-paint CJK cut maps the common characters and not the rare ones', () => {
+  const points = cmapCodepoints(new Uint8Array(readFileSync(new URL('../../web/fonts/NotoSansCJK-FirstPaint.otf', import.meta.url))));
+  for (const c of '你好中文日本語あいうアイウ한국어，。「」') assert.ok(points.has(c.codePointAt(0)), c);
+  for (const c of '龘𠀀A') assert.ok(!points.has(c.codePointAt(0)), c);
+  assert.ok(points.size > 8000 && points.size < 9000, String(points.size));
+});
+
+const withPaint = [
+  { url: 'cjk.ttc', lazy: true, weight: 400, scripts: ['cjk-sc', 'cjk-jp'], fallback: true, order: 1,
+    faces: [{ index: 2, family: 'Noto Sans CJK SC' }, { index: 0, family: 'Noto Sans CJK JP' }] },
+  { url: 'arabic.ttf', lazy: true, weight: 400, scripts: ['arabic'], fallback: true, order: 2, faces: [{ index: -1, family: 'Noto Sans Arabic' }] },
+  { url: 'paint.otf', lazy: true, weight: 400, scripts: ['cjk-sc', 'cjk-jp'], fallback: true, order: 1000, firstPaint: true,
+    faces: [{ index: -1, family: 'Noto Sans CJK FirstPaint' }] },
+];
+
+test('a CJK script fetches its first-paint cut too, and the characters it has stop being hidden first', async () => {
+  const paint = new Uint8Array(readFileSync(new URL('../../web/fonts/NotoSansCJK-FirstPaint.otf', import.meta.url)));
+  const fetched = [], registered = [], changes = [];
+  let releaseFull;
+  const full = new Promise(resolve => { releaseFull = resolve; });
+  const loader = createFontLoader(withPaint, {
+    fetchBytes: async url => { fetched.push(url); if (url === 'cjk.ttc') await full; return url === 'paint.otf' ? paint : new Uint8Array([9]); },
+    register: (bytes, family) => registered.push(family),
+    changed: () => changes.push([loader.glyphPending('cjk-sc', 0x4F60), loader.glyphPending('cjk-sc', 0x9F98)]),
+  });
+  assert.equal(loader.glyphPending('cjk-sc', 0x4F60), false, 'nothing asked yet');
+  const done = loader.loadScript('cjk-sc');
+  assert.equal(loader.glyphPending('cjk-sc', 0x4F60), true, 'hidden until a face is in');
+  await new Promise(resolve => setTimeout(resolve, 5));
+  assert.deepEqual(fetched.sort(), ['cjk.ttc', 'paint.otf']);
+  assert.deepEqual(changes, [[false, true]], 'the cut is in: 你 draws, 龘 stays hidden');
+  assert.equal(loader.scriptPending('cjk-sc'), true, 'the full face is still coming');
+  releaseFull(); await done;
+  assert.deepEqual(changes.at(-1), [false, false]);
+  assert.deepEqual(registered, ['Noto Sans CJK FirstPaint', 'Noto Sans CJK SC', 'Noto Sans CJK JP']);
+});
+
+test('the first-paint cut is last in the fallback chain, so the full faces win once in', () => {
+  const loader = createFontLoader(withPaint, { register() {}, changed() {} });
+  assert.deepEqual(loader.fallbackChain(), ['Noto Sans CJK SC', 'Noto Sans CJK JP', 'Noto Sans Arabic', 'Noto Sans CJK FirstPaint']);
+  assert.ok(loader.hasFirstPaint('cjk-jp') && !loader.hasFirstPaint('arabic'));
+});
+
+test('a script with no first-paint cut fetches only its own file', async () => {
+  const fetched = [];
+  const loader = createFontLoader(withPaint, { fetchBytes: async url => { fetched.push(url); return new Uint8Array([1]); }, register() {}, changed() {} });
+  await loader.loadScript('arabic');
+  assert.deepEqual(fetched, ['arabic.ttf']);
+  assert.equal(loader.holdForScripts(), null, 'the first-paint key is not a script hold');
+});
+
+test('the reader\'s languages pick the CJK script to fetch early', () => {
+  assert.equal(cjkScriptOf(['en-US', 'zh-CN']), 'cjk-sc');
+  assert.equal(cjkScriptOf(['zh-TW']), 'cjk-sc');
+  assert.equal(cjkScriptOf(['ja']), 'cjk-jp');
+  assert.equal(cjkScriptOf(['ko-KR', 'ja']), 'cjk-kr');
+  assert.equal(cjkScriptOf(['en-US', 'fr']), null);
+  assert.equal(cjkScriptOf(['jam']), null);
+  assert.equal(cjkScriptOf(undefined), null);
 });

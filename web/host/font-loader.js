@@ -9,6 +9,11 @@
 // (fetch url + '.gz' and inflate it here: GitHub Pages sends no
 // Content-Encoding for fonts). docs/plans/web-lazy-fonts.md has the design.
 //
+// An entry with `firstPaint` is a small cut of a script's face (the common CJK
+// characters, build/tools/subset-web-cjk.py). It is fetched alongside the
+// script's files, sits last in the fallback chain, and once in, the characters
+// it has are drawn while the full file downloads (`glyphPending`).
+//
 // A weight-700 entry is never fetched because its family was NAMED (a Bold
 // CJK collection is 20 MB) — only by `loadScript(script, {bold: true})`.
 //
@@ -23,20 +28,26 @@ export async function fetchAssetResponse(url, immutable = false) {
 }
 
 // A plain font: the Brotli copy when the entry has one and the browser can
-// inflate it, else the original. Only content-addressed product assets
-// (`immutable`) may bypass cache revalidation.
+// inflate it, else the gzip copy (`gzipped`: Chrome 158 has no Brotli
+// DecompressionStream, and GitHub Pages sends a .ttc uncompressed), else the
+// original. A `url` other than the entry's own (its '.gz') is fetched as is.
+// Only content-addressed product assets (`immutable`) may bypass cache
+// revalidation.
 export async function fetchFontBytes(entry, url = entry.url) {
-  let decoder;
-  if (entry.brotli) {
-    try { decoder = new DecompressionStream('brotli'); } catch { /* use the original font */ }
+  const copies = [];
+  if (url === entry.url) {
+    for (const [path, format] of [[entry.brotli, 'brotli'], [entry.gzipped, 'gzip']]) {
+      if (!path) continue;
+      try { new DecompressionStream(format); copies.push([path, format]); } catch { /* not in this browser */ }
+    }
   }
-  if (decoder) {
+  for (const [path, format] of copies) {
     try {
-      const response = await fetchAssetResponse(entry.brotli, entry.immutable);
-      if (!response.ok) throw new Error(`${entry.brotli}: ${response.status}`);
-      return new Uint8Array(await new Response(response.body.pipeThrough(decoder)).arrayBuffer());
+      const response = await fetchAssetResponse(path, entry.immutable);
+      if (!response.ok) throw new Error(`${path}: ${response.status}`);
+      return new Uint8Array(await new Response(response.body.pipeThrough(new DecompressionStream(format))).arrayBuffer());
     } catch (error) {
-      console.warn('starling: compressed font unavailable; retrying original', error);
+      console.warn('starling: compressed font unavailable; trying the next copy', error);
     }
   }
   const response = await fetchAssetResponse(url, entry.immutable);
@@ -49,11 +60,75 @@ export async function inflateGzip(bytes) {
   return new Uint8Array(await new Response(stream).arrayBuffer());
 }
 
+// The code points a font's cmap maps to a glyph (an OpenType/TrueType file,
+// not a collection): format 12 when there is one, else format 4.
+export function cmapCodepoints(bytes) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const out = new Set();
+  let cmap = -1;
+  for (let i = 0, n = view.getUint16(4); i < n; i++) {
+    const record = 12 + 16 * i;
+    if (view.getUint32(record) === 0x636d6170) cmap = view.getUint32(record + 8); // 'cmap'
+  }
+  if (cmap < 0) return out;
+  let best = -1, bestFormat = 0;
+  for (let i = 0, n = view.getUint16(cmap + 2); i < n; i++) {
+    const record = cmap + 4 + 8 * i;
+    const platform = view.getUint16(record), encoding = view.getUint16(record + 2);
+    if (platform === 1) continue; // Mac Roman
+    if (platform === 3 && encoding !== 1 && encoding !== 10) continue;
+    const at = cmap + view.getUint32(record + 4), format = view.getUint16(at);
+    if ((format === 12 || format === 4) && format > bestFormat) { best = at; bestFormat = format; }
+  }
+  if (bestFormat === 12) {
+    for (let g = 0, n = view.getUint32(best + 12); g < n; g++) {
+      const group = best + 16 + 12 * g;
+      const start = view.getUint32(group), end = view.getUint32(group + 4);
+      if (view.getUint32(group + 8) === 0 && start === end) continue;
+      for (let c = start; c <= end; c++) out.add(c);
+    }
+  } else if (bestFormat === 4) {
+    const segments = view.getUint16(best + 6) / 2;
+    const ends = best + 14, starts = ends + 2 * segments + 2, deltas = starts + 2 * segments, ranges = deltas + 2 * segments;
+    for (let i = 0; i < segments; i++) {
+      const start = view.getUint16(starts + 2 * i), end = view.getUint16(ends + 2 * i);
+      const delta = view.getUint16(deltas + 2 * i), range = view.getUint16(ranges + 2 * i);
+      for (let c = start; c <= end && c !== 0xFFFF; c++) {
+        let glyph;
+        if (range === 0) glyph = (c + delta) & 0xFFFF;
+        else {
+          const slot = ranges + 2 * i + range + 2 * (c - start);
+          glyph = view.getUint16(slot);
+          if (glyph) glyph = (glyph + delta) & 0xFFFF;
+        }
+        if (glyph) out.add(c);
+      }
+    }
+  }
+  return out;
+}
+
+// The CJK script (fonts.tsv's name) a reader is likely to type, from the
+// browser's languages (navigator.languages), or null: the first CJK language
+// listed decides. Chinese of either script is cjk-sc, the name the app asks by
+// for every Han character (ScriptFonts.script(of:)); one file serves them all.
+export function cjkScriptOf(languages) {
+  for (const language of languages ?? []) {
+    const tag = String(language).toLowerCase();
+    if (tag === 'ja' || tag.startsWith('ja-')) return 'cjk-jp';
+    if (tag === 'ko' || tag.startsWith('ko-')) return 'cjk-kr';
+    if (tag === 'zh' || tag.startsWith('zh-')) return 'cjk-sc';
+  }
+  return null;
+}
+
 export function createFontLoader(entries, { register, registerFile, changed, status = () => {}, inflate = inflateGzip,
   fetchBytes = (url, entry) => fetchFontBytes(entry, url) }) {
   const lazy = entries.filter(entry => entry.lazy);
   const facesOf = entry => entry.faces ?? entry.families.map(family => ({ index: -1, family }));
-  const families = new Map(), scripts = new Map();
+  const families = new Map(), scripts = new Map(), firstPaints = new Map();
+  // Code points a loaded first-paint file draws.
+  const painted = new Set();
   for (const entry of lazy) {
     if (entry.weight !== 700) {
       for (const { family } of facesOf(entry)) {
@@ -63,8 +138,9 @@ export function createFontLoader(entries, { register, registerFile, changed, sta
       }
     }
     for (const script of entry.scripts ?? []) {
-      if (!scripts.has(script)) scripts.set(script, []);
-      scripts.get(script).push(entry);
+      const table = entry.firstPaint ? firstPaints : scripts;
+      if (!table.has(script)) table.set(script, []);
+      table.get(script).push(entry);
     }
   }
   // Entries asked for, synchronously, by name or by script: a script's fallback
@@ -80,6 +156,7 @@ export function createFontLoader(entries, { register, registerFile, changed, sta
       const file = (async () => {
         const raw = await fetchBytes(entry.gzip ? entry.url + '.gz' : entry.url, entry);
         const bytes = entry.gzip ? await inflate(raw) : raw;
+        if (entry.firstPaint) for (const point of cmapCodepoints(bytes)) painted.add(point);
         if (entry.faces && registerFile) registerFile(bytes, entry.faces);
         else for (const { family, index } of facesOf(entry)) register(bytes, family, index);
       })().catch(error => { files.delete(entry.url); throw error; });
@@ -121,7 +198,13 @@ export function createFontLoader(entries, { register, registerFile, changed, sta
     // Regular: the fallback face (every face of a script outside the chain, such
     // as Thai), unless a face of this script is wanted already.
     const group = bold ? here : here.some(entry => wanted.has(entry)) ? [] : (here.some(entry => entry.fallback && entry.order > 0) ? here.filter(entry => entry.fallback && entry.order > 0) : here);
+    // The first-paint cut too, on its own key: it is small and lands first.
+    if (group.length) loadFirstPaint(script).catch(error => console.warn('starling: font download failed', error));
     return run(`script:${script}${bold ? ':bold' : ''}`, group);
+  };
+  const loadFirstPaint = script => {
+    const group = firstPaints.get(script) ?? [];
+    return run(`firstpaint:${group.map(entry => entry.url).join(' ')}`, group);
   };
   // The glyph-fallback chain, as family names in table order — declared to the
   // app at start-up whether or not the files are loaded, so which face wins for
@@ -150,6 +233,13 @@ export function createFontLoader(entries, { register, registerFile, changed, sta
     },
     // True from the request until the script's files are in (or failed).
     scriptPending: script => pending.has(`script:${script}`),
+    // Whether `codePoint` of `script` must still be drawn clear: its script's
+    // files are downloading and no first-paint cut that is in has it.
+    glyphPending: (script, codePoint) => pending.has(`script:${script}`) && !painted.has(codePoint),
+    // Fetch a script's first-paint cut alone (early, when the page's language
+    // or an input method says that script is coming); resolves when in.
+    loadFirstPaint,
+    hasFirstPaint: script => firstPaints.has(script),
     // Resolves when no script download is pending, or when `cap` ms have passed
     // since the first one began (the hold is bounded, not per call); null when
     // nothing is pending. A failed download settles it too.

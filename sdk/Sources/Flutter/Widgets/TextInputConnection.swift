@@ -25,9 +25,9 @@ public enum TextInputChannel {
 
     /// Whether editables connect at all.
     #if os(WASI)
-    /// The browser has no text-input plugin behind `flutter/textinput` yet:
-    /// composed input there is a follow-up (docs/plans/wasm.md).
-    public nonisolated(unsafe) static var enabled: Bool = false
+    /// The browser's plugin is PageTextInputPlugin, which the web host
+    /// installs (FlutterWeb's WebHost).
+    public nonisolated(unsafe) static var enabled: Bool = true
     #elseif os(macOS)
     public nonisolated(unsafe) static var enabled: Bool = ProcessInfo.processInfo.environment["STARLING_IME"] != "0"
     #elseif os(iOS)
@@ -45,7 +45,22 @@ public enum TextInputChannel {
     /// attached there would decline every typed key for a plugin that never
     /// answers.
     public static var available: Bool {
-        enabled && PlatformDispatcher.instance.platformMessageSender != nil
+        enabled && (plugin != nil || PlatformDispatcher.instance.platformMessageSender != nil)
+    }
+
+    /// A plugin in this process (the web page's), in place of the engine's:
+    /// `send` hands it every message and it answers through `deliver`.
+    public nonisolated(unsafe) static var plugin: PageTextInputPlugin? = nil
+    private nonisolated(unsafe) static var _handler: ((Data?) -> Void)? = nil
+    private nonisolated(unsafe) static var _delivering: (method: String, client: Int, payload: Any?)? = nil
+
+    /// A message from the in-process plugin to the listening client, as the
+    /// engine's would arrive (`decode` gives it back).
+    public static func deliver(_ method: String, _ client: Int, _ payload: Any?) {
+        guard let handler = _handler else { return }
+        _delivering = (method, client, payload)
+        defer { _delivering = nil }
+        handler(Data())
     }
 
     private nonisolated(unsafe) static var _nextClient = 1
@@ -96,6 +111,7 @@ public enum TextInputChannel {
         // keys are that window's at once, while its own client attaches a moment later (its tap is still being
         // recognised): what the platform sends in between is for the new window, not for this client.
         let attachedScope = FocusManager.instance.keyScope
+        _handler = { data in if FocusManager.instance.keyScope == attachedScope { handler(data) } }
         MainActor.assumeIsolated {
             channelBuffers.setListener(name) { data, reply in
                 if FocusManager.instance.keyScope == attachedScope { handler(data) }
@@ -109,6 +125,7 @@ public enum TextInputChannel {
         guard _owner == ObjectIdentifier(owner) else { return }
         _owner = nil
         activeClient = -1
+        _handler = nil
         MainActor.assumeIsolated { channelBuffers.clearListener(name) }
     }
 
@@ -128,6 +145,10 @@ public enum TextInputChannel {
     }
 
     public static func send(_ method: String, _ args: Any?) {
+        if let plugin {
+            plugin.handle(method, args)
+            return
+        }
         #if !os(WASI)
         var body: [String: Any] = ["method": method]
         if method == "TextInput.setEditingState", let state = args as? [String: Any] { lastEditingState = state }
@@ -168,6 +189,7 @@ public enum TextInputChannel {
     /// A decoded message: its method and the client id and payload of a
     /// `TextInputClient.*` call, or nil for anything else.
     public static func decode(_ data: Data?) -> (method: String, client: Int, payload: Any?)? {
+        if let message = _delivering { return message }
         #if os(WASI)
         return nil
         #else
