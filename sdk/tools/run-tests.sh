@@ -86,6 +86,33 @@ prebuild_swift_testing() {
     return 0
 }
 
+# `swift test` builds every target in the package, so one example whose system
+# headers are missing fails the whole run before a test executes. The YouTube
+# example needs GStreamer's development headers; leave it out when they are
+# not installed (the manifest honours FLUTTER_SWIFT_NO_GSTREAMER), and say so.
+if [ -z "${FLUTTER_SWIFT_NO_GSTREAMER:-}" ] && [ "$(uname -s)" = Linux ] \
+    && ! pkg-config --exists gstreamer-app-1.0 2>/dev/null; then
+    echo "run-tests: no gstreamer-app-1.0 headers: building without the YouTubeApp example" >&2
+    export FLUTTER_SWIFT_NO_GSTREAMER=1
+fi
+
+# The manifest looks for a host_debug engine beside the checkout. Without one it
+# switches to static mode and downloads a prebuilt engine bundle — which is not
+# what an in-tree run wants (and the release URL 404s). Boxes that build only
+# host_release (the Starling build servers) would hit exactly that, so point the
+# manifest at host_release when it is the only engine present.
+if [ -z "${FLUTTER_SWIFT_ENGINE_OUT:-}" ] && [ "$(uname -s)" = Linux ]; then
+    for eng in "$SDK/../engine" "$SDK/../starling-engine/engine"; do
+        [ -f "$eng/src/out/host_debug/libflutter_engine.so" ] && break
+        if [ -f "$eng/src/out/host_release/libflutter_engine.so" ]; then
+            FLUTTER_SWIFT_ENGINE_OUT="$(cd "$eng/src/out/host_release" && pwd -P)"
+            export FLUTTER_SWIFT_ENGINE_OUT
+            echo "run-tests: no host_debug engine: using $FLUTTER_SWIFT_ENGINE_OUT" >&2
+            break
+        fi
+    done
+fi
+
 ARGS=()
 if needs_compat; then
     prebuild_swift_testing

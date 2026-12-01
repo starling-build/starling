@@ -4,7 +4,9 @@ import FlutterSwiftBridge
 
 /// What a test driver (and a host with several windows) can see of the text-input plugin's one channel:
 /// who holds it and what the plugin was last told (docs/plans/ipad-multi-window.md, step 4).
-@MainActor
+/// Not @MainActor: on Linux, XCTest's generated test list casts each method to `(Self) -> () -> ()`
+/// and a main-actor method aborts that cast, killing the whole run while it lists the tests.
+/// XCTest calls test methods on the main thread, which is all TextInputChannel's assumeIsolated needs.
 final class TextInputChannelTests: XCTestCase {
     private final class Owner {}
 
