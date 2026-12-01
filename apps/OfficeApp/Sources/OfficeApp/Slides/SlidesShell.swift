@@ -312,6 +312,22 @@ final class SlidesShellState: State<StatefulWidget> {
             return self._deckFocus
         }
         session.onFind = { [weak self] replace in self?._openFind(replace: replace) }
+        // Format Painter: a click picks the look up; a second click at once keeps it on; a click while on puts it down.
+        session.onFormatPainter = { [weak self] in
+            guard let self else { return }
+            let now = ProcessInfo.processInfo.systemUptime
+            let double = now - self.session.lastPainterPress < 0.45
+            self.session.lastPainterPress = now
+            if self.deck.formatPainterOn && double {
+                self.deck.formatPainterSticky = true
+            } else if self.deck.formatPainterOn {
+                self.deck.cancelFormatPainter()
+            } else {
+                let editing = self._active != nil ? self.session.controller : nil
+                self.deck.copyFormat(editing: editing)
+            }
+            self.setState { self.session.summary = self._summarize() }
+        }
         session.onParagraphDialog = { [weak self] in
             guard let self, self._active?.text != nil || self._notesActive else { return }
             self.session.controller.breakUndoCoalescing()
@@ -726,6 +742,7 @@ final class SlidesShellState: State<StatefulWidget> {
     /// as the text being typed.
     private func _summarize() -> ToolbarSummary {
         var s = session.summarize()
+        s.painting = deck.formatPainterOn
         let typing = _active != nil || _notesActive
         s.canUndo = (typing && session.controller.canUndo) || deck.canUndo
         s.canRedo = (typing && session.controller.canRedo) || deck.canRedo
@@ -1888,6 +1905,7 @@ final class SlidesShellState: State<StatefulWidget> {
             if _linkOpen { setState { _linkOpen = false }; return true }
             if _textOptions { setState { _textOptions = false }; return true }
             if _backstage != nil { setState { _backstage = nil }; return true }
+            if deck.formatPainterOn { deck.cancelFormatPainter(); return true }
             if typing {
                 // Esc leaves the text with its shape still selected.
                 let shape = _active

@@ -495,6 +495,8 @@ final class DeckController: ChangeNotifier {
         didSet {
             guard selection.map(\.id) != oldValue.map(\.id) else { return }
             pickedAnimation = nil
+            // Format Painter: the next shape picked takes the copied look.
+            if formatPainter?.shape != nil, !selection.isEmpty { _paintSelection() }
             // Animation Painter: the next shape picked takes the copied animations.
             if let copied = animationPainter, !selection.isEmpty,
                !selection.contains(where: { $0.id == copied.first?.shapeId }) {
@@ -1721,6 +1723,10 @@ final class DeckController: ChangeNotifier {
     /// The one animation picked in the Animation Pane, by its index on the current slide: while its shape is the
     /// selection, the ribbon's edits apply to it alone.
     var pickedAnimation: Int? = nil
+
+    /// Format Painter: the look picked up, waiting for what takes it; on for good when double-clicked (until Esc).
+    var formatPainter: SlideFormatSample? = nil
+    var formatPainterSticky = false
 
     /// Animation Painter: the animations copied from a shape, waiting for the shape that takes them.
     var animationPainter: [ShapeAnimation]? = nil
