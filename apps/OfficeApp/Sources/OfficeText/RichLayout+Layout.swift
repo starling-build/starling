@@ -985,12 +985,19 @@ extension RichLayout {
             defer { _capPassing = false }
             for _ in 0 ..< 3 {
                 var changes: [RichChange] = []
-                for (k, q) in document.paragraphs.enumerated() where q.cell == nil && !q.text.isEmpty && k < _pieceStart.count && _pieceStart[k] < _allPieces.count && k < _tops.count {
+                for k in document.paragraphs.indices {
+                    // (Only a paragraph holding a box the text wraps can want a cap, and one with none
+                    // and no cap has nothing to clear: passed over before its pieces are gathered. Each
+                    // key went through all 7,000 of bug65649's paragraphs, 30 ms, for none.)
+                    let wraps = k < _inline.count && _inline[k].contains(where: { $0.float.map { $0.wraps && !$0.takesRoom } ?? false })
+                    if !wraps, _bandCap[k] == nil { continue }
+                    let q = document.paragraphs[k]
+                    guard q.cell == nil, !q.text.isEmpty, k < _pieceStart.count, _pieceStart[k] < _allPieces.count, k < _tops.count else { continue }
                     let end = k + 1 < _pieceStart.count ? _pieceStart[k + 1] : _allPieces.count
                     let mine = _allPieces[_pieceStart[k] ..< min(end, _allPieces.count)].filter { !$0.repeated }
                     var want: Double? = nil
                     if let first = mine.first, let last = mine.last, first.page != last.page, _bandCap[k] != nil || _besideLead[k] == 0,
-                       k < _inline.count, _inline[k].contains(where: { $0.float.map { $0.wraps && !$0.takesRoom } ?? false }),
+                       wraps,
                        let own = _besideOwn(k, q, document), own.leftRoom == nil {
                         let cap = first.flowBottom - _tops[k]
                         if own.band.bottom > cap + 0.5, own.band.top < cap { want = cap }
@@ -1798,13 +1805,13 @@ extension RichLayout {
     }
 
     /// A cell whose column's width changed keeps its lines where they cannot depend on the width: an empty paragraph,
-    /// or one line set from the left that fits the new width whole. Its text edge, width and painter's box follow the
+    /// or one line that fits the new width whole, set from the left, centred or to the right (it moves across with the box). Its text edge, width and painter's box follow the
     /// column. (Typing in one column of an autofit table moves every column's width at each key: zh-12f87285 set 776
     /// cells again a key, 300 of them empty.)
     func _keepAtWidth(_ i: Int, _ document: RichDocument, _ had: _CellGeo, colLeft: Double, colWidth: Double) -> Bool {
         let p = document.paragraphs[i]
         guard p.image == nil, p.inlineImages.isEmpty, had.direction == .horizontal, i < _textWidth.count, let painter = _painters[i],
-              p.style.alignment == .left, !p.style.rightToLeft, p.style.list == nil,
+              p.style.alignment == .left || p.style.alignment == .center || p.style.alignment == .right, !p.style.rightToLeft, p.style.list == nil,
               _hyphenPoints[i] == nil, _hyphenShown[i] == nil,
               let k = had.textLeftParts, k.list == nil, had.colLeft + k.pad + k.own == _textLeft[i],
               !p.text.utf16.contains(where: { $0 == 0x09 || $0 == 0xAD || $0 == 0xFFFC }) else { return false }
@@ -1819,9 +1826,18 @@ extension RichLayout {
         let tw = { (px: Double) -> Int in Int((px / self._px(1) * 20).rounded()) }
         let slack = theme.wordRules ? _px(tie.slack(w: tw(textWidth + k.own + right))) : 0
         // (The same line in the new box, or it is laid out again: the caller disposes of the painter.)
-        painter.layout(minWidth: textWidth + slack, maxWidth: textWidth + slack)
+        if p.style.alignment == .left {
+            painter.layout(minWidth: textWidth + slack, maxWidth: textWidth + slack)
+        } else {
+            // (Laid out again by the engine, not moved: see `layoutAfresh`.)
+            painter.layoutAfresh(minWidth: textWidth + slack, maxWidth: textWidth + slack)
+        }
         let now = painter.computeLineMetrics()
-        guard now.count == lines.count, zip(now, lines).allSatisfy({ $0.left == $1.left && $0.width == $1.width && $0.baseline == $1.baseline && $0.height == $1.height }) else { return false }
+        // (Centred or set right, the line moves across with the box's new width, as the painter sets it: half the
+        // change or all of it. Its own width and height stay: zh-505b9619's figures, 671 of the 1,335 cells a key.)
+        let moved = (textWidth + slack) - (_textWidth[i] + wasSlack)
+        let shift = p.style.alignment == .center ? moved / 2 : p.style.alignment == .right ? moved : 0
+        guard now.count == lines.count, zip(now, lines).allSatisfy({ abs($0.left - ($1.left + shift)) < 0.01 && $0.width == $1.width && $0.baseline == $1.baseline && $0.height == $1.height }) else { return false }
         _textLeft[i] = colLeft + k.pad + k.own
         _textWidth[i] = textWidth
         _cells[i]!.colLeft = colLeft
@@ -2816,15 +2832,27 @@ extension RichLayout {
         var need = Array(repeating: 0.0, count: widths.count), narrowest = need
         // (This table's own paragraphs only, from the scan `_updateTables` made just before: walking every paragraph of
         // the document for every table was 5% of a key in bug65649, W-PERF-19.)
-        for i in _tableParagraphs[table] ?? [] {
-            let p = document.paragraphs[i]
-            guard let c = p.cell, c.table == table, c.span == 1, c.column < widths.count, c.textDirection == .horizontal else { continue }
-            let sides = max(c.padding.map { _px($0.left) } ?? ins.left, line(c, "left") / 2)
+        // (What the nested tables need first, and the narrowest the others can go only when one needs more than its
+        // column has: measuring every cell's words and reading its rules was 12% of each key in bug65649, W-PERF-21,
+        // whose tables nest none.)
+        func sides(_ c: CellRef) -> Double {
+            max(c.padding.map { _px($0.left) } ?? ins.left, line(c, "left") / 2)
                 + max(c.padding.map { _px($0.right) } ?? ins.right, line(c, "right") / 2)
-            narrowest[c.column] = max(narrowest[c.column], sides + _minContent(i, p, document))
-            if let image = p.image, image.float == nil, let box = image.textBox, box.growsToFit, let inside = _textBox(image, document) {
-                need[c.column] = max(need[c.column], sides + inside.layout._setTables(inside.document))
+        }
+        let mine = (_tableParagraphs[table] ?? []).filter { i in
+            guard let c = document.paragraphs[i].cell else { return false }
+            return c.table == table && c.span == 1 && c.column < widths.count && c.textDirection == .horizontal
+        }
+        for i in mine {
+            let p = document.paragraphs[i]
+            if let c = p.cell, let image = p.image, image.float == nil, let box = image.textBox, box.growsToFit, let inside = _textBox(image, document) {
+                need[c.column] = max(need[c.column], sides(c) + inside.layout._setTables(inside.document))
             }
+        }
+        guard widths.indices.contains(where: { need[$0] > widths[$0] + _px(0.05) }) else { return widths }
+        for i in mine {
+            let p = document.paragraphs[i]
+            if let c = p.cell { narrowest[c.column] = max(narrowest[c.column], sides(c) + _minContent(i, p, document)) }
         }
         var out = widths
         for k in out.indices where need[k] > out[k] + _px(0.05) {

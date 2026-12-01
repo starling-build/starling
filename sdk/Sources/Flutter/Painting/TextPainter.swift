@@ -1162,11 +1162,25 @@ public final class TextPainter {
     ///
     /// **Dart Source:** `text_painter.dart:1221-1292`
     public func layout(minWidth: Double = 0.0, maxWidth: Double = Double.infinity) {
+        _layout(minWidth: minWidth, maxWidth: maxWidth, resize: true)
+    }
+
+    /// Lays the paragraph out again at these widths even where moving the
+    /// old layout would do (`_resizeToFit`), keeping its shaped text. A
+    /// centred or right-aligned line then stands where the engine sets it at
+    /// the new width, to the bit, as a new painter's would: moved, it stood
+    /// a float's rounding off (24.500666 against 24.500668 in OfficeApp's
+    /// zh-9ef811c8). Not part of Flutter's API.
+    public func layoutAfresh(minWidth: Double = 0.0, maxWidth: Double = Double.infinity) {
+        _layout(minWidth: minWidth, maxWidth: maxWidth, resize: false)
+    }
+
+    private func _layout(minWidth: Double, maxWidth: Double, resize: Bool) {
         assert(!maxWidth.isNaN)
         assert(!minWidth.isNaN)
 
         let cachedLayout = _layoutCache
-        if cachedLayout != nil && cachedLayout!._resizeToFit(minWidth, maxWidth, textWidthBasis) {
+        if resize, cachedLayout != nil && cachedLayout!._resizeToFit(minWidth, maxWidth, textWidthBasis) {
             return
         }
 

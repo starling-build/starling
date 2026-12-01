@@ -833,18 +833,18 @@ public struct FontFeature: Equatable, Hashable, Sendable, CustomStringConvertibl
   ///
   /// **Dart Source:** `text.dart:964-970`
   /// **Original:** `void _encode(ByteData byteData)`
-  internal func encode(into data: inout Data) {
+  internal func encode(into data: inout [UInt8]) {
     assert(feature.utf8.allSatisfy { $0 >= 0x20 && $0 <= 0x7F })
     // Write 4 ASCII bytes for the feature tag
-    let utf8 = Array(feature.utf8)
-    for i in 0..<4 {
-      data.append(utf8[i])
-    }
+    // (Straight into a byte array: a Data appended byte by byte cost a
+    // tenth of a key that lays out a table's cells again, W-PERF-21.)
+    var n = 0
+    for b in feature.utf8 where n < 4 { data.append(b); n += 1 }
+    precondition(n == 4, "a font feature tag is 4 characters")
     // Write value as little-endian Int32
-    var val = Int32(value).littleEndian
-    withUnsafeBytes(of: &val) { bytes in
-      data.append(contentsOf: bytes)
-    }
+    let val = UInt32(bitPattern: Int32(value))
+    data.append(UInt8(truncatingIfNeeded: val)); data.append(UInt8(truncatingIfNeeded: val >> 8))
+    data.append(UInt8(truncatingIfNeeded: val >> 16)); data.append(UInt8(truncatingIfNeeded: val >> 24))
   }
 
   // MARK: - CustomStringConvertible
@@ -1292,18 +1292,16 @@ public struct FontVariation: Equatable, Hashable, Sendable, CustomStringConverti
   ///
   /// **Dart Source:** `text.dart:1155-1161`
   /// **Original:** `void _encode(ByteData byteData)`
-  internal func encode(into data: inout Data) {
+  internal func encode(into data: inout [UInt8]) {
     assert(axis.utf8.allSatisfy { $0 >= 0x20 && $0 <= 0x7F })
     // Write 4 ASCII bytes for the axis tag
-    let utf8 = Array(axis.utf8)
-    for i in 0..<4 {
-      data.append(utf8[i])
-    }
+    var n = 0
+    for b in axis.utf8 where n < 4 { data.append(b); n += 1 }
+    precondition(n == 4, "a font variation axis tag is 4 characters")
     // Write value as little-endian Float32
-    var val = Float32(value).bitPattern.littleEndian
-    withUnsafeBytes(of: &val) { bytes in
-      data.append(contentsOf: bytes)
-    }
+    let val = Float32(value).bitPattern
+    data.append(UInt8(truncatingIfNeeded: val)); data.append(UInt8(truncatingIfNeeded: val >> 8))
+    data.append(UInt8(truncatingIfNeeded: val >> 16)); data.append(UInt8(truncatingIfNeeded: val >> 24))
   }
 
   /// Linearly interpolates between two font variations.
@@ -4424,7 +4422,48 @@ extension ParagraphBuilder {
 /// DIFFERENCE FROM DART: No `_encodeTextStyle()` or `_encodeParagraphStyle()` calls.
 /// REASON: Encoding logic is moved to C++ bridge layer. Swift passes structured
 /// data to C++, which handles encoding internally.
+/// Starling: a style's font family and fallbacks, as the NUL-ended C strings
+/// the bridge's PushStyle takes, in one buffer that lives as long as this.
+final class _FamilyNames {
+  let family: String?
+  let fallback: [String]?
+  let count: Int
+  private let bytes: UnsafeMutableBufferPointer<CChar>
+  private let pointers: UnsafeMutableBufferPointer<UnsafePointer<CChar>?>
+
+  init(_ family: String?, _ fallback: [String]?) {
+    self.family = family
+    self.fallback = fallback
+    var names: [String] = []
+    if let family { names.append(family) }
+    if let fallback { names.append(contentsOf: fallback) }
+    count = names.count
+    bytes = .allocate(capacity: names.reduce(0) { $0 + $1.utf8.count + 1 })
+    pointers = .allocate(capacity: max(1, names.count))
+    var at = 0
+    for (n, name) in names.enumerated() {
+      pointers[n] = UnsafePointer(bytes.baseAddress! + at)
+      for b in name.utf8 { bytes[at] = CChar(bitPattern: b); at += 1 }
+      bytes[at] = 0
+      at += 1
+    }
+  }
+
+  deinit {
+    bytes.deallocate()
+    pointers.deallocate()
+  }
+
+  /// The names' pointers, nil when there are none (as `withCStringArray`).
+  func withPointers<R>(_ body: (UnsafePointer<UnsafePointer<CChar>?>?) throws -> R) rethrows -> R {
+    try withExtendedLifetime(self) { try body(count == 0 ? nil : UnsafePointer(pointers.baseAddress)) }
+  }
+}
+
 public class NativeParagraphBuilder: ParagraphBuilder {
+  /// Starling: the family names the last pushed style gave (see `pushStyle`).
+  private var _lastFamilies: _FamilyNames?
+
   /// Starling: whether a style's `baselineShift` reaches the text — the
   /// native bridge's SetBaselineShift, and in the browser skwasm's
   /// textStyle_setBaselineShift (ours; Google's published skwasm has none,
@@ -4668,12 +4707,16 @@ public class NativeParagraphBuilder: ParagraphBuilder {
   /// to the C++ bridge which handles encoding.
   public func pushStyle(_ style: TextStyle) {
     // Build font families array: [fontFamily, ...fontFamilyFallback]
-    var fontFamilies: [String] = []
-    if let fontFamily = style.fontFamily {
-      fontFamilies.append(fontFamily)
-    }
-    if let fallback = style.fontFamilyFallback {
-      fontFamilies.append(contentsOf: fallback)
+    // Starling: the family names as C strings, kept from the last style
+    // while the next names the same ones. Built afresh at every push they
+    // were 15% of a key that lays out a table's cells again (W-PERF-21:
+    // 27 names a style in zh-9ef811c8, 68,000 pushes in four keys).
+    let fontFamilies: _FamilyNames
+    if let had = _lastFamilies, had.family == style.fontFamily, had.fallback == style.fontFamilyFallback {
+      fontFamilies = had
+    } else {
+      fontFamilies = _FamilyNames(style.fontFamily, style.fontFamilyFallback)
+      _lastFamilies = fontFamilies
     }
 
     // Build encoded style array matching _encodeTextStyle format:
@@ -4734,7 +4777,7 @@ public class NativeParagraphBuilder: ParagraphBuilder {
     if style.decorationThickness != nil {
       mask |= (1 << 8)   // kTSTextDecorationThicknessIndex
     }
-    if !fontFamilies.isEmpty {
+    if fontFamilies.count != 0 {
       mask |= (1 << 9)   // kTSFontFamilyIndex
     }
     if style.fontSize != nil {
@@ -4767,7 +4810,7 @@ public class NativeParagraphBuilder: ParagraphBuilder {
     }
 
     // Encode font features if present
-    var fontFeaturesData: Data = Data()
+    var fontFeaturesData: [UInt8] = []
     if let fontFeatures = style.fontFeatures, !fontFeatures.isEmpty {
       mask |= (1 << 18)  // kTSFontFeaturesIndex
       fontFeaturesData.reserveCapacity(fontFeatures.count * FontFeature.encodedSize)
@@ -4777,7 +4820,7 @@ public class NativeParagraphBuilder: ParagraphBuilder {
     }
 
     // Encode font variations if present
-    var fontVariationsData: Data = Data()
+    var fontVariationsData: [UInt8] = []
     if let fontVariations = style.fontVariations, !fontVariations.isEmpty {
       mask |= (1 << 19)  // kTSFontVariationsIndex
       fontVariationsData.reserveCapacity(fontVariations.count * FontVariation.encodedSize)
@@ -4844,7 +4887,7 @@ public class NativeParagraphBuilder: ParagraphBuilder {
     }
 
     // Call C++ bridge with encoded parameters
-    fontFamilies.withCStringArray { familyPtrs in
+    fontFamilies.withPointers { familyPtrs in
       encodedStyle.withUnsafeBufferPointer { encodedPtr in
         shadowsData.withUnsafeBytes { shadowsBytes in
           fontFeaturesData.withUnsafeBytes { featuresBytes in
@@ -5084,16 +5127,20 @@ extension Array where Element == String {
     }
 
     // Create an array to hold the C strings, keeping them alive for the duration
-    let cStrings: [UnsafePointer<CChar>] = map { $0.withCString { UnsafePointer(strdup($0)!) } }
-    defer {
-      for ptr in cStrings {
-        free(UnsafeMutablePointer(mutating: ptr))
-      }
+    // (One buffer for all of them, each ended by a NUL, rather than a
+    // strdup and a free per name: 7% of a key that lays out a table's
+    // cells again, W-PERF-21. C reads each name to its first NUL either way.)
+    var bytes: [CChar] = []
+    var starts: [Int] = []
+    starts.reserveCapacity(count)
+    for name in self {
+      starts.append(bytes.count)
+      for b in name.utf8 { bytes.append(CChar(bitPattern: b)) }
+      bytes.append(0)
     }
-
-    var optionalPointers: [UnsafePointer<CChar>?] = cStrings.map { Optional($0) }
-    return try optionalPointers.withUnsafeMutableBufferPointer { buffer in
-      try body(UnsafePointer(buffer.baseAddress))
+    return try bytes.withUnsafeBufferPointer { buffer in
+      let pointers: [UnsafePointer<CChar>?] = starts.map { buffer.baseAddress! + $0 }
+      return try pointers.withUnsafeBufferPointer { try body($0.baseAddress) }
     }
   }
 }

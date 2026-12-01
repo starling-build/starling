@@ -2113,6 +2113,9 @@ public final class RichLayout {
     /// A turned merged cell's length before it was wrapped to a page's part.
     var _turnedFull: [Int: Double] = [:]
     var _yuEndKern: [Int: [Int: Double]] = [:]
+    /// `_strut`'s answers by span, per flag set (the flags `_strut` packs into its key). A span is immutable, and the entry holds it, so its
+    /// identity cannot pass to another span while the answer is kept. Cleared when it outgrows `_strutMemoCap`.
+    var _strutMemo: [ObjectIdentifier: (span: TextSpan, answers: [UInt8: StrutStyle?])] = [:]
     /// Each paragraph's last few styled spans, latest first (`RichLayout+SpanCache`).
     var _spanCache: [Int: [_SpanCacheEntry]] = [:]
     /// The document every `_spanCache` entry was styled in, with its paragraphs left out: holding them would share the
