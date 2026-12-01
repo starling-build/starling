@@ -8,6 +8,7 @@
 // grid, the formula bar, the name box and the status bar agree.
 
 import Flutter
+import FlutterSwiftBridge
 import OfficeText
 import Foundation
 
@@ -348,6 +349,34 @@ final class WorkbookController: ChangeNotifier {
     private var _tabStart: Int? = nil
     /// Insert → Shapes / Text Box chosen: the next drag on the grid draws it (Escape forgets it).
     var pendingShape: (preset: String, textBox: Bool)? = nil
+    /// The Draw tab's tool in hand (nil: the ordinary pointer); the pen's colour and the nibs' widths in points; whether a finger
+    /// draws (otherwise it scrolls the sheet). Picking a tool lets go of any shape waiting to be drawn and of the selection.
+    var inkTool: InkTool? = nil {
+        didSet {
+            guard inkTool != oldValue else { return }
+            if inkTool != nil { pendingShape = nil; selectedDrawing = nil }
+            _notify(selectionOnly: true)
+        }
+    }
+    var inkColor = Color(0xFF000000) { didSet { if inkColor != oldValue { _notify(selectionOnly: true) } } }
+    var penWeight = 1.5 { didSet { if penWeight != oldValue { _notify(selectionOnly: true) } } }
+    var highlighterWeight = 12.0 { didSet { if highlighterWeight != oldValue { _notify(selectionOnly: true) } } }
+    var inkWithTouch = true { didSet { if inkWithTouch != oldValue { _notify(selectionOnly: true) } } }
+    /// A run of edits that undo as one (an eraser drag): only the first takes the "before", the end pushes the one step.
+    private var _joined: (state: _BookState, selection: CellRange, active: CellAddress, others: [CellRange])? = nil
+    private var _joining = false
+    func beginJoinedStructural() { _joining = true; _joined = nil }
+    func structuralJoined(_ change: () -> Void) {
+        guard _joining else { structural(change); return }
+        if _joined == nil { _joined = (_bookState(), selection, active, otherRanges) }
+        change()
+        _notify()
+    }
+    func endJoinedStructural() {
+        defer { _joining = false; _joined = nil }
+        guard _joining, let j = _joined else { return }
+        _push(.structure(before: j.state, after: _bookState(), selection: j.selection, active: j.active, others: j.others))
+    }
     /// The picture or chart selected (an index into the sheet's drawings),
     /// instead of cells. Any cell selection clears it.
     var selectedDrawing: Int? = nil {

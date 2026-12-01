@@ -1168,6 +1168,23 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
         guard isLine ? max(r.width, r.height) > 1 : r.width > 1 && r.height > 1 else { return }
         switch d.kind {
         case .other, .slicer: return
+        case .ink(let ink):
+            for st in ink.scaled(toWidth: r.width / scale, height: r.height / scale) {
+                let o = st.offsets
+                guard let first = o.first else { continue }
+                let paint = Paint()
+                paint.style = .stroke
+                paint.strokeWidth = max(1, st.width * scale)
+                paint.strokeCap = st.highlighter ? .square : .round
+                paint.strokeJoin = .round
+                paint.isAntiAlias = true
+                paint.color = st.color
+                let path = Path()
+                path.moveTo(r.left + first.dx * scale, r.top + first.dy * scale)
+                if o.count == 1 { path.lineTo(r.left + first.dx * scale + 0.01, r.top + first.dy * scale) }
+                for q in o.dropFirst() { path.lineTo(r.left + q.dx * scale, r.top + q.dy * scale) }
+                canvas.drawPath(path, paint)
+            }
         case .shape(var shape):
             if typingIn(d) { shape.paragraphs = [] }   // (the editor draws it)
             shape.paint(canvas, in: shape.unturned(r), pxPerPt: scale, font: OfficeFonts.drawn(theme.bodyFont),
@@ -2278,7 +2295,114 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
         }
     }
 
+    // MARK: The Draw tab
+
+    /// The stroke being drawn (local points, the pointer that makes it) and the eraser's pointer and last place.
+    private var _inkLive: (pointer: Int, points: [Offset])? = nil
+    private var _inkErasing: Int? = nil
+    private var _inkEraseLast: Offset? = nil
+
+    /// Whether this pointer draws while a Draw tool is in hand: a pen or the mouse's left button always, a finger when Draw
+    /// with Touch is on (otherwise it scrolls the sheet as it always did).
+    private func _inkPointer(_ e: PointerEvent) -> Bool {
+        guard controller.inkTool != nil, !_inactivePane else { return false }
+        switch e.kind {
+        case .touch: return controller.inkWithTouch
+        case .stylus, .invertedStylus: return true
+        default: return e.buttons & 1 != 0
+        }
+    }
+
+    private func _inkDown(_ e: PointerEvent) -> Bool {
+        // A second finger gives the stroke up (a pinch is coming).
+        if e.kind == .touch, _inkLive != nil || _inkErasing != nil, _inkLive?.pointer != e.pointer, _inkErasing != e.pointer {
+            _inkLive = nil
+            if _inkErasing != nil { _inkErasing = nil; controller.endJoinedStructural() }
+            _repaint.notifyListeners()
+            return true
+        }
+        guard _inkPointer(e), let tool = controller.inkTool else { return false }
+        commitShapeEdit()
+        focus.requestFocus()
+        let p = _local(e)
+        if tool == .eraser {
+            controller.beginJoinedStructural()
+            _inkEraseLast = nil
+            _inkErasing = e.pointer
+            _inkEraseAt(p, touch: e.kind == .touch)
+        } else {
+            // (Only on the cells: the headers' strip is not paper.)
+            guard p.dx >= headerWidth, p.dy >= headerHeight else { return true }
+            _inkLive = (e.pointer, [p])
+            _repaint.notifyListeners()
+        }
+        return true
+    }
+
+    private func _inkMove(_ e: PointerEvent) -> Bool {
+        if let live = _inkLive, live.pointer == e.pointer {
+            let p = _local(e)
+            if let last = live.points.last, (last - p).distance < 1 { return true }
+            _inkLive?.points.append(p)
+            _repaint.notifyListeners()
+            return true
+        }
+        if _inkErasing == e.pointer {
+            _inkEraseAt(_local(e), touch: e.kind == .touch)
+            return true
+        }
+        return _inkLive != nil || _inkErasing != nil
+    }
+
+    private func _inkUp(_ e: PointerEvent) -> Bool {
+        if _inkErasing == e.pointer {
+            _inkErasing = nil
+            controller.endJoinedStructural()
+            return true
+        }
+        guard let live = _inkLive, live.pointer == e.pointer else { return _inkLive != nil || _inkErasing != nil }
+        _inkLive = nil
+        let pts = live.points.map { p -> Offset in let q = _sheetPoint(p); return Offset(q.x, q.y) }
+        controller.addInk(points: pts)
+        _repaint.notifyListeners()
+        return true
+    }
+
+    /// The eraser at `local`: every stroke it touches goes, a whole drag as one undo step. A quick drag skips between two
+    /// events: every few points of the way is tried, as if it were slow.
+    private func _inkEraseAt(_ local: Offset, touch: Bool) {
+        let from = _inkEraseLast ?? local
+        _inkEraseLast = local
+        let steps = max(1, Int(((local - from).distance / (3 * scale)).rounded(.up)))
+        var any = false
+        for k in 1 ... steps {
+            let t = Double(k) / Double(steps)
+            let q = _sheetPoint(Offset(from.dx + (local.dx - from.dx) * t, from.dy + (local.dy - from.dy) * t))
+            if controller.eraseInk(x: q.x, y: q.y, radius: touch ? 10 : 6) { any = true }
+        }
+        if any { _repaint.notifyListeners() }
+    }
+
+    /// The stroke being drawn, as it will look.
+    private func _paintInkLive(_ canvas: any Canvas) {
+        guard let live = _inkLive, let first = live.points.first else { return }
+        let brush = controller.inkBrush
+        let paint = Paint()
+        paint.style = .stroke
+        paint.strokeWidth = max(1, brush.width * scale)
+        paint.strokeCap = brush.highlighter ? .square : .round
+        paint.strokeJoin = .round
+        paint.isAntiAlias = true
+        paint.color = brush.color
+        let path = Path()
+        path.moveTo(first.dx, first.dy)
+        if live.points.count == 1 { path.lineTo(first.dx + 0.01, first.dy) }
+        for q in live.points.dropFirst() { path.lineTo(q.dx, q.dy) }
+        canvas.drawPath(path, paint)
+    }
+
     private func _down(_ e: PointerEvent) {
+        if _inkDown(e) { return }
         // (A press reaching the cells is outside the shape typed in: its text is done.)
         commitShapeEdit()
         focus.requestFocus()
@@ -2745,6 +2869,7 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
     }
 
     private func _move(_ e: PointerEvent) {
+        if _inkMove(e) { return }
         if e.kind == .touch, _fingers[e.pointer] != nil {
             _fingers[e.pointer] = e.position
             if _pinched {
@@ -2890,6 +3015,7 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
     }
 
     private func _up(_ e: PointerEvent) {
+        if _inkUp(e) { return }
         if e.kind == .touch, _fingers[e.pointer] != nil {
             _fingers[e.pointer] = nil
             _longGen += 1
@@ -3472,6 +3598,7 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
             }
         }
         _paintDrawingSelection(canvas, accent: accent)
+        _paintInkLive(canvas)
         if let b = listButton() {
             p.color = dark ? Color(0xFF3A3A3A) : Color(0xFFF3F3F3)
             canvas.drawRect(b, p)

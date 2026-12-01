@@ -1,8 +1,28 @@
 // InkML strokes (a slide's `p:contentPart` pointing at ppt/ink/inkN.xml): the pen and highlighter
 // traces PowerPoint draws, built as freeform shapes so the ordinary painter draws them.
+import Flutter
+import FlutterSwiftBridge
+import OfficeText
 import Foundation
 
 enum InkStrokes {
+    static let cmToPoints = 72.0 / 2.54
+
+    /// The strokes of an ink part's traces, in points from the corner of the `width` × `height` box they are set in: the
+    /// ink is centred in it, as Word and Excel set it. (An ink drawing's box is the ink's own bounds, give or take.)
+    static func strokes(_ traces: [Trace], width: Double, height: Double) -> [DocInkStroke]? {
+        guard let minX = traces.flatMap({ $0.points.map(\.x) }).min(), let maxX = traces.flatMap({ $0.points.map(\.x) }).max(),
+              let minY = traces.flatMap({ $0.points.map(\.y) }).min(), let maxY = traces.flatMap({ $0.points.map(\.y) }).max() else { return [] }
+        let dx = max(0, (width - (maxX - minX) * cmToPoints) / 2), dy = max(0, (height - (maxY - minY) * cmToPoints) / 2)
+        return traces.map { t in
+            var pts: [Double] = []
+            for p in t.points { pts.append((p.x - minX) * cmToPoints + dx); pts.append((p.y - minY) * cmToPoints + dy) }
+            let rgb = Int64(t.color.prefix(6), radix: 16) ?? 0
+            let nib = (t.highlighter ? t.heightCm : t.widthCm) * cmToPoints
+            return DocInkStroke(points: pts, color: Color((t.highlighter ? Int64(0x80000000) : Int64(0xFF000000)) | rgb), width: max(0.25, nib), highlighter: t.highlighter)
+        }
+    }
+
     struct Trace {
         var points: [(x: Double, y: Double)]
         var color: String

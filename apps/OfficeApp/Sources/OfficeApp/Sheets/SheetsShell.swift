@@ -1390,7 +1390,10 @@ final class SheetsShellState: State<StatefulWidget> {
                 || (_tab == .pivotDesign && wb.activePivot == nil)
                 || (_tab == .sparkline && wb.sparklineAt(wb.active) == nil)
                 || (_tab == .shapeFormat && !wb.shapeFormatSelected) ? .home : _tab, collapsed: _ribbonCollapsed,
-                   onTab: { [weak self] t in self?.setState { self?._tab = t } },
+                   onTab: { [weak self] t in
+                       if t != .draw, let wb = self?.wb, wb.inkTool != nil { wb.inkTool = nil }
+                       self?.setState { self?._tab = t }
+                   },
                    onCollapse: { [weak self] in self?.setState { self?._ribbonCollapsed.toggle() } }),
         ]
         + (wb.pendingSheetDelete.map { i in [ConfirmBar(

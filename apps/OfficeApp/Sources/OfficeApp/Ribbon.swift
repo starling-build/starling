@@ -46,7 +46,7 @@ enum RibbonTab: Int, CaseIterable {
         switch kind {
         case .document: return [.home, .insert, .draw, .design, .layout, .references, .review, .view]
         case .presentation: return [.home, .insert, .draw, .design, .transitions, .animations, .slideShow, .review, .view]
-        case .workbook: return [.home, .insert, .layout, .formulas, .data, .review, .view]
+        case .workbook: return [.home, .insert, .draw, .layout, .formulas, .data, .review, .view]
         }
     }
 

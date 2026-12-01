@@ -12,7 +12,6 @@ import Foundation
 
 enum WriterInk {
     static let graphicURI = "http://schemas.microsoft.com/office/word/2010/wordprocessingInk"
-    private static let cmToPoints = 72.0 / 2.54
 
     static func has(_ image: ImageAttachment) -> Bool { image.ink != nil }
 
@@ -55,14 +54,9 @@ enum WriterInk {
     // MARK: Saving
 
     /// The InkML document of an object's strokes (points in points from the object's corner).
-    static func inkML(_ image: ImageAttachment) -> String {
-        InkML.document((image.ink ?? []).map { ShowInkStroke(points: points($0), color: $0.color, width: $0.width, highlighter: $0.highlighter) },
-                       bounds: Rect.fromLTWH(0, 0, image.width, image.height))
-    }
+    static func inkML(_ image: ImageAttachment) -> String { InkML.document(image.ink ?? [], width: image.width, height: image.height) }
 
-    private static func points(_ s: DocInkStroke) -> [Offset] {
-        stride(from: 0, to: s.points.count - 1, by: 2).map { Offset(s.points[$0], s.points[$0 + 1]) }
-    }
+    private static func points(_ s: DocInkStroke) -> [Offset] { s.offsets }
 
     /// The `mc:Fallback` of an ink drawing: each stroke as a VML shape on the same box, for a reader that knows no ink.
     static func fallbackXML(_ image: ImageAttachment) -> String {
@@ -103,17 +97,7 @@ enum WriterInk {
               let content = data.children.first(where: { $0.name.hasSuffix(":contentPart") }),
               let rid = content["r:id"], let rel = rels.first(where: { $0.id == rid && !$0.external }),
               let bytes = part(DocxFormat._resolvePath("word", rel.target)), let root = XNode.parse(bytes) else { return nil }
-        let traces = InkStrokes.traces(root)
-        guard let minX = traces.flatMap({ $0.points.map(\.x) }).min(), let maxX = traces.flatMap({ $0.points.map(\.x) }).max(),
-              let minY = traces.flatMap({ $0.points.map(\.y) }).min(), let maxY = traces.flatMap({ $0.points.map(\.y) }).max() else { return [] }
-        let dx = max(0, (width - (maxX - minX) * cmToPoints) / 2), dy = max(0, (height - (maxY - minY) * cmToPoints) / 2)
-        return traces.map { t in
-            var pts: [Double] = []
-            for p in t.points { pts.append((p.x - minX) * cmToPoints + dx); pts.append((p.y - minY) * cmToPoints + dy) }
-            let rgb = Int64(t.color.prefix(6), radix: 16) ?? 0
-            let nib = (t.highlighter ? t.heightCm : t.widthCm) * cmToPoints
-            return DocInkStroke(points: pts, color: Color((t.highlighter ? Int64(0x80000000) : Int64(0xFF000000)) | rgb), width: max(0.25, nib), highlighter: t.highlighter)
-        }
+        return InkStrokes.strokes(InkStrokes.traces(root), width: width, height: height)
     }
 
     // MARK: Drawing

@@ -1383,6 +1383,8 @@ public struct DocInkStroke: Hashable, Codable, Sendable {
     public init(points: [Double], color: Color, width: Double, highlighter: Bool) {
         self.points = points; self.color = color; self.width = width; self.highlighter = highlighter
     }
+    /// The points as offsets.
+    public var offsets: [Offset] { stride(from: 0, to: points.count - 1, by: 2).map { Offset(points[$0], points[$0 + 1]) } }
     /// Whether `(x, y)` (points, from the object's top left) is within `radius` of the stroke's line or its nib.
     public func touches(x: Double, y: Double, radius: Double) -> Bool {
         let reach = radius + width / 2

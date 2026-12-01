@@ -7,6 +7,7 @@
 // freeform in the content part's fallback for a reader that does not know InkML.
 import Flutter
 import FlutterSwiftBridge
+import OfficeText
 import Foundation
 
 /// What the pointer does on the slide while the Draw tab is up; nil is the ordinary pointer (select, move, type).
@@ -46,6 +47,12 @@ enum InkML {
         let sx = o.width > 0 ? frame.width / o.width : 1, sy = o.height > 0 ? frame.height / o.height : 1
         s.points = s.points.map { Offset(frame.left + ($0.dx - o.left) * sx, frame.top + ($0.dy - o.top) * sy) }
         return s
+    }
+
+    /// The InkML document of a box's strokes (points in points from the box's corner).
+    static func document(_ strokes: [DocInkStroke], width: Double, height: Double) -> String {
+        document(strokes.map { ShowInkStroke(points: $0.offsets, color: $0.color, width: $0.width, highlighter: $0.highlighter) },
+                 bounds: Rect.fromLTWH(0, 0, width, height))
     }
 
     /// The InkML document of one stroke (points in slide points, written relative to `bounds`' corner).
