@@ -455,7 +455,7 @@ extension RichLayout {
                     // in a row of two pages, and Word's print sets their
                     // text from the row's top there; centred in the whole
                     // row, ours stood 3 to 48pt down the page.)
-                    let start = max(c.rowTop, blockTop - d0.pad.top)
+                    let start = max(c.rowTop, blockTop - Self._q(d0.pad.top))
                     let limit = start + avail - _pg_ruleClosing(&pgs, document, c) + 0.01
                     let partsAnyway = fresh && c.ownRowHeight + _pg_ruleUnder(&pgs, document, c) > avail + 0.01
                     if room < -0.01, (!fresh && pgs.y > 0.01) || partsAnyway, columns[n].cuts.contains(where: { $0 > start + 0.01 && $0 <= limit }) {
@@ -464,7 +464,9 @@ extension RichLayout {
                 }
             }
             var next = columns.map(\.cut)
-            var setWhole: [Int: Double] = [:]   // column → pageY of flow 0, for one set whole in this part
+            // column → pageY of its first block, for one set whole in this part (each block set by its distance from that one,
+            // never through flow 0: a difference of two tops is exact, so the page comes out the same wherever the row stands)
+            var setWhole: [Int: Double] = [:]
             if !fits {
                 // (Every cell with something left must take some of
                 // it: where one cannot — a paragraph that may not
@@ -558,7 +560,7 @@ extension RichLayout {
                         // and "127" (p51) stand midway in the row's part
                         // on the page in Word's print, 25pt above where
                         // the whole row's middle put them.
-                        setWhole[n] = pgs.y + d0.pad.top + max(0, room) * (d0.verticalAlign == "center" ? 0.5 : 1) - blockTop
+                        setWhole[n] = pgs.y + d0.pad.top + max(0, room) * (d0.verticalAlign == "center" ? 0.5 : 1)
                         next[n] = max(column.cut, rowBottom)
                         moved = true
                     } else if column.bottom + (partPad(column)?.amount ?? 0) <= (RichTextTheme.wordWindowsPages ? closed : limit),
@@ -672,7 +674,7 @@ extension RichLayout {
                             let blockBottom = _tops[column.members[column.members.count - 1]] + _heights[column.members[column.members.count - 1]]
                             let room = part - d0.pad.top - d0.pad.bottom - (blockBottom - blockTop)
                             if room >= -0.01 {
-                                setWhole[n] = pgs.y + d0.pad.top + max(0, room) * (d0.verticalAlign == "center" ? 0.5 : 1) - blockTop
+                                setWhole[n] = pgs.y + d0.pad.top + max(0, room) * (d0.verticalAlign == "center" ? 0.5 : 1)
                             }
                         }
                     }
@@ -871,9 +873,10 @@ extension RichLayout {
             // 38.95pt, keeps one 31.2pt line on page 4 and Word closes
             // it 40.1 under its top with 16pt of the page left under
             // it — ours ran its sides and its bottom line to the foot.)
-            let shown = fits ? rest : partHeight ?? avail
+            // (Heights joining the flow on its grid: see `_q`.)
+            let shown = Self._q(fits ? rest : partHeight ?? avail)
             let from = first && !(fits && rest > c.ownRowHeight + 0.01) ? c.rowTop
-                : fits ? rowBottom - rest : max(c.rowTop + 1, min(rowBottom - rest, rowBottom - avail - 1))
+                : fits ? rowBottom - Self._q(rest) : max(c.rowTop + 1, min(rowBottom - Self._q(rest), rowBottom - Self._q(avail) - 1))
             // (A part that goes over has its top line where a row's own
             // would be, on the page's head, its text a line's width under
             // it: lab `sr` (Word for Windows, zh-291fcea7's package), a
@@ -889,7 +892,7 @@ extension RichLayout {
                 if let at = setWhole[n] {
                     doneWhole.insert(n)
                     for k in column.members {
-                        var piece = PagePiece(paragraph: k, flowTop: _tops[k], flowBottom: _tops[k] + _heights[k], page: pgs.page, pageY: at + _tops[k])
+                        var piece = PagePiece(paragraph: k, flowTop: _tops[k], flowBottom: _tops[k] + _heights[k], page: pgs.page, pageY: at + (_tops[k] - _tops[column.members[0]]))
                         piece.part = .text
                         pieces[k, default: []].append(piece)
                         _pages[pgs.page].append(piece)
@@ -952,6 +955,7 @@ extension RichLayout {
             if theme.wordRules {
                 lift = Self._rowOpensBare(i, j, document) ? 0 : _pg_ruleUnder(&pgs, document, c, parted: true)
                 if lift > 0, !repeats { lift = max(lift, lift + _pg_headLift(&pgs, document, i, j, c)) }
+                lift = Self._q(lift)
                 pgs.y += lift
             }
             // (The notes marked in what this page will hold of the row.)
