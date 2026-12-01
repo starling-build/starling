@@ -117,6 +117,36 @@ final class AgentDrawingTests: XCTestCase {
 
     // MARK: shape
 
+    /// A shape's text anchored in its middle (bodyPr anchor="ctr", what Insert > Shapes writes) is drawn there in the
+    /// app's own mode too, not only when laying out with Word for Windows' fonts: it stood at the shape's top.
+    func testShapeTextStandsInTheShapesMiddleOnThePaintedPage() throws {
+        let s = session(["Anchor"])
+        ok(send(s, ["id": 1, "op": "shape", "preset": "rect", "x": 144, "y": 216, "width": 160, "height": 120,
+                    "text": "Engine", "fill": "#70AD47", "line": "none"]))
+        let painter = PagePainter(document: s.controller.document, setup: s.pageSetup, theme: s.theme)
+        let image = try XCTUnwrap(painter.image(page: 0, scale: 1))
+        defer { image.dispose() }
+        let w = image.width, h = image.height
+        let px = [UInt8](try image.toByteData(format: .rawRgba))
+        // Rows holding the green fill, and rows where a pixel inside the green's span is not green: the text, whatever
+        // its colour.
+        func isGreen(_ x: Int, _ y: Int) -> Bool {
+            let i = (y * w + x) * 4
+            return abs(Int(px[i]) - 0x70) < 8 && abs(Int(px[i + 1]) - 0xAD) < 8 && abs(Int(px[i + 2]) - 0x47) < 8
+        }
+        var green: [Int] = [], text: [Int] = []
+        for y in 0 ..< h {
+            guard let left = (0 ..< w).first(where: { isGreen($0, y) }), let right = (0 ..< w).last(where: { isGreen($0, y) }) else { continue }
+            green.append(y)
+            if right - left > 8, (left + 4 ..< right - 4).contains(where: { !isGreen($0, y) }) { text.append(y) }
+        }
+        let shapeTop = try XCTUnwrap(green.first), shapeBottom = try XCTUnwrap(green.last)
+        let textTop = try XCTUnwrap(text.first), textBottom = try XCTUnwrap(text.last)
+        XCTAssertEqual(Double(shapeBottom - shapeTop), 120 * 4 / 3, accuracy: 2, "the shape is 120 pt tall (the page paints at 96 dpi)")
+        let mid = Double(shapeTop + shapeBottom) / 2, textMid = Double(textTop + textBottom) / 2
+        XCTAssertEqual(textMid, mid, accuracy: 4, "the word stands in the shape's middle (rows \(textTop)-\(textBottom) in \(shapeTop)-\(shapeBottom))")
+    }
+
     func testShapeStandsOnThePageWithItsTextAndColours() throws {
         let s = session(["Anchor"])
         ok(send(s, ["id": 1, "op": "shape", "preset": "ellipse", "x": 144, "y": 216, "width": 120, "height": 60,
