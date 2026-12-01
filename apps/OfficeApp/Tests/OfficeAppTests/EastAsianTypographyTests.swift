@@ -244,6 +244,21 @@ final class EastAsianTypographyTests: XCTestCase {
         XCTAssertNil(c.enclosableText)
     }
 
+    func testEveryEnclosureShapeReadsBack() throws {
+        for shape in EnclosureShape.allCases {
+            let c = controller("a甲b")
+            select(c, 1, 2)
+            c.encloseCharacters(shape, baseSize: 12)
+            let back = try DocxFormat.read(try DocxFormat.write(c.document, pageSetup: .letter)).document.paragraphs[0]
+            XCTAssertEqual(back.text, "a\(shape.glyph)b", "\(shape)")
+            XCTAssertEqual(back.runs.first { $0.style.overlay != nil }?.style.overlay, "甲", "\(shape)")
+        }
+        // A digit over a ring is still the circled number, as before.
+        XCTAssertEqual(DocxFormat._ringedNumber("EQ \\o\\ac(○,3)"), "③")
+        XCTAssertNil(DocxFormat._ringOverlay("EQ \\o\\ac(○,3)"))
+        XCTAssertEqual(DocxFormat._ringOverlay("EQ \\o\\ac(□,3)"), "3")
+    }
+
     func testEncloseCharactersDialog() throws {
         let ui = WidgetTester(FluentApp(theme: OfficeAppearance.theme(.light), home: OfficeShell(initialPath: nil, startBlank: true), title: "t"))
         defer { ui.dispose() }
@@ -257,5 +272,62 @@ final class EastAsianTypographyTests: XCTestCase {
         ui.press(.enter); ui.pump()
         XCTAssertEqual(c.document.paragraphs[0].text, "◇乙丙")
         XCTAssertEqual(ui.overflowingFlexes(), 0)
+    }
+
+    // MARK: Sample document
+
+    /// A document using every East Asian feature, made through the same controller calls the dialogs make. Written to the
+    /// path in EASTASIAN_SAMPLE when that is set (for the Word-for-Windows print); otherwise only checked.
+    func testSampleDocumentUsesEveryFeature() throws {
+        let c = RichDocumentController(document: RichDocument(paragraphs: [RichParagraph(text: "")]))
+        var lines: [String] = []
+        func line(_ text: String) { c.insertText(text); lines.append(text); c.insertParagraphBreak() }
+        func select(_ paragraph: Int, _ lo: Int, _ hi: Int) {
+            c.selection = RichSelection(anchor: RichPosition(paragraph: paragraph, offset: lo), focus: RichPosition(paragraph: paragraph, offset: hi))
+        }
+        line("East Asian typography sample")                          // 0
+        line("強調点 重要な言葉 重要な言葉 重要な言葉 重要な言葉")     // 1: dot, comma, circle, underDot
+        line("振り仮名 東京 日本語 漢字")                              // 2: ruby: whole, per character, left, right
+        line("二行合一 機關名稱機關代號 後に続く文")                    // 3: two lines in one
+        line("縦中横 令和12年 令和34年")                               // 4: horizontal in vertical, and fit in line
+        line("文字幅 拡大150 縮小66 通常")                             // 5: character scale
+        line("文字の均等割付 氏名 住所")                               // 6: fit text
+        line("囲い文字 一 二 三 四 甲乙")                              // 7: enclose characters
+        c.selection = RichSelection(anchor: RichPosition(paragraph: 0, offset: 0), focus: RichPosition(paragraph: 7, offset: lines[7].utf16.count))
+        c.setFontFamily("MS Mincho", eastAsianFace: true)
+        c.setFontSize(12)
+        func emphasis(_ at: Int, _ kind: String) {
+            select(1, at, at + 5)
+            var f = RichDocumentController.CharFormat(c.currentCharStyle); f.emphasis = kind; c.setCharFormat(f)
+        }
+        emphasis(4, "dot"); emphasis(10, "comma"); emphasis(16, "circle"); emphasis(22, "underDot")
+        // Phonetic guides: over 東京 as one; 日本語 one each; 漢字 left; the last also right.
+        select(2, 5, 7); c.setPhoneticGuide(PhoneticGuide(texts: ["とうきょう"], align: "distributeSpace"), baseSize: 12)
+        select(2, 8, 11); c.setPhoneticGuide(PhoneticGuide(texts: PhoneticGuide.texts(box: "に ほん ご", base: "日本語"), size: 6), baseSize: 12)
+        select(2, 12, 14); c.setPhoneticGuide(PhoneticGuide(texts: ["かんじ"], align: "left"), baseSize: 12)
+        select(3, 5, 13); c.setEastAsianLayout { $0.combine = true }
+        select(4, 4, 9); c.setEastAsianLayout { $0.vertical = true }
+        select(4, 10, 15); c.setEastAsianLayout { $0.vertical = true; $0.compress = true }
+        select(5, 4, 9); c.setCharacterScale(150)
+        select(5, 10, 14); c.setCharacterScale(66)
+        select(6, 8, 10); c.setFitText(width: 60)
+        // Enclose from the last, so the earlier offsets hold.
+        select(7, 13, 15); c.encloseCharacters(.circle, baseSize: 12)
+        select(7, 11, 12); c.encloseCharacters(.diamond, baseSize: 12)
+        select(7, 9, 10); c.encloseCharacters(.triangle, baseSize: 12)
+        select(7, 7, 8); c.encloseCharacters(.square, baseSize: 12)
+        select(7, 5, 6); c.encloseCharacters(.circle, baseSize: 12)
+        let data = try DocxFormat.write(c.document, pageSetup: .letter)
+        let x = String(decoding: try XCTUnwrap(Zip.read(data).first { $0.name == "word/document.xml" }).data, as: UTF8.self)
+        for expected in ["w:em w:val=\"dot\"", "w:em w:val=\"comma\"", "w:em w:val=\"circle\"", "w:em w:val=\"underDot\"", "<w:ruby>",
+                         "w:rubyAlign w:val=\"distributeSpace\"", "w:rubyAlign w:val=\"left\"", "w:combine=\"1\"", "w:vert=\"1\"",
+                         "w:vertCompress=\"1\"", "<w:w w:val=\"150\"/>", "<w:w w:val=\"66\"/>", "<w:fitText w:val=\"1200\"",
+                         "EQ \\o\\ac(", "<w:instrText>◇</w:instrText>", "<w:instrText>△</w:instrText>", "<w:instrText>□</w:instrText>"] {
+            XCTAssertTrue(x.containsSubstring(expected), "missing \(expected)")
+        }
+        XCTAssertEqual(x.components(separatedBy: "<w:ruby>").count - 1, 5, "東京, に ほん ご, かんじ")
+        if let path = ProcessInfo.processInfo.environment["EASTASIAN_SAMPLE"], !path.isEmpty {
+            try data.write(to: URL(fileURLWithPath: path))
+        }
     }
 }
