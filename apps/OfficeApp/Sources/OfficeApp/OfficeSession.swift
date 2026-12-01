@@ -505,6 +505,8 @@ final class OfficeSession {
     var onNumberingValueDialog: (() -> Void)?
     /// W-CH-4: the Phonetic Guide dialog (the selected text is its base).
     var onPhoneticGuideDialog: (() -> Void)?
+    /// W-CH-4: Fit Text (the selected text set to a width).
+    var onFitTextDialog: (() -> Void)?
     var onDateTimeDialog: (() -> Void)?
     /// Review > Language (W-CH-5): the selection's proofing language and Do not check spelling.
     var onLanguageDialog: (() -> Void)?

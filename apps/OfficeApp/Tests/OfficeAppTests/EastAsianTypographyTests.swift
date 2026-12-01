@@ -123,4 +123,85 @@ final class EastAsianTypographyTests: XCTestCase {
         session.onPhoneticGuideDialog?(); ui.pump()
         XCTAssertFalse(ui.has(id: "pg-text"))
     }
+
+    // MARK: Asian Layout
+
+    private func run(_ c: RichDocumentController, _ i: Int = 0) -> CharStyle { c.document.paragraphs[0].runs[i].style }
+
+    func testTwoLinesInOneSavesAsWCombine() throws {
+        let c = controller("表題機關名稱機關代號")
+        select(c, 2, 10)
+        c.setEastAsianLayout { $0.combine = true }
+        XCTAssertTrue(c.eastAsianLayout.combine || { select(c, 3, 3); return c.eastAsianLayout.combine }())
+        let x = try xml(c.document)
+        XCTAssertTrue(x.containsSubstring("<w:eastAsianLayout w:id=\"1\" w:combine=\"1\"/>"), x)
+        let back = try DocxFormat.read(try DocxFormat.write(c.document, pageSetup: .letter)).document.paragraphs[0]
+        XCTAssertTrue(EastAsianLayout(from: back.runs[1].style.keptXML).combine)
+        XCTAssertFalse(EastAsianLayout(from: back.runs[0].style.keptXML).combine)
+        // Off again: the element goes, and one undo brings it back.
+        select(c, 2, 10)
+        c.setEastAsianLayout { $0.combine = false }
+        XCTAssertFalse(try xml(c.document).containsSubstring("w:eastAsianLayout"))
+        c.undo()
+        XCTAssertTrue(try xml(c.document).containsSubstring("w:combine=\"1\""))
+    }
+
+    func testHorizontalInVerticalAndFitInLine() throws {
+        let c = controller("縦に12")
+        select(c, 2, 4)
+        c.setEastAsianLayout { $0.vertical = true }
+        XCTAssertTrue(try xml(c.document).containsSubstring("<w:eastAsianLayout w:id=\"1\" w:vert=\"1\"/>"))
+        select(c, 2, 4)
+        c.setEastAsianLayout { $0.compress = true }
+        XCTAssertTrue(try xml(c.document).containsSubstring("<w:eastAsianLayout w:id=\"1\" w:vert=\"1\" w:vertCompress=\"1\"/>"))
+        // A layout the file had keeps its brackets and id.
+        let d = controller("ab")
+        d.selectAll()
+        d.applyCharStyle { $0.keptXML = "<w:eastAsianLayout w:id=\"7\" w:combine=\"1\" w:combineBrackets=\"round\"/>" }
+        d.setEastAsianLayout { $0.vertical = true }
+        XCTAssertTrue(try xml(d.document).containsSubstring("<w:eastAsianLayout w:id=\"7\" w:combine=\"1\" w:combineBrackets=\"round\" w:vert=\"1\"/>"))
+    }
+
+    func testCharacterScaleSavesAsWW() throws {
+        let c = controller("拡大")
+        c.selectAll()
+        c.setCharacterScale(150)
+        XCTAssertTrue(try xml(c.document).containsSubstring("<w:w w:val=\"150\"/>"))
+        c.setCharacterScale(100)
+        XCTAssertFalse(try xml(c.document).containsSubstring("<w:w "))
+    }
+
+    func testFitTextDialogSavesAWFitTextInSchemaOrder() throws {
+        let ui = WidgetTester(FluentApp(theme: OfficeAppearance.theme(.light), home: OfficeShell(initialPath: nil, startBlank: true), title: "t"))
+        defer { ui.dispose() }
+        let session = try XCTUnwrap(ui.state(OfficeShellState.self)).session
+        let c = session.controller
+        c.insertText("氏名欄"); c.selectAll()
+        c.applyCharStyle { $0.emphasis = "dot"; $0.bold = true }
+        session.onFitTextDialog?(); ui.pump()
+        XCTAssertTrue(ui.has(id: "fit-width"))
+        XCTAssertTrue(ui.tap(id: "fit-width"))
+        for _ in 0 ..< 10 { ui.press(.backspace) }; ui.type("60"); ui.pump()
+        ui.press(.enter); ui.pump()
+        XCTAssertEqual(c.fitTextWidth, 60)
+        let x = try xml(c.document)
+        XCTAssertTrue(x.containsSubstring("<w:fitText w:val=\"1200\" w:id=\"1000000001\"/>"), x)
+        let order = ["<w:b/>", "<w:fitText ", "<w:em "].compactMap { x.rangeOfSubstring($0)?.lowerBound }
+        XCTAssertEqual(order.count, 3, x)
+        XCTAssertEqual(order, order.sorted(), "fitText sits between b and em, as the schema orders them: \(x)")
+        // Reopened it offers Remove Fit.
+        session.onFitTextDialog?(); ui.pump()
+        XCTAssertTrue(ui.tap(id: "dialog-middle")); ui.pump()
+        XCTAssertNil(c.fitTextWidth)
+        XCTAssertFalse(try xml(c.document).containsSubstring("w:fitText"))
+    }
+
+    func testRunPropertyXMLSetsOneElementInOrder() {
+        let kept = "<w:bdr w:val=\"single\"/><w:lang w:val=\"ja-JP\"/>"
+        let set = RunPropertyXML.setting(kept, "w:fitText", to: "<w:fitText w:val=\"20\" w:id=\"1\"/>")
+        XCTAssertEqual(set, "<w:bdr w:val=\"single\"/><w:fitText w:val=\"20\" w:id=\"1\"/><w:lang w:val=\"ja-JP\"/>")
+        XCTAssertEqual(RunPropertyXML.attribute(set, "w:fitText", "w:val"), "20")
+        XCTAssertEqual(RunPropertyXML.setting(set, "w:fitText", to: nil), kept)
+        XCTAssertNil(RunPropertyXML.setting("<w:fitText w:val=\"20\" w:id=\"1\"/>", "w:fitText", to: nil))
+    }
 }

@@ -247,7 +247,8 @@ extension DocxFormat {
             let parts = _keptRunProperties(kept).filter { $0.key != "w:w" && $0.key != "w:position" }
             kept = parts.keys.sorted().map { parts[$0]! }.joined()
         }
-        rPr += kept
+        // (A fitText or eastAsianLayout the Asian Layout menu sets belongs before the typed elements that follow it in the schema.)
+        if kept.containsSubstring("<w:fitText ") || kept.containsSubstring("<w:eastAsianLayout ") { rPr = _mergeRPr(rPr, kept) } else { rPr += kept }
     } else if let langXML { rPr += langXML }
         return rPr
     }

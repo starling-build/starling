@@ -1667,8 +1667,28 @@ extension Ribbon {
     /// the Asian Layout choices. Each item greys out where the selection cannot take it.
     static func _eastAsianMenu(_ session: OfficeSession, _ fluent: FluentThemeData) -> Widget {
         let c = session.controller
+        let layout = c.eastAsianLayout
+        let selected = !c.selection.isCollapsed
+        let scale = Int(((c.currentCharStyle.horizontalScale ?? 1) * 100).rounded())
         return Chrome.menuButton(nil, "文", "East Asian Typography", fluent, items: [
             MenuFlyoutItem(text: Text("Phonetic Guide…"), onPressed: c.phoneticBase == nil ? nil : { [session] in session.onPhoneticGuideDialog?() }),
+            MenuFlyoutSeparator(),
+            MenuFlyoutItem(text: Text("Two Lines in One"), onPressed: {
+                let on = !c.eastAsianLayout.combine
+                c.setEastAsianLayout { $0.combine = on }
+            }, selected: layout.combine),
+            MenuFlyoutItem(text: Text("Horizontal in Vertical"), onPressed: {
+                let on = !c.eastAsianLayout.vertical
+                c.setEastAsianLayout { $0.vertical = on; if !on { $0.compress = false } }
+            }, selected: layout.vertical),
+            MenuFlyoutItem(text: Text("Horizontal in Vertical, Fit in Line"), onPressed: {
+                let on = !c.eastAsianLayout.compress
+                c.setEastAsianLayout { $0.compress = on; if on { $0.vertical = true } }
+            }, selected: layout.compress),
+            MenuFlyoutSubItem(text: Text("Character Scale"), items: [200, 150, 100, 90, 80, 66, 50, 33].map { pct in
+                MenuFlyoutItem(text: Text("\(pct)%"), onPressed: { c.setCharacterScale(Double(pct)) }, selected: scale == pct)
+            }),
+            MenuFlyoutItem(text: Text("Fit Text…"), onPressed: selected ? { [session] in session.onFitTextDialog?() } : nil),
         ])
     }
 }
