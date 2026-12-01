@@ -65,4 +65,15 @@ final class SitePublishResultTests: XCTestCase {
         XCTAssertFalse(sent.failure!.contains("Nothing was uploaded"))
         XCTAssertNil(SitePublishResult("Sent").failure)
     }
+
+    /// The Word reader tests the head of a part for a namespace without Foundation's Data.range (the web build cannot link it).
+    func testTheHeadSearchFindsAnamespaceInTheFirst4KBOnly() {
+        let head = Data("<w:document xmlns:w=\"http://purl.oclc.org/ooxml/wordprocessingml/main\">".utf8)
+        XCTAssertTrue(XNode._headHas(head, "purl.oclc.org"))
+        XCTAssertTrue(XNode._headHas(head, "ooxml/wordprocessingml/main"))
+        XCTAssertFalse(XNode._headHas(head, "drawingml"))
+        XCTAssertFalse(XNode._headHas(Data("abc".utf8), "abcd"))
+        let far = Data(repeating: UInt8(ascii: " "), count: 5000) + Data("purl.oclc.org".utf8)
+        XCTAssertFalse(XNode._headHas(far, "purl.oclc.org"), "only the first 4 KB is looked at")
+    }
 }

@@ -181,12 +181,27 @@ final class XNode {
         "w:w", "w:h", "w:top", "w:bottom", "w:left", "w:right", "w:start", "w:end", "w:header", "w:footer", "w:gutter",
         "w:hanging", "w:firstLine", "w:before", "w:after", "w:pos", "w:space", "w:firstLine", "w:tblpX", "w:tblpY",
     ]
+    /// Whether the first 4 KB of `data` holds `needle` (bytes; Data.range(of:) is Foundation, which the web build cannot link).
+    static func _headHas(_ data: Data, _ needle: String) -> Bool {
+        let hay = Array(data.prefix(4096)), pat = Array(needle.utf8)
+        guard !pat.isEmpty, hay.count >= pat.count else { return pat.isEmpty }
+        var i = 0
+        while i + pat.count <= hay.count {
+            if hay[i] == pat[0] {
+                var j = 1
+                while j < pat.count, hay[i + j] == pat[j] { j += 1 }
+                if j == pat.count { return true }
+            }
+            i += 1
+        }
+        return false
+    }
     static func _strictMeasures(_ root: XNode, _ data: Data) -> XNode {
         // A strict chart or drawing part spells its percentages "65%" where
         // the transitional one has 65000 (thousandths): the colour
         // modifiers read nothing from "65%" and left a chart's text and
         // lines black (lo-6e71a4d5: no axis labels, no title, black grid).
-        if data.prefix(4096).range(of: Data("purl.oclc.org/ooxml/drawingml".utf8)) != nil {
+        if _headHas(data, "purl.oclc.org/ooxml/drawingml") {
             func percents(_ n: XNode) {
                 for (key, value) in n.attrs where value.hasSuffix("%") && value.count <= 12 {
                     if let v = Double(value.dropLast()) { n.attrs[key] = String(Int((v * 1000).rounded())) }
@@ -199,7 +214,7 @@ final class XNode {
         // by Word as its whole part: 40 (20 pt), 19 (9.5 pt), 25.5 as 25
         // (12.5 pt). The prints of sa2 cb623f0a and dx2 8afcc2c4/53e31548
         // show 20.04, 9.48 and 12.48 pt (PDF sizes run 0.04 over).
-        if data.prefix(4096).range(of: Data("/wordprocessingml/".utf8)) != nil {
+        if _headHas(data, "/wordprocessingml/") {
             func wholeHalfPoints(_ n: XNode) {
                 if n.name == "w:sz" || n.name == "w:szCs", let v = n.attrs["w:val"], v.utf8.contains(UInt8(ascii: ".")),
                    let d = Double(v), d >= 0 { n.attrs["w:val"] = String(Int(d)) }
@@ -207,8 +222,8 @@ final class XNode {
             }
             wholeHalfPoints(root)
         }
-        guard data.prefix(4096).range(of: Data("ooxml/wordprocessingml/main".utf8)) != nil,
-              data.prefix(4096).range(of: Data("purl.oclc.org".utf8)) != nil else { return root }
+        guard _headHas(data, "ooxml/wordprocessingml/main"),
+              _headHas(data, "purl.oclc.org") else { return root }
         func convert(_ raw: String, per: Double) -> String? {
             let units: [(String, Double)] = [("pt", 1), ("pc", 12), ("pi", 12), ("in", 72), ("cm", 72 / 2.54), ("mm", 72 / 25.4)]
             for (u, k) in units where raw.hasSuffix(u) {

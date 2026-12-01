@@ -65,7 +65,7 @@ struct SitePublishIssue {
     /// Unknown and connection failures do not prove the server rejected data.
     static func upload(output: String) -> Self {
         let text = output.lowercased()
-        func contains(_ fragments: [String]) -> Bool { fragments.contains { text.contains($0) } }
+        func contains(_ fragments: [String]) -> Bool { fragments.contains { text.containsSubstring($0) } }
         let saved = "Your saved writing and local publication history are still on this device."
         if contains(["non-fast-forward", "(fetch first)", "remote contains work that you do not have locally", "tip of your current branch is behind"]) {
             return .init(kind: .remoteChanges, title: "The online publication has other changes.",
