@@ -91,6 +91,15 @@
     .catch((error) => {
       console.error(String(error.stack || error));
       window.dispatchEvent(new Event('starling-reader-failed'));
+      if (error.unsupported) {
+        // (An old browser: say so in words, on the app and on a publication page alike.)
+        document.getElementById('loading')?.remove();
+        document.body.prepend(Object.assign(document.createElement('div'), {
+          textContent: error.message, role: 'alert',
+          style: 'position:fixed;left:0;right:0;top:0;z-index:9;padding:14px 16px;background:#fff3cd;color:#3b2f00;font:15px/1.4 system-ui,sans-serif',
+        }));
+        return;
+      }
       if (document.body.classList.contains('starling-publication')) return;
       document.title = 'Starling — failed';
       document.body.append(Object.assign(document.createElement('pre'), {
