@@ -3317,10 +3317,13 @@ enum ChartXML {
         }
         // (A pie's says where its labels stand, as it was read: inside,
         // as this app draws plain ones, or round it.)
-        let labels = !c.dataLabels ? "" : c.labelEdit.map { _ in ""
+        let plainLabels = !c.dataLabels ? "" : c.labelEdit.map { _ in ""
         } ?? (c.type.isPie
             ? _labels.replacingAll("<c:showLegendKey", with: "<c:dLblPos val=\"\(c.pieLabelsAround ? "bestFit" : "ctr")\"/><c:showLegendKey")
             : _labels)
+        // (A number format the labels carry of their own goes first in c:dLbls, as Format Data Labels > Number writes it.)
+        let labels = plainLabels.isEmpty || c.labelFormat == nil ? plainLabels : plainLabels.replacingAll("<c:dLbls>",
+            with: "<c:dLbls><c:numFmt formatCode=\"\(PptxXML.escape(c.labelFormat!, attribute: true))\" sourceLinked=\"0\"/>")
         let grouping = c.percent ? "percentStacked" : c.stacked ? "stacked" : (c.type == .column || c.type == .bar ? "clustered" : "standard")
         let ax = "<c:axId val=\"500000001\"/><c:axId val=\"500000002\"/>"
         var plot: String

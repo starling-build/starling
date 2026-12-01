@@ -7,13 +7,13 @@ import OfficeText
 /// named by its key (dump lists them); a cell by {"table", "row", "col"}, 0-based grid positions, also usable as a place.
 extension AgentSession {
     static let tableOps: [Op] = [
-        Op(name: "table", args: "rows, columns, cells?, header?, style?, fit?",
-           summary: "insert a rows x columns table at the cursor; cells is a list of rows of cell texts; header true marks row 1 a header (Header Row look, repeated on each page), false clears the look; style a table style id or name (\"Grid Table 4 - Accent 1\"); fit contents (default), window or fixed. Replies the table key and the paragraph after it",
+        Op(name: "table", args: "rows, columns, cells?, header?, style?, fit?, widths?",
+           summary: "insert a rows x columns table at the cursor; cells is a list of rows of cell texts; header true marks row 1 a header (Header Row look, repeated on each page), false clears the look; style a table style id or name (\"Grid Table 4 - Accent 1\"); fit contents (default), window or fixed; widths the column widths in points (Layout > Width). Replies the table key and the paragraph after it",
            edits: true) { s, a in try s.table(a) },
         Op(name: "cell", args: "table, row, col, text",
            summary: "replace the text of the cell at row, col (0-based; \\n starts a paragraph in the cell)", edits: true) { s, a in try s.cell(a) },
-        Op(name: "tableStyle", args: "table, style?, header?",
-           summary: "restyle a table: a table style id or name, or the header row on or off", edits: true) { s, a in try s.tableStyle(a) },
+        Op(name: "tableStyle", args: "table, style?, header?, widths?",
+           summary: "restyle a table: a table style id or name, the header row on or off, or the column widths in points", edits: true) { s, a in try s.tableStyle(a) },
     ]
 
     /// The cell a place or op names: {"table", "row", "col"}. Its paragraph indices, first to last.
@@ -48,6 +48,7 @@ extension AgentSession {
         }
         let style = try a.optionalString("style").map(tableStyleId)
         let header = try a.optionalBool("header")
+        let widths = try columnWidths(a, columns)
         let c = controller
         let before = Set(c.document.paragraphs.compactMap { $0.cell?.table })
         c.insertTable(rows: rows, columns: columns, fit: fit, textWidth: pageSetup.contentWidth)
@@ -58,6 +59,7 @@ extension AgentSession {
             for (col, text) in row.enumerated() where !text.isEmpty { try setCell(key, r, col, text) }
         }
         try restyle(key, style: style, header: header)
+        if let widths { c.setTableColumnWidths(key, widths) }
         c.assignParagraphIDs()
         let doc = c.document
         let paras = doc.paragraphs(inTable: key)
@@ -84,9 +86,21 @@ extension AgentSession {
         guard controller.document.paragraphs.contains(where: { $0.cell?.table == table }) else { throw Failure("no table \"\(table)\"") }
         let style = try a.optionalString("style").map(tableStyleId)
         let header = try a.optionalBool("header")
-        guard style != nil || header != nil else { throw Failure("tableStyle needs \"style\" or \"header\"") }
-        try restyle(table, style: style, header: header)
+        let columns = controller.document.paragraphs.compactMap { $0.cell }.filter { $0.table == table }.map { $0.column + $0.span }.max() ?? 0
+        let widths = try columnWidths(a, columns)
+        guard style != nil || header != nil || widths != nil else { throw Failure("tableStyle needs \"style\", \"header\" or \"widths\"") }
+        if style != nil || header != nil { try restyle(table, style: style, header: header) }
+        if let widths { controller.setTableColumnWidths(table, widths) }
         return [:]
+    }
+
+    /// The "widths" argument: one width in points per column, each 9...1584 (a column is at least an eighth of an inch).
+    private func columnWidths(_ a: Args, _ columns: Int) throws -> [Double]? {
+        guard let v = a["widths"], !(v is NSNull) else { return nil }
+        let list = (v as? [Any])?.compactMap { ($0 as? NSNumber)?.doubleValue }
+        guard let list, list.count == (v as? [Any])?.count, list.count == columns else { throw Failure("widths is a list of \(columns) numbers (points), one per column") }
+        guard list.allSatisfy({ $0 >= 9 && $0 <= 1584 }) else { throw Failure("each width is 9...1584 points") }
+        return list
     }
 
     /// Replace the whole text of the cell at grid row `r`, column `col` of `table`.

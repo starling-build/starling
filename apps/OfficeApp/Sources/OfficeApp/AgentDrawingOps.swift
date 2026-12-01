@@ -7,8 +7,8 @@ import FlutterSwiftBridge
 /// helpers as the Insert tab: a chart is Insert > Chart then Edit Data in one call.
 extension AgentSession {
     static let drawingOps: [Op] = [
-        Op(name: "chart", args: "type?, categories, series:[{name, values}], title?, xTitle?, yTitle?, legend?, labels?, width?, height?",
-           summary: "insert a native chart as its own paragraph at the cursor, with its data (a chart part and its embedded workbook, as Insert > Chart and Edit Data make): type column (default), bar, line, pie, area, scatter, doughnut or radar; one value per category in each series (null for a gap); size in points (default 432 x 252); replies the chart's para",
+        Op(name: "chart", args: "type?, categories, series:[{name, values}], title?, xTitle?, yTitle?, yMin?, yMax?, legend?, labels?, labelFormat?, width?, height?",
+           summary: "insert a native chart as its own paragraph at the cursor, with its data (a chart part and its embedded workbook, as Insert > Chart and Edit Data make): type column (default), bar, line, pie, area, scatter, doughnut or radar; one value per category in each series (null for a gap); yMin and yMax fix the value axis (Format Axis > Bounds); labelFormat a number format for the data labels (e.g. 0.0); size in points (default 432 x 252); replies the chart's para",
            edits: true) { s, a in try s.chart(a) },
         Op(name: "shape", args: "preset?, x, y, width?, height?, text?, fill?, line?",
            summary: "Insert > Shapes: a floating shape standing x, y points from the page's top left corner (preset rect, roundRect, ellipse, triangle, rightArrow or another DrawingML preset; default 96 x 72 pt), anchored to the paragraph at the cursor; text typed in it, fill and line as RRGGBB or none; replies the anchor para",
@@ -54,6 +54,13 @@ extension AgentSession {
         if s.hasPrefix("#") { s.removeFirst() }
         guard s.count == 6, s.allSatisfy(\.isHexDigit) else { throw Failure("\(name) is RRGGBB or none") }
         return .some(s.uppercased())
+    }
+
+    /// Whether black words read better than white on the fill RRGGBB (its luminance, as WCAG weighs the channels).
+    static func lightFill(_ hex: String) -> Bool {
+        guard hex.count == 6, let v = UInt32(hex, radix: 16) else { return true }
+        let r = Double((v >> 16) & 0xFF), g = Double((v >> 8) & 0xFF), b = Double(v & 0xFF)
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b > 140
     }
 
     func shape(_ a: Args) throws -> Reply {
@@ -109,7 +116,11 @@ extension AgentSession {
             guard !n.preset.isEmpty, n.preset.allSatisfy({ $0.isLetter || $0.isNumber }) else { throw Failure("\(what): shape is a DrawingML preset name") }
             if case let .some(f) = try Self.hex(o["fill"], "\(what) fill") { n.fill = f ?? "FFFFFF" }
             if case let .some(l) = try Self.hex(o["line"], "\(what) line") { n.line = l }
-            if case let .some(c) = try Self.hex(o["color"], "\(what) color") { n.textColor = c ?? "000000" }
+            if case let .some(c) = try Self.hex(o["color"], "\(what) color") { n.textColor = c ?? "000000" } else if o["fill"] != nil {
+                // (No colour given: words that show on the fill asked for, black on a light one, else white. The white
+                // default left text on a pale fill invisible.)
+                n.textColor = Self.lightFill(n.fill) ? "000000" : "FFFFFF"
+            }
             if let s = try num(o, "size", what) { n.size = s }
             n.bold = o["bold"] as? Bool ?? false
             nodes.append(n)
@@ -173,11 +184,16 @@ extension AgentSession {
         var chart = Chart(type: type, title: try a.optionalString("title"), categories: categories, series: series)
         chart.legend = try a.optionalBool("legend") ?? (series.count > 1 || type.isPie)
         chart.dataLabels = try a.optionalBool("labels") ?? false
+        if let code = try a.optionalString("labelFormat"), !code.isEmpty, code.lowercased() != "general" { chart.labelFormat = code }
         if type.hasAxes {
             chart.categoryAxisTitle = try a.optionalString("xTitle")
             chart.valueAxisTitle = try a.optionalString("yTitle")
             // (Sized as Word's Add Chart Element writes a new axis title: 10 pt bold. With no size, Word draws one at 18.)
             chart.sizeNewAxisTitles()
+            // (Format Axis > Bounds: the value axis fixed at a minimum and a maximum, written as c:scaling's c:min and c:max.)
+            chart.valueMin = try a.optionalDouble("yMin")
+            chart.valueMax = try a.optionalDouble("yMax")
+            if let lo = chart.valueMin, let hi = chart.valueMax, !(hi > lo) { throw Failure("yMax must be above yMin") }
         }
         let width = try a.optionalDouble("width") ?? 432, height = try a.optionalDouble("height") ?? 252
         for v in [width, height] where !(v >= 36 && v <= 1584) { throw Failure("width and height are points from 36 to 1584") }

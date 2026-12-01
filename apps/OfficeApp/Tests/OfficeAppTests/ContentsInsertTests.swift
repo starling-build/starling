@@ -44,13 +44,18 @@ final class ContentsInsertTests: XCTestCase {
         let ps = c.document.paragraphs
         XCTAssertEqual(ps[0].style.named, "TOC1")
         XCTAssertEqual(ps[1].style.named, "TOC2")
-        XCTAssertEqual(ps[1].style.indentLeft, 0, "the indent is the style's")
+        // (The entry carries its style's indent and spacing, so the saved paragraph writes none of its own: a bare
+        // entry was saved with w:ind left 0 and Normal's spacing, and "toc 2" lost its indent, live and in Word.)
+        XCTAssertEqual(ps[1].style.indentLeft, 11, "the indent is the style's")
+        XCTAssertEqual(ps[1].style.spaceAfter, 5)
         XCTAssertEqual(c.document.styles["TOC2"]?.name, "toc 2")
         XCTAssertEqual(c.document.styles["TOC2"]?.paragraph.indentLeft, 11)
         let parts = try Zip.read(DocxFormat.write(c.document, pageSetup: .letter))
         let xml = String(decoding: try XCTUnwrap(parts.first { $0.name == "word/styles.xml" }).data, as: UTF8.self)
         XCTAssertTrue(xml.contains("w:styleId=\"TOC2\""), "styles.xml defines it")
         XCTAssertTrue(xml.contains("w:val=\"toc 2\""))
+        let body = String(decoding: try XCTUnwrap(parts.first { $0.name == "word/document.xml" }).data, as: UTF8.self)
+        XCTAssertFalse(body.contains("<w:ind w:left=\"0\"/>"), "no direct indent undoes the style's")
     }
 
     /// A linked entry looks as Word prints it and as the same entry reads back from the saved file: the text's colour,

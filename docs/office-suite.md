@@ -3,6 +3,12 @@
 Written 2026-12-01, the day Starling Office 0.5.0 was published, at main
 `5de862884`.
 
+`docs/office-suite.docx` is this same document written in our own Writer
+through its agent (`build/office-suite-docx.py` drives `build/office-mcp.py`,
+as an outside agent would): headings, contents, screenshots of the three apps,
+the diagrams as native shapes, the tables and the 4.5 charts as Word objects.
+Word for Windows prints it at the same 33 pages.
+
 Starling Office is the documents suite of the Starling project: **Writer**
 (`.docx`), **Sheets** (`.xlsx`) and **Slides** (`.pptx`), one program that
 runs natively on macOS, Windows, Linux and iPad, and in a browser tab.
