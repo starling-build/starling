@@ -110,6 +110,8 @@ final class SlideFormatPainterTests: XCTestCase {
     func testTheButtonLoadsKeepsAndEscPutsDown() throws {
         let (ui, deck) = shell()
         defer { ui.dispose() }
+        // Held still: whether a second press is "at once" must not depend on how fast the machine pumps frames.
+        ui.state(SlidesShellState.self)!.session.painterClock = { 100 }
         let (a, b) = try styled(deck)
         deck.selectShapes([a])
         ui.pump()
@@ -123,6 +125,23 @@ final class SlideFormatPainterTests: XCTestCase {
         ui.pump()
         ui.press(.escape)
         XCTAssertFalse(deck.formatPainterOn)
+    }
+
+    /// A second press after a pause is not "at once": it puts the painter down.
+    func testASlowSecondPressPutsItDown() throws {
+        let (ui, deck) = shell()
+        defer { ui.dispose() }
+        var t = 100.0
+        ui.state(SlidesShellState.self)!.session.painterClock = { t }
+        let (a, _) = try styled(deck)
+        deck.selectShapes([a])
+        ui.pump()
+        XCTAssertTrue(ui.tap(text: "Format Painter") || ui.tap(tip: "Format Painter"))
+        XCTAssertTrue(deck.formatPainterOn)
+        t += 2
+        XCTAssertTrue(ui.tap(text: "Painting…") || ui.tap(tip: "Painting…") || ui.tap(text: "Format Painter") || ui.tap(tip: "Format Painter"))
+        XCTAssertFalse(deck.formatPainterOn)
+        XCTAssertFalse(deck.formatPainterSticky)
     }
 
     /// A deck for PowerPoint to open and print (FORMAT_PAINTER_SAMPLE=<path>): a styled source and three boxes painted from it.
