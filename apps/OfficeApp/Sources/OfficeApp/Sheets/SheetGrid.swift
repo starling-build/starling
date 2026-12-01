@@ -1943,6 +1943,8 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
         if _chords.primary, edit == nil, k.logical == 0x2D || k.logical == 0x3D || k.logical == 0x2B {
             if _w.onShortcut(k.logical == 0x2D ? "-" : "+", _chords) { return true }
         }
+        // Alt+=: AutoSum.
+        if _chords.alt, !_chords.primary, edit == nil, k.logical == 0x3D { Ribbon._autoSum(c); return true }
         // Chords first. ⌘/ (the shortcut list) and ⌘1 (Format Cells) are not letters, so the window gets them here.
         if _chords.primary, k.logical == 0x2F || k.logical == 0x31,
            _w.onShortcut(Character(UnicodeScalar(UInt8(k.logical))), _chords) { return true }
