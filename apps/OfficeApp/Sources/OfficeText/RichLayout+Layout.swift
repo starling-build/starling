@@ -192,8 +192,31 @@ extension RichLayout {
         _pagesValid = false
     }
 
+    /// The cells left to settle are set again at the next pass, with the ones set since the last placement: before
+    /// a change that moves paragraph numbers, and wherever the old lines may no longer be kept.
+    func _dropDeferred() {
+        for i in _deferred where i < _painters.count {
+            _painters[i]?.dispose()
+            _painters[i] = nil
+            _dirty?.append(i)
+            _firstDirty = min(_firstDirty ?? i, i)
+            _lastDirty = max(_lastDirty, i)
+        }
+        if let f = _settleFirst {
+            _firstDirty = min(_firstDirty ?? f, f)
+            _lastDirty = max(_lastDirty, _settleLast)
+            _topsValid = false
+        }
+        _deferred = []
+        _settleFirst = nil
+        _settleLast = 0
+    }
+
     public func invalidateAll() {
         _sliceLeft = nil
+        _deferred = []
+        _settleFirst = nil
+        _settleLast = 0
         _spanCacheRev &+= 1; _spanCacheAll = true; _spanCacheIndic = nil
         _mirrorParagraphs.reset(); _pageBoxParagraphs.reset()
         _cellMins.removeAll(); _cellFitMins.removeAll(); _spanCache.removeAll(); _detachedMemo.removeAll()
@@ -212,6 +235,11 @@ extension RichLayout {
     /// Apply the controller's change log, keeping every untouched painter.
     public func apply(_ changes: [RichChange], paragraphCount: Int) {
         _sliceLeft = nil
+        // (A pass that sets paragraphs again by their pages, inside a pass: this document never leaves cells to settle.)
+        if _ensureDepth > 0, !changes.isEmpty { _fixupSeen = true }
+        if !_deferred.isEmpty || _settleFirst != nil, changes.contains(where: { if case .changed = $0 { return false } else { return true } }) {
+            _dropDeferred()
+        }
         if !changes.isEmpty { _spanCacheRev &+= 1 }
         for change in changes {
             if case .changed(let i) = change { _tableScanEdits?.insert(i) } else { _tableScanEdits = nil }
@@ -237,6 +265,7 @@ extension RichLayout {
             case .lists:
                 _listValid = false
             case .changed(let i):
+                if !_deferred.isEmpty { _deferred.remove(i) }
                 if i < _painters.count {
                     _painters[i]?.dispose()
                     _painters[i] = nil
@@ -407,7 +436,10 @@ extension RichLayout {
     static let _perf = ProcessInfo.processInfo.environment["STARLING_RICHTEXT_PERF"] != nil
 
     public func ensureLaidOut(_ document: RichDocument) {
+        _ensureDepth += 1
         BigStack.run { self._ensureLaidOut(document) }
+        _ensureDepth -= 1
+        if _ensureDepth == 0 { _checkDeferred(document) }
     }
 
     /// How much of the document has its lines (0 to 1): an opening's progress.
@@ -424,7 +456,10 @@ extension RichLayout {
         _sliceUntil = deadline
         _sliceStopped = false
         defer { _sliceUntil = nil }
+        _ensureDepth += 1
         BigStack.run { self._ensureLaidOut(document) }
+        _ensureDepth -= 1
+        if _ensureDepth == 0, !_sliceStopped { _checkDeferred(document) }
         return !_sliceStopped
     }
 
@@ -1716,38 +1751,50 @@ extension RichLayout {
         _columnWidths = widths
         for table in changed {
             let w = widths[table] ?? [], left = _tableLeft(table, document)
-            for i in _tableParagraphs[table] ?? [] {
-                if let c = document.paragraphs[i].cell, i < _cells.count, let had = _cells[i], _painters[i] != nil, had.table == table,
-                   had.column == c.column, had.span == c.span, c.column < w.count,
-                   had.colWidth == w[c.column ..< min(w.count, c.column + c.span)].reduce(0, +) {
-                    let colLeft = left + w.prefix(c.column).reduce(0, +)
-                    if had.colLeft == colLeft { continue }
-                    // (Moved but as wide: its lines are the same, set across by the move. Not a cell with a picture or a
-                    // box in it, which may stand against the page, nor one set down its height.)
-                    let p = document.paragraphs[i]
-                    func textLeft(_ x: Double, _ k: (pad: Double, own: Double, list: Double?)) -> Double {
-                        let l = x + k.pad + k.own
-                        return k.list.map { l + $0 } ?? l
-                    }
-                    if p.image == nil, p.inlineImages.isEmpty, had.direction == .horizontal, i < _textLeft.count,
-                       let k = had.textLeftParts, textLeft(had.colLeft, k) == _textLeft[i] {
-                        _textLeft[i] = textLeft(colLeft, k)
-                        _cells[i]!.colLeft = colLeft
-                        continue
-                    }
-                }
-                if let c = document.paragraphs[i].cell, i < _cells.count, let had = _cells[i], _painters[i] != nil, had.table == table,
-                   had.column == c.column, had.span == c.span, c.column < w.count,
-                   _keepAtWidth(i, document, had, colLeft: left + w.prefix(c.column).reduce(0, +),
-                                colWidth: w[c.column ..< min(w.count, c.column + c.span)].reduce(0, +)) {
-                    continue
-                }
-                _painters[i]?.dispose()
-                _painters[i] = nil
-                _firstDirty = min(_firstDirty ?? i, i)
-                _lastDirty = max(_lastDirty, i)
+            // (W-PERF-20: from a clean row two pages past the screen, a cell keeps its old lines until `settleStep`.)
+            let cut = _deferCut(table, document)
+            for i in _tableParagraphs[table] ?? [] { _refitCell(i, table, w, left, document, deferFrom: cut) }
+        }
+    }
+
+    /// One cell of a table whose column widths moved: kept where its lines cannot have changed, left to settle from
+    /// `deferFrom` on, or set again (its painter dropped).
+    func _refitCell(_ i: Int, _ table: String, _ w: [Double], _ left: Double, _ document: RichDocument, deferFrom: Int) {
+        if !_deferred.isEmpty { _deferred.remove(i) }
+        if let c = document.paragraphs[i].cell, i < _cells.count, let had = _cells[i], _painters[i] != nil, had.table == table,
+           had.column == c.column, had.span == c.span, c.column < w.count,
+           had.colWidth == w[c.column ..< min(w.count, c.column + c.span)].reduce(0, +) {
+            let colLeft = left + w.prefix(c.column).reduce(0, +)
+            if had.colLeft == colLeft { return }
+            // (Moved but as wide: its lines are the same, set across by the move. Not a cell with a picture or a
+            // box in it, which may stand against the page, nor one set down its height.)
+            let p = document.paragraphs[i]
+            func textLeft(_ x: Double, _ k: (pad: Double, own: Double, list: Double?)) -> Double {
+                let l = x + k.pad + k.own
+                return k.list.map { l + $0 } ?? l
+            }
+            if p.image == nil, p.inlineImages.isEmpty, had.direction == .horizontal, i < _textLeft.count,
+               let k = had.textLeftParts, textLeft(had.colLeft, k) == _textLeft[i] {
+                _textLeft[i] = textLeft(colLeft, k)
+                _cells[i]!.colLeft = colLeft
+                return
             }
         }
+        // (Left to settle: decided before `_keepAtWidth`, which sets the painter to the new width.)
+        if i >= deferFrom, i < _painters.count, _painters[i] != nil, document.paragraphs[i].cell?.table == table {
+            _deferred.insert(i)
+            return
+        }
+        if let c = document.paragraphs[i].cell, i < _cells.count, let had = _cells[i], _painters[i] != nil, had.table == table,
+           had.column == c.column, had.span == c.span, c.column < w.count,
+           _keepAtWidth(i, document, had, colLeft: left + w.prefix(c.column).reduce(0, +),
+                        colWidth: w[c.column ..< min(w.count, c.column + c.span)].reduce(0, +)) {
+            return
+        }
+        _painters[i]?.dispose()
+        _painters[i] = nil
+        _firstDirty = min(_firstDirty ?? i, i)
+        _lastDirty = max(_lastDirty, i)
     }
 
     /// A cell whose column's width changed keeps its lines where they cannot depend on the width: an empty paragraph,

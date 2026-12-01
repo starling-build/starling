@@ -221,9 +221,16 @@ extension RichLayout {
         for (k, r) in p.runs.enumerated() { runOf.append(contentsOf: repeatElement(k, count: r.length)) }
         let wordRules = theme.wordRules
         let lineStyle = _named(p, document)
+        // (Each answer is the run's, asked of every character in it: asked once a run. zh-12f87285 asked them for every
+        // character of 280 cells at each key.)
+        var rulesOffOf = [Bool?](repeating: nil, count: p.runs.count)
         let runRulesOff: (Int) -> Bool = { o in
             guard wordRules, o >= 0, o < runOf.count else { return false }
-            return !Self._eastAsianLineRules(p.runs[runOf[o]].style, document, named: lineStyle)
+            let k = runOf[o]
+            if let known = rulesOffOf[k] { return known }
+            let off = !Self._eastAsianLineRules(p.runs[k].style, document, named: lineStyle)
+            rulesOffOf[k] = off
+            return off
         }
         // (Nor a mark in a face Word compresses nothing in:
         // `RichDocument.uncompressedFaces`. zh-57f1de0d's 》 and ：
@@ -236,9 +243,14 @@ extension RichLayout {
             guard let face = style.eastAsiaFontFamily ?? lineStyle?.char.eastAsiaFontFamily ?? self._normalChar(document)?.eastAsiaFontFamily else { return false }
             return document.uncompressedFaces.contains(face)
         }
+        var languageNoneOf = [Bool?](repeating: nil, count: p.runs.count)
         let runLanguageNone: (Int) -> Bool = { o in
             guard wordRules, o >= 0, o < runOf.count else { return false }
-            return Self._eastAsianLanguageNone(p.runs[runOf[o]].style, named: lineStyle) || uncompressed(o)
+            let k = runOf[o]
+            if let known = languageNoneOf[k] { return known }
+            let none = Self._eastAsianLanguageNone(p.runs[k].style, named: lineStyle) || uncompressed(o)
+            languageNoneOf[k] = none
+            return none
         }
         let percentStarts = _percentStarts(document)
         // (Nor inside Han text `_span` joins: `_hanJoins`.)
