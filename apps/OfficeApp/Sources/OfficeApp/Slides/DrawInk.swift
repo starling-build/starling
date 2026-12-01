@@ -48,20 +48,28 @@ enum InkML {
     }
 
     /// The InkML document of one stroke (points in slide points, written relative to `bounds`' corner).
-    static func document(_ s: ShowInkStroke, bounds: Rect) -> String {
+    static func document(_ s: ShowInkStroke, bounds: Rect) -> String { document([s], bounds: bounds) }
+
+    /// The InkML document of strokes: a brush and a trace each.
+    static func document(_ strokes: [ShowInkStroke], bounds: Rect) -> String {
         func cm(_ v: Double) -> String { String(format: "%.4f", v * cmPerPoint) }
-        let hex = String(Int(s.color.toARGB32() & 0xFFFFFF) | 0x1000000, radix: 16).uppercased().dropFirst()
-        let rows = s.points.map { p in
-            "\(Int(((p.dx - bounds.left) * cmPerPoint * 1000).rounded())) \(Int(((p.dy - bounds.top) * cmPerPoint * 1000).rounded()))"
-        }.joined(separator: ",")
-        var brush = "<inkml:brushProperty name=\"width\" value=\"\(cm(s.width))\" units=\"cm\"/>"
-            + "<inkml:brushProperty name=\"height\" value=\"\(cm(s.width))\" units=\"cm\"/>"
-            + "<inkml:brushProperty name=\"color\" value=\"#\(hex)\"/>"
-            + "<inkml:brushProperty name=\"tip\" value=\"\(s.highlighter ? "rectangle" : "ellipse")\"/>"
-            + "<inkml:brushProperty name=\"ignorePressure\" value=\"1\"/>"
-        if s.highlighter {
-            brush += "<inkml:brushProperty name=\"transparency\" value=\"\(255 - Int((s.color.a * 255).rounded()))\"/>"
-                + "<inkml:brushProperty name=\"rasterOp\" value=\"maskPen\"/>"
+        var brushes = "", traces = ""
+        for (i, s) in strokes.enumerated() {
+            let hex = String(Int(s.color.toARGB32() & 0xFFFFFF) | 0x1000000, radix: 16).uppercased().dropFirst()
+            let rows = s.points.map { p in
+                "\(Int(((p.dx - bounds.left) * cmPerPoint * 1000).rounded())) \(Int(((p.dy - bounds.top) * cmPerPoint * 1000).rounded()))"
+            }.joined(separator: ",")
+            var brush = "<inkml:brushProperty name=\"width\" value=\"\(cm(s.width))\" units=\"cm\"/>"
+                + "<inkml:brushProperty name=\"height\" value=\"\(cm(s.width))\" units=\"cm\"/>"
+                + "<inkml:brushProperty name=\"color\" value=\"#\(hex)\"/>"
+                + "<inkml:brushProperty name=\"tip\" value=\"\(s.highlighter ? "rectangle" : "ellipse")\"/>"
+                + "<inkml:brushProperty name=\"ignorePressure\" value=\"1\"/>"
+            if s.highlighter {
+                brush += "<inkml:brushProperty name=\"transparency\" value=\"\(255 - Int((s.color.a * 255).rounded()))\"/>"
+                    + "<inkml:brushProperty name=\"rasterOp\" value=\"maskPen\"/>"
+            }
+            brushes += "<inkml:brush xml:id=\"br\(i)\">\(brush)</inkml:brush>"
+            traces += "<inkml:trace xml:id=\"tr\(i)\" contextRef=\"#ctx0\" brushRef=\"#br\(i)\">\(rows)</inkml:trace>"
         }
         return "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
             + "<inkml:ink xmlns:inkml=\"http://www.w3.org/2003/InkML\"><inkml:definitions>"
@@ -71,8 +79,7 @@ enum InkML {
             + "<inkml:channelProperty channel=\"X\" name=\"resolution\" value=\"1000\" units=\"1/cm\"/>"
             + "<inkml:channelProperty channel=\"Y\" name=\"resolution\" value=\"1000\" units=\"1/cm\"/>"
             + "</inkml:channelProperties></inkml:inkSource></inkml:context>"
-            + "<inkml:brush xml:id=\"br0\">\(brush)</inkml:brush></inkml:definitions>"
-            + "<inkml:trace xml:id=\"tr0\" contextRef=\"#ctx0\" brushRef=\"#br0\">\(rows)</inkml:trace></inkml:ink>"
+            + brushes + "</inkml:definitions>" + traces + "</inkml:ink>"
     }
 }
 
@@ -114,7 +121,9 @@ extension DeckController {
                     }
                 }
             }
-            return pts.isEmpty ? nil : ShowInkStroke(points: pts, color: r.outline ?? Color(0xFF000000), width: max(0.5, r.outlineWidth), highlighter: false)
+            // A highlighter is the see-through one: that is how it is told from a pen once read from a file.
+            let color = r.outline ?? Color(0xFF000000)
+            return pts.isEmpty ? nil : ShowInkStroke(points: pts, color: color, width: max(0.5, r.outlineWidth), highlighter: color.a < 1)
         }
     }
 

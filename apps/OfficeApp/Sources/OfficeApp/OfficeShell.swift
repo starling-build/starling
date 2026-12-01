@@ -55,6 +55,7 @@ final class OfficeShellState: State<StatefulWidget> {
     private let _leakProbe = LeakProbe("OfficeShellState")
     let session = OfficeSession()
     private var _tab = RibbonTab.home
+    private var _inkSnapshot = ""
     private var _ribbonCollapsed = false
     private var _backstage: BackstagePage? = nil
     private var _findOpen = false
@@ -325,6 +326,12 @@ final class OfficeShellState: State<StatefulWidget> {
                 self._statusMark = nil
                 self._statusGeneration += 1
                 self.setState { self._status = nil }
+            }
+            // The Draw tab's tool, colour and weight show in the ribbon; the tool is put down when the tab is left.
+            if self.session.kind == .document {
+                if self._tab != .draw, self.controller.inkTool != nil { self.controller.inkTool = nil }
+                let ink = self._tab == .draw ? "\(String(describing: self.controller.inkTool))\(self.controller.inkColor.toARGB32())\(self.controller.penWeight)\(self.controller.highlighterWeight)\(self.controller.inkWithTouch)\(self.controller.hasInk)" : ""
+                if ink != self._inkSnapshot { self.setState { self._inkSnapshot = ink } }
             }
             let under = self.controller.currentLink
             if under != self._cardLink { self.setState { self._cardLink = under; self._hoverCard = nil; self._cardDismissed = false } }
@@ -2409,7 +2416,10 @@ final class OfficeShellState: State<StatefulWidget> {
             // A picture/shape tab with no image selected (typing into a box swaps the controller) shows Home, not an empty body.
             let shownTab: RibbonTab = (_tab == .pictureFormat || _tab == .shapeFormat) && session.summary.imageIndex == nil && session.deck == nil ? .home : _tab
             column.append(Ribbon(session: session, tab: shownTab, collapsed: _ribbonCollapsed,
-                                 onTab: { [weak self] t in self?.setState { self?._tab = t } },
+                                 onTab: { [weak self] t in
+                                     if t != .draw, let c = self?.session.controller, c.inkTool != nil { c.inkTool = nil }
+                                     self?.setState { self?._tab = t }
+                                 },
                                  onCollapse: { [weak self] in self?.setState { self?._ribbonCollapsed.toggle() } }))
         }
         if _findOpen {

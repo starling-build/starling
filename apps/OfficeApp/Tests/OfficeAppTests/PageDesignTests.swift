@@ -195,7 +195,7 @@ final class PageDesignTests: XCTestCase {
         let state = ui.state(OfficeShellState.self)!
         let c = state.session.controller
         c.insertText("Hello")
-        XCTAssertEqual(RibbonTab.strip(for: .document)[2], .design)
+        XCTAssertTrue(RibbonTab.strip(for: .document).contains(.design))
         // Layout > Line Numbers > Line Numbering Options…: on, count by 5.
         state.session.onLineNumbersDialog?()
         ui.pump()

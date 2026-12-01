@@ -44,7 +44,7 @@ enum RibbonTab: Int, CaseIterable {
     /// The tabs a kind shows, in strip order (contextual ones aside).
     static func strip(for kind: DocumentKind) -> [RibbonTab] {
         switch kind {
-        case .document: return [.home, .insert, .design, .layout, .references, .review, .view]
+        case .document: return [.home, .insert, .draw, .design, .layout, .references, .review, .view]
         case .presentation: return [.home, .insert, .draw, .design, .transitions, .animations, .slideShow, .review, .view]
         case .workbook: return [.home, .insert, .layout, .formulas, .data, .review, .view]
         }
@@ -237,7 +237,8 @@ final class Ribbon: StatelessWidget {
         case .smartArtDesign:
             guard let host = session.wordSmartArt else { return [] }
             return _smartArtDesign(host, fluent)
-        case .transitions, .slideShow, .slideMaster, .animations, .draw, .formulas, .data, .slicer, .pivotAnalyze, .pivotDesign, .sparkline, .playback: return []
+        case .draw: return session.kind == .document ? writerDrawGroups(fluent) : []
+        case .transitions, .slideShow, .slideMaster, .animations, .formulas, .data, .slicer, .pivotAnalyze, .pivotDesign, .sparkline, .playback: return []
         }
     }
 
