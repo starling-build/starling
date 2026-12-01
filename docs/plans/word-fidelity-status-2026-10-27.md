@@ -124,6 +124,7 @@ the bundled stand-ins; `OFFICE_FONT_SOURCE=bundled` pins every harness.
 
 - **Automatic hyphenation** (w:autoHyphenation; 29 corpus documents, mostly already
   100; worth 1–3 points on zh-147bdae0 and a few others). Build it or not.
+  *(Update 2026-12-01: done since 592cdfaf4, 2026-11-02 — English, Spanish and French hyphenate, see `Hyphenator.enabled`.)*
 - **The long-word engine change:** keep it (one confirming sweep, then push) or roll
   the Mac engine back to c34c8aa8eba.
 

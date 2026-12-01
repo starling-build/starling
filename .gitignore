@@ -71,3 +71,7 @@ ui/openoffice/apps/
 /unit-tests.log
 /.build-slot*/
 /lab/
+
+# Stray build and merge leftovers (R-CLEAN-1)
+*.bc
+*.orig
