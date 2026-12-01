@@ -195,6 +195,7 @@ extension RichLayout {
     public func invalidateAll() {
         _sliceLeft = nil
         _spanCacheRev &+= 1; _spanCacheAll = true; _spanCacheIndic = nil
+        _mirrorParagraphs.reset(); _pageBoxParagraphs.reset()
         _cellMins.removeAll(); _cellFitMins.removeAll(); _spanCache.removeAll(); _detachedMemo.removeAll()
         for i in _painters.indices {
             _painters[i]?.dispose()
@@ -214,6 +215,8 @@ extension RichLayout {
         if !changes.isEmpty { _spanCacheRev &+= 1 }
         for change in changes {
             if case .changed(let i) = change { _tableScanEdits?.insert(i) } else { _tableScanEdits = nil }
+            _mirrorParagraphs.note(change)
+            _pageBoxParagraphs.note(change)
             switch change {
             case .changed(let i): _spanCacheEdits.insert(i)
             case .inserted(let at, let n):
@@ -620,7 +623,7 @@ extension RichLayout {
         // The page is where the paragraph holding them stands; every line there level with
         // one is held in to the side with the room, and laid out again until the lines settle.
         if theme.wordRules, RichTextTheme.wordWindowsPages, pageSetup != nil, _columns == 1 || _perSection, !_stripPassing,
-           document.paragraphs.contains(where: { ($0.cell == nil && Self._stripFrame($0.style)) || Self._pageBox($0, outlines: true, column: true) != nil })
+           !_pageBoxParagraphs.update(document, { ($0.cell == nil && Self._stripFrame($0.style)) || Self._pageBox($0, outlines: true, column: true) != nil }).isEmpty
             || (theme.wordRules && RichTextTheme.wordWindowsPages && pageSetup != nil && _columns == 1 && !_stripPassing
                 && document.headerFooters.contains(where: { $0.paragraphs.contains { Self._hfBox($0) != nil } }))
             || (theme.wordRules && RichTextTheme.wordWindowsPages && pageSetup != nil && _columns == 1 && !_stripPassing
@@ -1107,9 +1110,9 @@ extension RichLayout {
             defer { _mirrorPassing = false }
             for _ in 0 ..< 4 {
                 var flips: [RichChange] = []
-                // (By index, reading the one setting in place: copying out every paragraph was a fifth of a keystroke in
-                // a 177-page document.)
-                for k in document.paragraphs.indices where document.paragraphs[k].style.eastAsian["w:mirrorIndents"] == "1" && document.paragraphs[k].cell == nil {
+                // (The paragraphs with the setting, kept from key to key: reading it in every paragraph at every key was
+                // 8% of a keystroke in a 177-page document.)
+                for k in _mirrorParagraphs.update(document, { $0.style.eastAsian["w:mirrorIndents"] == "1" && $0.cell == nil }) {
                     guard k < _pieceStart.count, _pieceStart[k] < _allPieces.count else { continue }
                     let mirrors = (_allPieces[_pieceStart[k]].page / _columns) % 2 == (document.flipsMirrorIndents ? 0 : 1)
                     if mirrors != _mirrored.contains(k) {
@@ -1582,12 +1585,16 @@ extension RichLayout {
                     // picture or a long word sets the column it starts in when the columns it covers beyond that hold nothing of
                     // their own, and a column past the grid is a fixed 6.9 pt one that comes out of the room, drawn at the last
                     // column's right: es-e3d5fed41c's table, 42.6 / 502.65 / 50.55 in Word's print.)
-                    let ragged = theme.wordRules && document.paragraphs.contains { $0.cell.map { $0.table == c.table && $0.column + $0.span > pts.count } == true }
+                    // (This table's own paragraphs, not the document's: every paragraph for every table was 4% of a key in
+                    // bug65649, W-PERF-19.)
+                    let own = _tableParagraphs[c.table] ?? []
+                    let ragged = theme.wordRules && own.contains { k in document.paragraphs[k].cell.map { $0.table == c.table && $0.column + $0.span > pts.count } == true }
                     var holds = Set<Int>()
                     if ragged {
-                        for q in document.paragraphs { if let cc = q.cell, cc.table == c.table, cc.span == 1, !q.text.isEmpty || q.image != nil { holds.insert(cc.column) } }
+                        for k in own { let q = document.paragraphs[k]; if let cc = q.cell, cc.table == c.table, cc.span == 1, !q.text.isEmpty || q.image != nil { holds.insert(cc.column) } }
                     }
-                    for (k, q) in document.paragraphs.enumerated() {
+                    for k in own {
+                        let q = document.paragraphs[k]
                         guard let cc = q.cell, cc.table == c.table, cc.column < pts.count || ragged else { continue }
                         // (Turned text runs along the row: its words ask nothing across the column.
                         // xa gv-9fba5bc3b0 p10's "Likelihood" headers, up their 32pt columns in Word's print.)
@@ -2759,10 +2766,9 @@ extension RichLayout {
             return _px(RichLayout._ruleRoom(said?.style ?? ts.edgeStyles[tableSide] ?? ts.borderStyle, said?.width ?? max(d.borderWidth ?? table, table)))
         }
         var need = Array(repeating: 0.0, count: widths.count), narrowest = need
-        // (Each paragraph's cell looked at in place, the paragraph copied only for this table's own: copying every one
-        // for every table was 4% of laying out bug65649.)
-        for i in document.paragraphs.indices {
-            guard document.paragraphs[i].cell?.table == table else { continue }
+        // (This table's own paragraphs only, from the scan `_updateTables` made just before: walking every paragraph of
+        // the document for every table was 5% of a key in bug65649, W-PERF-19.)
+        for i in _tableParagraphs[table] ?? [] {
             let p = document.paragraphs[i]
             guard let c = p.cell, c.table == table, c.span == 1, c.column < widths.count, c.textDirection == .horizontal else { continue }
             let sides = max(c.padding.map { _px($0.left) } ?? ins.left, line(c, "left") / 2)

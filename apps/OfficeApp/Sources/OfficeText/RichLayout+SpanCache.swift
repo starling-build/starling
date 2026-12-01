@@ -255,3 +255,36 @@ extension RichLayout {
         return false
     }
 }
+
+/// The paragraphs of a document a test of the paragraph alone holds for, kept up to date from the change log
+/// (`RichLayout.apply`): a key rereads only the paragraphs it changed. Any other change (inserted, removed or every
+/// paragraph), or a document of another length than the last one read, reads them all again.
+struct _ParagraphIndex {
+    private var hits: Set<Int>?
+    private var count = -1
+    private var edits: Set<Int> = []
+
+    mutating func note(_ change: RichChange) {
+        if case .changed(let i) = change { edits.insert(i) } else if case .lists = change {} else { hits = nil }
+    }
+
+    mutating func reset() { hits = nil }
+
+    /// The paragraphs that pass `test`, in order.
+    mutating func update(_ document: RichDocument, _ test: (RichParagraph) -> Bool) -> [Int] {
+        let n = document.paragraphs.count
+        if var h = hits, count == n {
+            for i in edits where i >= 0 && i < n {
+                if test(document.paragraphs[i]) { h.insert(i) } else { h.remove(i) }
+            }
+            hits = h
+        } else {
+            var h = Set<Int>()
+            for i in 0 ..< n where test(document.paragraphs[i]) { h.insert(i) }
+            hits = h
+            count = n
+        }
+        edits = []
+        return hits!.sorted()
+    }
+}

@@ -2100,6 +2100,10 @@ public final class RichLayout {
     /// Bumped by every reported change; the kept stylings are checked against the document once per bump.
     var _spanCacheRev = 0
     var _spanCacheSeen = -1
+    /// The paragraphs whose mirror-indents setting is on, and those that hold a frame or box placed on the page: both were
+    /// found by reading every paragraph at every key (8% and 5% of a key in bug65649, W-PERF-19).
+    var _mirrorParagraphs = _ParagraphIndex()
+    var _pageBoxParagraphs = _ParagraphIndex()
     /// A vertical section's ruby wider than its base: the width it adds after each character (paragraph offset), and the
     /// paragraphs whose layout sets it (see `_span`'s `rubyKeep`).
     var _rubyWiden: [Int: [Int: Double]] = [:]
