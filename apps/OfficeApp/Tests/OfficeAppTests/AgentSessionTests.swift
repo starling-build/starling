@@ -102,4 +102,111 @@ final class AgentSessionTests: XCTestCase {
         XCTAssertEqual(s.controller.document.paragraphs.count, before)
         fails(send(s, ["id": 2, "op": "save"]), "needs a path")
     }
+
+    // MARK: addressing (task 4)
+
+    private func session(_ texts: [String]) -> AgentSession {
+        var doc = WordDesign.blank(defaultLine: nil)
+        doc.paragraphs = texts.map { RichParagraph(text: $0) }
+        return AgentSession(document: doc)
+    }
+
+    private func id(_ s: AgentSession, _ i: Int) -> String { AgentSession.idString(s.controller.document.paragraphs[i].id) }
+
+    func testAParagraphIdAndOffsetPlaceTheCursorAndEveryReplySaysWhere() {
+        let s = session(["Alpha", "Bravo", "Charlie"])
+        let bravo = id(s, 1)
+        XCTAssertEqual(bravo.count, 8)
+        let r = send(s, ["id": 1, "op": "select", "at": ["para": bravo, "offset": 2]])
+        ok(r)
+        XCTAssertEqual(s.controller.selection.focus, RichPosition(paragraph: 1, offset: 2))
+        XCTAssertEqual((r["cursor"] as? [String: Any])?["para"] as? String, bravo)
+        XCTAssertEqual((r["cursor"] as? [String: Any])?["offset"] as? Int, 2)
+        // "p:" prefix, "end", and info's cursor
+        ok(send(s, ["id": 2, "op": "select", "at": ["para": "p:" + bravo, "end": true]]))
+        XCTAssertEqual(s.controller.selection.focus, RichPosition(paragraph: 1, offset: 5))
+        ok(send(s, ["id": 3, "op": "select", "at": "end"]))
+        XCTAssertEqual(s.controller.selection.focus, RichPosition(paragraph: 2, offset: 7))
+        let i = send(s, ["id": 4, "op": "info", "at": "start"])
+        XCTAssertEqual((i["cursor"] as? [String: Any])?["para"] as? String, id(s, 0))
+    }
+
+    func testARangeSelectsAcrossParagraphs() {
+        let s = session(["Alpha", "Bravo", "Charlie"])
+        let r = send(s, ["id": 1, "op": "select", "from": ["para": id(s, 0), "offset": 3], "to": ["para": id(s, 2), "offset": 2]])
+        ok(r)
+        XCTAssertEqual(r["text"] as? String, "ha\nBravo\nCh")
+        XCTAssertNotNil((r["cursor"] as? [String: Any])?["anchor"])
+        fails(send(s, ["id": 2, "op": "select", "from": "start"]), "needs \"to\"")
+        fails(send(s, ["id": 3, "op": "select", "at": "start", "to": "end"]), "not both")
+    }
+
+    func testAnIdStillNamesItsParagraphAfterAnInsertAbove() {
+        let s = session(["Alpha", "Bravo"])
+        let bravo = id(s, 1)
+        s.controller.moveTo(.start, extend: false)
+        s.controller.insertParagraphBreak()  // a new paragraph above: Bravo is index 2 now
+        ok(send(s, ["id": 1, "op": "select", "at": ["para": bravo, "offset": 1]]))
+        XCTAssertEqual(s.controller.selection.focus.paragraph, 2)
+        XCTAssertEqual(s.controller.document.paragraphs[2].text, "Bravo")
+    }
+
+    func testASplitParagraphKeepsItsIdForTheHeadAndTheReplyNamesTheNewOne() {
+        let s = session(["AlphaBravo"])
+        let head = id(s, 0)
+        ok(send(s, ["id": 1, "op": "select", "at": ["para": head, "offset": 5]]))
+        let before = Set(s.controller.document.paragraphs.map(\.id))
+        s.controller.insertParagraphBreak()
+        XCTAssertEqual(id(s, 0), head, "the head keeps its id")
+        let tail = s.controller.document.paragraphs[1].id
+        XCTAssertFalse(before.contains(tail), "the tail gets a fresh id")
+        XCTAssertTrue(s.controller.document.paragraphIDsAreUnique)
+    }
+
+    func testADeletedOrUnknownIdIsAnErrorAndNeverFallsBackToTheCursor() {
+        let s = session(["Alpha", "Bravo"])
+        let bravo = id(s, 1)
+        ok(send(s, ["id": 1, "op": "select", "at": ["para": id(s, 0), "offset": 1]]))
+        // join Bravo into Alpha: Bravo's id is gone
+        s.controller.moveTo(RichPosition(paragraph: 1, offset: 0), extend: false)
+        s.controller.deleteBackward()
+        XCTAssertEqual(s.controller.document.paragraphs.map(\.text), ["AlphaBravo"])
+        let cursor = s.controller.selection
+        fails(send(s, ["id": 2, "op": "select", "at": ["para": bravo]]), "no paragraph")
+        XCTAssertEqual(s.controller.selection, cursor, "a failed place leaves the cursor alone")
+        fails(send(s, ["id": 3, "op": "select", "at": ["para": "zz"]]), "not a paragraph id")
+        fails(send(s, ["id": 4, "op": "select", "at": ["para": id(s, 0), "offset": 99]]), "outside paragraph")
+        fails(send(s, ["id": 5, "op": "select", "at": "middle"]), "unknown place")
+        fails(send(s, ["id": 6, "op": "select", "at": ["word": "x"]]), "needs \"para\"")
+    }
+
+    func testABookmarkAndAHeadingAreAddresses() {
+        let s = session(["Intro", "Body text", "Methods", "More"])
+        s.controller.moveTo(RichPosition(paragraph: 0, offset: 0), extend: false)
+        s.controller.setNamedStyle(RichNamedStyle.headingId(1))
+        s.controller.moveTo(RichPosition(paragraph: 2, offset: 0), extend: false)
+        s.controller.setNamedStyle(RichNamedStyle.headingId(2))
+        s.controller.moveTo(RichPosition(paragraph: 1, offset: 0), extend: false)
+        s.controller.moveTo(RichPosition(paragraph: 1, offset: 4), extend: true)
+        XCTAssertTrue(s.controller.addBookmark("mark"))
+
+        ok(send(s, ["id": 1, "op": "select", "at": ["heading": "Methods"]]))
+        XCTAssertEqual(s.controller.selection.focus, RichPosition(paragraph: 2, offset: 0))
+        ok(send(s, ["id": 2, "op": "select", "at": ["heading": "Intro", "end": true]]))
+        XCTAssertEqual(s.controller.selection.focus, RichPosition(paragraph: 0, offset: 5))
+        let r = send(s, ["id": 3, "op": "select", "from": ["bookmark": "mark"], "to": ["bookmark": "mark", "end": true]])
+        ok(r)
+        XCTAssertEqual(r["text"] as? String, "Body")
+        fails(send(s, ["id": 4, "op": "select", "at": ["heading": "Nope"]]), "no heading")
+        fails(send(s, ["id": 5, "op": "select", "at": ["bookmark": "nope"]]), "no bookmark")
+    }
+
+    func testTwoHeadingsWithTheSameTextMustBeAddressedById() {
+        let s = session(["Notes", "x", "Notes"])
+        for i in [0, 2] {
+            s.controller.moveTo(RichPosition(paragraph: i, offset: 0), extend: false)
+            s.controller.setNamedStyle(RichNamedStyle.headingId(1))
+        }
+        fails(send(s, ["id": 1, "op": "select", "at": ["heading": "Notes"]]), "2 headings")
+    }
 }
