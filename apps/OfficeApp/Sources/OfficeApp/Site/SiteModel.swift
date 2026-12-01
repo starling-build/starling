@@ -182,6 +182,8 @@ enum SiteFiles {
         let text = String(decoding: data, as: UTF8.self)
         if text.trimmingWhitespace() == emptyBody { return SitePage(document: RichDocument(), pageSetup: nil) }
         guard let envelope = try? RichDocumentEnvelope.decodeEnvelope(data) else { return nil }
+        // (Its drawing groups and charts drawn as the .docx reader would: the stored form keeps their markup and parts.)
+        DocxFormat.registerKeptObjects(in: envelope.document)
         return SitePage(document: envelope.document, pageSetup: envelope.pageSetup)
     }
 }

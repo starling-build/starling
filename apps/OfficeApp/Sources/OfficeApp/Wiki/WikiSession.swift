@@ -141,7 +141,9 @@ final class WikiSession {
     static func decodeBody(_ body: String) -> RichDocument? {
         // `{}` is the server's "no content yet": a blank document.
         if body.trimmingWhitespace() == "{}" { return RichDocument() }
-        return try? RichDocumentEnvelope.decode(Data(body.utf8))
+        guard let doc = try? RichDocumentEnvelope.decode(Data(body.utf8)) else { return nil }
+        DocxFormat.registerKeptObjects(in: doc)
+        return doc
     }
 
     static func encodeBody(_ doc: RichDocument) -> String? {
