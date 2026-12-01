@@ -294,7 +294,15 @@ final class SlidesShellState: State<StatefulWidget> {
         _agent.toggle(session: session, say: { [weak self] m in self?.setState { self?._status = m } },
                       changed: { [weak self] edit in self?.setState { edit() } }) { [weak self] line in
             guard let self else { return "{\"ok\":false,\"error\":\"the window is gone\"}" }
-            if self._agentSession?.deck !== self.deck { self._agentSession = SlidesAgentSession(deck: self.deck, path: self.session.path) }
+            if self._agentSession?.deck !== self.deck {
+                let a = SlidesAgentSession(deck: self.deck, path: self.session.path)
+                a.onSaved = { [weak self] path in
+                    guard let self else { return }
+                    self._savedEdits = self.deck.edits
+                    self.setState { self.session.path = path; self.session.dirty = false }
+                }
+                self._agentSession = a
+            }
             return self._agentSession!.handle(line)
         }
     }
