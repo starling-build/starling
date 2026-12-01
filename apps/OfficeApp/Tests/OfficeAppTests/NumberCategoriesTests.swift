@@ -93,6 +93,23 @@ final class NumberCategoriesTests: XCTestCase {
         XCTAssertEqual(NumberSpec.detect("# ?/8")?.category, .fraction)
     }
 
+    /// Excel for Windows' own save (the print box): a $ currency with no decimals or two and parentheses or red takes
+    /// the built-in ids 5-8, and a custom fraction escapes its space (`#\ ?/2`) while 12 and 13 stay plain ids.
+    func testCurrencyFormsAreBuiltinIds5To8AndFractionsEscapeTheSpace() {
+        let ids: [(d: Int, neg: Int, id: Int)] = [(0, 2, 5), (0, 3, 6), (2, 2, 7), (2, 3, 8)]
+        for e in ids {
+            let code = NumberSpec(category: .currency, decimals: e.d, negative: e.neg, symbol: 1).code
+            XCTAssertEqual(builtinId(code), e.id, code)
+        }
+        XCTAssertEqual(Xlsx.builtinFormats[5], "\"$\"#,##0_);\\(\"$\"#,##0\\)")
+        XCTAssertEqual(NumberSpec.fractionTypes.map(\.code), ["# ?/?", "# ??/??", "#\\ ???/???", "#\\ ?/2", "#\\ ?/4",
+                                                               "#\\ ?/8", "#\\ ??/16", "#\\ ?/10", "#\\ ??/100"])
+        XCTAssertEqual([12, 13], NumberSpec.fractionTypes.prefix(2).compactMap { builtinId($0.code) })
+        XCTAssertTrue(NumberSpec.fractionTypes.dropFirst(2).allSatisfy { builtinId($0.code) == nil })
+        XCTAssertEqual(NumberSpec.detect("#\\ ?/2")?.type, 3)
+        XCTAssertEqual(NumberFormat.display(.number(0.5), "#\\ ?/2", pads: false).text, " 1/2")
+    }
+
     func testWhatNoCategoryMakesIsCustom() {
         XCTAssertNil(NumberSpec.detect("0.00\" kg\""))
         XCTAssertNil(NumberSpec.detect("#,##0.0;[Red](#,##0.0)"))

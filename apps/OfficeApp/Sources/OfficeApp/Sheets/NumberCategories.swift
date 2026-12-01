@@ -61,11 +61,12 @@ struct NumberSpec: Equatable {
         Kind(code: "[$-F400]h:mm:ss\\ AM/PM", system: true), Kind(code: "h:mm;@"), Kind(code: "h:mm\\ AM/PM;@"),
         Kind(code: "h:mm:ss;@"), Kind(code: "h:mm:ss\\ AM/PM;@"), Kind(code: "[h]:mm:ss;@"), Kind(code: "mm:ss.0;@"),
     ]
-    /// Fractions: the label (Excel's) and the code.
+    /// Fractions: the label (Excel's) and the code. Excel escapes the space of the custom ones (`#\ ?/2`); its built-ins 12
+    /// and 13 are written with a plain one, and keep their ids.
     static let fractionTypes: [(label: String, code: String)] = [
-        ("Up to one digit (1/4)", "# ?/?"), ("Up to two digits (21/35)", "# ??/??"), ("Up to three digits (312/943)", "# ???/???"),
-        ("As halves (1/2)", "# ?/2"), ("As quarters (2/4)", "# ?/4"), ("As eighths (4/8)", "# ?/8"),
-        ("As sixteenths (8/16)", "# ??/16"), ("As tenths (3/10)", "# ?/10"), ("As hundredths (30/100)", "# ??/100"),
+        ("Up to one digit (1/4)", "# ?/?"), ("Up to two digits (21/35)", "# ??/??"), ("Up to three digits (312/943)", "#\\ ???/???"),
+        ("As halves (1/2)", "#\\ ?/2"), ("As quarters (2/4)", "#\\ ?/4"), ("As eighths (4/8)", "#\\ ?/8"),
+        ("As sixteenths (8/16)", "#\\ ??/16"), ("As tenths (3/10)", "#\\ ?/10"), ("As hundredths (30/100)", "#\\ ??/100"),
     ]
     static let specialTypes: [(label: String, code: String)] = [
         ("Zip Code", "00000"), ("Zip Code + 4", "00000\\-0000"),
