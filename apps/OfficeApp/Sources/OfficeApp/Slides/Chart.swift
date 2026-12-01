@@ -1972,7 +1972,8 @@ enum ChartXML {
                let kind = ChartTrendline.kind(type: t.first("c:trendlineType")?["val"] ?? "linear", order: t.first("c:order")?["val"].flatMap(Int.init),
                                               period: t.first("c:period")?["val"].flatMap(Int.init)) {
                 let ln = t.first("c:spPr")?.first("a:ln")
-                s.trendline = ChartTrendline(kind: kind, color: ln?.first("a:solidFill").flatMap { color($0) }, width: ln?["w"].flatMap(Double.init).map { $0 / 12700 } ?? 2.25)
+                s.trendline = ChartTrendline(kind: kind, color: ln?.first("a:solidFill").flatMap { color($0) }, width: ln?["w"].flatMap(Double.init).map { $0 / 12700 } ?? 2.25,
+                                             name: t.first("c:name")?.text.trimmingWhitespace())
             }
             // (A line hidden, and its marks: chartex's stock chart sets its
             // three series' lines to none, Close marked by 3pt dots.)
@@ -3295,9 +3296,10 @@ enum ChartXML {
             guard let t = c.series[i].trendline, [.column, .area, .line, .scatter].contains(c.type) else { return "" }
             let look = t.color.map { "<a:solidFill><a:srgbClr val=\"\(PptxText.hex($0))\"/></a:solidFill>" } ?? _solid(c, i)
             var kind = "<c:trendlineType val=\"\(t.kind.typeName)\"/>"
+            let named = t.name.map { "<c:name>\(_esc($0))</c:name>" } ?? ""
             if case .polynomial(let k) = t.kind { kind += "<c:order val=\"\(k)\"/>" }
             if case .movingAverage(let p) = t.kind { kind += "<c:period val=\"\(p)\"/>" }
-            return "<c:trendline><c:spPr><a:ln w=\"\(Int((t.width * 12700).rounded()))\" cap=\"rnd\">\(look)<a:round/></a:ln></c:spPr>\(kind)<c:dispRSqr val=\"0\"/><c:dispEq val=\"0\"/></c:trendline>"
+            return "<c:trendline>\(named)<c:spPr><a:ln w=\"\(Int((t.width * 12700).rounded()))\" cap=\"rnd\">\(look)<a:round/></a:ln></c:spPr>\(kind)<c:dispRSqr val=\"0\"/><c:dispEq val=\"0\"/></c:trendline>"
         }
         for (i, s) in seriesList.enumerated() {
             let col = column(i + 1)
@@ -3823,9 +3825,22 @@ enum ChartPainter {
             // (A waterfall's: its rises, falls and totals.)
             let waterfall = c.waterfallTotals.map { ["Increase", "Decrease"] + ($0.isEmpty && !c.waterfallLegendTotal ? [] : ["Total"]) }
             let byPoint = (pie || c.variedPoints || waterfall != nil) && !c.surface
+            // (A sheet chart's trendlines have entries of their own after the series': Excel's "Expon. (Sales)" with a line key; a key
+            // wider than a column's or a scatter's marker is made room for by blanks before the name, set under the line.)
+            let trendFirst = c.series.count + c.lineSeries.count
+            let trendEntries = byPoint || waterfall != nil || c.surface ? [] : c.trendLegendEntries
+            let lineKeyW = 21.2 * (c.onSheet ? 1.0 : k)
+            let trendPad: Double = {
+                guard !trendEntries.isEmpty else { return 0 }
+                let sp = styled("\u{00A0}", c.legendSize ?? c.baseTextSize, .infinity, bold: c.legendBold, color: c.legendColor, part: "legend")
+                defer { sp.dispose() }
+                return sp.width
+            }()
+            let trendNames: [String] = trendEntries.map { $0.name }
+            var trendBlanks = 0
             // (A surface's legend is its value bands: "0-4", "4-8"…)
-            let names = c.surface ? Self._surfaceBands(c).map { "\(label($0.lo, percent: false))-\(label($0.hi, percent: false))" }
-                : waterfall ?? (byPoint ? c.categories : c.series.map(\.name) + c.lineSeries.map(\.name))
+            var names = c.surface ? Self._surfaceBands(c).map { "\(label($0.lo, percent: false))-\(label($0.hi, percent: false))" }
+                : waterfall ?? (byPoint ? c.categories : c.series.map(\.name) + c.lineSeries.map(\.name) + trendNames)
             // In the legend's own size, its keys and gaps in proportion.
             let size = c.legendSize ?? c.baseTextSize, m = size / 12
             var entries = names.enumerated().filter { !c.hiddenLegendEntries.contains($0.offset) }
@@ -3901,6 +3916,15 @@ enum ChartPainter {
             // lineChart legend in Excel's print, keys 19.2 long 67.6 apart, names 2.1 after them, three to a row of the 202.5 pt box.)
             let lead = lineKeys && c.onSheet && box != nil && !beside ? 21.2
                 : lineKeys && !beside ? 24.8 * lk : lineKeys && c.onSheet && box == nil ? 21.2 : key + gap
+            // The blanks a trendline's name starts after, so its line key fits before it (a line chart's lead holds one already).
+            if !trendEntries.isEmpty, trendPad > 0, lead < lineKeyW - 0.5 * lk {
+                trendBlanks = Int(((lineKeyW - lead) / trendPad).rounded(.up))
+                let pad = String(repeating: "\u{00A0}", count: trendBlanks)
+                for q in trendFirst ..< names.count { names[q] = pad + names[q] }
+                entries = entries.map { e in
+                    e.i >= trendFirst ? (i: e.i, tp: styled(names[e.i], size, .infinity, bold: c.legendBold, color: c.legendColor, part: "legend")) : e
+                }
+            }
             // (A sheet's row of line keys under the plot: 33.5 pt from one name's end to the next name at 9 pt, the key's 24.8 and
             // 8.7 between the entries: lab xl-legb's one-row legends in Excel's print, "Sales" ending 98.0, "North region" at 131.5.)
             if sheetRow, lineKeys, box == nil { spacing = 11.6 * k * m }
@@ -4515,6 +4539,19 @@ enum ChartPainter {
                     // (Excel's key by a wrapped side name stands at its first line's middle: lab xl-legw, every legend.)
                     let keyY = sheetBoxColumnW != nil || sheetGridSlot != nil ? y + firstH / 2
                         : sheetSide ? y + (lineH - e.tp.height) / 2 + e.tp.height / Double(max(1, e.tp.computeLineMetrics().count)) / 2 : y + lineH / 2
+                    if !trendEntries.isEmpty, e.i >= trendFirst, let t = c.series[safe: trendEntries[e.i - trendFirst].series]?.trendline {
+                        // A trendline's entry: its line (the series' colour unless it has its own) 19.2 pt long ending 2 before the name.
+                        RuleTrace.hit("sheet-trendline-legend-entry")
+                        p.style = .stroke
+                        p.strokeWidth = max(1, t.width * lk)
+                        p.strokeCap = .round
+                        p.color = t.color ?? c.lineColor(series: trendEntries[e.i - trendFirst].series, accents: theme.accents)
+                        let nameX = x + lead + Double(trendBlanks) * trendPad
+                        canvas.drawLine(Offset(nameX - 21.2 * lk, keyY), Offset(nameX - 2 * lk, keyY), p)
+                        e.tp.paint(canvas, Offset(x + lead, sheetGridSlot != nil ? y : y + (lineH - e.tp.height) / 2))
+                        x += sheetGridW ?? wordGridPitch ?? (lead + e.tp.width + spacing)
+                        continue
+                    }
                     if !byPoint, e.i >= c.series.count {
                         // A combination's line: its mark, on its line unless
                         // that is hidden.

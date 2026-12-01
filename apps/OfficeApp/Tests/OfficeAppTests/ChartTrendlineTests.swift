@@ -121,6 +121,23 @@ final class ChartTrendlineTests: XCTestCase {
         let r2 = WorkbookController(); r2.load(try Xlsx.read(try Xlsx.write(r.book))); try save(r2, "trend-line-poly2-resaved.xlsx")
     }
 
+    /// Excel's names for the entries a trendline adds to the legend, and the file's own (`c:name`) taking their place.
+    func testTrendlineLegendNamesAreExcelsOrTheFiles() throws {
+        let want: [(ChartTrendline.Kind, String)] = [(.linear, "Linear (Sales)"), (.exponential, "Expon. (Sales)"), (.logarithmic, "Log. (Sales)"),
+                                                     (.power, "Power (Sales)"), (.polynomial(3), "Poly. (Sales)"), (.movingAverage(3), "3 per. Mov. Avg. (Sales)")]
+        for (kind, name) in want { XCTAssertEqual(ChartTrendline(kind: kind).legendName(series: "Sales"), name) }
+        XCTAssertEqual(ChartTrendline(kind: .linear, name: "Goal").legendName(series: "Sales"), "Goal")
+        let (c, i) = chartBook(.scatter)
+        c.setChartTrendline(i, .exponential)
+        guard case .chart(let sc) = c.sheet.drawings[i].kind else { return XCTFail("not a chart") }
+        var live = c.liveChart(sc); live.onSheet = true
+        XCTAssertEqual(live.trendLegendEntries.map(\.name), ["Expon. (Sales)", "Expon. (Cost)"])
+        // A name the file gives reads back and is written again.
+        var named = live
+        named.series[0].trendline?.name = "Trend of sales"
+        XCTAssertEqual(named.trendLegendEntries.first?.name, "Trend of sales")
+    }
+
     /// A column chart's trendline is painted: a stroke across the plot the chart has none of without it.
     func testAColumnChartPaintsItsTrendline() throws {
         let (c, i) = chartBook(.column)
@@ -130,10 +147,12 @@ final class ChartTrendlineTests: XCTestCase {
             return canvas.paths
         }
         guard case .chart(let sc0) = c.sheet.drawings[i].kind else { return XCTFail("not a chart") }
-        let without = strokes(c.liveChart(sc0))
+        var off = c.liveChart(sc0); off.onSheet = true
+        let without = strokes(off)
         c.setChartTrendline(i, .linear)
         guard case .chart(let sc1) = c.sheet.drawings[i].kind else { return XCTFail("not a chart") }
-        XCTAssertEqual(strokes(c.liveChart(sc1)), without + 2, "one line a series")
+        var on = c.liveChart(sc1); on.onSheet = true
+        XCTAssertEqual(strokes(on), without + 4, "a line and a legend key for each series")
     }
 }
 
@@ -157,7 +176,7 @@ private final class TrendSpyCanvas: Canvas {
     func getLocalClipBounds() -> Rect { Rect.fromLTWH(-1e6, -1e6, 2e6, 2e6) }
     func getDestinationClipBounds() -> Rect { Rect.fromLTWH(-1e6, -1e6, 2e6, 2e6) }
     func drawColor(_ color: Color, _ blendMode: BlendMode) {}
-    func drawLine(_ p1: Offset, _ p2: Offset, _ paint: Paint) {}
+    func drawLine(_ p1: Offset, _ p2: Offset, _ paint: Paint) { paths += 1 }
     func drawPaint(_ paint: Paint) {}
     func drawRect(_ rect: Rect, _ paint: Paint) {}
     func drawRRect(_ rrect: RRect, _ paint: Paint) {}

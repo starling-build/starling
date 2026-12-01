@@ -42,9 +42,27 @@ struct ChartTrendline: Equatable {
     var kind: Kind = .linear
     var color: Color? = nil
     var width: Double = 2.25
+    /// The name the file gives it (`c:name`); nil is Excel's own, "Linear (Sales)".
+    var name: String? = nil
 
-    init(kind: Kind = .linear, color: Color? = nil, width: Double = 2.25) {
-        self.kind = kind; self.color = color; self.width = width
+    init(kind: Kind = .linear, color: Color? = nil, width: Double = 2.25, name: String? = nil) {
+        self.kind = kind; self.color = color; self.width = width; self.name = name
+    }
+
+    /// Its legend entry: the file's name for it, else Excel's — the kind's short name, then the series' in brackets ("Expon. (Sales)",
+    /// "Poly. (Cost)", "3 per. Mov. Avg. (Sales)").
+    func legendName(series: String) -> String {
+        if let name, !name.isEmpty { return name }
+        let short: String
+        switch kind {
+        case .linear: short = "Linear"
+        case .exponential: short = "Expon."
+        case .logarithmic: short = "Log."
+        case .power: short = "Power"
+        case .polynomial: short = "Poly."
+        case .movingAverage(let p): short = "\(p) per. Mov. Avg."
+        }
+        return "\(short) (\(series))"
     }
 
     /// The kind a `c:trendline` names (`c:trendlineType`, with `c:order` or `c:period`), nil for one this app does not know.
@@ -143,5 +161,13 @@ extension Chart {
     /// none on the others).
     var supportsTrendlines: Bool {
         [.scatter, .line, .column, .area].contains(type) && !stacked && !percent
+    }
+}
+
+extension Chart {
+    /// The legend entries the trendlines add, after the series' own: (series index, name). A sheet chart's only.
+    var trendLegendEntries: [(series: Int, name: String)] {
+        guard onSheet, supportsTrendlines else { return [] }
+        return series.enumerated().compactMap { j, s in s.trendline.map { (j, $0.legendName(series: s.name)) } }
     }
 }
