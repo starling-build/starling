@@ -351,7 +351,33 @@ window.addEventListener('beforeunload', (event) => {
   event.returnValue = '';
 });
 
+// What the two wasm modules need, and the first iOS / Safari that has it.
+// Each probe is a tiny module using just that feature; validate() says whether
+// this browser can compile it, so an old browser is named up front rather than
+// failing in the middle of a 60 MB compile.
+const WASM_H = [0, 0x61, 0x73, 0x6d, 1, 0, 0, 0];
+const WASM_NEEDS = [
+  ['sign-extension', 'iOS 14.5 / Safari 14.1', [...WASM_H, 1, 5, 1, 0x60, 0, 1, 0x7f, 3, 2, 1, 0, 10, 7, 1, 5, 0, 0x41, 0, 0xc0, 0x0b]],
+  ['bulk memory', 'iOS 15 / Safari 15', [...WASM_H, 1, 4, 1, 0x60, 0, 0, 3, 2, 1, 0, 5, 3, 1, 0, 1, 10, 13, 1, 11, 0, 0x41, 0, 0x41, 0, 0x41, 0, 0xfc, 0x0b, 0, 0x0b]],
+  ['reference types', 'iOS 15 / Safari 15', [...WASM_H, 1, 5, 1, 0x60, 1, 0x6f, 0, 3, 2, 1, 0, 10, 4, 1, 2, 0, 0x0b]],
+  ['atomics', 'iOS 15 / Safari 15', [...WASM_H, 1, 4, 1, 0x60, 0, 0, 3, 2, 1, 0, 5, 4, 1, 3, 1, 1, 10, 7, 1, 5, 0, 0xfe, 3, 0, 0x0b]],
+];
+
+/** An error naming the missing WebAssembly features, or null when all are there. */
+export function unsupportedBrowser() {
+  if (typeof WebAssembly === 'undefined' || !WebAssembly.validate) {
+    return new Error('This browser has no WebAssembly. Update iOS or Safari (iOS 15 or later is needed), or use a current Chrome, Edge or Firefox.');
+  }
+  const missing = WASM_NEEDS.filter(([, , bytes]) => !WebAssembly.validate(new Uint8Array(bytes)));
+  if (!missing.length) return null;
+  const error = new Error(`This browser is too old to run the editor. It lacks WebAssembly ${missing.map(m => m[0]).join(', ')} (needs ${missing[0][1]} or later). Update the browser or iOS, or use a current Chrome, Edge or Firefox.`);
+  error.unsupported = true;
+  return error;
+}
+
 export async function startStarling({ canvas, app, appBrotli, preloaded, immutableAssets = false, skwasmBase, skwasmBrotli, fonts = [], args = [], onProgress, onPhase, onStage, onFontStatus, initialRoute, initialFiles = [], captureTab = true }) {
+  const unsupported = unsupportedBrowser();
+  if (unsupported) { console.error(`starling: ${unsupported.message}`); throw unsupported; }
   const startupFiles = Promise.all(initialFiles.map(async file => {
     const response = await fetch(file.url);
     if (!response.ok) throw new Error(`starling: ${file.url}: ${response.status}`);
