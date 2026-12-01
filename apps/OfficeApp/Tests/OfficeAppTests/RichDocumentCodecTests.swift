@@ -71,6 +71,23 @@ final class RichDocumentCodecTests: XCTestCase {
         XCTAssertEqual(back.paragraphs[0].runs[0].style.color?.toARGB32(), 0xFFFFFFFF)
     }
 
+    func testRunOriginalCheckAboveInt32Decodes() throws {
+        // A run read from a .docx keeps its w:rPr and a hashValue check of its look: 64 bits when written
+        // natively (1545075023452001557 in office-suite.docx's page). Decoding it as Int failed on wasm,
+        // where Int is 32 bits, and the web reader could not open the page (R-SITE-1).
+        var p = RichParagraph(text: "x")
+        p.applyStyle(0 ..< 1) { $0.stampOriginal("<w:b/>") }
+        let doc = RichDocument(paragraphs: [p])
+        let back = try RichDocumentEnvelope.decode(try RichDocumentEnvelope.encode(doc))
+        XCTAssertEqual(back.paragraphs[0].runs[0].style.originalRPr, "<w:b/>", "same process: the check still matches")
+        var text = String(decoding: try RichDocumentEnvelope.encode(doc), as: UTF8.self)
+        let check = back.paragraphs[0].runs[0].style.origCheck
+        text = text.replacingOccurrences(of: "\"origCheck\":\(check)", with: "\"origCheck\":1545075023452001557")
+        XCTAssertTrue(text.contains("1545075023452001557"))
+        let far = try RichDocumentEnvelope.decode(Data(text.utf8))
+        XCTAssertEqual(far.paragraphs[0].runs[0].style.origRPr, "<w:b/>")
+    }
+
     func testUnknownSchemaIsRefused() throws {
         let data = Data(#"{"schema":99,"document":{"paragraphs":[]}}"#.utf8)
         XCTAssertThrowsError(try RichDocumentEnvelope.decode(data))

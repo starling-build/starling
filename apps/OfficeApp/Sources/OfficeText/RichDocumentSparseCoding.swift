@@ -461,7 +461,11 @@ extension CharStyle {
         loneDot = c.contains(.loneDot) ? try c.decode(type(of: d.loneDot), forKey: .loneDot) : d.loneDot
         loneQuote = c.contains(.loneQuote) ? try c.decode(type(of: d.loneQuote), forKey: .loneQuote) : d.loneQuote
         noProof = c.contains(.noProof) ? try c.decode(type(of: d.noProof), forKey: .noProof) : d.noProof
-        origCheck = c.contains(.origCheck) ? try c.decode(type(of: d.origCheck), forKey: .origCheck) : d.origCheck
+        // A hashValue: 64 bits when written natively, and Int is 32 bits on wasm, where an `Int` decode of it
+        // threw and the whole page "cannot be read by this build" (R-SITE-1, 2026-12-01). Read through Int64.
+        // Cutting it to 32 bits loses nothing: hashing is seeded per process, so a check written by another
+        // process never matches anyway, and the run is then written from its fields, as after any edit.
+        origCheck = c.contains(.origCheck) ? Int(truncatingIfNeeded: try c.decode(Int64.self, forKey: .origCheck)) : d.origCheck
         origExtras = c.contains(.origExtras) ? try c.decode(type(of: d.origExtras), forKey: .origExtras) : d.origExtras
         origRPr = c.contains(.origRPr) ? try c.decode(type(of: d.origRPr), forKey: .origRPr) : d.origRPr
         outline = c.contains(.outline) ? try c.decode(type(of: d.outline), forKey: .outline) : d.outline
