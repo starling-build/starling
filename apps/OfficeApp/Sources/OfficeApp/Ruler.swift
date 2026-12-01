@@ -149,9 +149,12 @@ final class Ruler: StatefulWidget {
     let sidePadding: Double
     let style: RichParagraphStyle
     let onFormat: (RichDocumentController.ParagraphFormat) -> Void
+    /// A ruler over a Slides text box offers PowerPoint's four kinds of tab (no bar, which is Word's).
+    let slides: Bool
 
     init(setup: PageSetup, zoom: Double, scrollX: ValueNotifier<Double>? = nil, pixelsPerPoint: Double, sidePadding: Double, style: RichParagraphStyle,
-         onFormat: @escaping (RichDocumentController.ParagraphFormat) -> Void = { _ in }) {
+         slides: Bool = false, onFormat: @escaping (RichDocumentController.ParagraphFormat) -> Void = { _ in }) {
+        self.slides = slides
         self.setup = setup
         self.zoom = zoom
         self.scrollX = scrollX
@@ -226,7 +229,7 @@ final class RulerState: State<StatefulWidget> {
         _grabDX = 0
         guard let g = _geometry(), let t = g.target(at: _local(e), style: _w.style, touch: touch) else { return }
         if t == .kindBox {
-            let all = TabKind.allCases
+            let all = TabKind.allCases.filter { !_w.slides || $0 != .bar }
             setState { self.kind = all[(all.firstIndex(of: self.kind)! + 1) % all.count] }
             return
         }
