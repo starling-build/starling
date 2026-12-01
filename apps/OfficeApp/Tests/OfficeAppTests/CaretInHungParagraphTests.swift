@@ -25,4 +25,21 @@ final class CaretInHungParagraphTests: XCTestCase {
         XCTAssertEqual(TextPainter.caretHeight(templateBox: nil, strut: strut), 16 * 1.4, accuracy: 1e-9)
         XCTAssertEqual(TextPainter.caretHeight(templateBox: nil, strut: nil), 0)
     }
+
+    /// A root span with no style of its own, its text in a styled child (how Slides' and Writer's paragraphs reach the
+    /// painter): the one-space template was drawn with a default face nothing ships, shaped no line, and the caret at
+    /// the end of the text read its baseline (a debug assert in `_computeCaretMetrics`, a force-unwrap in release). The
+    /// first styled child's style now draws the template, so the caret ends the text at the text's own height.
+    func testACaretAtTheEndOfTextInAStyleLessRootSpanStandsAtTheTextsHeight() {
+        let style = Flutter.TextStyle(fontSize: 20, fontFamily: OfficeFonts.serif)
+        let painter = TextPainter(text: TextSpan(children: [TextSpan(text: "Hi", style: style)]), textDirection: .ltr)
+        painter.layout(minWidth: 0, maxWidth: 300)
+        XCTAssertGreaterThan(painter.preferredLineHeight, 0, "the template shaped a line")
+        let end = painter.getOffsetForCaret(TextPosition(offset: 2), Rect.fromLTWH(0, 0, 2, painter.preferredLineHeight))
+        let start = painter.getOffsetForCaret(TextPosition(offset: 0), Rect.fromLTWH(0, 0, 2, painter.preferredLineHeight))
+        XCTAssertEqual(end.dx, painter.width, accuracy: 0.6, "the caret ends the text")
+        XCTAssertEqual(end.dy, start.dy, accuracy: 0.01, "on the same line as its start")
+        let h = painter.getFullHeightForCaret(TextPosition(offset: 2), Rect.fromLTWH(0, 0, 2, painter.preferredLineHeight))
+        XCTAssertEqual(h, painter.height, accuracy: 0.6, "the caret is as tall as the line")
+    }
 }

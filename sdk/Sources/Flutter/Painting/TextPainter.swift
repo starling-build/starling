@@ -996,15 +996,34 @@ public final class TextPainter {
     }
 
     private func _createLayoutTemplate() -> any Paragraph {
+        // A root span with no style of its own (its children carry the styles) would draw the template in the
+        // platform's default face and size, not the text's: the end-of-text caret, read against the template's
+        // baseline, then stood off its line (by 5 px for 20 px text), and in a host that ships its own faces and
+        // not that default the template shaped no line at all and the caret had nothing to read. The first styled
+        // leaf's style draws the template then, as it draws the line the caret ends.
+        let rootStyle = text?.style
+        return _layOutTemplate(rootStyle ?? _firstLeafStyle())
+    }
+
+    private func _layOutTemplate(_ style: TextStyle?) -> any Paragraph {
         let builder = ParagraphBuilders.create(_createParagraphStyle(.left))
-        let textStyle = text?.style?.getTextStyle(textScaler: textScaler)
-        if let textStyle = textStyle {
+        if let textStyle = style?.getTextStyle(textScaler: textScaler) {
             builder.pushStyle(textStyle)
         }
         builder.addText(" ")
         let paragraph = builder.build()
         paragraph.layout(ParagraphConstraints(width: Double.infinity))
         return paragraph
+    }
+
+    /// The style of the first descendant text span that has one.
+    private func _firstLeafStyle() -> TextStyle? {
+        var found: TextStyle?
+        _ = text?.visitChildren { span in
+            if let t = span as? TextSpan, let st = t.style { found = st; return false }
+            return true
+        }
+        return found
     }
 
     private func _getOrCreateLayoutTemplate() -> any Paragraph {
@@ -1391,8 +1410,9 @@ public final class TextPainter {
 
         if glyphInfo == nil {
             let template = _getOrCreateLayoutTemplate()
-            assert(template.numberOfLines == 1)
-            let baselineOffset = template.getLineMetricsAt(0)!.baseline
+            // The template shapes nothing only when no face at all draws it: then the line's own baseline stands in.
+            let baselineOffset = template.getLineMetricsAt(0)?.baseline
+                ?? cachedLayout.paragraph.getLineMetricsAt(cachedLayout.paragraph.numberOfLines - 1)?.baseline ?? 0
             return cachedLayout.layout._endOfTextCaretMetrics.shift(Offset(0.0, -baselineOffset))
         }
 
