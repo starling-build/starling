@@ -43,6 +43,21 @@ final class UnderlineStyleTests: XCTestCase {
                        "a coloured rule is drawn here")
     }
 
+    /// Slides draws a double underline as two lines half the face's thickness each, and a dotted one as square dots of it
+    /// (PowerPoint's print of 18 pt Calibri: thickness 1.2 pt, double 0.6 + 0.6 tops 1.8 apart, dots 1.2 on 1.2 off).
+    func testSlidesDoubleAndDottedUseTheFacesThickness() {
+        let p = Paint(); p.color = Color(0xFF000000)
+        let d = RuleSpyCanvas()
+        RichLayout._paintUnderline("double", d, p, left: 0, right: 30, top: 10, size: 18, plain: 1.2)
+        XCTAssertEqual(d.rects.map { $0.top }, [8.8, 10.6], accuracy: 0.001)
+        XCTAssertEqual(d.rects.map { $0.height }, [0.6, 0.6], accuracy: 0.001)
+        let o = RuleSpyCanvas()
+        RichLayout._paintUnderline("dotted", o, p, left: 0, right: 12, top: 10, size: 18, plain: 1.2)
+        XCTAssertEqual(o.rects.count, 5)
+        XCTAssertEqual(o.rects.map { $0.left }, [0, 2.4, 4.8, 7.2, 9.6], accuracy: 0.001)
+        XCTAssertTrue(o.rects.allSatisfy { abs($0.height - 1.2) < 0.001 && abs($0.width - 1.2) < 0.001 && abs($0.top - 10) < 0.001 })
+    }
+
     func testStruckRunKeepsItsKind() {
         var s = styled("double", color: "FF0000")
         s.strikethrough = true
