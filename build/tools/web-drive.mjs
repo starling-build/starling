@@ -43,6 +43,10 @@
 //                        each File backstage entry (FILE=0 skips) and each
 //                        right-click menu item (CONTEXT=0 skips), each with
 //                        its own showing. The browser's ControlSweepTests.
+//   compose TEXT         the input method's marked text (Input.imeSetComposition),
+//                        as a pinyin/romaji/jamo input method shows it
+//   commit TEXT          the input method commits TEXT (Input.insertText)
+//   imebox               print the hidden starling-ime field's rect as JSON
 //   wait MS              sleep
 //   shot FILE            screenshot to FILE (PNG)
 //   canvas FILE          save the rendered app canvas to FILE (PNG)
@@ -58,6 +62,9 @@
 // page before its own scripts, e.g. stand-in pickers),
 // OPEN_MS (document-open timeout, default 30000), FONT_WAIT_MS (settle
 // timeout, default 60000), SETTLE_MS (font-quiet interval, default 800),
+// THROTTLE=slow4g (or a JSON Network.emulateNetworkConditions object) slows the
+// network from the start; NETLOG=FILE writes each finished font/wasm request
+// (time from navigation in ms, encoded bytes, URL) to FILE,
 // PORT (the DevTools port, default 9333 — a crashed run leaves its Chrome
 // on the port, and the next attaches to the stale target and hangs; this
 // script kills what it started, `pkill -f remote-debugging-port=9333` for
@@ -136,6 +143,25 @@ if (process.env.CLIPBOARD === '1') {
   await send('Browser.grantPermissions', { origin: new URL(process.env.URL || 'http://127.0.0.1:8137/').origin,
     permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] });
 }
+const navStart = Date.now();
+if (process.env.THROTTLE || process.env.NETLOG) {
+  await send('Network.enable');
+  if (process.env.THROTTLE) {
+    // Chrome DevTools' "Slow 4G": 150 ms, 1.6 Mbit/s down, 750 kbit/s up (bytes per second).
+    const profiles = { slow4g: { offline: false, latency: 150, downloadThroughput: 1.6e6 / 8 * 0.9, uploadThroughput: 750e3 / 8 * 0.9 } };
+    await send('Network.emulateNetworkConditions', profiles[process.env.THROTTLE] ?? JSON.parse(process.env.THROTTLE));
+  }
+  if (process.env.NETLOG) {
+    const urls = new Map();
+    writeFileSync(process.env.NETLOG, '');
+    ws.addEventListener('message', ({ data }) => {
+      const m = JSON.parse(data);
+      if (m.method === 'Network.requestWillBeSent') urls.set(m.params.requestId, m.params.request.url);
+      else if (m.method === 'Network.loadingFinished' && /fonts\/|\.wasm/.test(urls.get(m.params.requestId) ?? ''))
+        appendFileSync(process.env.NETLOG, `${Date.now() - navStart}\t${m.params.encodedDataLength}\t${urls.get(m.params.requestId)}\n`);
+    });
+  }
+}
 await send('Page.navigate', { url: process.env.URL || 'http://127.0.0.1:8137/' });
 await sleep(3000);
 const mouse = async (type, x, y, button = 'left') =>
@@ -211,6 +237,16 @@ try {
         await send('Input.dispatchKeyEvent', { type: 'keyUp', key: ch, code });
         await sleep(30);
       }
+    } else if (op === 'compose') {
+      const text = args.shift();
+      await send('Input.imeSetComposition', { text, selectionStart: text.length, selectionEnd: text.length });
+      await sleep(100);
+    } else if (op === 'commit') {
+      await send('Input.insertText', { text: args.shift() });
+      await sleep(100);
+    } else if (op === 'imebox') {
+      console.log('imebox:', JSON.stringify(await evaluate(
+        '(() => { const r = document.getElementById("starling-ime").getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; })()')));
     } else if (op === 'press') {
       const key = args.shift();
       const vk = { Enter: 13, Backspace: 8, Tab: 9, Escape: 27, Delete: 46 }[key] || 0;
@@ -230,6 +266,12 @@ try {
       await sleep(200);
     } else if (op === 'eval') {
       console.log('eval:', JSON.stringify(await evaluate(args.shift())));
+    } else if (op === 'opened') {
+      const name = args.shift();
+      if (!await until(+(process.env.OPEN_MS || 30000), async () =>
+        await evaluate('window.starling?.debug?.("name")') === name)) {
+        throw new Error(`document did not open before timeout: ${name}`);
+      }
     } else if (op === 'settle') {
       const name = args.shift();
       if (!await until(+(process.env.OPEN_MS || 30000), async () =>

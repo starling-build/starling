@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Manifest entries for the script fonts, from Resources/fonts/fonts.tsv.
 
-    web-font-manifest.py FONTS_DIR [--gzip]   -> JSON array on stdout
+    web-font-manifest.py FONTS_DIR [--gzip] [--first-paint FILE]   -> JSON array on stdout
 
 One entry per FILE (a collection is one download), lazy, in fallback order:
   {"url", "bytes", "sha256", "lazy": true, "weight": 400|700,
@@ -10,8 +10,13 @@ One entry per FILE (a collection is one download), lazy, in fallback order:
 `order` is the smallest fallback_order of the file's rows (0: registered but
 not in the glyph-fallback chain). With --gzip the page fetches url + ".gz"
 (GitHub Pages sends no Content-Encoding for fonts) and inflates it itself.
+
+--first-paint FILE adds the small cut of the CJK face (build/tools/subset-web-cjk.py)
+as `firstPaint`: the page fetches it with any CJK script, it is last in the
+fallback chain (the full faces win once in), and the characters it has are
+drawn while the full file downloads. Staged as fonts/<its name>.
 """
-import csv, json, sys, os
+import csv, hashlib, json, sys, os
 
 def entries(fonts_dir, gzip=False):
     by_file = {}
@@ -33,7 +38,22 @@ def entries(fonts_dir, gzip=False):
         out.append(e)
     return out
 
+def first_paint(path, scripts):
+    data = open(path, 'rb').read()
+    return {'url': 'fonts/' + os.path.basename(path), 'bytes': len(data),
+            'sha256': hashlib.sha256(data).hexdigest(), 'lazy': True, 'weight': 400,
+            'faces': [{'index': -1, 'family': 'Noto Sans CJK FirstPaint'}],
+            'scripts': scripts, 'fallback': True, 'order': 1000, 'firstPaint': True}
+
 if __name__ == '__main__':
-    args = [a for a in sys.argv[1:] if not a.startswith('--')]
-    json.dump(entries(args[0], '--gzip' in sys.argv), sys.stdout, indent=1, ensure_ascii=False)
+    argv = sys.argv[1:]
+    paint = None
+    if '--first-paint' in argv:
+        at = argv.index('--first-paint'); paint = argv[at + 1]; del argv[at:at + 2]
+    args = [a for a in argv if not a.startswith('--')]
+    out = entries(args[0], '--gzip' in argv)
+    if paint:
+        cjk = [s for e in out for s in e['scripts'] if s.startswith('cjk-')]
+        out.append(first_paint(paint, list(dict.fromkeys(cjk))))
+    json.dump(out, sys.stdout, indent=1, ensure_ascii=False)
     print()

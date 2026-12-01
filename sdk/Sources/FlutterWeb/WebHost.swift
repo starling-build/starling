@@ -60,6 +60,13 @@ public final class WebHost {
                 starling_host_soft_keyboard(0)
             },
             isVisible: { [unowned self] in self.softKeyboardShown })
+        // The text-input plugin: the editors' marked text, committed text and
+        // caret, through the page's hidden field (PageTextInputPlugin).
+        TextInputChannel.plugin = PageTextInputPlugin(
+            // (The field's hide on losing focus is left to SoftKeyboard.focusMoved,
+            // which lets it go a beat later unless the next field shows it.)
+            keyboard: { show in if show { SoftKeyboard.show() } },
+            caret: { x, y, width, height in starling_host_ime_rect(x, y, width, height) })
     }
 
     public func mountWidget(_ builder: () -> Widget) {
@@ -216,11 +223,19 @@ public final class WebHost {
     ) -> Bool {
         let types: [KeyEventType] = [.down, .up, .repeat]
         guard types.indices.contains(Int(type)) else { return false }
-        return delegate.dispatchKeyData(
+        let used = delegate.dispatchKeyData(
             KeyData(
                 timeStamp: milliseconds / 1000, type: types[Int(type)],
                 physical: physical, logical: logical, character: character,
                 synthesized: false))
+        // A field connected to the text-input plugin declines the characters
+        // typed into it, for the plugin to insert, as the Mac's does. (The
+        // page sends a character only without Ctrl or Cmd.)
+        if !used, type != 1, let character, let plugin = TextInputChannel.plugin, plugin.isAttached,
+           let scalar = character.unicodeScalars.first, scalar.value >= 0x20, scalar.value != 0x7F {
+            return plugin.commit(character)
+        }
+        return used
     }
 
     /// Text the browser composed — a phone's keyboard, an input method, a
@@ -228,6 +243,8 @@ public final class WebHost {
     /// down/up pair each, with no physical key (none was pressed) and the
     /// character's first scalar as the logical key, as the iOS host does.
     func text(_ text: String, milliseconds: Double) {
+        // A connected field takes it whole, over the marked text if any.
+        if let plugin = TextInputChannel.plugin, plugin.commit(text) { return }
         for character in text {
             let string = String(character)
             let logical = Int64(string.unicodeScalars.first?.value ?? 0)
@@ -334,6 +351,15 @@ func starlingText(_ bytes: UnsafePointer<UInt8>?, _ count: Int32, _ milliseconds
     WebHost.shared.text(
         String(decoding: UnsafeBufferPointer(start: bytes, count: Int(count)), as: UTF8.self),
         milliseconds: milliseconds)
+}
+
+/// The input method's marked text (UTF-8, in OUR memory; empty when the
+/// composition was cancelled), with its cursor in UTF-16 units within it.
+@_expose(wasm, "starling_compose")
+@_cdecl("starling_compose")
+func starlingCompose(_ bytes: UnsafePointer<UInt8>?, _ count: Int32, _ cursor: Int32) {
+    let text = bytes.map { String(decoding: UnsafeBufferPointer(start: $0, count: Int(max(count, 0))), as: UTF8.self) } ?? ""
+    TextInputChannel.plugin?.compose(text, cursor: Int(cursor))
 }
 
 @_expose(wasm, "starling_scroll")

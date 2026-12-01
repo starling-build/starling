@@ -273,7 +273,15 @@ if [ -f "${SCRIPT_FONTS:-}" ]; then
         if [ -n "$GZ_FLAG" ]; then gzip -9 -c "$FONT_DIR/$file" > "$STAGE/fonts/$file.gz"
         else install -m 644 "$FONT_DIR/$file" "$STAGE/fonts/"; fi
     done
-    python3 - "$STAGE/fonts/manifest.json" "$(python3 "$REPO/build/tools/web-font-manifest.py" "$FONT_DIR" $GZ_FLAG)" <<'PY'
+    # The first-paint CJK cut (build/tools/subset-web-cjk.py), when the app
+    # ships the CJK collection: drawn while the 19.5 MB file downloads.
+    PAINT_FLAG=()
+    if cut -f5 "$SCRIPT_FONTS" | grep -q '^cjk-'; then
+        python3 "$REPO/build/tools/subset-web-cjk.py" --check
+        install -m 644 "$REPO/web/fonts/NotoSansCJK-FirstPaint.otf" "$STAGE/fonts/"
+        PAINT_FLAG=(--first-paint "$REPO/web/fonts/NotoSansCJK-FirstPaint.otf")
+    fi
+    python3 - "$STAGE/fonts/manifest.json" "$(python3 "$REPO/build/tools/web-font-manifest.py" "$FONT_DIR" $GZ_FLAG "${PAINT_FLAG[@]}")" <<'PY'
 import json, sys
 path = sys.argv[1]
 manifest = json.load(open(path)) + json.loads(sys.argv[2])
@@ -282,9 +290,10 @@ PY
 fi
 if [ "$TARGET" = OfficeApp ]; then
     python3 "$REPO/build/tools/office_web_fonts.py" "$STAGE/fonts/manifest.json"
-    if command -v brotli >/dev/null; then
-        python3 "$REPO/build/tools/compress-web-fonts.py" "$STAGE"
-    fi
+    # Brotli copies when the CLI is installed, and always a gzip copy of the
+    # big files: browsers without a Brotli DecompressionStream (Chrome 158)
+    # would otherwise fetch them raw, and GitHub Pages does not compress .ttc.
+    python3 "$REPO/build/tools/compress-web-fonts.py" "$STAGE"
 fi
 
 # skwasm, built from our engine (docs/BUILDING.md §1.7 has emsdk):

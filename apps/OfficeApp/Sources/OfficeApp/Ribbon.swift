@@ -1756,7 +1756,9 @@ extension Ribbon {
         let layout = c.eastAsianLayout
         let selected = !c.selection.isCollapsed
         let scale = Int(((c.currentCharStyle.horizontalScale ?? 1) * 100).rounded())
-        return Chrome.menuButton(nil, "文", "East Asian Typography", fluent, items: [
+        // An icon, not a "文" label: on the web a CJK character in the
+        // chrome makes every visitor download the CJK font at start-up.
+        return Chrome.menuButton(FluentSystemIcons.textT, nil, "East Asian Typography", fluent, items: [
             MenuFlyoutItem(text: Text("Phonetic Guide…"), onPressed: c.phoneticBase == nil ? nil : { [session] in session.onPhoneticGuideDialog?() }),
             MenuFlyoutItem(text: Text("Enclose Characters…"), onPressed: c.enclosableText == nil ? nil : { [session] in session.onEncloseDialog?() }),
             MenuFlyoutSeparator(),
