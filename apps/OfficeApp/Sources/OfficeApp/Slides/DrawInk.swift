@@ -121,7 +121,9 @@ extension DeckController {
                     }
                 }
             }
-            return pts.isEmpty ? nil : ShowInkStroke(points: pts, color: r.outline ?? Color(0xFF000000), width: max(0.5, r.outlineWidth), highlighter: false)
+            // A highlighter is the see-through one: that is how it is told from a pen once read from a file.
+            let color = r.outline ?? Color(0xFF000000)
+            return pts.isEmpty ? nil : ShowInkStroke(points: pts, color: color, width: max(0.5, r.outlineWidth), highlighter: color.a < 1)
         }
     }
 

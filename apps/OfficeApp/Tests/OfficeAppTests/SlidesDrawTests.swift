@@ -146,6 +146,23 @@ final class SlidesDrawTests: XCTestCase {
         XCTAssertGreaterThan(pts.count, 3, "the trace's points came back")
     }
 
+    func testAHighlighterReadFromAFileReportsAsOneAndAPenDoesNot() throws {
+        let deck = DeckController()
+        let (ui, state) = try canvas(deck)
+        deck.setDrawTool(.highlighter)
+        deck.setDrawColor(Color(0xFFFFE600))
+        stroke(ui, state, from: Offset(100, 100), to: Offset(300, 100))
+        deck.setDrawTool(.pen)
+        deck.setDrawColor(Color(0xFF0063B1))
+        stroke(ui, state, from: Offset(100, 300), to: Offset(300, 340))
+        let (loaded, theme, package) = try Pptx.read(try Pptx.write(deck))
+        let back = DeckController(); back.load(loaded, theme: theme, package: package)
+        let read = back.slides[0].shapes.filter { DeckController.isInk($0) }.flatMap { DeckController.strokes(of: $0) }
+        XCTAssertEqual(read.count, 2)
+        XCTAssertEqual(read.filter(\.highlighter).count, 1, "the see-through stroke is the highlighter")
+        XCTAssertEqual(read.first(where: \.highlighter)?.points.first?.dy ?? 0, 100, accuracy: 0.5)
+    }
+
     func testAMovedStrokeIsSavedWhereItWasMovedTo() throws {
         let deck = DeckController()
         let (ui, state) = try canvas(deck)
