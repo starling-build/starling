@@ -307,7 +307,7 @@ extension RichLayout {
     /// How far a turned text box's lines are moved across its frame to stand in the
     /// middle of it, where the text is anchored there (`wps:bodyPr anchor="ctr"`).
     func _turnedSlack(_ inside: _HeaderFooter, _ text: RichTextBox, _ rect: Rect) -> Double? {
-        guard theme.wordRules, RichTextTheme.wordWindowsPages, text.anchor == "ctr", text.hasFixedFrame, text.parts.isEmpty, !text.uprightIdeographs else { return nil }
+        guard theme.wordRules, text.anchor == "ctr", text.hasFixedFrame, text.parts.isEmpty, !text.uprightIdeographs else { return nil }
         let room = rect.width - _px(text.insetLeft + text.insetRight)
         let slack = room - inside.layout.totalHeight
         return slack > 0.01 ? slack / 2 : nil
@@ -1022,8 +1022,10 @@ extension RichLayout {
         // flowchart "4.人力資源管理資訊系統WebHR線上報送敘薪…" in its
         // multi-document shape, and "6.製發敘薪通知書" in its document
         // shape, stand 8 and 7.7pt lower than the top their text rectangle
-        // gives; ours set them at the top.)
-        if theme.wordRules, RichTextTheme.wordWindowsPages, let anchor = box.anchor, box.textDirection == .horizontal, box.parts.isEmpty,
+        // gives; ours set them at the top. In every mode, not only with
+        // Word for Windows' fonts: in the app's own a new shape's word
+        // stood at its top, AgentDrawingTests.)
+        if theme.wordRules, let anchor = box.anchor, box.textDirection == .horizontal, box.parts.isEmpty,
            box.hasFixedFrame, !box.fitsHeight, !box.growsToFit, !sub.paragraphs.isEmpty {
             let room = _px(image.height - box.insetTop - box.insetBottom)
             let slack = room - layout.totalHeight
