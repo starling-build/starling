@@ -80,13 +80,40 @@ final class RichDocumentCodecTests: XCTestCase {
         let doc = RichDocument(paragraphs: [p])
         let back = try RichDocumentEnvelope.decode(try RichDocumentEnvelope.encode(doc))
         XCTAssertEqual(back.paragraphs[0].runs[0].style.originalRPr, "<w:b/>", "same process: the check still matches")
+        // A page stored before the stable check (R-FIDELITY-5b) holds the raw 64-bit check.
         var text = String(decoding: try RichDocumentEnvelope.encode(doc), as: UTF8.self)
-        let check = back.paragraphs[0].runs[0].style.origCheck
-        text = text.replacingOccurrences(of: "\"origCheck\":\(check)", with: "\"origCheck\":1545075023452001557")
+        let stable = StableCheck.of({ var s = back.paragraphs[0].runs[0].style; s.origRPr = nil; s.origCheck = 0; s.origExtras = nil; return s }())
+        text = text.replacingOccurrences(of: "\"origStable\":\(stable)", with: "\"origCheck\":1545075023452001557")
         XCTAssertTrue(text.contains("1545075023452001557"))
         let far = try RichDocumentEnvelope.decode(Data(text.utf8))
         XCTAssertEqual(far.paragraphs[0].runs[0].style.origRPr, "<w:b/>")
     }
+
+    /// The check that a run's look still matches the file's run properties is the same in every process: a page
+    /// saved by one process and opened by another (a restart, the web reader) writes the file's own properties back.
+    /// It was `hashValue`, seeded per process, so after a restart every run was written from the fields (R-FIDELITY-5b).
+    func testRunOriginalCheckSurvivesAFreshProcess() throws {
+        var p = RichParagraph(text: "xy")
+        p.applyStyle(0 ..< 2) { $0.bold = true; $0.fontSize = 13; $0.stampOriginal("<w:b/><w:bCs/><w:sz w:val=\"26\"/>") }
+        let text = String(decoding: try RichDocumentEnvelope.encode(RichDocument(paragraphs: [p])), as: UTF8.self)
+        // The stored check is a constant: any process writes and accepts the same number.
+        XCTAssertTrue(text.contains("\"origStable\":\(Self.boldThirteen)"), "stored: \(text)")
+        XCTAssertFalse(text.contains("\"origCheck\""), "no per-process check stored")
+        let back = try RichDocumentEnvelope.decode(Data(text.utf8))
+        XCTAssertEqual(back.paragraphs[0].runs[0].style.originalRPr, "<w:b/><w:bCs/><w:sz w:val=\"26\"/>")
+        // A look edited outside this code (the stored size changed) no longer checks.
+        let edited = text.replacingOccurrences(of: "\"fontSize\":13", with: "\"fontSize\":14")
+        XCTAssertNotEqual(edited, text)
+        XCTAssertNil(try RichDocumentEnvelope.decode(Data(edited.utf8)).paragraphs[0].runs[0].style.originalRPr)
+        // And a dictionary field checks the same whatever order its keys come in.
+        var a = CharStyle(); a.preservedFieldProperties = ["k1": "a", "k2": "b", "k3": "c"]
+        var b = CharStyle(); b.preservedFieldProperties = ["k3": "c", "k2": "b", "k1": "a"]
+        XCTAssertEqual(StableCheck.of(a), StableCheck.of(b))
+        b.preservedFieldProperties["k2"] = "x"
+        XCTAssertNotEqual(StableCheck.of(a), StableCheck.of(b))
+    }
+
+    private static let boldThirteen: Int64 = -564757197115939932
 
     func testUnknownSchemaIsRefused() throws {
         let data = Data(#"{"schema":99,"document":{"paragraphs":[]}}"#.utf8)

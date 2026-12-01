@@ -370,6 +370,7 @@ extension CharStyle {
         case origCheck
         case origExtras
         case origRPr
+        case origStable
         case outline
         case overlay
         case overlaySize
@@ -483,6 +484,14 @@ extension CharStyle {
         underlineKind = c.contains(.underlineKind) ? try c.decode(type(of: d.underlineKind), forKey: .underlineKind) : d.underlineKind
         underlineThemeAttrs = c.contains(.underlineThemeAttrs) ? try c.decode(type(of: d.underlineThemeAttrs), forKey: .underlineThemeAttrs) : d.underlineThemeAttrs
         unseen = c.contains(.unseen) ? try c.decode(type(of: d.unseen), forKey: .unseen) : d.unseen
+        if c.contains(.origStable) {
+            // Written while the look matched the file's run properties: the check is remade in this process when the
+            // look still checks the same, and fails otherwise.
+            let stored = try c.decode(Int64.self, forKey: .origStable)
+            var look = self
+            look.origRPr = nil; look.origCheck = 0; look.origExtras = nil
+            origCheck = StableCheck.of(look) == stored ? look.hashValue : look.hashValue &+ 1
+        }
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -558,7 +567,12 @@ extension CharStyle {
         if loneDot != d.loneDot { try c.encode(loneDot, forKey: .loneDot) }
         if loneQuote != d.loneQuote { try c.encode(loneQuote, forKey: .loneQuote) }
         if noProof != d.noProof { try c.encode(noProof, forKey: .noProof) }
-        if origCheck != d.origCheck { try c.encode(origCheck, forKey: .origCheck) }
+        if originalRPr != nil {
+            // A check that means the same in the process that reads it: `origCheck` is this process's hashValue.
+            var look = self
+            look.origRPr = nil; look.origCheck = 0; look.origExtras = nil
+            try c.encode(StableCheck.of(look), forKey: .origStable)
+        } else if origCheck != d.origCheck { try c.encode(origCheck, forKey: .origCheck) }
         if origExtras != d.origExtras { try c.encode(origExtras, forKey: .origExtras) }
         if origRPr != d.origRPr { try c.encode(origRPr, forKey: .origRPr) }
         if outline != d.outline { try c.encode(outline, forKey: .outline) }

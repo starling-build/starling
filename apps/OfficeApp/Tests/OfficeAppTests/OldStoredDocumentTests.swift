@@ -71,11 +71,13 @@ final class OldStoredDocumentTests: XCTestCase {
     /// The two style structs are stored sparsely by hand-kept lists (RichDocumentSparseCoding.swift); every stored field
     /// must be on them, or a save drops it. (On 11-20 seventy were not.)
     func testTheSparseListsHoldEveryField() {
+        // Keys stored for a field, not as one: CharStyle's origStable is the check of origCheck any process can read.
+        let derived: Set<String> = ["origStable"]
         func check<K: CodingKey & CaseIterable>(_ value: Any, _ keys: K.Type, _ name: String) {
             let fields = Set(Mirror(reflecting: value).children.compactMap(\.label))
             let listed = Set(K.allCases.map(\.stringValue))
             XCTAssertEqual(fields.subtracting(listed).sorted(), [], "\(name) fields not stored")
-            XCTAssertEqual(listed.subtracting(fields).sorted(), [], "\(name) keys with no field")
+            XCTAssertEqual(listed.subtracting(fields).subtracting(derived).sorted(), [], "\(name) keys with no field")
         }
         check(RichParagraphStyle(), RichParagraphStyle.CodingKeys.self, "RichParagraphStyle")
         check(CharStyle(), CharStyle.CodingKeys.self, "CharStyle")
