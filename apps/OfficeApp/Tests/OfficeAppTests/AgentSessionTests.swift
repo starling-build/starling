@@ -530,6 +530,13 @@ final class AgentSessionTests: XCTestCase {
         fails(send(s, ["id": 3, "op": "headerFooter"]), "needs")
     }
 
+    func testANewDocumentLaysOutAsItsSaveReadsBack() {
+        // The save writes compatibilityMode 15; before it, the blank document had none (read as Word 2007's), so a
+        // heading after a page break sat 4 pt lower live than in the saved file and in Word (lab/agent 2026-12-01).
+        XCTAssertEqual(AgentSession().controller.document.compatibilityMode, 15)
+        XCTAssertEqual(WordDesign.blank(defaultLine: nil).compatibilityMode, 15)
+    }
+
     func testTocListsTheHeadingsAndUpdates() {
         let s = session(["", "One", "body", "Two"])
         ok(send(s, ["id": 1, "op": "style", "at": ["para": id(s, 1)], "style": "Heading1"]))
