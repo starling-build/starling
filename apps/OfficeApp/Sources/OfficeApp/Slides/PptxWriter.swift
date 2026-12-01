@@ -1720,7 +1720,8 @@ private struct SlideXML {
                 }
                 let vert = s.bodyVert.map { " vert=\"\(PptxXML.escape($0, attribute: true))\"" } ?? ""
                 let wrap = s.noWrap && s.bodyWrap == "none" ? "none" : "square"
-                let cols = s.columns > 1 ? " numCol=\"\(s.columns)\" spcCol=\"\(Self._emu(s.columnGap))\"" : ""
+                // PowerPoint writes numCol alone for a box whose spacing is its default of 0, and spcCol only when one is set.
+                let cols = s.columns > 1 ? " numCol=\"\(s.columns)\"" + (s.columnGap > 0 ? " spcCol=\"\(Self._emu(s.columnGap))\"" : "") : ""
                 xml += "<p:txBody><a:bodyPr\(vert) wrap=\"\(wrap)\"\(cols) lIns=\"\(Self._emu(ins.left))\" tIns=\"\(Self._emu(ins.top))\" "
                     + "rIns=\"\(Self._emu(ins.right))\" bIns=\"\(Self._emu(ins.bottom))\" anchor=\"\(anchor)\"\(s.anchorCentred ? " anchorCtr=\"1\"" : "") rtlCol=\"0\">\(s.warp?.xml ?? "")\(fit)\(s.flatText ? "<a:flatTx/>" : "")</a:bodyPr>"
                     + "<a:lstStyle/>" + PptxText.paragraphs(doc, defaults: s, field: s.field) + "</p:txBody>"

@@ -35,6 +35,8 @@ final class SlideCanvas: StatefulWidget {
     let onContextMenu: ((Offset, SlideShape?) -> Void)?
     /// The Paste Options button was pressed: open its menu at this window point (S-ED-1 step 3).
     let onPasteOptions: ((Offset) -> Void)?
+    /// The AutoFit Options button was pressed on this shape: open its menu at this window point (S-TX-2).
+    let onAutoFitOptions: ((SlideShape, Offset) -> Void)?
     /// Ctrl/Cmd+click on a link in the text being edited (S-TX-4).
     let onFollowLink: ((String) -> Void)?
     /// The node that holds the keyboard while nothing is edited (the deck's): a click on a shape keeps it there, so
@@ -52,6 +54,7 @@ final class SlideCanvas: StatefulWidget {
          spellChecker: RichSpellChecker?, animationBadges: Bool = false,
          onContextMenu: ((Offset, SlideShape?) -> Void)? = nil,
          onPasteOptions: ((Offset) -> Void)? = nil,
+         onAutoFitOptions: ((SlideShape, Offset) -> Void)? = nil,
          onFollowLink: ((String) -> Void)? = nil, keyboardHome: FocusNode? = nil,
          onSmartArt: ((SlideShape, String?) -> Void)? = nil, playing: (id: Int, frame: Image?)? = nil) {
         self.playing = playing
@@ -60,6 +63,7 @@ final class SlideCanvas: StatefulWidget {
         self.keyboardHome = keyboardHome
         self.modifiers = modifiers
         self.onPasteOptions = onPasteOptions
+        self.onAutoFitOptions = onAutoFitOptions
         self.onContextMenu = onContextMenu
         self.animationBadges = animationBadges
         self.deck = deck
@@ -620,6 +624,7 @@ final class SlideCanvasState: State<StatefulWidget> {
             }
         }
         if let button = _pasteOptionsButton(ox: ox, oy: oy, px: px, fluent: fluent) { children.append(button) }
+        if let button = _autoFitButton(ox: ox, oy: oy, px: px, fluent: fluent) { children.append(button) }
         return Stack(children: children)
     }
 
@@ -635,6 +640,39 @@ final class SlideCanvasState: State<StatefulWidget> {
         let box = deck.selection.dropFirst().reduce(first.frame) { $0.expandToInclude($1.frame) }
         let x = min(ox + box.right * px + 4, _area.width - 34), y = min(oy + box.bottom * px + 4, _area.height - 24)
         return Rect.fromLTWH(max(0, x), max(0, y), 30, 20)
+    }
+
+    /// The shape the AutoFit Options button is for: the one being edited, else the one selected alone, when its text
+    /// is taller than its box (shrunk to fit, or running past the bottom); nil otherwise.
+    func autoFitShape() -> SlideShape? {
+        guard _w.onAutoFitOptions != nil, _drag == nil else { return nil }
+        let shape = _w.active ?? (deck.selection.count == 1 ? deck.selection.first : nil)
+        guard let shape, shape.rotation == 0, deck.textOverflows(shape) else { return nil }
+        return shape
+    }
+
+    /// Where the AutoFit Options button sits, in the canvas: at the box's lower left corner, outside it, as PowerPoint puts it.
+    func autoFitRect() -> Rect? {
+        guard let shape = autoFitShape() else { return nil }
+        let f = shape.frame
+        return Rect.fromLTWH(max(2, _ox + f.left * _px - 26), min(_area.height - 24, _oy + f.bottom * _px - 20), 24, 20)
+    }
+
+    private func _autoFitButton(ox: Double, oy: Double, px: Double, fluent: FluentThemeData) -> Widget? {
+        guard let shape = autoFitShape(), let r = autoFitRect() else { return nil }
+        let ink = fluent.resources.textFillColorPrimary
+        return Positioned(key: ValueKey("autofit-options"), left: r.left, top: r.top, width: r.width, height: r.height,
+                          child: DecoratedBox(
+            decoration: BoxDecoration(color: OfficeAppearance.surface(fluent),
+                                      border: Border.all(color: fluent.resources.controlStrokeColorDefault, width: 1),
+                                      borderRadius: BorderRadius.circular(3)),
+            child: FlatButton(child: Icon(FluentSystemIcons.textT, size: 14, color: ink), tip: "AutoFit Options",
+                              width: r.width, height: r.height,
+                              action: { [weak self] in
+                                  guard let self, let open = self._w.onAutoFitOptions else { return }
+                                  let local = Offset(r.left, r.bottom)
+                                  open(shape, self._box?.localToGlobal(local) ?? local)
+                              })))
     }
 
     private func _pasteOptionsButton(ox: Double, oy: Double, px: Double, fluent: FluentThemeData) -> Widget? {

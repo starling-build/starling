@@ -183,7 +183,7 @@ extension Ribbon {
             // A finger has no Shift: while this is on, a tap adds a shape to the selection or takes it out.
             Chrome.small(FluentSystemIcons.check, "Select Multiple", fluent, checked: deck.selectMultiple) { deck.setSelectMultiple(!deck.selectMultiple) },
         ])])
-        return [clipboardGroup(fluent), _slidesGroup(deck, fluent), fp[0], fp[1], _drawingGroup(deck, fluent), editing]
+        return [clipboardGroup(fluent), _slidesGroup(deck, fluent), fp[0], fp[1], _slideTextBoxGroup(deck, fluent), _drawingGroup(deck, fluent), editing]
     }
 
     private func _shapeItems(_ deck: DeckController, _ fluent: FluentThemeData) -> [MenuFlyoutItemBase] {
