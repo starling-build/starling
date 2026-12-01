@@ -36,6 +36,11 @@ final class FontDialogState: State<StatefulWidget> {
     private let _eastAsia = TextEditingController()
     private let _complex = TextEditingController()
 
+    /// Emphasis marks by their `w:em` names, as the Font page offers them: a small mark over each character (or under it, for
+    /// "underDot"), as East Asian text is emphasised where Western text takes italics.
+    static let emphasisKinds: [(String?, String)] = [(nil, "None"), ("dot", "Dot above"), ("comma", "Comma above"),
+                                                     ("circle", "Circle above"), ("underDot", "Dot below")]
+
     /// Word's underline styles, by their `w:u` names; nil is single.
     static let underlineKinds: [(String?, String)] = [(nil, "Single"), ("words", "Words only"), ("double", "Double"), ("thick", "Thick"),
                                                       ("dotted", "Dotted"), ("dash", "Dashed"), ("dotDash", "Dot dash"), ("wave", "Wave")]
@@ -114,6 +119,12 @@ final class FontDialogState: State<StatefulWidget> {
                 toggle("ft-super", "Superscript", v.script == .superscript) { $0.script = $0.script == .superscript ? .normal : .superscript },
                 toggle("ft-sub", "Subscript", v.script == .subscript) { $0.script = $0.script == .subscript ? .normal : .subscript },
             ]),
+            row("Emphasis mark", Self.emphasisKinds.prefix(3).map { k in
+                toggle("ft-em-\(k.0 ?? "none")", k.1, v.emphasis == k.0) { $0.emphasis = k.0 }
+            }),
+            row("", Self.emphasisKinds.suffix(2).map { k in
+                toggle("ft-em-\(k.0 ?? "none")", k.1, v.emphasis == k.0) { $0.emphasis = k.0 }
+            }),
             row("", [
                 toggle("ft-smallcaps", "Small caps", v.smallCaps) { $0.smallCaps.toggle(); if $0.smallCaps { $0.caps = false } },
                 toggle("ft-caps", "All caps", v.caps) { $0.caps.toggle(); if $0.caps { $0.smallCaps = false } },
