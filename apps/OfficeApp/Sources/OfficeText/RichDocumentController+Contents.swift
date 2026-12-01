@@ -196,15 +196,27 @@ extension RichDocumentController {
         return out
     }
 
+    /// The field result Word shows for a table with nothing to list yet: "No table of contents entries found." in bold
+    /// (or "No table of figures entries found."), so the table can be inserted before the headings and updated after.
+    private func _noEntries(_ options: ContentsOptions) -> RichParagraph {
+        let text = options.caption == nil ? "No table of contents entries found." : "No table of figures entries found."
+        var style = CharStyle.plain
+        style.bold = true
+        var p = RichParagraph(text: text, runs: [Run(length: text.utf16.count, style: style)])
+        p.style.contentsStart = options.instruction
+        return p
+    }
+
     /// Insert a table of contents after the caret's paragraph (in its place when that paragraph is empty). One undo step.
-    /// Returns false when there are no headings to list.
+    /// With no headings yet it holds Word's "No table of contents entries found." until it is updated.
+    /// Returns false only when the document is read-only.
     @discardableResult
     public func insertTableOfContents(_ options: ContentsOptions, width: Double, pageOf: (Int) -> String?,
                                       layout: ((RichDocument) -> (Int) -> String?)? = nil) -> Bool {
         guard !readOnly else { return false }
         var marks: [Int: String] = [:]
         var entries = _contentsEntries(options, width: width, pageOf: pageOf, skipping: contentsRange(), marks: &marks)
-        guard !entries.isEmpty else { return false }
+        if entries.isEmpty { entries = [_noEntries(options)] }
         entries[0].style.contentsStart = options.instruction
         var closing = RichParagraph(text: "", runs: [Run(length: 0, style: .plain)])
         closing.style.contentsEnd = true
@@ -216,8 +228,11 @@ extension RichDocumentController {
             _markHeadings(marks)
             // (Headings keep their index: only bookmarks changed, no paragraphs moved.)
             let insertAt = replace ? at : at + 1
-            if replace { perform(.restoreParagraphs(at, count: 1, entries + [closing])) }
-            else { perform(.restoreParagraphs(insertAt, count: 0, entries + [closing])) }
+            // (At the document's end, an empty paragraph follows, as in Word: text written at the end then goes after
+            // the table, not into its closing paragraph, where the next update would sweep it away.)
+            let tail = at == document.paragraphs.count - 1 ? [RichParagraph(text: "", runs: [Run(length: 0, style: .plain)])] : []
+            if replace { perform(.restoreParagraphs(at, count: 1, entries + [closing] + tail)) }
+            else { perform(.restoreParagraphs(insertAt, count: 0, entries + [closing] + tail)) }
             if let r = contentsRange(containing: insertAt) { _settlePages(r, layout: layout) }
             moveTo(RichPosition(paragraph: insertAt, offset: 0), extend: false)
         }
@@ -245,13 +260,13 @@ extension RichDocumentController {
         var entries = _contentsEntries(options, width: width, pageOf: pageOf, skipping: range, marks: &marks)
         var closing = RichParagraph(text: "", runs: [Run(length: 0, style: .plain)])
         closing.style.contentsEnd = true
-        if entries.isEmpty { entries = [] }
-        else { entries[0].style.contentsStart = instruction }
+        if entries.isEmpty { entries = [_noEntries(options)] }
+        entries[0].style.contentsStart = instruction
         let missing = _missingContentsStyles(entries)
         edit {
             for m in missing { perform(.addStyle(m)) }
             _markHeadings(marks)
-            perform(.restoreParagraphs(range.lowerBound, count: range.count, entries.isEmpty ? [closing] : entries + [closing]))
+            perform(.restoreParagraphs(range.lowerBound, count: range.count, entries + [closing]))
             if let r = contentsRange(containing: range.lowerBound) { _settlePages(r, layout: layout) }
             moveTo(RichPosition(paragraph: range.lowerBound, offset: 0), extend: false)
         }

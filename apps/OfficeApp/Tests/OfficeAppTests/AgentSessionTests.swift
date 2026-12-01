@@ -184,7 +184,6 @@ final class AgentSessionTests: XCTestCase {
         ok(r)
         XCTAssertEqual(r["text"] as? String, "ha\nBravo\nCh")
         XCTAssertNotNil((r["cursor"] as? [String: Any])?["anchor"])
-        fails(send(s, ["id": 2, "op": "select", "from": "start"]), "needs \"to\"")
         fails(send(s, ["id": 3, "op": "select", "at": "start", "to": "end"]), "not both")
     }
 
@@ -431,6 +430,57 @@ final class AgentSessionTests: XCTestCase {
         return try XCTUnwrap((r["files"] as? [String])?.first)
     }
 
+    // MARK: W-AGENT-4 rough edges
+
+    /// Text typed while `select` or `format` left a range selected goes after the range; it replaces it only when asked.
+    func testTextAfterASelectionDoesNotTypeOverIt() {
+        let s = session(["Alpha beta"])
+        ok(send(s, ["id": 1, "op": "format", "from": ["para": id(s, 0), "offset": 0], "to": ["para": id(s, 0), "offset": 5], "bold": true]))
+        ok(send(s, ["id": 2, "op": "text", "text": "!"]))
+        XCTAssertEqual(s.controller.document.paragraphs[0].text, "Alpha! beta", "the bold word stays")
+        ok(send(s, ["id": 3, "op": "text", "from": ["para": id(s, 0), "offset": 7], "to": ["para": id(s, 0), "offset": 11],
+                    "text": "gamma", "replace": true]))
+        XCTAssertEqual(s.controller.document.paragraphs[0].text, "Alpha! gamma")
+    }
+
+    /// `from` alone is a caret, as `at` is.
+    func testSelectFromAloneIsACaret() {
+        let s = session(["Alpha", "Bravo"])
+        let r = send(s, ["id": 1, "op": "select", "from": ["para": id(s, 1), "offset": 2]])
+        ok(r)
+        XCTAssertTrue(s.controller.selection.isCollapsed)
+        XCTAssertEqual(s.controller.selection.focus, RichPosition(paragraph: 1, offset: 2))
+    }
+
+    /// Enter after a bullet carries the list on; a `text` op that names a paragraph style says what the paragraph is,
+    /// so the list ends there. With no style it continues, as Enter does.
+    func testANamedStyleEndsTheListANewParagraphCarriedOver() {
+        let s = session(["item"])
+        ok(send(s, ["id": 1, "op": "list", "at": ["para": id(s, 0)], "kind": "bullet"]))
+        ok(send(s, ["id": 2, "op": "text", "at": "end", "text": "item two", "newParagraph": true]))
+        XCTAssertEqual(s.controller.document.paragraphs[1].style.list, .bullet, "no style: the list goes on")
+        ok(send(s, ["id": 3, "op": "text", "at": "end", "text": "After the list", "style": "Normal", "newParagraph": true]))
+        XCTAssertNil(s.controller.document.paragraphs[2].style.list)
+        XCTAssertEqual(s.controller.document.paragraphs[2].text, "After the list")
+    }
+
+    /// A picture put into the empty paragraph a bullet left (Enter's tail) is not a bulleted picture.
+    func testAPictureInAnEmptyListItemLeavesTheList() throws {
+        let path = try pngFile("png")
+        let s = session(["item"])
+        ok(send(s, ["id": 1, "op": "list", "at": ["para": id(s, 0)], "kind": "bullet"]))
+        ok(send(s, ["id": 2, "op": "text", "at": "end", "text": "\n"]))
+        XCTAssertEqual(s.controller.document.paragraphs[1].style.list, .bullet, "the empty tail is a list item")
+        let r = send(s, ["id": 3, "op": "picture", "at": "end", "path": path])
+        ok(r)
+        let doc = s.controller.document
+        let i = try XCTUnwrap(doc.paragraphs.firstIndex { $0.image != nil })
+        XCTAssertNil(doc.paragraphs[i].style.list, "the picture's paragraph is out of the list")
+        XCTAssertEqual(doc.paragraphs[0].style.list, .bullet, "the item before it keeps its bullet")
+        ok(send(s, ["id": 4, "op": "undo"]))
+        XCTAssertNil(s.controller.document.paragraphs.first { $0.image != nil }, "insert and un-listing are one step")
+    }
+
     func testPictureInsertsAFileSizedAsInsertPicturesDoes() throws {
         let path = try pngFile("png")
         let s = session(["Before", "After"])
@@ -597,8 +647,15 @@ final class AgentSessionTests: XCTestCase {
         ok(send(s, ["id": 5, "op": "updateToc"]))
         XCTAssertTrue(s.controller.document.paragraphs[2].text.hasPrefix("Three"), "update lists the new heading")
         let bare = session(["no headings"])
-        fails(send(bare, ["id": 6, "op": "toc"]), "no headings")
-        fails(send(bare, ["id": 7, "op": "updateToc"]), "no table of contents")
+        fails(send(bare, ["id": 6, "op": "updateToc"]), "no table of contents")
+        // The contents can come first (W-AGENT-4): Word's placeholder until the headings are written.
+        ok(send(bare, ["id": 7, "op": "toc", "at": "start"]))
+        XCTAssertTrue(bare.controller.document.paragraphs.contains { $0.text == "No table of contents entries found." })
+        ok(send(bare, ["id": 8, "op": "text", "at": "end", "text": "Later", "style": "Heading1", "newParagraph": true]))
+        ok(send(bare, ["id": 9, "op": "updateToc"]))
+        XCTAssertFalse(bare.controller.document.paragraphs.contains { $0.text == "No table of contents entries found." },
+                       bare.controller.document.paragraphs.map { "\($0.text)|\($0.style.contentsStart != nil)|\($0.style.contentsEnd)|\($0.style.heading ?? 0)|\($0.style.named ?? "")" }.description)
+        XCTAssertTrue(bare.controller.document.paragraphs.contains { $0.style.contentsStart != nil && $0.text.hasPrefix("Later") }, "the heading is listed")
     }
 
     func testBookmarkMarksTheSelectionAndIsAPlace() {

@@ -9,8 +9,8 @@ import OfficeText
 /// edits the model directly.
 extension AgentSession {
     static let editOps: [Op] = [
-        Op(name: "text", args: "text, style?, charStyle?, newParagraph?",
-           summary: "type text at the cursor (\\n starts a paragraph); newParagraph starts one first unless the cursor's is empty; style/charStyle style what was typed",
+        Op(name: "text", args: "text, style?, charStyle?, newParagraph?, replace?",
+           summary: "type text at the cursor (\\n starts a paragraph); newParagraph starts one first unless the cursor's is empty; style/charStyle style what was typed (a paragraph style also ends a list the new paragraph carried over); a selected range is kept and the text goes after it unless replace is true",
            edits: true) { s, a in try s.text(a) },
         Op(name: "style", args: "style? | charStyle?", summary: "paragraph style (id or name, e.g. Heading1 or \"Heading 1\") or character style on the selection",
            edits: true) { s, a in try s.style(a) },
@@ -79,15 +79,28 @@ extension AgentSession {
         let text = try a.string("text")
         let style = try a.optionalString("style").map(paragraphStyleId)
         let charStyle = try a.optionalString("charStyle").map(characterStyleId)
+        let replace = try a.optionalBool("replace") ?? false
         let c = controller
+        // An agent types where it says, it does not type over: a range left selected by `select` or `format` stays,
+        // and the text goes after it, unless the request asks to replace it.
+        if !c.selection.isCollapsed, !replace { c.moveTo(c.selection.end, extend: false) }
+        let carried = c.document.paragraphs[c.document.clamped(c.selection.focus).paragraph].style.list != nil
+        var started = false
         if a["newParagraph"] as? Bool == true {
             let here = c.document.clamped(c.selection.focus)
-            if !c.selection.isCollapsed || c.document.paragraphs[here.paragraph].length > 0 { c.insertParagraphBreak() }
+            if !c.selection.isCollapsed || c.document.paragraphs[here.paragraph].length > 0 { c.insertParagraphBreak(); started = true }
         }
         let start = c.selection.start
         c.insertText(text)
         let end = c.selection.focus
-        if let style { over(start, end) { c.setNamedStyle(style) } }
+        if let style {
+            over(start, end) {
+                c.setNamedStyle(style)
+                // Enter carries the list on into the new paragraph; an agent that names the paragraph's style says what
+                // it is, so a list only the paragraph before had goes (a list style brings its own).
+                if started, carried, c.document.styles[style]?.paragraph.list == nil { c.applyParagraphStyle { $0.list = nil } }
+            }
+        }
         if let charStyle, start != end { over(start, end) { c.applyCharacterStyle(charStyle) } }
         c.assignParagraphIDs()
         let ids = (start.paragraph ... end.paragraph).map { Self.idString(c.document.paragraphs[$0].id) }

@@ -14,7 +14,7 @@ extension AgentSession {
                + "firstPage true: Different First Page (the cover shows neither), false: off",
            edits: true) { s, a in try s.headerFooter(a) },
         Op(name: "toc", args: "levels?, pageNumbers?, hyperlinks?",
-           summary: "insert a table of contents of headings 1-levels (default 3) after the cursor's paragraph (in its place when empty), with page numbers",
+           summary: "insert a table of contents of headings 1-levels (default 3) after the cursor's paragraph (in its place when empty), with page numbers; before any heading it reads \"No table of contents entries found.\" until updateToc",
            edits: true) { s, a in try s.toc(a) },
         Op(name: "updateToc", args: "pagesOnly?",
            summary: "bring the table of contents up to date: new and renamed headings, or the page numbers only", edits: true) { s, a in
@@ -137,7 +137,7 @@ extension AgentSession {
         if let v = try a.optionalBool("hyperlinks") { o.hyperlinks = v }
         let labels = pageLabels()
         guard controller.insertTableOfContents(o, width: pageSetup.columnWidth, pageOf: labels(controller.document), layout: labels) else {
-            throw Failure("no headings to list (style paragraphs Heading1...)")
+            throw Failure("the document is read-only")
         }
         controller.assignParagraphIDs()
         return ["para": Self.idString(controller.document.paragraphs[controller.document.clamped(controller.selection.focus).paragraph].id)]

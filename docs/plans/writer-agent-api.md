@@ -228,3 +228,14 @@ Ops added in `AgentDrawingOps.swift`, tests in `AgentDrawingTests` and
   tree (pictures, transforms, leader offsets, clips, opacity) onto one
   canvas and rasterises it with `Picture.toImageSync`; no GPU needed.
 
+
+## 9. Rough edges fixed (W-AGENT-4, 2026-12-01)
+
+Each has a test that failed before: a diagram link to the next row goes down
+and not across; `text` after a selection no longer types over it and
+`select` with only `from` is a caret; a named style ends a list a carried-over
+paragraph was in; a picture in an empty list item leaves the list; a toc with
+no headings inserts Word's placeholder and `update` fills it; the Font dialog
+shows the inherited face and OK does not pin it as a direct font; the status
+bar counts the document's pages; a picture is decoded before a `--ui-shot`
+even behind a dialog.

@@ -37,8 +37,25 @@ extension AgentSession {
             throw Failure("the picture was not inserted")
         }
         if let alt { controller.setImageAltText(at: i, alt) }
+        ownParagraph(i)
         controller.assignParagraphIDs()
         return ["para": Self.idString(controller.document.paragraphs[i].id), "width": image.width, "height": image.height]
+    }
+
+    /// An object op puts its object in a paragraph of its own: when that paragraph is an empty list item (the tail Enter
+    /// left after a bullet), it leaves the list, and a list style with it, so the picture is not a bulleted one.
+    /// The cursor stays where the insert left it.
+    func ownParagraph(_ i: Int) {
+        let c = controller
+        let p = c.document.paragraphs[i]
+        let listStyle = p.style.named.flatMap { c.document.styles[$0] }?.paragraph.list != nil
+        guard p.style.list != nil || listStyle else { return }
+        let keep = c.selection
+        c.moveTo(RichPosition(paragraph: i, offset: 0), extend: false)
+        if listStyle { c.setNamedStyle(RichNamedStyle.normalId) }
+        if c.document.paragraphs[i].style.list != nil { c.applyParagraphStyle { $0.list = nil } }
+        c.moveTo(keep.anchor, extend: false)
+        c.moveTo(keep.focus, extend: true)
     }
 
     func caption(_ a: Args) throws -> Reply {
