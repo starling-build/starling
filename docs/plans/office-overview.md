@@ -1,5 +1,7 @@
 # Office: where it stands, how it is built, how it is tested, what is next
 
+> The long, current document is `docs/office-suite.md` (2026-12-01); this page is the October snapshot.
+
 As of 2026-10-13. The map over the four plan documents — `office.md`
 (Writer and the suite), `office-editor.md` (the editor), `slides.md`,
 `sheets.md`, `wasm.md` (the browser), `site.md` (a site from a git
