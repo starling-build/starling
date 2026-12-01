@@ -61,7 +61,7 @@ final class AgentSession {
         Op(name: "select", args: "at | from+to", summary: "move the cursor or select a range; replies with the selected text") { s, _ in
             ["text": s.controller.selectedText]
         },
-    ] + editOps + readOps
+    ] + editOps + readOps + objectOps
 
     static let opsByName: [String: Op] = Dictionary(uniqueKeysWithValues: ops.map { ($0.name, $0) })
 

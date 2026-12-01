@@ -2762,24 +2762,9 @@ final class DeckController: ChangeNotifier {
         return jpegPixelSize(img.data).map { (Double($0.0), Double($0.1)) }
     }
 
-    /// A JPEG's pixel size from its first start-of-frame marker (SOF0...SOF15 but DHT, JPG and DAC), without decoding it.
+    /// A JPEG's pixel size from its header (`ImageAttachment.jpegPixelSize`).
     static func jpegPixelSize(_ d: Data) -> (Int, Int)? {
-        let b = [UInt8](d)
-        guard b.count > 4, b[0] == 0xFF, b[1] == 0xD8 else { return nil }
-        var i = 2
-        while i + 9 < b.count {
-            guard b[i] == 0xFF else { return nil }
-            let m = b[i + 1]
-            if m == 0xFF { i += 1; continue }
-            if m == 0xD8 || m == 0x01 || (m >= 0xD0 && m <= 0xD7) { i += 2; continue }
-            let len = Int(b[i + 2]) << 8 | Int(b[i + 3])
-            if m >= 0xC0, m <= 0xCF, m != 0xC4, m != 0xC8, m != 0xCC {
-                let h = Int(b[i + 5]) << 8 | Int(b[i + 6]), w = Int(b[i + 7]) << 8 | Int(b[i + 8])
-                return w > 0 && h > 0 ? (w, h) : nil
-            }
-            i += 2 + len
-        }
-        return nil
+        ImageAttachment.jpegPixelSize(d).map { ($0.width, $0.height) }
     }
 
     /// Picture Format > Crop > Fill (`fit` false) and Fit (`fit` true): the whole picture scaled, its shape kept, to cover the
