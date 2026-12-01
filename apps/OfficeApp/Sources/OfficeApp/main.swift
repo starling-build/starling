@@ -863,6 +863,27 @@ func headlessWordTheme() -> RichTextTheme {
     return theme
 }
 
+// `--agent [file]`: an agent writes a Writer document, one JSON request per stdin line, one reply per stdout line
+// (AgentSession; docs/plans/writer-agent-api.md). `--agent --help` lists the ops.
+if let i = CommandLine.arguments.firstIndex(of: "--agent") {
+    let rest = Array(CommandLine.arguments[(i + 1)...])
+    if rest.first == "--help" { print(AgentSession.help); exit(0) }
+    initializeHeadlessText()
+    let session = AgentSession()
+    if let file = rest.first {
+        do { _ = try session.open(file) } catch let f as AgentSession.Failure {
+            FileHandle.standardError.write("agent: \(f.message)\n".data(using: .utf8)!)
+            exit(1)
+        } catch { exit(1) }
+    }
+    setvbuf(stdout, nil, _IOLBF, 0)
+    while let line = readLine(strippingNewline: true) {
+        if line.allSatisfy({ $0 == " " || $0 == "\t" || $0 == "\r" }) { continue }
+        print(session.handle(line))
+    }
+    exit(0)
+}
+
 // `--paint-pages <in>`: lays the document out and paints every page the way the window does (`RichLayout.paint` with
 // a paper behind each page) on THIS thread, then prints the page count. A diagnostic for the stack the window paints
 // on: under `ulimit -s 1024` (an iPad's main thread) a document that overflows it dies here with signal 11.

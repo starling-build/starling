@@ -582,6 +582,14 @@ public final class RichDocumentController: ChangeNotifier {
         self.init(document: RichDocument(plainText: plainText))
     }
 
+    /// Give every paragraph without an id a fresh one (`RichDocument.assignParagraphIDs`), outside the history: an id
+    /// is the paragraph's identity, not its content. The agent session (W-AGENT-1) calls it after every command, so
+    /// a paragraph a table or a caption made can be addressed at once.
+    public func assignParagraphIDs() {
+        guard document.paragraphs.contains(where: { $0.id == 0 }) else { return }
+        document.assignParagraphIDs()
+    }
+
     // MARK: Loading
 
     /// Replace the document wholesale (open a file). Clears history.
