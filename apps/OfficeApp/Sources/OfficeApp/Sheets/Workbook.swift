@@ -74,7 +74,10 @@ struct CellStyle: Hashable, Sendable {
     var fill: UInt32? = nil { didSet { if let p = pattern, p.shown != fill { pattern = nil } } }
     /// A pattern fill (`patternFill` other than solid): its kind, its lines' colour and its background.
     var pattern: CellPattern? = nil { didSet { if let p = pattern { fill = p.shown } } }
-    var hAlign: HAlign = .general
+    /// Any assignment, even of the same value, drops Center Across Selection: a plain Center replaces it.
+    var hAlign: HAlign = .general { didSet { centerAcross = false } }
+    /// `alignment@horizontal="centerContinuous"` (Center Across Selection): centred, as `.center`, over the empty cells beside it.
+    var centerAcross = false
     var vAlign: VAlign = .bottom
     var wrap = false
     /// `alignment@shrinkToFit`: text too wide for its cell is drawn small enough to fit on one line (wrapping wins over it, as in Excel).

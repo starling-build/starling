@@ -844,7 +844,8 @@ enum Xlsx {
                 var justified = false
                 switch al["horizontal"] {
                 case "left": s.hAlign = .left
-                case "center", "centerContinuous": s.hAlign = .center
+                case "center": s.hAlign = .center
+                case "centerContinuous": s.hAlign = .center; s.centerAcross = true
                 case "right": s.hAlign = .right
                 case "justify", "distributed": s.hAlign = .left; justified = true; s.justify = al["horizontal"] == "justify"   // Excel breaks justified text into lines like a wrapped cell
                 default: break
@@ -2135,7 +2136,7 @@ enum Xlsx {
             if fillId != 0 { xf += " applyFill=\"1\"" }
             if borderId != 0 { xf += " applyBorder=\"1\"" }
             var align = ""
-            switch st.hAlign { case .left: align += st.justify ? " horizontal=\"justify\"" : " horizontal=\"left\""; case .center: align += " horizontal=\"center\""; case .right: align += " horizontal=\"right\""; case .general: break }
+            switch st.hAlign { case .left: align += st.justify ? " horizontal=\"justify\"" : " horizontal=\"left\""; case .center: align += st.centerAcross ? " horizontal=\"centerContinuous\"" : " horizontal=\"center\""; case .right: align += " horizontal=\"right\""; case .general: break }
             switch st.vAlign { case .top: align += " vertical=\"top\""; case .center: align += " vertical=\"center\""; case .bottom: break }
             if st.wrap { align += " wrapText=\"1\"" }
             if st.shrink { align += " shrinkToFit=\"1\"" }
@@ -2143,7 +2144,7 @@ enum Xlsx {
             if st.rotation != 0 { align += " textRotation=\"\(st.rotation)\"" }
             // Alignment the change left alone keeps its indent, rotation…
             var alignment = align.isEmpty ? "" : "<alignment\(align)/>"
-            if let base, st.hAlign == base.style.hAlign, st.vAlign == base.style.vAlign, st.wrap == base.style.wrap, st.shrink == base.style.shrink, st.justify == base.style.justify,
+            if let base, st.hAlign == base.style.hAlign, st.centerAcross == base.style.centerAcross, st.vAlign == base.style.vAlign, st.wrap == base.style.wrap, st.shrink == base.style.shrink, st.justify == base.style.justify,
                st.indent == base.style.indent, st.rotation == base.style.rotation {
                 alignment = base.xf.alignment ?? ""
             }
