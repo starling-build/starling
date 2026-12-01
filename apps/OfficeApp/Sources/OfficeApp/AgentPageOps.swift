@@ -3,14 +3,15 @@ import Foundation
 import OfficeText
 
 /// The page and reference ops (W-AGENT-1 task 9): Layout > Size, Orientation and Margins; the header and footer;
-/// References > Table of Contents (insert and update); Insert > Bookmark. Each is the call the ribbon makes.
+/// References > Table of Contents (insert and update); Insert > Bookmark and Link. Each is the call the ribbon makes.
 extension AgentSession {
     static let pageOps: [Op] = [
         Op(name: "pageSetup", args: "size?, width?, height?, orientation?, marginTop?, marginBottom?, marginLeft?, marginRight?",
            summary: "the page of the cursor's section: size letter|a4|legal (or width and height in points), orientation portrait|landscape, margins in points",
            edits: true) { s, a in try s.pageSetupOp(a) },
-        Op(name: "headerFooter", args: "header?, footer?",
-           summary: "the header and footer text; {PAGE} and {NUMPAGES} are the page number and page count fields; \"\" clears",
+        Op(name: "headerFooter", args: "header?, footer?, firstPage?",
+           summary: "the header and footer text; {PAGE} and {NUMPAGES} are the page number and page count fields; \"\" clears; "
+               + "firstPage true: Different First Page (the cover shows neither), false: off",
            edits: true) { s, a in try s.headerFooter(a) },
         Op(name: "toc", args: "levels?, pageNumbers?, hyperlinks?",
            summary: "insert a table of contents of headings 1-levels (default 3) after the cursor's paragraph (in its place when empty), with page numbers",
@@ -22,7 +23,23 @@ extension AgentSession {
         Op(name: "bookmark", args: "name, delete?",
            summary: "bookmark the selection (or the cursor) as name (a letter, then letters, digits, _; at most 40), or delete it",
            edits: true) { s, a in try s.bookmark(a) },
+        Op(name: "link", args: "address, text?, tip?",
+           summary: "Insert > Link on the selection (or typed at the cursor as text, default the address): address a URL, or #name for a bookmark",
+           edits: true) { s, a in try s.link(a) },
     ]
+
+    func link(_ a: Args) throws -> Reply {
+        let address = try a.string("address")
+        guard !address.isEmpty, address != "#" else { throw Failure("address is a URL or #bookmark") }
+        if address.hasPrefix("#") {
+            let name = String(address.dropFirst())
+            guard controller.bookmarkEntries().contains(where: { $0.name == name }) else { throw Failure("no bookmark \"\(name)\"") }
+        }
+        guard controller.applyHyperlink(address: address, text: try a.optionalString("text"), tip: try a.optionalString("tip")) else {
+            throw Failure("nothing to link")
+        }
+        return ["address": address]
+    }
 
     /// The page the session lays out, saves and prints with follows the document's last section (undo changes it).
     func syncPageSetup() {
@@ -72,7 +89,8 @@ extension AgentSession {
     /// (the strip's plain line is drawn as a one-line preview: 9 pt off Word at the footer, lab/agent 2026-12-01).
     func headerFooter(_ a: Args) throws -> Reply {
         let header = try a.optionalString("header"), footer = try a.optionalString("footer")
-        guard header != nil || footer != nil else { throw Failure("headerFooter needs \"header\" or \"footer\"") }
+        let firstPage = try a.optionalBool("firstPage")
+        guard header != nil || footer != nil || firstPage != nil else { throw Failure("headerFooter needs \"header\", \"footer\" or \"firstPage\"") }
         let c = controller
         let sides = [(KeptHeaderFooter.Kind.header, header, ParagraphAlignment.left), (.footer, footer, .center)]
         let blocked = sides.filter { $0.1 != nil && holdsObjects($0.0) }.map { $0.0 == .header ? "header" : "footer" }
@@ -85,6 +103,11 @@ extension AgentSession {
                 c.setRichHeaderFooter(kind, paragraphs: [RichDocumentController.headerFooterParagraph(
                     template: text, look: .init(alignment: align))])
             }
+        }
+        // (Layout > Different First Page, for the cursor's section, as the ribbon's checkbox sets it.)
+        if let firstPage {
+            var o = c.pageOptions(sectionMark: c.sectionMark(containing: c.selection.focus.paragraph))
+            if o.titlePage != firstPage { o.titlePage = firstPage; c.changePageOptions(allSections: false, o, lastSetup: pageSetup) }
         }
         return [:]
     }

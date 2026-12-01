@@ -258,6 +258,8 @@ public final class RichEditableState: State<StatefulWidget> {
     /// The document's first layout is still running, a slice a frame (see `_syncLayoutSliced`): the page shows
     /// "Opening…" until it is complete. Public for tests and the host's open timing.
     public private(set) var opening = true
+    /// Still opening, or waiting for a file the window is about to read into it: what a screenshot waits out.
+    public var busyOpening: Bool { opening || _controller?.awaitingLoad == true }
     /// The controller's `loads` this editor has seen: a newer one (a file opened into the same editor) opens again.
     private var _seenLoads = 0
     private var _blinkGeneration = 0

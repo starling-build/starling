@@ -22,6 +22,15 @@ final class PagePainter {
         layout.width = setup.columnWidth * theme.pixelsPerPoint
         layout.ensureLaidOut(document)
         for p in 0 ..< layout.pageCount { picture(page: p).dispose() }
+        // The pictures that paint asked for are decoded off to the side and painted as grey boxes until they arrive:
+        // wait for them as a PDF export does (turning the main run loop, at most 8 s), so a page shows its pictures.
+        #if !os(WASI)
+        let deadline = Date().addingTimeInterval(8)
+        while layout.hasPendingImages, Date() < deadline {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.005))
+            layout.applyDecodedPictures()
+        }
+        #endif
     }
 
     var pageCount: Int { layout.pageCount }

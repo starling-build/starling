@@ -96,6 +96,29 @@ final class AgentDrawingTests: XCTestCase {
         XCTAssertTrue(read.axisTitleDrawsBold)
     }
 
+    func testChartAxisBoundsAndLabelFormatAreSaved() throws {
+        let s = session(["Scores"])
+        ok(send(s, ["id": 1, "op": "chart", "at": "end", "type": "bar", "categories": ["a", "b"], "labels": true,
+                    "series": [["name": "S", "values": [73, 99.1]]], "yMin": 0, "yMax": 110, "labelFormat": "0.0"]))
+        let parts = try Zip.read(try DocxFormat.write(s.controller.document, pageSetup: .letter))
+        let chart = parts.first { $0.name == "word/charts/chart1.xml" }.map { String(decoding: $0.data, as: UTF8.self) } ?? ""
+        XCTAssertTrue(chart.containsSubstring("<c:max val=\"110\"/><c:min val=\"0\"/>"), "Format Axis > Bounds")
+        XCTAssertTrue(chart.containsSubstring("<c:dLbls><c:numFmt formatCode=\"0.0\" sourceLinked=\"0\"/>"), "the labels' own format")
+        let image = try XCTUnwrap(s.controller.document.paragraphs.compactMap(\.image).first)
+        let read = try XCTUnwrap(WordChartEdit.chart(image, in: s.controller.document))
+        XCTAssertEqual(read.valueMax, 110)
+        XCTAssertEqual(read.labelFormat, "0.0")
+        fails(send(s, ["id": 2, "op": "chart", "at": "end", "categories": ["a"], "series": [["name": "S", "values": [1]]],
+                       "yMin": 5, "yMax": 5]), "yMax must be above yMin")
+    }
+
+    func testDiagramTextColourFollowsTheFill() {
+        XCTAssertTrue(AgentSession.lightFill("DCE6F2"))
+        XCTAssertTrue(AgentSession.lightFill("FFFFFF"))
+        XCTAssertFalse(AgentSession.lightFill("1F3864"))
+        XCTAssertFalse(AgentSession.lightFill("2E5597"))
+    }
+
     func testChartNumbersAsCategoriesAndAPie() throws {
         let s = session(["x"])
         ok(send(s, ["id": 1, "op": "chart", "type": "pie", "categories": [2024, 2025.5], "series": [["name": "Share", "values": [3, 1]]]]))

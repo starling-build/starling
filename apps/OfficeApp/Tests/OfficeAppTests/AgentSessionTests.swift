@@ -123,6 +123,41 @@ final class AgentSessionTests: XCTestCase {
         return AgentSession(document: doc)
     }
 
+    private func documentXML(_ s: AgentSession, _ name: String = "word/document.xml") throws -> String {
+        let parts = try Zip.read(try DocxFormat.write(s.controller.document, pageSetup: .letter))
+        return parts.first { $0.name == name }.map { String(decoding: $0.data, as: UTF8.self) } ?? ""
+    }
+
+    func testLinkToAnAddressAndToABookmark() throws {
+        let s = session(["Intro", "See the site"])
+        ok(send(s, ["id": 1, "op": "bookmark", "from": ["para": id(s, 0), "offset": 0], "to": ["para": id(s, 0), "end": true], "name": "Intro"]))
+        ok(send(s, ["id": 2, "op": "link", "from": ["para": id(s, 1), "offset": 8], "to": ["para": id(s, 1), "end": true],
+                    "address": "https://example.com/"]))
+        ok(send(s, ["id": 3, "op": "link", "at": "end", "address": "#Intro", "text": "back to the intro"]))
+        fails(send(s, ["id": 4, "op": "link", "address": "#nope"]), "no bookmark")
+        fails(send(s, ["id": 5, "op": "link", "address": ""]), "address")
+        let xml = try documentXML(s)
+        XCTAssertTrue(xml.containsSubstring("w:anchor=\"Intro\""), "the bookmark link")
+        XCTAssertTrue(xml.containsSubstring("back to the intro"))
+        XCTAssertTrue(try documentXML(s, "word/_rels/document.xml.rels").containsSubstring("https://example.com/"), "the address link")
+    }
+
+    func testHeaderFooterDifferentFirstPage() throws {
+        let s = session(["Cover", "Body"])
+        ok(send(s, ["id": 1, "op": "headerFooter", "footer": "Page {PAGE} of {NUMPAGES}", "firstPage": true]))
+        XCTAssertTrue(try documentXML(s).containsSubstring("<w:titlePg/>"), "Different First Page")
+        ok(send(s, ["id": 2, "op": "headerFooter", "firstPage": false]))
+        XCTAssertFalse(try documentXML(s).containsSubstring("<w:titlePg/>"))
+        fails(send(s, ["id": 3, "op": "headerFooter"]), "firstPage")
+    }
+
+    func testTableColumnWidthsInPoints() throws {
+        let s = session(["Before"])
+        ok(send(s, ["id": 1, "op": "table", "at": "end", "rows": 1, "columns": 2, "cells": [["a", "b"]], "widths": [72, 144]]))
+        let xml = try documentXML(s)
+        XCTAssertTrue(xml.containsSubstring("<w:gridCol w:w=\"1440\"/><w:gridCol w:w=\"2880\"/>"), "Layout > Width, in twips")
+    }
+
     private func id(_ s: AgentSession, _ i: Int) -> String { AgentSession.idString(s.controller.document.paragraphs[i].id) }
 
     func testAParagraphIdAndOffsetPlaceTheCursorAndEveryReplySaysWhere() {

@@ -2,6 +2,7 @@
 import Foundation
 import Flutter
 import FlutterSwiftBridge
+import OfficeText
 
 /// W-AGENT-2: a screenshot of the app's own UI with no window, for docs. The real shell (Writer, Sheets or Slides,
 /// ribbon and all) is built in a headless `WidgetTester`, driven by a list of steps (taps, typing, keys) as a person
@@ -21,6 +22,19 @@ enum UIShot {
     ]
 
     static func number(_ v: Any?) -> Double? { (v as? NSNumber)?.doubleValue }
+
+    /// Frames until a Writer page has finished opening (its file is read, then laid out a slice a frame): a shot taken
+    /// sooner shows "Opening… 83%" instead of the document. Each slice's repaint is posted on the main queue, so the
+    /// loop runs it between frames. At most 3,000 frames, so a page that never settles still
+    /// gives a shot.
+    static func settle(_ ui: WidgetTester) {
+        for _ in 0 ..< 3000 {
+            guard let editor = ui.state(RichEditableState.self), editor.busyOpening else { return }
+            // (Each slice asks for the next one's repaint on the main queue, which no window drains here.)
+            _ = RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.002))
+            ui.pump()
+        }
+    }
 
     /// The PNG the spec describes.
     static func shoot(_ spec: [String: Any]) throws -> Data {
@@ -42,6 +56,7 @@ enum UIShot {
         let ui = WidgetTester(FluentApp(theme: OfficeAppearance.theme(dark ? .dark : .light), home: home, title: "Starling Office"),
                               size: Size(width, height))
         defer { ui.dispose() }
+        settle(ui)
         for (k, step) in ((spec["steps"] as? [[String: Any]]) ?? []).enumerated() {
             let n = k + 1
             if let label = step["tap"] as? String {
@@ -61,6 +76,7 @@ enum UIShot {
                 throw Failure(message: "step \(n) is one of tap, tip, id, type, press, at")
             }
             ui.pump()
+            settle(ui)
         }
         var crop: Rect? = nil
         if let id = spec["crop"] as? String {

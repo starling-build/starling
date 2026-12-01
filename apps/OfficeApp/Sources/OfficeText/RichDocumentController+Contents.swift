@@ -104,8 +104,12 @@ extension RichDocumentController {
                 runs.append(Run(length: 1, style: tabStyle))
                 runs.append(Run(length: page.utf16.count, style: pageStyle))
             }
-            var style = RichParagraphStyle()
-            style.named = _contentsStyle(level).id
+            // (The entry takes its style's own spacing and indent, as setNamedStyle gives them: a bare style here was
+            // written as direct spacing and a zero indent, so "toc 2" lost its indent in the saved file.)
+            let named = _contentsStyle(level)
+            var style = named.new?.paragraph ?? document.styles[named.id]?.paragraph ?? RichParagraphStyle()
+            style.heading = nil
+            style.named = named.id
             if options.showPageNumbers {
                 var tab = TabStop(position: width, alignment: options.rightAlignNumbers ? .right : .left)
                 tab.leader = options.tabLeader
