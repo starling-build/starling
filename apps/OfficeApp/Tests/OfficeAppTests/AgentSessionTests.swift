@@ -322,4 +322,59 @@ final class AgentSessionTests: XCTestCase {
         XCTAssertEqual(texts(s), [""], "the whole batch is one undo step")
         fails(send(s, ["id": 4, "op": "batch", "ops": [["op": "undo"]]]), "cannot run inside")
     }
+
+    // MARK: reading back (task 6)
+
+    func testOutlineListsHeadingsWithIdsAndPages() {
+        let s = AgentSession()
+        ok(send(s, ["id": 1, "op": "batch", "ops": [
+            ["op": "text", "text": "Intro", "style": "Heading1"],
+            ["op": "text", "text": "Body", "newParagraph": true, "style": "Normal"],
+            ["op": "pageBreak"],
+            ["op": "text", "text": "Details", "style": "Heading2"],
+        ]]))
+        let r = send(s, ["id": 2, "op": "outline"])
+        ok(r)
+        let h = r["headings"] as? [[String: Any]] ?? []
+        XCTAssertEqual(h.map { $0["text"] as? String }, ["Intro", "Details"])
+        XCTAssertEqual(h.map { $0["level"] as? Int }, [1, 2])
+        XCTAssertEqual(h.map { $0["page"] as? Int }, [1, 2])
+        XCTAssertEqual(h.first?["para"] as? String, id(s, 0))
+    }
+
+    func testDumpGivesEachParagraphsIdStyleTextAndList() {
+        let s = session(["Title text", String(repeating: "x", count: 100), "item"])
+        ok(send(s, ["id": 1, "op": "style", "at": ["para": id(s, 0)], "style": "Title"]))
+        ok(send(s, ["id": 2, "op": "list", "at": ["para": id(s, 2)], "kind": "numbered"]))
+        let r = send(s, ["id": 3, "op": "dump"])
+        ok(r)
+        let p = r["paragraphs"] as? [[String: Any]] ?? []
+        XCTAssertEqual(p.count, 3)
+        XCTAssertEqual(p[0]["para"] as? String, id(s, 0))
+        XCTAssertEqual(p[0]["style"] as? String, "Title")
+        XCTAssertEqual((p[1]["text"] as? String)?.count, 81, "80 characters and an ellipsis")
+        XCTAssertEqual((p[2]["list"] as? [String: Any])?["kind"] as? String, "numbered")
+        let full = send(s, ["id": 4, "op": "dump", "full": true])
+        XCTAssertEqual(((full["paragraphs"] as? [[String: Any]])?[1]["text"] as? String)?.count, 100)
+        let one = send(s, ["id": 5, "op": "dump", "from": ["para": id(s, 2)], "to": ["para": id(s, 2), "end": true]])
+        XCTAssertEqual((one["paragraphs"] as? [[String: Any]])?.count, 1, "a range dumps only its paragraphs")
+    }
+
+    func testRenderWritesThePagesAsPng() throws {
+        let s = session(["Page one"])
+        ok(send(s, ["id": 1, "op": "pageBreak", "at": "end"]))
+        ok(send(s, ["id": 2, "op": "text", "text": "Page two"]))
+        let out = dir.appendingPathComponent("pages").path
+        let r = send(s, ["id": 3, "op": "render", "dir": out])
+        ok(r)
+        XCTAssertEqual(r["pageCount"] as? Int, 2)
+        let files = r["files"] as? [String] ?? []
+        XCTAssertEqual(files.map { ($0 as NSString).lastPathComponent }, ["page-1.png", "page-2.png"])
+        let png = try Data(contentsOf: URL(fileURLWithPath: files[1]))
+        XCTAssertEqual(Array(png.prefix(4)), [0x89, 0x50, 0x4E, 0x47])
+        let two = send(s, ["id": 4, "op": "render", "dir": out, "pages": [2], "scale": 1])
+        XCTAssertEqual((two["files"] as? [String])?.count, 1)
+        fails(send(s, ["id": 5, "op": "render", "dir": out, "pages": [3]]), "no page 3")
+        fails(send(s, ["id": 6, "op": "render"]), "missing \"dir\"")
+    }
 }
