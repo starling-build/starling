@@ -3825,21 +3825,14 @@ enum ChartPainter {
             // (A waterfall's: its rises, falls and totals.)
             let waterfall = c.waterfallTotals.map { ["Increase", "Decrease"] + ($0.isEmpty && !c.waterfallLegendTotal ? [] : ["Total"]) }
             let byPoint = (pie || c.variedPoints || waterfall != nil) && !c.surface
-            // (A sheet chart's trendlines have entries of their own after the series': Excel's "Expon. (Sales)" with a line key; a key
-            // wider than a column's or a scatter's marker is made room for by blanks before the name, set under the line.)
+            // (A sheet chart's trendlines have entries of their own after the series': Excel's "Expon. (Sales)" with a line key; its key
+            // wider than a column's or a scatter's marker, so each entry has its own key width.)
             let trendFirst = c.series.count + c.lineSeries.count
             let trendEntries = byPoint || waterfall != nil || c.surface ? [] : c.trendLegendEntries
             let lineKeyW = 21.2 * (c.onSheet ? 1.0 : k)
-            let trendPad: Double = {
-                guard !trendEntries.isEmpty else { return 0 }
-                let sp = styled("\u{00A0}", c.legendSize ?? c.baseTextSize, .infinity, bold: c.legendBold, color: c.legendColor, part: "legend")
-                defer { sp.dispose() }
-                return sp.width
-            }()
             let trendNames: [String] = trendEntries.map { $0.name }
-            var trendBlanks = 0
             // (A surface's legend is its value bands: "0-4", "4-8"…)
-            var names = c.surface ? Self._surfaceBands(c).map { "\(label($0.lo, percent: false))-\(label($0.hi, percent: false))" }
+            let names = c.surface ? Self._surfaceBands(c).map { "\(label($0.lo, percent: false))-\(label($0.hi, percent: false))" }
                 : waterfall ?? (byPoint ? c.categories : c.series.map(\.name) + c.lineSeries.map(\.name) + trendNames)
             // In the legend's own size, its keys and gaps in proportion.
             let size = c.legendSize ?? c.baseTextSize, m = size / 12
@@ -3916,15 +3909,10 @@ enum ChartPainter {
             // lineChart legend in Excel's print, keys 19.2 long 67.6 apart, names 2.1 after them, three to a row of the 202.5 pt box.)
             let lead = lineKeys && c.onSheet && box != nil && !beside ? 21.2
                 : lineKeys && !beside ? 24.8 * lk : lineKeys && c.onSheet && box == nil ? 21.2 : key + gap
-            // The blanks a trendline's name starts after, so its line key fits before it (a line chart's lead holds one already).
-            if !trendEntries.isEmpty, trendPad > 0, lead < lineKeyW - 0.5 * lk {
-                trendBlanks = Int(((lineKeyW - lead) / trendPad).rounded(.up))
-                let pad = String(repeating: "\u{00A0}", count: trendBlanks)
-                for q in trendFirst ..< names.count { names[q] = pad + names[q] }
-                entries = entries.map { e in
-                    e.i >= trendFirst ? (i: e.i, tp: styled(names[e.i], size, .infinity, bold: c.legendBold, color: c.legendColor, part: "legend")) : e
-                }
-            }
+            // (A trendline's entry has a key of Excel's 19.2 pt line, wider than a column's or a scatter's marker: its own room before the
+            // name, where the series' entries keep theirs.)
+            let trendExtra = trendEntries.isEmpty ? 0 : max(0, lineKeyW - lead)
+            func leadOf(_ e: (i: Int, tp: TextPainter)) -> Double { lead + (e.i >= trendFirst ? trendExtra : 0) }
             // (A sheet's row of line keys under the plot: 33.5 pt from one name's end to the next name at 9 pt, the key's 24.8 and
             // 8.7 between the entries: lab xl-legb's one-row legends in Excel's print, "Sales" ending 98.0, "North region" at 131.5.)
             if sheetRow, lineKeys, box == nil { spacing = 11.6 * k * m }
@@ -3993,19 +3981,19 @@ enum ChartPainter {
                 // (The key and the room left of it take 1.29 of the text's size before the name: lab pieleg, "Excelente" wraps in a box 51.75 wide and fits in 53.04, "Muy bueno" wraps in 56.9 and fits in 59.5.)
                 let inset = max(0, 1.29 * size * k - lead)
                 entries = entries.map { e in
-                    guard lead + inset + e.tp.width > box.width + 0.01 else { return e }
+                    guard leadOf(e) + inset + e.tp.width > box.width + 0.01 else { return e }
                     RuleTrace.hit("word-pie-box-legend-name-wraps-inside-the-box")
                     e.tp.dispose()
-                    return (i: e.i, tp: styled(names[e.i], size, max(size * k, box.width - lead - inset), bold: c.legendBold, color: c.legendColor, part: "legend", align: .left, windowsLines: true))
+                    return (i: e.i, tp: styled(names[e.i], size, max(size * k, box.width - leadOf(e) - inset), bold: c.legendBold, color: c.legendColor, part: "legend", align: .left, windowsLines: true))
                 }
             } else if let box {
                 entries = entries.map { e in
-                    guard lead + e.tp.width > box.width + 0.01 else { return e }
+                    guard leadOf(e) + e.tp.width > box.width + 0.01 else { return e }
                     e.tp.dispose()
                     // (Word's box holds the lines its height allows, the last ending in an
                     // ellipsis: lo long_legendentry's name, in a box two lines tall, is
                     // "Data series" over "with a…".)
-                    let wrapped = styled(names[e.i], size, max(size * k, box.width - lead), bold: c.legendBold, color: c.legendColor, part: "legend", align: .left, windowsLines: true)
+                    let wrapped = styled(names[e.i], size, max(size * k, box.width - leadOf(e)), bold: c.legendBold, color: c.legendColor, part: "legend", align: .left, windowsLines: true)
                     let each = wrapped.height / Double(max(1, wrapped.computeLineMetrics().count))
                     let room = Int((box.height / each).rounded(.down))
                     guard !c.onSlide, !c.onSheet, room >= 1 else { return (i: e.i, tp: wrapped) }
@@ -4014,13 +4002,13 @@ enum ChartPainter {
                     // "Data series with" fits the box and not the room after that inset, so
                     // the name is three lines in two, "Data series" over "with a…".)
                     let inset = 0.65 * size * k
-                    let narrowed = styled(names[e.i], size, max(size * k, box.width - lead - inset), bold: c.legendBold, color: c.legendColor, part: "legend", align: .left, windowsLines: true)
+                    let narrowed = styled(names[e.i], size, max(size * k, box.width - leadOf(e) - inset), bold: c.legendBold, color: c.legendColor, part: "legend", align: .left, windowsLines: true)
                     let overfull = narrowed.computeLineMetrics().count > room
                     narrowed.dispose()
                     guard overfull else { return (i: e.i, tp: wrapped) }
                     wrapped.dispose()
                     RuleTrace.hit("word-legend-name-ends-in-an-ellipsis-where-its-box-is-full")
-                    return (i: e.i, tp: styled(names[e.i], size, max(size * k, box.width - lead - inset), bold: c.legendBold, color: c.legendColor, part: "legend", align: .left, maxLines: room, windowsLines: true))
+                    return (i: e.i, tp: styled(names[e.i], size, max(size * k, box.width - leadOf(e) - inset), bold: c.legendBold, color: c.legendColor, part: "legend", align: .left, maxLines: room, windowsLines: true))
                 }
             }
             // A column beside stacked columns (or areas) reads as the stack
@@ -4040,18 +4028,18 @@ enum ChartPainter {
             if sheetFoot, !entries.isEmpty {
                 let limit = 0.9 * r.width
                 entries = entries.map { e in
-                    guard lead + e.tp.width > limit + 0.01 else { return e }
+                    guard leadOf(e) + e.tp.width > limit + 0.01 else { return e }
                     RuleTrace.hit("sheet-foot-legend-name-wraps-within-the-frame")
                     e.tp.dispose()
-                    return (i: e.i, tp: styled(names[e.i], size, max(size * k, limit - lead), bold: c.legendBold, color: c.legendColor, part: "legend", align: .left, windowsLines: true))
+                    return (i: e.i, tp: styled(names[e.i], size, max(size * k, limit - leadOf(e)), bold: c.legendBold, color: c.legendColor, part: "legend", align: .left, windowsLines: true))
                 }
                 // (A wrapped name takes the room of its longest line, not of the box it wrapped in: "Operating income before tax and"
                 // 121.5 pt, its column centred at 41.8 in a 180 frame, not 33.6.)
                 let shownW: (TextPainter) -> Double = { tp in tp.computeLineMetrics().map { $0.width }.max() ?? tp.width }
-                let keysAndNames = entries.reduce(0.0) { $0 + lead + shownW($1.tp) }
+                let keysAndNames = entries.reduce(0.0) { $0 + leadOf($1) + shownW($1.tp) }
                 if keysAndNames > limit + 0.01 {
                     RuleTrace.hit("sheet-foot-legend-too-wide-for-a-row-stands-as-a-grid")
-                    let colW = lead + (entries.map { shownW($0.tp) }.max() ?? 0)
+                    let colW = entries.map { leadOf($0) + shownW($0.tp) }.max() ?? 0
                     let fit = max(1, min(entries.count, Int((limit + 0.01) / max(1, colW))))
                     let rows = (entries.count + fit - 1) / fit
                     sheetGridCols = (entries.count + rows - 1) / rows
@@ -4075,7 +4063,7 @@ enum ChartPainter {
             }()
             let wordSpread = box != nil && !c.onSlide && !c.onSheet && c.type != .pie && !beside && !boxColumn
             for e in entries {
-                let w = lead + e.tp.width
+                let w = leadOf(e) + e.tp.width
                 // (A pie's legend in a Word document sets an entry whose name is wider than 0.41 of the frame (names of 140 pt in a 360 frame stand two to a row, of 155 alone) on a row of its own: lab piesize3, two
                 // 40-character names (163 pt, 0.45) stand on two rows in a 360pt frame, as five of them stand on five, where
                 // five 14-character ones and three 24-character ones (0.28) share rows.)
@@ -4096,7 +4084,7 @@ enum ChartPainter {
             // 21.7 pt apart in a 197 pt box and 32.5 pt in a 230 pt one, three entries 2.2 pt
             // apart in the 197 pt box where ours wrapped them.)
             if wordSpread, lines.count == 1, let only = lines.first, !only.isEmpty, let bw = box?.width {
-                let widths: [Double] = only.map { lead + $0.tp.width }
+                let widths: [Double] = only.map { leadOf($0) + $0.tp.width }
                 if let spread = Self.wordLegendSpread(entryWidths: widths, boxWidth: bw) { spacing = spread; RuleTrace.hit("word-legend-entries-spread-across-its-box") }
             }
             // (A row wrapped is balanced: Word sets a legend of eight entries, too long for
@@ -4116,7 +4104,7 @@ enum ChartPainter {
             var slideGridW: Double? = nil
             var slideGridPad = 0.0
             if !beside, lines.count > 1, c.onSlide {
-                let colW = entries.map { lead + $0.tp.width }.max() ?? 0
+                let colW = entries.map { leadOf($0) + $0.tp.width }.max() ?? 0
                 let cols = max(1, min(entries.count, Int(((box?.width ?? area.width) - 2 * lead) / max(1, colW))))
                 if colW > 0, cols > 1 {
                     slideGridW = colW
@@ -4131,7 +4119,7 @@ enum ChartPainter {
             // "Độ hấp thụ quang/than" in Word's print, each row centred alone in ours.)
             var wordGridPitch: Double? = nil
             if !beside, lines.count > 1, !c.onSlide, !c.onSheet, !boxColumn, c.type != .pie, slideGridW == nil {
-                let colW = entries.map { lead + $0.tp.width }.max() ?? 0
+                let colW = entries.map { leadOf($0) + $0.tp.width }.max() ?? 0
                 if colW > 0, lines.map(\.count).max() ?? 0 > 1 { wordGridPitch = colW + spacing; RuleTrace.hit("word-legend-wrapped-rows-stand-as-a-grid-of-equal-columns") }
             }
             // (An entry to a line: PowerPoint's 9 pt entries are 16.9 pt apart.)
@@ -4441,16 +4429,16 @@ enum ChartPainter {
             // the box's middle and 0.19 of the size to its right: 5864 slide 16's five 16 pt entries in PowerPoint's print, all
             // text at 282.6 pt where ours centred each entry on its own.)
             let slideColumnW: Double? = box != nil && c.onSlide && !pie && lines.count > 1 && lines.allSatisfy { $0.count == 1 }
-                ? lines.map { $0.reduce(0.0) { $0 + lead + $1.tp.width } }.max() : nil
+                ? lines.map { $0.reduce(0.0) { $0 + leadOf($1) + $1.tp.width } }.max() : nil
             // (One row of entries in a box of the legend's own on a slide: the room left over by the entries is shared in
             // n + 1 equal gaps, before the first, between and after the last, the row 0.19 of the size right of that:
             // lab legbox in PowerPoint's print, five box widths and three sizes, pitch within 1 pt, 5864 slide 11's two 12 pt
             // entries 95.6 apart in a 250 pt box where ours stood 45 apart.)
             let wordColumnW: Double? = box != nil && wordBoxPie && lines.allSatisfy { $0.count == 1 }
-                ? lines.map { $0.reduce(0.0) { $0 + lead + ($1.tp.computeLineMetrics().map { $0.width }.max() ?? $1.tp.width) } }.max() : nil
+                ? lines.map { $0.reduce(0.0) { $0 + leadOf($1) + ($1.tp.computeLineMetrics().map { $0.width }.max() ?? $1.tp.width) } }.max() : nil
             var slideRowStart: Double? = nil
             if let b = box, c.onSlide, !pie, lines.count == 1, let only = lines.first, only.count > 1 {
-                let room = b.width - only.reduce(0.0) { $0 + lead + $1.tp.width }
+                let room = b.width - only.reduce(0.0) { $0 + leadOf($1) + $1.tp.width }
                 if room > 0 {
                     spacing = room / Double(only.count + 1)
                     slideRowStart = b.left + spacing + 0.19 * (c.legendSize ?? c.baseTextSize) * k
@@ -4460,7 +4448,7 @@ enum ChartPainter {
             // the widest line (a wrapped name's widest) centred 2.8 pt right of the box's middle, as one block. ja-7d50affe6a's three
             // placed legends in Excel's print, 8 and 9 pt, keys 1.55 to 1.65 pdf (0.569 a point) right of centred, each line its own. Line keys only: xls-25b85219f5's bar legend in Excel's print stands as ours did before.)
             let sheetBoxColumnW: Double? = c.onSheet && box != nil && !pie && lineKeys && lines.count > 1 && lines.allSatisfy { $0.count == 1 }
-                ? lines.map { $0.reduce(0.0) { $0 + lead + ($1.tp.computeLineMetrics().map { $0.width }.max() ?? $1.tp.width) } }.max() : nil
+                ? lines.map { $0.reduce(0.0) { $0 + leadOf($1) + ($1.tp.computeLineMetrics().map { $0.width }.max() ?? $1.tp.width) } }.max() : nil
             let sheetKeyLead = lineKeys ? 21.2 * lk : lead
             func startX(_ w: Double) -> Double {
                 if let x = slideRowStart { return x }
@@ -4478,7 +4466,7 @@ enum ChartPainter {
             if c.onSheet, c.legendFill != nil || c.legendLine != nil, !lines.isEmpty {
                 var l = Double.infinity, rr = -Double.infinity, yy = y
                 for (n, line) in lines.enumerated() {
-                    let w = line.reduce(0.0) { $0 + lead + $1.tp.width } + spacing * Double(max(0, line.count - 1))
+                    let w = line.reduce(0.0) { $0 + leadOf($1) + $1.tp.width } + spacing * Double(max(0, line.count - 1))
                     let x0 = startX(w)
                     l = min(l, x0); rr = max(rr, x0 + w)
                     yy += lineHs[n]
@@ -4521,7 +4509,7 @@ enum ChartPainter {
                     w = g * maxPerRow
                 } else {
                     var entriesW: Double = 0
-                    for e in line { entriesW += lead + e.tp.width }
+                    for e in line { entriesW += leadOf(e) + e.tp.width }
                     w = entriesW + spacing * Double(max(0, line.count - 1))
                 }
                 // (A row on a slide stands 0.19 of its size right of the
@@ -4546,10 +4534,10 @@ enum ChartPainter {
                         p.strokeWidth = max(1, t.width * lk)
                         p.strokeCap = .round
                         p.color = t.color ?? c.lineColor(series: trendEntries[e.i - trendFirst].series, accents: theme.accents)
-                        let nameX = x + lead + Double(trendBlanks) * trendPad
+                        let nameX = x + leadOf(e)
                         canvas.drawLine(Offset(nameX - 21.2 * lk, keyY), Offset(nameX - 2 * lk, keyY), p)
-                        e.tp.paint(canvas, Offset(x + lead, sheetGridSlot != nil ? y : y + (lineH - e.tp.height) / 2))
-                        x += sheetGridW ?? wordGridPitch ?? (lead + e.tp.width + spacing)
+                        e.tp.paint(canvas, Offset(nameX, sheetGridSlot != nil ? y : y + (lineH - e.tp.height) / 2))
+                        x += sheetGridW ?? wordGridPitch ?? (leadOf(e) + e.tp.width + spacing)
                         continue
                     }
                     if !byPoint, e.i >= c.series.count {
