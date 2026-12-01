@@ -602,6 +602,7 @@ final class Ribbon: StatelessWidget {
             Chrome.icon(FluentSystemIcons.textClearFormatting, "Clear All Formatting", fluent) { c.clearFormatting() },
         ] + (session.onFontDialog == nil ? [] : [   // Writer only: Slides has no Font dialog yet
             Chrome.icon(FluentSystemIcons.textFont, "Font… (⌘D)", fluent) { [session] in session.onFontDialog?() },
+            Self._eastAsianMenu(session, fluent),
         ])))
         let fontRow2 = Chrome.row([
             Chrome.toggle(FluentSystemIcons.textBold, "Bold (⌘B)".keys, s.bold, fluent) { c.toggleBold() },
@@ -1657,5 +1658,17 @@ final class Ribbon: StatelessWidget {
     private func _viewTile(_ icon: IconData, _ label: String, _ on: Bool, _ fluent: FluentThemeData,
                            action: @escaping () -> Void) -> Widget {
         Chrome.bigToggle(icon, label, on, fluent, action: action)
+    }
+}
+
+
+extension Ribbon {
+    /// W-CH-4: East Asian typography, in one menu beside the Font dialog: the Phonetic Guide (over the selected text), and
+    /// the Asian Layout choices. Each item greys out where the selection cannot take it.
+    static func _eastAsianMenu(_ session: OfficeSession, _ fluent: FluentThemeData) -> Widget {
+        let c = session.controller
+        return Chrome.menuButton(nil, "文", "East Asian Typography", fluent, items: [
+            MenuFlyoutItem(text: Text("Phonetic Guide…"), onPressed: c.phoneticBase == nil ? nil : { [session] in session.onPhoneticGuideDialog?() }),
+        ])
     }
 }

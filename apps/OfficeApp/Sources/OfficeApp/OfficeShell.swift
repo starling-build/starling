@@ -142,6 +142,7 @@ final class OfficeShellState: State<StatefulWidget> {
     /// Set while the picker is open for Change Picture: the picture (paragraph, inline id) the chosen file replaces.
     private var _replaceTarget: (index: Int, inline: String?)?
     private var _numberingValueOpen = false
+    private var _phoneticOpen = false
     private var _multilevelOpen = false
     private var _listStyleOpen = false
     var _adjustIndentsOpen = false
@@ -841,6 +842,11 @@ final class OfficeShellState: State<StatefulWidget> {
             guard let self else { return }
             self.controller.breakUndoCoalescing()
             self.setState { self._listStyleOpen = true }
+        }
+        session.onPhoneticGuideDialog = { [weak self] in
+            guard let self, self.controller.phoneticBase != nil else { return }
+            self.controller.breakUndoCoalescing()
+            self.setState { self._phoneticOpen = true }
         }
         session.onNumberingValueDialog = { [weak self] in
             guard let self else { return }
@@ -2261,7 +2267,7 @@ final class OfficeShellState: State<StatefulWidget> {
             if _shortcutsOpen { return false }   // the dialog's own Esc closes it
             if LinkCard.link(caret: _cardLink, hover: _hoverCard, dismissed: _cardDismissed) != nil { setState { _cardDismissed = true }; return true }
             if _listSymbolPick != nil { setState { _listSymbolPick = nil }; return true }
-            if _paragraphOpen || _tablePropsOpen || _fontOpen || _insertTableOpen || _splitCellOpen || _contentsOpen || _noteOptionsOpen || _convertTextTable != nil || _formulaOpen || _equationOpen || _sortTable != nil || _bordersOpen || _pictureDialog != nil || _linkDialogOpen || _numberingValueOpen || _multilevelOpen || _listStyleOpen || _adjustIndentsOpen || _commentOpen || _dateTimeOpen || _languageOpen || _dropCapOpen || _fieldOpen || _bookmarkOpen || _crossReferenceOpen || _captionOpen || _pageDesign != nil || _propertiesOpen || _listFormatOpen != nil || _newStyleOpen || _pasteSpecialData != nil { return false }   // the dialog's own Esc closes it
+            if _paragraphOpen || _tablePropsOpen || _fontOpen || _insertTableOpen || _splitCellOpen || _contentsOpen || _noteOptionsOpen || _convertTextTable != nil || _formulaOpen || _equationOpen || _sortTable != nil || _bordersOpen || _pictureDialog != nil || _linkDialogOpen || _numberingValueOpen || _phoneticOpen || _multilevelOpen || _listStyleOpen || _adjustIndentsOpen || _commentOpen || _dateTimeOpen || _languageOpen || _dropCapOpen || _fieldOpen || _bookmarkOpen || _crossReferenceOpen || _captionOpen || _pageDesign != nil || _propertiesOpen || _listFormatOpen != nil || _newStyleOpen || _pasteSpecialData != nil { return false }   // the dialog's own Esc closes it
             if _headerFooterOpen { setState { _headerFooterOpen = false }; return true }
             if _findOpen { setState { _findOpen = false }; _editorFocus.requestFocus(); return true }
             if _backstage != nil { setState { _backstage = nil }; return true }
@@ -3198,6 +3204,30 @@ final class OfficeShellState: State<StatefulWidget> {
                         close()
                     },
                     onCancel: close)),
+            ])
+        }
+        if _phoneticOpen, let base = controller.phoneticBase {
+            let current = controller.currentPhoneticGuide
+            return Stack(children: [
+                window,
+                Positioned(left: 0, top: 0, right: 0, bottom: 0, child: PhoneticGuideDialog(
+                    base: base, initial: current,
+                    onOK: { [weak self] g in
+                        guard let self else { return }
+                        self.controller.setPhoneticGuide(g, baseSize: self.session.effectiveFontSize)
+                        self.setState { self._phoneticOpen = false }
+                        self._editorFocus.requestFocus()
+                    },
+                    onRemove: current == nil ? nil : { [weak self] in
+                        guard let self else { return }
+                        self.controller.setPhoneticGuide(nil, baseSize: self.session.effectiveFontSize)
+                        self.setState { self._phoneticOpen = false }
+                        self._editorFocus.requestFocus()
+                    },
+                    onCancel: { [weak self] in
+                        self?.setState { self?._phoneticOpen = false }
+                        self?._editorFocus.requestFocus()
+                    })),
             ])
         }
         if _numberingValueOpen {
