@@ -118,6 +118,121 @@ final class TypingCostTests: XCTestCase {
         XCTAssertEqual(l._strut(span), a, "and given back as asked afresh")
     }
 
+    /// W-PERF-23: an autofit table whose third column holds paragraphs of several lines, each set by `edit`.
+    private func multiLineDocument(rows: Int = 30, legacy: Bool = false, _ edit: (inout RichParagraph, Int) -> Void) -> RichDocument {
+        var paragraphs: [RichParagraph] = []
+        for r in 0 ..< rows {
+            var a = RichParagraph(text: "Item \(r)")
+            a.cell = CellRef(table: "t", row: r, column: 0)
+            var b = RichParagraph(text: "\(r * 7)")
+            b.cell = CellRef(table: "t", row: r, column: 1)
+            var c = RichParagraph(text: "\(r) " + Self.filler + " " + Self.filler)
+            c.cell = CellRef(table: "t", row: r, column: 2)
+            edit(&c, r)
+            paragraphs += [a, b, c]
+        }
+        paragraphs.append(RichParagraph(text: "After"))
+        var doc = RichDocument(paragraphs: paragraphs)
+        var style = TableStyle()
+        style.contentFit = true
+        style.autoCellWidths = true
+        doc.tableStyles = ["t": style]
+        doc.tableColumns = ["t": [60, 60, 348]]
+        doc.compatibilityMode = legacy ? 14 : 15
+        return doc
+    }
+
+    private func retext(_ p: inout RichParagraph, _ text: String) {
+        var q = RichParagraph(text: text)
+        q.cell = p.cell
+        p = q
+    }
+
+    /// What a paragraph's lines are: where each starts, and each one's box.
+    private func lineSig(_ l: RichLayout, _ i: Int, _ n: Int) -> String {
+        guard let p = l._painters[i] else { return "none" }
+        let m = p.computeLineMetrics().map { "\($0.left) \($0.width) \($0.baseline) \($0.height)" }
+        return "\(l._lineStarts(p, l._map(i), count: n)) \(m) \(l._textLeft[i]) \(l._textWidth[i]) \(p.width)"
+    }
+
+    /// Types into the first column `keys` times; each key moves the columns. Returns how many of the third column's
+    /// paragraphs of more than one line kept their painters over the keys, checking after every key that every
+    /// paragraph's lines are the ones a fresh layout sets.
+    @discardableResult
+    private func typeAndCompare(_ doc: RichDocument, keys: Int = 6, file: StaticString = #filePath, line: UInt = #line) -> (kept: Int, multi: Int) {
+        let theme = theme()
+        let c = RichDocumentController(document: doc)
+        let l = layout(c.document, theme)
+        let texts = stride(from: 2, to: c.document.paragraphs.count - 1, by: 3).map { $0 }
+        var kept = 0, multi = 0
+        c.moveTo(RichPosition(paragraph: 0, offset: 1), extend: false)
+        for k in 0 ..< keys {
+            // (Held, so a painter disposed of cannot leave its address to the new one.)
+            let had = texts.map { l._painters[$0] }
+            let lines = texts.map { l._painters[$0]?.computeLineMetrics().count ?? 0 }
+            let colWas = l._cells[2]?.colWidth
+            c.insertText("W")
+            l.apply(c.drainChanges(), paragraphCount: c.document.paragraphs.count)
+            l.ensureLaidOut(c.document)
+            XCTAssertNotEqual(l._cells[2]?.colWidth, colWas, "key \(k) moved the third column (else nothing is proven)", file: file, line: line)
+            for (j, i) in texts.enumerated() where lines[j] > 1 {
+                multi += 1
+                if let was = had[j], l._painters[i] === was, !l._deferred.contains(i) { kept += 1 }
+            }
+            l.settle(c.document)
+            let fresh = layout(c.document, theme)
+            XCTAssertTrue(l.pieces == fresh.pieces, "key \(k): the pages are the ones a fresh layout sets", file: file, line: line)
+            for i in 0 ..< c.document.paragraphs.count {
+                let n = c.document.paragraphs[i].text.utf16.count
+                XCTAssertEqual(lineSig(l, i, n), lineSig(fresh, i, n), "key \(k) paragraph \(i)", file: file, line: line)
+            }
+        }
+        return (kept, multi)
+    }
+
+    func testCellsOfSeveralLinesKeepTheirPaintersWhenTheirLinesHold() {
+        let r = typeAndCompare(multiLineDocument { _, _ in })
+        XCTAssertGreaterThan(r.multi, 0)
+        XCTAssertGreaterThan(r.kept, 0, "cells whose lines hold the column's move keep their painters: \(r)")
+    }
+
+    func testChineseCellsOfSeveralLinesMatchAFreshLayout() {
+        let text = "根据有关规定，现将本年度工作安排如下：一、加强组织领导（含2026年计划），二、完善制度建设；三、落实责任分工。"
+        let r = typeAndCompare(multiLineDocument { p, k in retext(&p, "\(k)" + text + text) })
+        XCTAssertGreaterThan(r.multi, 0)
+    }
+
+    func testCompressedMarksOfSeveralLinesMatchAFreshLayout() {
+        // (Before 2013's layout every paragraph's line ends are fitted: a mark squeezed to take one more character may
+        // do so at one width and not the next though the engine breaks the same: `_fitEastAsianLines` is asked again.)
+        let text = "根据有关规定，现将本年度工作安排如下：一、加强组织领导，二、完善制度建设；三、落实责任分工。"
+        var doc = multiLineDocument(legacy: true) { p, k in retext(&p, String(repeating: "，", count: k % 4) + text + text) }
+        doc.characterSpacingControl = "compressPunctuation"
+        doc.usesEastAsianLayout = true
+        typeAndCompare(doc)
+    }
+
+    func testAFirstLineIndentIsLaidOutAgain() {
+        let r = typeAndCompare(multiLineDocument { p, _ in p.style.firstLineIndent = 21 })
+        XCTAssertEqual(r.kept, 0, "a first line set in by its indent is decided against the width")
+    }
+
+    func testUnderlinedSpacesAreLaidOutAgain() {
+        var doc = multiLineDocument { p, _ in p.runs = p.runs.map { var r = $0; r.style.underline = true; return r } }
+        doc.underlinesTrailingSpaces = true
+        XCTAssertEqual(typeAndCompare(doc).kept, 0, "underlined spaces are held against the width")
+    }
+
+    func testKoreanCellsAreLaidOutAgain() {
+        let r = typeAndCompare(multiLineDocument { p, k in retext(&p, "\(k) 한국어 문장을 여러 줄로 나누어 표시합니다 그리고 다시 한 번 더 이어서 씁니다 마지막 줄입니다") })
+        XCTAssertEqual(r.kept, 0, "Korean word-wrap passes are decided against the width")
+    }
+
+    func testJustifiedCellsAreLaidOutAgain() {
+        let r = typeAndCompare(multiLineDocument { p, _ in p.style.alignment = .justify })
+        XCTAssertEqual(r.kept, 0)
+    }
+
     func testFontNamesArePassedAsCStrings() {
         let names = _FamilyNames("Calibri", ["微软雅黑", "", "Noto Sans"])
         XCTAssertEqual(names.count, 4)
