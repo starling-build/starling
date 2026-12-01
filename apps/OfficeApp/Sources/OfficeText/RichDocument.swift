@@ -335,6 +335,9 @@ public struct CharStyle: Hashable, Codable, Sendable {
     public var textGradient: CharGradient? = nil
     /// Word's `w14:reflection`; nil for none.
     public var reflection: CharReflection? = nil
+    /// Word's `w14:glow` when the run has a `w14:shadow` as well (`shadow` holds one effect; a glow alone is `shadow` with `glow` set): the
+    /// glow drawn beside it. nil for none.
+    public var textGlow: CharShadow? = nil
     /// Run properties the editor does not draw by, as the file wrote
     /// them (`w:w` character scale, `w:position`, `w:bdr`, `w:lang`,
     /// `w:em`, `w:fitText`, `w:snapToGrid`): written back with the run.

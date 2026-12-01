@@ -485,7 +485,10 @@ extension _StyledFrame {
         // (A run with a text shadow (w14:shadow) makes its line taller by the shadow's reach: the blur radius past the offset,
         // below and above the face's own line. Lab hdrsup v7 against v10, 72 pt Copperplate Gothic Light, shadow 3 pt out at 45 degrees
         // blurred 4 pt: the baseline falls 1.92 pt (4 - 3 sin 45 = 1.88) and the body 8.04 (4 + 3 sin 45 = 6.12 more below).)
-        if theme.wordRules, RichTextTheme.wordWindowsPages, let sh = run.shadow ?? named?.char.shadow, !sh.glow, sh.blur > 0, sh.scale > 0,
+        // (A glow, and a reflection, grow the line too, `_effectReach`: Word's print of the text effects sample.)
+        let reachShadow = run.shadow ?? named?.char.shadow, reachGlow = run.textGlow ?? ((reachShadow?.glow ?? false) ? reachShadow : nil), reachReflection = run.reflection ?? named?.char.reflection
+        if theme.wordRules, RichTextTheme.wordWindowsPages,
+           (reachShadow.map { !$0.glow && $0.blur > 0 && $0.scale > 0 } ?? false) || reachGlow != nil || reachReflection != nil,
            let size = s.fontSize, size > 0.5, !(index.map { _verticalBody($0) } ?? false),
            let latin = (run.fontFamily ?? named?.char.fontFamily ?? _normalChar(document)?.fontFamily)?.trimmingWhitespace(),
            let face = theme.faceResolver?(latin, false),
@@ -501,7 +504,8 @@ extension _StyledFrame {
                 // (Lab shadow2, Word's print, Calibri, blur 4 dist 3 at 45 degrees (full reach 8 pt): the line grows by 2.28 pt at 12, 3.72 at 24,
                 // 4.92 at 36, 6.72 at 55, 8.04 at 72, the same for a style's shadow and a direct one, 1.15 spacing multiplying it;
                 // blur 3 dist 1.8 at 55 grows 5.04 = 0.84 of its reach 6. So the reach counts by a fraction of the size, whole from 72 pt.)
-                let (aboveReach, belowReach) = RichLayout._shadowReach(sh, pt: pt)
+                let (aboveReach, belowReach) = RichLayout._effectReach(shadow: reachShadow, glow: reachGlow, reflection: reachReflection, pt: pt,
+                                                                      ascent: asc * pt, descent: (line - asc) * pt)
                 let above = aboveReach * k, below = belowReach * k
                 // (Lab shadow3: when every run of the paragraph is raised, the line takes the whole reach, above and below; see the paragraph pass.)
                 let allRaised: Bool = {

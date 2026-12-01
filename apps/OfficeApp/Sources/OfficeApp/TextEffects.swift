@@ -92,6 +92,7 @@ enum TextEffects {
         if let node = XNode.parse(Data("<w:rPr \(ns)>\(s.keptXML ?? "")</w:rPr>".utf8)) {
             let read = DocxFormat._charStyle(node, base: CharStyle())
             s.shadow = read.shadow
+            s.textGlow = read.textGlow
             s.reflection = read.reflection
             s.textLine = read.textLine
         }
