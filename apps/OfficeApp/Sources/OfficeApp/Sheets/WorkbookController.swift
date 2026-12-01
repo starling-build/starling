@@ -372,6 +372,20 @@ final class WorkbookController: ChangeNotifier {
         change()
         _notify()
     }
+    /// How many undo steps there are now (for `coalesceUndo`).
+    var undoDepth: Int { _undo.count }
+    /// Folds every undo step pushed since `depth` into one, so a command made of several edits (a sheet added then named,
+    /// a chart inserted then titled) undoes in one go. Only whole-book steps fold; cell steps are left as they are.
+    func coalesceUndo(since depth: Int) {
+        guard _undo.count - depth >= 2 else { return }
+        let tail = _undo[depth...]
+        guard tail.allSatisfy({ $0.isStructure }),
+              case .structure(let before, _, let sel, let act, let others)? = tail.first,
+              case .structure(_, let after, _, _, _)? = tail.last else { return }
+        edits -= _undo.count - depth
+        _undo.removeSubrange(depth...)
+        _push(.structure(before: before, after: after, selection: sel, active: act, others: others))
+    }
     func endJoinedStructural() {
         defer { _joining = false; _joined = nil }
         guard _joining, let j = _joined else { return }

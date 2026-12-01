@@ -3955,6 +3955,17 @@ final class DeckController: ChangeNotifier {
     }
 
     /// Called first by every edit: what the deck was becomes an undo step.
+    /// How many undo steps there are now (for `coalesceUndo`).
+    var undoDepth: Int { _flushSession(); return _undo.count }
+    /// Keeps only the first undo step pushed since `depth`: a command made of several edits (a shape added, then filled,
+    /// outlined and given text) then undoes in one go, back to the state before the first of them.
+    func coalesceUndo(since depth: Int) {
+        _flushSession()
+        guard _undo.count - depth >= 2 else { return }
+        edits -= _undo.count - depth - 1
+        _undo.removeSubrange((depth + 1)...)
+    }
+
     func _checkpoint() {
         edits += 1
         _flushSession()

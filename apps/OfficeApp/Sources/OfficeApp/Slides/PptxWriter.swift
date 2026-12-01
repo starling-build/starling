@@ -175,10 +175,21 @@ enum PptxWriter {
         // Layouts by type, for slides that never had one from this file.
         var layoutsByType: [String: String] = [:]
         var anyLayout: String? = nil
+        var layoutsByName: [String: String] = [:]
+        var layoutsBlank: String? = nil, layoutsTitleOnly: String? = nil
         for r in presRelsAll where r.kind == "slideMaster" {
             for lr in p.rels(r.target) where lr.kind == "slideLayout" {
                 anyLayout = anyLayout ?? lr.target
                 if let type = p.xml(lr.target)?["type"], layoutsByType[type] == nil { layoutsByType[type] = lr.target }
+                // A layout the deck's author made keeps type "tx" or none but is named for what it is ("Title Only"), and
+                // holds just the placeholders that name promises: that is how a new slide finds it.
+                if let x = p.xml(lr.target) {
+                    let name = (x.descendant("p:cSld")?["name"] ?? "").lowercased().filter { $0.isLetter }
+                    if !name.isEmpty, layoutsByName[name] == nil { layoutsByName[name] = lr.target }
+                    let phs = x.descendants("p:ph").map { $0["type"] ?? "obj" }.filter { !["dt", "ftr", "sldNum"].contains($0) }
+                    if phs.isEmpty, layoutsBlank == nil { layoutsBlank = lr.target }
+                    if phs == ["title"], layoutsTitleOnly == nil { layoutsTitleOnly = lr.target }
+                }
             }
         }
         func layoutFor(_ kind: SlideLayoutKind) -> String? {
@@ -192,7 +203,10 @@ enum PptxWriter {
             case .titleOnly: type = "titleOnly"
             case .blank: type = "blank"
             }
-            return layoutsByType[type] ?? anyLayout
+            let names: [SlideLayoutKind: String] = [.titleSlide: "titleslide", .titleAndContent: "titleandcontent", .sectionHeader: "sectionheader",
+                                                    .twoContent: "twocontent", .comparison: "comparison", .titleOnly: "titleonly", .blank: "blank"]
+            let byShape = kind == .blank ? layoutsBlank : kind == .titleOnly ? layoutsTitleOnly : nil
+            return layoutsByType[type] ?? names[kind].flatMap { layoutsByName[$0] } ?? byShape ?? anyLayout
         }
 
         // A notes master: the file's, or ours when it had none and notes exist.

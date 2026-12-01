@@ -241,6 +241,8 @@ final class SlidesAgentSession {
 
     func shape(_ a: Args) throws -> Reply {
         _ = try activate(a)
+        let depth = deck.undoDepth
+        defer { deck.coalesceUndo(since: depth) }
         let name = try a.string("preset")
         guard name.allSatisfy({ $0.isLetter || $0.isNumber }), !name.isEmpty else { throw Failure("preset is a DrawingML name like rect or ellipse") }
         let d = deck.slideSize
@@ -283,6 +285,8 @@ final class SlidesAgentSession {
 
     func chart(_ a: Args) throws -> Reply {
         _ = try activate(a)
+        let depth = deck.undoDepth
+        defer { deck.coalesceUndo(since: depth) }
         let typeName = try a.optionalString("type") ?? "column"
         guard let type = ChartType(rawValue: typeName) else { throw Failure("type is one of \(ChartType.allCases.map(\.rawValue).joined(separator: ", "))") }
         guard let rawCategories = a["categories"] as? [Any], !rawCategories.isEmpty else { throw Failure("categories is a list of names") }
@@ -316,6 +320,8 @@ final class SlidesAgentSession {
 
     func smartArt(_ a: Args) throws -> Reply {
         _ = try activate(a)
+        let depth = deck.undoDepth
+        defer { deck.coalesceUndo(since: depth) }
         func pick<T>(_ key: String, _ all: [T], _ id: (T) -> String, _ name: (T) -> String) throws -> T? {
             guard let v = try a.optionalString(key) else { return nil }
             let k = v.lowercased().filter { $0 != " " }
