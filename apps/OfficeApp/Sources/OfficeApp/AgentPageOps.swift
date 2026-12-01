@@ -67,14 +67,35 @@ extension AgentSession {
         return ["width": p.width, "height": p.height]
     }
 
+    /// Written as the header strip writes a formatted line (one paragraph, the page fields as field runs; the header
+    /// left, the footer centred as Word's Page Number puts it), so the live page lays it out as Word does the saved file
+    /// (the strip's plain line is drawn as a one-line preview: 9 pt off Word at the footer, lab/agent 2026-12-01).
     func headerFooter(_ a: Args) throws -> Reply {
         let header = try a.optionalString("header"), footer = try a.optionalString("footer")
         guard header != nil || footer != nil else { throw Failure("headerFooter needs \"header\" or \"footer\"") }
-        let kept = controller.setHeaderFooter(header: header, footer: footer)
-        guard kept.isEmpty else {
-            throw Failure("the document's \(kept.map { $0 == .header ? "header" : "footer" }.joined(separator: " and ")) holds more than text (pictures, tables): left as it is")
+        let c = controller
+        let sides = [(KeptHeaderFooter.Kind.header, header, ParagraphAlignment.left), (.footer, footer, .center)]
+        let blocked = sides.filter { $0.1 != nil && holdsObjects($0.0) }.map { $0.0 == .header ? "header" : "footer" }
+        guard blocked.isEmpty else {
+            throw Failure("the document's \(blocked.joined(separator: " and ")) holds pictures, tables or text boxes: left as it is")
+        }
+        c.edit {
+            for (kind, text, align) in sides {
+                guard let text else { continue }
+                c.setRichHeaderFooter(kind, paragraphs: [RichDocumentController.headerFooterParagraph(
+                    template: text, look: .init(alignment: align))])
+            }
         }
         return [:]
+    }
+
+    /// Whether the default header or footer the file brought holds more than paragraphs of text.
+    private func holdsObjects(_ kind: KeptHeaderFooter.Kind) -> Bool {
+        let doc = controller.document
+        guard let k = doc.keptHeaderFooters.first(where: { $0.kind == kind && $0.type == "default" }),
+              let data = doc.keptParts[k.part] else { return false }
+        let xml = String(decoding: data, as: UTF8.self)
+        return ["<w:drawing", "<w:pict", "<w:tbl>", "<w:tbl ", "<w:object", "<w:txbxContent"].contains { xml.containsSubstring($0) }
     }
 
     /// The page each paragraph starts on, as the document lays out now: the table of contents' page numbers.
