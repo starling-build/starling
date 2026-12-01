@@ -266,7 +266,7 @@ public final class WidgetTester {
     // MARK: Keys
 
     public enum Key {
-        case enter, escape, tab, backspace, f6, space, alt, left, right, up, down
+        case enter, escape, tab, backspace, f6, space, alt, left, right, up, down, home, end, pageUp, pageDown
         var logical: Int64 {
             switch self {
             case .enter: return 0x1_0000_000D
@@ -280,6 +280,10 @@ public final class WidgetTester {
             case .up: return 0xFF52
             case .right: return 0xFF53
             case .down: return 0xFF54
+            case .home: return 0xFF50
+            case .end: return 0xFF57
+            case .pageUp: return 0xFF55
+            case .pageDown: return 0xFF56
             }
         }
     }
