@@ -563,7 +563,7 @@ final class Ribbon: StatelessWidget {
                     if let d = c.copySelectionData() { Clipboard.setData(d) }
                     session.onStatus?("Copied")
                 },
-            ] + (session.deck != nil ? [] : [   // a deck has no painter yet
+            ] + (session.deck != nil && session.onFormatPainter == nil ? [] : [
                 Chrome.small(FluentSystemIcons.paintBrush, s.painting ? "Painting…" : "Format Painter", fluent) { [session] in session.onFormatPainter?() },
             ])),
         ])

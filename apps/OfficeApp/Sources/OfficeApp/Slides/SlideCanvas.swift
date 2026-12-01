@@ -463,6 +463,11 @@ final class SlideCanvasState: State<StatefulWidget> {
                 onCellEdgeStroke: shape.kind == .table && deck.tableTool != .none ? { [weak deck] on in deck?.penStroke(on) } : nil,
                 onLinkActivate: { [weak self] link in self?._linkFollowed = true; self?._w.onFollowLink?(link) },
                 linkChordHeld: { [weak self] in self?._w.modifiers().contains(.primary) ?? false },
+                // Format Painter with a text's look loaded paints what is selected when the gesture ends.
+                onSelectionGestureEnd: { [weak self, weak controller] in
+                    guard let self, let controller, self.deck.formatPainterOn else { return }
+                    self.deck.paintText(in: controller)
+                },
                 onContextMenu: { [weak self] at in
                     // (A right click already opened the menu from the layer above: the editor's own would be a second.)
                     guard let self, Date().timeIntervalSince1970 - self._rightClickAt > 0.3 else { return }
