@@ -109,6 +109,9 @@ struct _PState {
     var oldPieces: [PagePiece] = []
     var oldPages: [[PagePiece]] = []
     var oldStart: [Int] = []
+    /// W-PERF-22: the blocks placement moved by a height's change (`_tailShift`), and what `_piecesShift` found.
+    var shift: _TailShift? = nil
+    var shiftScan: (down: Int, bad: Int) = (-1, -1)
     var restarted: Bool = false
     var oldNotes: [Int: [Int]] = [:]
     var oldCuts: [Int: (id: Int, keep: Double)] = [:]

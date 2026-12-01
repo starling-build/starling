@@ -2059,6 +2059,10 @@ public final class RichLayout {
     /// How far a table floating in the cell reaches from its top (px): the content a centred cell has.
     var _floatReach: [Double] = []
     var _flowHeight = 0.0
+    /// W-PERF-22: the blocks the last placement moved by a height's change rather than placed (`_shiftTail`).
+    var _tailShift: _TailShift? = nil
+    /// W-PERF-22: how many placements moved a tail, and how many paginations took the old pages back moved (for tests).
+    var _shiftCounts = (placed: 0, paginated: 0)
     var _columnWidths: [String: [Double]] = [:]   // px, per table
     var _nestedInFixedTable = false
     /// A table nested in a cell, set as a block: Word's nested table is not set out by its cell margin, as a body's is.

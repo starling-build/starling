@@ -62,6 +62,7 @@ extension RichLayout {
         pgs.oldPieces = _allPieces
         pgs.oldPages = _pages
         pgs.oldStart = _pieceStart
+        if !pgs.pinPass { pgs.shift = _tailShift }
         // Restart on the page where the first changed paragraph begins,
         // from that page's first piece; the pages before it are kept.
         if pgs.start > 0, pgs.start < count, _pieceStart.count == count + 1, _pieceStart[pgs.start] < _allPieces.count,
@@ -424,11 +425,20 @@ extension RichLayout {
             // and pages from here on are still right.
             if pgs.restarted, !(RichTextTheme.sectionColumnsFlow && _columns > 1), !pgs.reordered, pgs.i > pgs.settled, pgs.resumeCursor == nil, pgs.oldStart.count == count + 1,
                pgs.oldStart[pgs.i] < pgs.oldPieces.count, case let old = pgs.oldPieces[pgs.oldStart[pgs.i]],
-               old.page == pgs.page, abs(old.pageY - pgs.y) < 0.01, abs(old.flowTop - _tops[pgs.i]) < 0.01,
-               pgs.page < pgs.oldPages.count {
-                _allPieces.append(contentsOf: pgs.oldPieces[pgs.oldStart[pgs.i]...])
-                _pages[pgs.page].append(contentsOf: pgs.oldPages[pgs.page].filter { $0.paragraph >= pgs.i })
-                if pgs.page + 1 < pgs.oldPages.count { _pages.append(contentsOf: pgs.oldPages[(pgs.page + 1)...]) }
+               old.page == pgs.page, pgs.page < pgs.oldPages.count, _pg_converges(&pgs, old), _pg_notesAgree(&pgs, document) {
+                if let shift = pgs.shift {
+                    // (The blocks below moved by the change: their old pieces, moved by it too.)
+                    _shiftCounts.paginated += 1
+                    let d = shift.delta, from = shift.from
+                    func move(_ p: PagePiece) -> PagePiece { p.paragraph >= from ? p.moved(by: d) : p }
+                    _allPieces.append(contentsOf: pgs.oldPieces[pgs.oldStart[pgs.i]...].lazy.map(move))
+                    _pages[pgs.page].append(contentsOf: pgs.oldPages[pgs.page].lazy.filter { $0.paragraph >= pgs.i }.map(move))
+                    if pgs.page + 1 < pgs.oldPages.count { _pages.append(contentsOf: pgs.oldPages[(pgs.page + 1)...].lazy.map { $0.map(move) }) }
+                } else {
+                    _allPieces.append(contentsOf: pgs.oldPieces[pgs.oldStart[pgs.i]...])
+                    _pages[pgs.page].append(contentsOf: pgs.oldPages[pgs.page].filter { $0.paragraph >= pgs.i })
+                    if pgs.page + 1 < pgs.oldPages.count { _pages.append(contentsOf: pgs.oldPages[(pgs.page + 1)...]) }
+                }
                 // (The pages taken back keep their pinned floats.)
                 for (id, kept) in pgs.shelvedPins where kept.pin.page >= pgs.page && _pinnedFloats[id] == nil {
                     _pinnedFloats[id] = kept.pin
@@ -3498,7 +3508,8 @@ extension RichLayout {
     /// after the body paragraph above it: the smaller of the two, so the
     /// larger alone separates them. None across a border, a page break
     /// or a table's edge.
-    func _sharedSpace(_ i: Int, _ document: RichDocument) -> Double {
+    func _sharedSpace(_ i: Int, _ document: RichDocument) -> Double { Self._q(_sharedSpaceRaw(i, document)) }
+    func _sharedSpaceRaw(_ i: Int, _ document: RichDocument) -> Double {
         guard theme.collapsesParagraphSpacing, !document.addsParagraphSpacing,
               i > 0, i < document.paragraphs.count, _cells[i] == nil else { return 0 }
         // (With the paragraph above that shows: one Word hides whole
