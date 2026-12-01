@@ -9,7 +9,7 @@ addition is that PNGs a reply names (`render`'s files, `uishot`'s out) also come
 sees the pages.
 
     python3 build/office-mcp.py [--app PATH] [file.docx]
-    python3 build/office-mcp.py [--app PATH] --socket PATH      # drive the OPEN Writer window instead
+    python3 build/office-mcp.py [--app PATH] [--kind writer|sheets|slides] --socket PATH      # drive the OPEN window instead
 
 With --socket the server connects to the window's agent endpoint (the status bar's "Let an agent control this window"
 switch; the path is shown in its tooltip) and edits the user's own document; --app is still used for the op list.
@@ -56,7 +56,14 @@ def top_level_split(text, seps):
     return [p.strip() for p in parts if p.strip()]
 
 
-def schema(args):
+KINDS = {".xlsx": "sheets", ".pptx": "slides", ".docx": "writer"}
+
+
+def kind_flags(kind):
+    return ["--" + kind] if kind else []
+
+
+def schema(args, cursor_ops=True):
     """The input schema for an op from its args string ("dir, pages?, scale?", "at | from+to", "series:[{name, values}]").
     A name followed by "?" is optional, and so is every name in a list of alternatives ("a | b"). Types are left to the
     session, which checks them and names the problem in its error reply."""
@@ -73,7 +80,7 @@ def schema(args):
                 required.append(name)
     # Every op places the cursor first (AgentSession.placeCursor): at, or from + to.
     cursor = "where the op works: a paragraph id, \"start\", \"end\", or {\"para\": id, \"offset\": n}; from + to select a range"
-    for name in ("at", "from", "to"):
+    for name in (("at", "from", "to") if cursor_ops else ()):
         props[name] = {"description": cursor}
     out = {"type": "object", "properties": props, "additionalProperties": True}
     if required:
@@ -82,8 +89,8 @@ def schema(args):
 
 
 class Session:
-    def __init__(self, app, file):
-        self.cmd = [app, "--agent"] + ([file] if file else [])
+    def __init__(self, app, file, kind=None):
+        self.cmd = [app, "--agent"] + kind_flags(kind) + ([file] if file else [])
         self.proc = None
         self.next_id = 0
 
@@ -114,8 +121,8 @@ class Session:
                 return reply
 
 
-def ops_table(app):
-    out = subprocess.run([app, "--agent", "--ops-json"], capture_output=True, text=True, check=True).stdout
+def ops_table(app, kind=None):
+    out = subprocess.run([app, "--agent"] + kind_flags(kind) + ["--ops-json"], capture_output=True, text=True, check=True).stdout
     return json.loads(out)
 
 
@@ -173,20 +180,29 @@ def main():
     argv = sys.argv[1:]
     app = default_app()
     sock = None
-    while argv[:1] in (["--app"], ["--socket"]):
+    kind = None
+    while argv[:1] in (["--app"], ["--socket"], ["--kind"]):
         if argv[0] == "--app":
             app = argv[1]
+        elif argv[0] == "--kind":
+            kind = argv[1]
         else:
             sock = argv[1]
         argv = argv[2:]
     file = argv[0] if argv else None
-    ops = ops_table(app)
+    if not kind and file:
+        kind = KINDS.get(os.path.splitext(file)[1].lower())
+    if kind not in (None, "writer", "sheets", "slides"):
+        sys.exit("office-mcp: --kind is writer, sheets or slides")
+    if kind == "writer":
+        kind = None
+    ops = ops_table(app, kind)
     names = {op["name"] for op in ops}
     tools = [{"name": op["name"],
               "description": op["summary"] + (" (an edit: one undo step)" if op["edits"] else "")
               + (f". Arguments: {op['args']}" if op["args"] else ""),
-              "inputSchema": schema(op["args"])} for op in ops]
-    session = SocketSession(sock) if sock else Session(app, file)
+              "inputSchema": schema(op["args"], kind is None)} for op in ops]
+    session = SocketSession(sock) if sock else Session(app, file, kind)
 
     def respond(mid, result=None, error=None):
         msg = {"jsonrpc": "2.0", "id": mid}
@@ -212,7 +228,8 @@ def main():
             respond(mid, {"protocolVersion": params.get("protocolVersion", PROTOCOL),
                           "capabilities": {"tools": {}},
                           "serverInfo": {"name": "starling-office", "version": "1"},
-                          "instructions": "Writer's agent session: every tool edits or reads one open document. "
+                          "instructions": ("Spreadsheet" if kind == "sheets" else "Presentation" if kind == "slides" else "Writer")
+                                          + " agent session: every tool edits or reads one open document. "
                                           "Ops are the ribbon's own commands; render returns the pages as images."})
         elif method == "ping":
             respond(mid, {})

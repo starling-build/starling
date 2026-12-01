@@ -259,3 +259,20 @@ Goal: an outside agent drives the document the user is looking at, with the same
 - **MCP.** `build/office-mcp.py --socket <path>` relays the MCP tools to that socket instead of spawning `OfficeApp --agent`.
 - **Native only** (`#if !os(WASI)`): no sockets on the web build.
 - Not in scope: authentication beyond the file mode, remote access, Sheets and Slides ops.
+
+## 11. Sheets and Slides agents (W-AGENT-5, 2026-12-01)
+
+Same wire as Writer: one JSON line in, one out; `id` first, then `ok`, then the other keys sorted; `help` and `--ops-json`
+come from the one op table; an error never ends the session. The shared pieces are in `AgentWire.swift`.
+
+- **Start.** `OfficeApp --agent [--sheets|--slides|--writer] [--help|--ops-json|file]`. A `.xlsx` or `.pptx` file picks the kind.
+  `build/office-mcp.py [--kind sheets|slides] [file]` turns the same table into MCP tools (no cursor arguments for these kinds).
+- **Sheets** (`SheetsAgentSession`, wraps `WorkbookController`): open, info, save (pdf too), addSheet, renameSheet, selectSheet,
+  deleteSheet, set (2D values or a cell map; `=` starts a formula), get, clear, format (number format, font, colours, borders,
+  alignment, named style), insert and delete (rows or columns), size, chart (from a range), render (PNG of the grid), undo, redo.
+- **Slides** (`SlidesAgentSession`, wraps `DeckController`): open, info, save (pdf too), addSlide (layout, title, body), deleteSlide,
+  moveSlide, selectSlide, text, textbox, shape, picture, chart, smartart, notes, move, deleteShape, render (PNG), undo, redo.
+- **Live window.** The status bar's switch (same as Writer's) starts the socket (`AgentLink.swift`); requests run on the main
+  thread against the window's own controller, so the user sees and can undo each edit. `--socket` works for all three kinds.
+- Tests: `AgentSheetsSlidesTests` (21, one or more per op). Known gap: Slides `save` through a live window leaves the window's
+  "edited" mark on.

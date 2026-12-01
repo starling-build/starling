@@ -287,7 +287,23 @@ final class SlidesShellState: State<StatefulWidget> {
         _clip = nil
     }
 
+    #if !os(WASI)
+    private let _agent = AgentLink()
+    private var _agentSession: SlidesAgentSession?
+    private func _toggleAgent() {
+        _agent.toggle(session: session, say: { [weak self] m in self?.setState { self?._status = m } },
+                      changed: { [weak self] edit in self?.setState { edit() } }) { [weak self] line in
+            guard let self else { return "{\"ok\":false,\"error\":\"the window is gone\"}" }
+            if self._agentSession?.deck !== self.deck { self._agentSession = SlidesAgentSession(deck: self.deck, path: self.session.path) }
+            return self._agentSession!.handle(line)
+        }
+    }
+    #endif
+
     override func dispose() {
+        #if !os(WASI)
+        _agent.stop()
+        #endif
         _stopClip()
         officeScene.publishToolbar(nil, owner: self)
         officeScene.unregisterFlush(owner: self)
@@ -310,6 +326,9 @@ final class SlidesShellState: State<StatefulWidget> {
     private func _wire() {
         session.onBackstage = { [weak self] open in self?.setState { self?._backstage = open ? .home : nil } }
         session.onNew = { [weak self] in self?._newDeck() }
+        #if !os(WASI)
+        session.onToggleAgent = { [weak self] in self?._toggleAgent() }
+        #endif
         session.guardWindowClose()
         session.routeFieldChords()
         session.homeForKeys { [weak self] in
@@ -3205,7 +3224,13 @@ final class SlidesShellState: State<StatefulWidget> {
             left.append(Chrome.gap(20))
             left.append(Text(message, style: dim))
         }
+        #if !os(WASI)
+        left += AgentLink.indicator(session, fluent, caption: caption, dim: dim)
+        #endif
         var right: [Widget] = []
+        #if !os(WASI)
+        right += AgentLink.button(session, fluent)
+        #endif
         if _narrow {
             right += [Chrome.textToggle("Slides", _narrowRail, fluent, style: caption) { [weak self] in
                 self?.setState { self?._narrowRail.toggle() }

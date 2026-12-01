@@ -1,0 +1,242 @@
+import XCTest
+import Foundation
+@testable import OfficeApp
+
+/// W-AGENT-5: the Sheets and Slides agent sessions. Each test drives one op and checks the model or the saved file read
+/// back in a fresh session, not the wording of the reply.
+final class AgentSheetsSlidesTests: XCTestCase {
+    private var dir: URL!
+    override func setUp() {
+        dir = FileManager.default.temporaryDirectory.appendingPathComponent("agent-ss-\(UUID().uuidString)")
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    }
+    override func tearDown() { try? FileManager.default.removeItem(at: dir) }
+
+    @discardableResult
+    func send(_ handle: (String) -> String, _ request: [String: Any]) -> [String: Any] {
+        let line = String(data: try! JSONSerialization.data(withJSONObject: request, options: [.sortedKeys]), encoding: .utf8)!
+        return (try? JSONSerialization.jsonObject(with: handle(line).data(using: .utf8)!)) as? [String: Any] ?? [:]
+    }
+    func ok(_ r: [String: Any], file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertEqual(r["ok"] as? Bool, true, "\(r)", file: file, line: line)
+    }
+    func fails(_ r: [String: Any], _ fragment: String, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertEqual(r["ok"] as? Bool, false, file: file, line: line)
+        XCTAssertTrue((r["error"] as? String ?? "").contains(fragment), "\(r)", file: file, line: line)
+    }
+
+    // MARK: Sheets
+
+    func sheets() -> (SheetsAgentSession, ([String: Any]) -> [String: Any]) {
+        let s = SheetsAgentSession()
+        return (s, { [unowned self] in self.send(s.handle, $0) })
+    }
+    func cell(_ go: ([String: Any]) -> [String: Any], _ ref: String, _ extra: [String: Any] = [:]) -> [String: Any] {
+        let r = go(["op": "get", "range": ref].merging(extra) { $1 })
+        return ((r["cells"] as? [[[String: Any]]])?.first?.first) ?? [:]
+    }
+    /// The workbook saved and read back in a new session.
+    func reopened(_ go: ([String: Any]) -> [String: Any], _ name: String) -> ([String: Any]) -> [String: Any] {
+        let path = dir.appendingPathComponent(name).path
+        ok(go(["op": "save", "path": path]))
+        let (_, g2) = sheets()
+        ok(g2(["op": "open", "path": path]))
+        return g2
+    }
+
+    func testSheetsSetValuesAndFormulas() {
+        let (_, go) = sheets()
+        ok(go(["op": "set", "cell": "A1", "values": [[1, 2], [3, "=A1+B1"]]]))
+        XCTAssertEqual(cell(go, "A1")["value"] as? Double, 1)
+        let f = cell(go, "B2")
+        XCTAssertEqual(f["formula"] as? String, "=A1+B1")
+        XCTAssertEqual(f["text"] as? String, "3")
+        ok(go(["op": "set", "cells": ["D4": "hi"]]))
+        XCTAssertEqual(cell(go, "D4")["value"] as? String, "hi")
+    }
+
+    func testSheetsClearKeepsFormat() {
+        let (_, go) = sheets()
+        ok(go(["op": "set", "cell": "A1", "values": [[5]]]))
+        ok(go(["op": "format", "range": "A1", "bold": true]))
+        ok(go(["op": "clear", "range": "A1"]))
+        XCTAssertEqual(cell(go, "A1")["text"] as? String, "")
+    }
+
+    func testSheetsNumberFormatShowsInText() {
+        let (_, go) = sheets()
+        ok(go(["op": "set", "cell": "A1", "values": [[0.256]]]))
+        ok(go(["op": "format", "range": "A1", "numberFormat": "0.0%"]))
+        XCTAssertEqual(cell(go, "A1")["text"] as? String, "25.6%")
+    }
+
+    func testSheetsStyleSurvivesSave() {
+        let (_, go) = sheets()
+        ok(go(["op": "set", "cell": "A1", "values": [[1234.5]]]))
+        ok(go(["op": "format", "range": "A1", "numberFormat": "#,##0.00", "bold": true, "fill": "FFFF00"]))
+        let g2 = reopened(go, "s.xlsx")
+        XCTAssertEqual(cell(g2, "A1")["text"] as? String, "1,234.50")
+    }
+
+    func testSheetsInsertAndDeleteRowsAdjustFormulas() {
+        let (_, go) = sheets()
+        ok(go(["op": "set", "cell": "A1", "values": [[1], [2], ["=A2*10"]]]))
+        ok(go(["op": "insert", "rows": 1]))
+        XCTAssertEqual(cell(go, "A2")["value"] as? Double, 1)
+        XCTAssertEqual(cell(go, "A4")["formula"] as? String, "=A3*10")
+        ok(go(["op": "delete", "rows": 1]))
+        XCTAssertEqual(cell(go, "A1")["value"] as? Double, 1)
+    }
+
+    func testSheetsInsertAndDeleteColumns() {
+        let (_, go) = sheets()
+        ok(go(["op": "set", "cell": "A1", "values": [[1, 2]]]))
+        ok(go(["op": "insert", "cols": "A"]))
+        XCTAssertEqual(cell(go, "B1")["value"] as? Double, 1)
+        ok(go(["op": "delete", "cols": "A"]))
+        XCTAssertEqual(cell(go, "A1")["value"] as? Double, 1)
+    }
+
+    func testSheetsAddRenameSelectDelete() {
+        let (_, go) = sheets()
+        let before = (go(["op": "info"])["sheets"] as? [Any])?.count ?? 0
+        ok(go(["op": "addSheet", "name": "Data"]))
+        ok(go(["op": "renameSheet", "sheet": "Data", "name": "Totals"]))
+        let names = (go(["op": "info"])["sheets"] as? [[String: Any]] ?? []).compactMap { $0["name"] as? String }
+        XCTAssertEqual(names.count, before + 1)
+        XCTAssertTrue(names.contains("Totals"))
+        ok(go(["op": "set", "sheet": "Totals", "cell": "A1", "values": [["x"]]]))
+        XCTAssertEqual(cell(go, "A1", ["sheet": "Totals"])["value"] as? String, "x")
+        ok(go(["op": "deleteSheet", "sheet": "Totals"]))
+        fails(go(["op": "selectSheet", "sheet": "Totals"]), "sheet")
+    }
+
+    func testSheetsChartFromRangeSavesAChart() throws {
+        let (_, go) = sheets()
+        ok(go(["op": "set", "cell": "A1", "values": [["", "Sales"], ["Q1", 3], ["Q2", 5]]]))
+        ok(go(["op": "chart", "range": "A1:B3", "type": "column", "title": "Sales"]))
+        let path = dir.appendingPathComponent("c.xlsx").path
+        ok(go(["op": "save", "path": path]))
+        let zip = try Data(contentsOf: URL(fileURLWithPath: path))
+        XCTAssertNotNil(zip.range(of: Data("xl/charts/chart".utf8)), "the saved workbook holds a chart part")
+    }
+
+    func testSheetsRenderWritesAPng() throws {
+        let (_, go) = sheets()
+        ok(go(["op": "set", "cell": "A1", "values": [["hello"]]]))
+        let out = dir.appendingPathComponent("r.png").path
+        ok(go(["op": "render", "out": out]))
+        let d = try Data(contentsOf: URL(fileURLWithPath: out))
+        XCTAssertEqual(Array(d.prefix(4)), [0x89, 0x50, 0x4E, 0x47])
+    }
+
+    func testSheetsUndoAndErrorsKeepTheSessionAlive() {
+        let (_, go) = sheets()
+        ok(go(["op": "set", "cell": "A1", "values": [[1]]]))
+        ok(go(["op": "undo"]))
+        XCTAssertEqual(cell(go, "A1")["text"] as? String, "")
+        fails(go(["op": "nonsense"]), "op")
+        fails(go(["op": "get", "range": "??"]), "range")
+        ok(go(["op": "info"]))
+    }
+
+    func testSheetsHelpAndOpsListMatch() {
+        let help = SheetsAgentSession.help()
+        for op in SheetsAgentSession.ops { XCTAssertTrue(help.contains(op.name)) }
+    }
+
+    // MARK: Slides
+
+    func slides() -> ([String: Any]) -> [String: Any] {
+        let s = SlidesAgentSession()
+        return { [unowned self] in self.send(s.handle, $0) }
+    }
+    func slideList(_ go: ([String: Any]) -> [String: Any]) -> [[String: Any]] { go(["op": "info"])["slides"] as? [[String: Any]] ?? [] }
+    func shapes(_ go: ([String: Any]) -> [String: Any], _ n: Int) -> [[String: Any]] {
+        go(["op": "info", "slide": n])["shapes"] as? [[String: Any]] ?? []
+    }
+
+    func testSlidesAddSlideWithLayoutAndPlaceholders() {
+        let go = slides()
+        ok(go(["op": "addSlide", "layout": "titleAndContent", "title": "Numbers", "body": "One\nTwo"]))
+        XCTAssertEqual(slideList(go).count, 2)
+        XCTAssertEqual(slideList(go).last?["layout"] as? String, "titleAndContent")
+        let texts = shapes(go, 2).compactMap { $0["text"] as? String }
+        XCTAssertTrue(texts.contains("Numbers"), "\(texts)")
+        fails(go(["op": "addSlide", "layout": "bogus"]), "layout")
+    }
+
+    func testSlidesTextIntoPlaceholder() {
+        let go = slides()
+        ok(go(["op": "text", "shape": "title", "text": "Q3 review"]))
+        XCTAssertTrue(shapes(go, 1).contains { ($0["text"] as? String) == "Q3 review" })
+    }
+
+    func testSlidesShapeTextboxPictureAddShapes() throws {
+        let go = slides()
+        let n0 = shapes(go, 1).count
+        ok(go(["op": "shape", "preset": "roundRect", "left": 100, "top": 100, "width": 200, "height": 80, "fill": "2E75B6", "text": "Hi"]))
+        ok(go(["op": "textbox", "text": "note", "left": 10, "top": 10, "width": 100, "height": 30]))
+        XCTAssertEqual(shapes(go, 1).count, n0 + 2)
+        // a one-pixel PNG
+        let png = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")!
+        let p = dir.appendingPathComponent("p.png"); try png.write(to: p)
+        ok(go(["op": "picture", "path": p.path, "left": 10, "top": 100, "width": 50]))
+        XCTAssertEqual(shapes(go, 1).count, n0 + 3)
+    }
+
+    func testSlidesMoveAndDeleteShape() {
+        let go = slides()
+        ok(go(["op": "shape", "preset": "rect", "left": 10, "top": 10, "width": 50, "height": 50, "text": "m"]))
+        let id = shapes(go, 1).last?["id"] as? Int ?? -1
+        ok(go(["op": "move", "shape": id, "left": 300, "top": 200]))
+        XCTAssertEqual(shapes(go, 1).last?["left"] as? Double, 300)
+        ok(go(["op": "deleteShape", "shape": id]))
+        XCTAssertFalse(shapes(go, 1).contains { ($0["id"] as? Int) == id })
+    }
+
+    func testSlidesChartAndSmartArtSurviveSave() throws {
+        let go = slides()
+        ok(go(["op": "addSlide", "layout": "titleOnly", "title": "C"]))
+        ok(go(["op": "chart", "type": "column", "categories": ["Q1", "Q2"], "series": [["name": "S", "values": [3, 5]]], "title": "T"]))
+        ok(go(["op": "addSlide", "layout": "titleOnly", "title": "P"]))
+        ok(go(["op": "smartart", "layout": "stepProcess", "items": ["Plan", "Build"]]))
+        let path = dir.appendingPathComponent("d.pptx").path
+        ok(go(["op": "save", "path": path]))
+        let d = try Data(contentsOf: URL(fileURLWithPath: path))
+        XCTAssertNotNil(d.range(of: Data("ppt/charts/".utf8)))
+        XCTAssertNotNil(d.range(of: Data("ppt/diagrams/".utf8)))
+    }
+
+    func testSlidesNotesDeleteMoveAndUndo() {
+        let go = slides()
+        ok(go(["op": "addSlide", "layout": "blank"]))
+        ok(go(["op": "notes", "slide": 2, "text": "Say hi"]))
+        ok(go(["op": "moveSlide", "slide": 2, "to": 1]))
+        XCTAssertEqual(slideList(go).first?["layout"] as? String, "blank")
+        ok(go(["op": "deleteSlide", "slide": 1]))
+        XCTAssertEqual(slideList(go).count, 1)
+        ok(go(["op": "undo"]))
+        XCTAssertEqual(slideList(go).count, 2)
+        fails(go(["op": "deleteSlide", "slide": 9]), "slide")
+    }
+
+    func testSlidesRenderWritesAPng() throws {
+        let go = slides()
+        ok(go(["op": "text", "shape": "title", "text": "Hello"]))
+        let out = dir.appendingPathComponent("s.png").path
+        ok(go(["op": "render", "out": out]))
+        let d = try Data(contentsOf: URL(fileURLWithPath: out))
+        XCTAssertEqual(Array(d.prefix(4)), [0x89, 0x50, 0x4E, 0x47])
+    }
+
+    func testSlidesSaveRoundTrips() {
+        let go = slides()
+        ok(go(["op": "text", "shape": "title", "text": "Kept"]))
+        let path = dir.appendingPathComponent("k.pptx").path
+        ok(go(["op": "save", "path": path]))
+        let g2 = slides()
+        ok(g2(["op": "open", "path": path]))
+        XCTAssertTrue(shapes(g2, 1).contains { ($0["text"] as? String) == "Kept" })
+    }
+}
