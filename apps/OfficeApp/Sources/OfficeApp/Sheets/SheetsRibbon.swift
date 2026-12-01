@@ -477,16 +477,19 @@ extension Ribbon {
                 },
             ]))
         }
+        var dataRows: [Widget] = [
+            Chrome.textToggle("Select Data", false, fluent, style: cap) { wb.onCommand?(.chartSeries(i)) },
+            Chrome.textToggle("Series Colours", false, fluent, style: cap) { wb.onCommand?(.chartColors(i)) },
+        ]
+        // (Only where the series are one block of cells that can be turned.)
+        if wb.switchedChartSeries(i) != nil { dataRows.append(Chrome.textToggle("Switch Row/Column", false, fluent, style: cap) { wb.switchChartRowColumn(i) }) }
         let sides = ["b": "Legend Bottom", "r": "Legend Right", "t": "Legend Top"].sorted { $0.value < $1.value }
         return [
             Chrome.group("Chart Elements", fluent, elements),
             Chrome.group("Legend", fluent, [Chrome.rows(sides.map { side in
                 Chrome.textToggle(side.value, c.legend && c.legendPosition == side.key, fluent, style: cap) { wb.setChartLegend(i, position: side.key) }
             })]),
-            Chrome.group("Data", fluent, [Chrome.rows([
-                Chrome.textToggle("Select Data", false, fluent, style: cap) { wb.onCommand?(.chartSeries(i)) },
-                Chrome.textToggle("Series Colours", false, fluent, style: cap) { wb.onCommand?(.chartColors(i)) },
-            ])]),
+            Chrome.group("Data", fluent, [Chrome.rows(dataRows)]),
         ]
     }
 

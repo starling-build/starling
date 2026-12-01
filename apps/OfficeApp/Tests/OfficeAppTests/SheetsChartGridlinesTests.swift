@@ -147,6 +147,46 @@ final class SheetsChartGridlinesTests: XCTestCase {
         XCTAssertNil(try chart(series: 2, title: "", deleted: 0).title, "no title element: none")
     }
 
+    /// Chart Design → Switch Row/Column: a column of values per series becomes a row of values per series, the old names become the
+    /// category labels and the old labels the names; twice is the chart it was; one undo step; a chart of scattered series is left alone.
+    func testSwitchRowColumnTurnsTheSeriesBlockAndBack() throws {
+        let (c, i) = chartBook()
+        let before = try XCTUnwrap(c.chartSeries(i))
+        XCTAssertEqual(before.count, 2, "refs: \(before)")
+        XCTAssertTrue(c.switchChartRowColumn(i))
+        let after = try XCTUnwrap(c.chartSeries(i))
+        XCTAssertEqual(after.map(\.name), ["Sheet1!$A$2", "Sheet1!$A$3"])
+        XCTAssertEqual(after.map(\.val), ["Sheet1!$B$2:$C$2", "Sheet1!$B$3:$C$3"])
+        XCTAssertEqual(after.map(\.cat), Array(repeating: "Sheet1!$B$1:$C$1", count: 2))
+        guard case .chart(let sc) = c.sheet.drawings[i].kind else { return XCTFail("not a chart") }
+        let live = c.liveChart(sc)
+        XCTAssertEqual(live.series.map(\.name), ["Jan", "Feb"])
+        XCTAssertEqual(live.categories, ["Sales", "Cost"])
+        XCTAssertEqual(live.series[0].values, [5, 3])
+        XCTAssertTrue(c.switchChartRowColumn(i))
+        XCTAssertEqual(c.chartSeries(i)?.map(\.val), before.map(\.val))
+        XCTAssertEqual(c.chartSeries(i)?.map(\.name), before.map(\.name))
+        XCTAssertEqual(c.chartSeries(i)?.map(\.cat), before.map(\.cat))
+        c.undo(); c.undo()
+        XCTAssertEqual(c.chartSeries(i)?.map(\.val), before.map(\.val))
+        // Series that are not one block of cells cannot be turned.
+        XCTAssertTrue(c.setChartSeries(i, [ChartSeriesRef(source: 0, name: before[0].name, cat: before[0].cat, val: "Sheet1!$B$2:$B$3"),
+                                          ChartSeriesRef(source: 1, name: before[1].name, cat: before[1].cat, val: "Sheet1!$C$3:$C$3")]))
+        XCTAssertNil(c.switchedChartSeries(i))
+        XCTAssertFalse(c.switchChartRowColumn(i))
+    }
+
+    /// A kept chart switches too, and the switch survives a save.
+    func testSwitchRowColumnOnAFilesChartSurvivesASave() throws {
+        let (made, _) = chartBook()
+        let c = WorkbookController(); c.load(try Xlsx.read(try Xlsx.write(made.book)))
+        let i = try XCTUnwrap(c.sheet.drawings.firstIndex(where: { $0.isChart }))
+        XCTAssertTrue(c.switchChartRowColumn(i))
+        let back = WorkbookController(); back.load(try Xlsx.read(try Xlsx.write(c.book)))
+        let j = try XCTUnwrap(back.sheet.drawings.firstIndex(where: { $0.isChart }))
+        XCTAssertEqual(back.chartSeries(j)?.map(\.val), ["Sheet1!$B$2:$C$2", "Sheet1!$B$3:$C$3"])
+    }
+
     /// Workbooks for Excel to open (set GRIDLINES_DIR): vertical lines added to a made-here column chart, and a file's chart re-saved with
     /// its horizontal lines off and vertical on; a bar chart with horizontal ones added; a scatter chart with both.
     func testSampleWorkbooksForExcel() throws {

@@ -1347,6 +1347,76 @@ extension WorkbookController {
         return true
     }
 
+    private func _chartRefParts(_ text: String?) -> (sheet: String, range: CellRange)? {
+        guard let text, let expr = try? Formula.parse("=" + text), case .ref(let r) = expr, let n = r.sheet else { return nil }
+        return (n, r.range)
+    }
+    private func _absChartRef(_ sheet: String, _ r: CellRange) -> String {
+        func cell(_ a: CellAddress) -> String { "$" + CellAddress.columnName(a.col) + "$" + String(a.row + 1) }
+        // (Quoted only where Excel quotes: a name that is not plain letters, digits and underscores, or starts with a digit.)
+        let plain = !sheet.isEmpty && !(sheet.first?.isNumber ?? true) && sheet.allSatisfy { $0.isLetter || $0.isNumber || $0 == "_" }
+        let q = plain ? sheet : "'" + sheet.replacingAll("'", with: "''") + "'"
+        return q + "!" + (r.isSingle ? cell(r.topLeft) : cell(r.topLeft) + ":" + cell(r.bottomRight))
+    }
+
+    /// Chart Design → Switch Row/Column: the series as they would read with rows and columns exchanged, nil where the chart's series
+    /// are not one block of cells (a column of values per series, side by side, or a row of values per series, one under another, each
+    /// named by the cell above or beside it and sharing one run of category labels). The names become the labels and the labels the names.
+    func switchedChartSeries(_ index: Int) -> [ChartSeriesRef]? {
+        guard let list = chartSeries(index), !list.isEmpty else { return nil }
+        var vals: [(sheet: String, range: CellRange)] = []
+        for r in list { guard let v = _chartRefParts(r.val) else { return nil }; vals.append(v) }
+        let sheetName = vals[0].sheet, first = vals[0].range
+        guard vals.allSatisfy({ $0.sheet == sheetName }) else { return nil }
+        let byColumns: Bool
+        if first.left == first.right, first.bottom > first.top { byColumns = true }
+        else if first.top == first.bottom, first.right > first.left { byColumns = false }
+        else { return nil }
+        // Series stand along one axis (columns for byColumns), their points along the other.
+        func s(_ a: CellAddress) -> Int { byColumns ? a.col : a.row }
+        func p(_ a: CellAddress) -> Int { byColumns ? a.row : a.col }
+        let p0 = p(first.topLeft), p1 = p(first.bottomRight), s0 = s(first.topLeft)
+        for (i, v) in vals.enumerated() {
+            guard s(v.range.topLeft) == s0 + i, s(v.range.bottomRight) == s0 + i, p(v.range.topLeft) == p0, p(v.range.bottomRight) == p1 else { return nil }
+        }
+        let sN = s0 + list.count - 1
+        // Names: all or none, each a cell on the head line of its series.
+        var nameAt: Int? = nil
+        if list.contains(where: { $0.name != nil }) {
+            for (i, r) in list.enumerated() {
+                guard let n = _chartRefParts(r.name), n.sheet == sheetName, n.range.isSingle, s(n.range.topLeft) == s0 + i else { return nil }
+                if let at = nameAt, at != p(n.range.topLeft) { return nil }
+                nameAt = p(n.range.topLeft)
+            }
+        }
+        // Labels: all or none, one run along the points.
+        var catAt: Int? = nil
+        if list.contains(where: { $0.cat != nil }) {
+            guard let c0 = list[0].cat, list.allSatisfy({ $0.cat == c0 }), let c = _chartRefParts(c0), c.sheet == sheetName,
+                  s(c.range.topLeft) == s(c.range.bottomRight), p(c.range.topLeft) == p0, p(c.range.bottomRight) == p1 else { return nil }
+            catAt = s(c.range.topLeft)
+        }
+        func cell(_ sv: Int, _ pv: Int) -> CellRange { let a = byColumns ? CellAddress(row: pv, col: sv) : CellAddress(row: sv, col: pv); return CellRange(top: a.row, left: a.col, bottom: a.row, right: a.col) }
+        // The new series: one per old point, along the other axis.
+        func line(_ pv: Int, _ lo: Int, _ hi: Int) -> CellRange {
+            byColumns ? CellRange(top: pv, left: lo, bottom: pv, right: hi) : CellRange(top: lo, left: pv, bottom: hi, right: pv)
+        }
+        let labels = nameAt.map { _absChartRef(sheetName, line($0, s0, sN)) }
+        return (p0 ... p1).enumerated().map { j, pv in
+            ChartSeriesRef(source: j < list.count ? j : nil,
+                           name: catAt.map { _absChartRef(sheetName, cell($0, pv)) },
+                           cat: labels,
+                           val: _absChartRef(sheetName, line(pv, s0, sN)))
+        }
+    }
+
+    /// Switch Row/Column: one undo step; false where the series are not a block that can be turned.
+    @discardableResult
+    func switchChartRowColumn(_ index: Int) -> Bool {
+        guard let list = switchedChartSeries(index) else { return false }
+        return setChartSeries(index, list)
+    }
+
     /// Format Data Series: what can be coloured on a chart, each with the colour it has now (nil follows the theme or its number).
     struct ChartColorTarget { var title: String; var series: Int; var point: Int?; var color: Color?; var themed: Bool }
     /// A series (by its place in the part for a file's chart, in the chart for one made here) and, for the first series of a bar, column, area or pie chart, its points.
