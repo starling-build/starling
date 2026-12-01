@@ -1072,7 +1072,10 @@ export async function startStarling({ canvas, app, appBrotli, preloaded, immutab
 
   // --- size, before the app mounts, so its first layout is the real one.
   const resize = () => {
-    const ratio = window.devicePixelRatio || 1;
+    // A phone's 3x screen is drawn at 2x: the canvas, and the graphics memory
+    // behind it, shrink by more than half (memory kills a phone's tab).
+    const phone = window.matchMedia?.('(pointer: coarse)').matches && Math.min(screen.width, screen.height) <= 500;
+    const ratio = Math.min(window.devicePixelRatio || 1, phone ? 2 : Infinity);
     // A phone's keyboard shrinks the visual viewport, not the layout one:
     // size the canvas to what is actually visible so the app lays out
     // above the keyboard instead of under it.
