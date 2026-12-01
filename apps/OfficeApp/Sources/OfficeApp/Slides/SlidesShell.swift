@@ -1709,6 +1709,35 @@ final class SlidesShellState: State<StatefulWidget> {
         }
     }
 
+    /// The AutoFit Options menu of a box whose text is taller than it (S-TX-2): what to do about it, as a set of
+    /// ways to fit, each one undo step.
+    func _showAutoFitOptions(_ shape: SlideShape, at point: Offset) {
+        let deck = self.deck
+        guard let context else { return }
+        let now = deck.textOptions(of: shape)
+        func apply(_ f: @escaping (inout DeckController.TextOptions) -> Void) -> () -> Void {
+            { [weak self] in
+                var o = deck.textOptions(of: shape)
+                f(&o)
+                deck.setTextOptions(o, on: [shape])
+                if self?._thumbMenu.isOpen == true { self?._thumbMenu.closeFlyout() }
+            }
+        }
+        let m = ContextMenuBuilder()
+        if now.fit != .shrink { m.item("Shrink Text on Overflow", apply { $0.fit = .shrink }) }
+        if now.fit == .shrink { m.item("Stop Shrinking Text", apply { $0.fit = .none }) }
+        if now.fit != .resize { m.item("Resize Shape to Fit Text", apply { $0.fit = .resize }) }
+        if now.columns < 2 { m.item("Change to Two Columns", apply { $0.columns = 2 }) }
+        m.separator()
+        m.item("Text Options…") { [weak self] in
+            guard let self else { return }
+            if self._thumbMenu.isOpen { self._thumbMenu.closeFlyout() }
+            self.deck.selectShapes([shape])
+            self.setState { self._textOptions = true }
+        }
+        m.show(_thumbMenu, in: context, at: point)
+    }
+
     private func _repaste(_ way: SlidePasteWay) {
         _endPasteKeys()
         if _thumbMenu.isOpen { _thumbMenu.closeFlyout() }
@@ -2059,6 +2088,7 @@ final class SlidesShellState: State<StatefulWidget> {
             animationBadges: _tab == .animations || _animationPane,
             onContextMenu: { [weak self] at, shape in self?._showSlideMenu(at: at, on: shape) },
             onPasteOptions: { [weak self] at in self?._showPasteOptions(at: at) },
+            onAutoFitOptions: { [weak self] shape, at in self?._showAutoFitOptions(shape, at: at) },
             onFollowLink: { [weak self] link in self?._followLink(link) }, keyboardHome: _deckFocus,
             onSmartArt: { [weak self] _, node in
                 // A focus of its own each time, so a second click on another node moves the typing there.

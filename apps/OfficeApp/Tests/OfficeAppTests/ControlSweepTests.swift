@@ -45,6 +45,8 @@ final class ControlSweepTests: XCTestCase {
         "Another effect on the selected shape, after its others", "Start the animation when a shape is clicked",
         // Greyed, as PowerPoint's: a blank slide has no transition, so there are no effect options.
         "Effect Options",
+        // Greyed or inert as PowerPoint's: they act on the selected shape's text, and a blank slide has none selected.
+        "Direction of the text in the shape", "Top, middle or bottom of the shape", "Columns in the shape", "Text Options",
         // Nothing to select on a fresh blank slide (an icon-only button of the Editing group once that group gives way).
         "Select All",
         // Already the paragraph's state in the fixture (left, no indent, no formatting): idempotent.

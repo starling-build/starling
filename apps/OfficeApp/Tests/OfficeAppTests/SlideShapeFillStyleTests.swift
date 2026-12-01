@@ -63,7 +63,7 @@ final class SlideShapeFillStyleUITests: XCTestCase {
     func testShapeFillMenuOffersPictureTextureAndPattern() throws {
         let ui = WidgetTester(FluentApp(theme: OfficeAppearance.theme(.light),
                                         home: SlidesShell(initialPath: nil, startBlank: true, onSwitch: { _, _ in }), title: "Test"),
-                              size: Size(1400, 800))
+                              size: Size(1500, 800))   // (the Home ribbon, with its Text Box group, is wider than 1400)
         let session = try XCTUnwrap(ui.state(SlidesShellState.self)?.session)
         let deck = try XCTUnwrap(session.deck)
         let s = deck.addShape(.rect)

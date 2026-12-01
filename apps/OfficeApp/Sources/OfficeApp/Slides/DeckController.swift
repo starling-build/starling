@@ -164,6 +164,8 @@ struct ShapeState: Equatable {
     var keepsFirstSpace = false
     var columns = 1
     var columnGap = 0.0
+    var numColStated = false
+    var spcColStated = false
     var warp: TextWarp? = nil
     var runLooks: [[RunLook]] = []
     // scene3d: in `_rare` (ShapeRare)
@@ -2602,8 +2604,13 @@ final class DeckController: ChangeNotifier {
     }
 
     /// The options of the first selected shape that holds text.
-    var selectedTextOptions: TextOptions? {
-        guard let s = _textShapes.first else { return nil }
+    var selectedTextOptions: TextOptions? { _textShapes.first.map { textOptions(of: $0) } }
+
+    /// Sets the text options of every selected shape that holds text, as one undo step.
+    func setTextOptions(_ o: TextOptions) { setTextOptions(o, on: _textShapes) }
+
+    /// The text options of one shape (a text box or placeholder being edited need not be the selection).
+    func textOptions(of s: SlideShape) -> TextOptions {
         var o = TextOptions()
         o.anchor = s.anchor
         o.direction = s.textStacked != 0 ? .stacked : s.textTurn > 0 ? .rotate90 : s.textTurn < 0 ? .rotate270 : .horizontal
@@ -2615,11 +2622,20 @@ final class DeckController: ChangeNotifier {
         return o
     }
 
-    /// Sets the text options of every selected shape that holds text, as one undo step.
-    func setTextOptions(_ o: TextOptions) {
-        let shapes = _textShapes
+    /// Whether `s`'s text is taller than its box can show: shrunk to fit (autofit on and the text drawn smaller), or running past
+    /// the bottom with no autofit. A box that grows to its text never overflows. This is when PowerPoint offers AutoFit Options.
+    func textOverflows(_ s: SlideShape) -> Bool {
+        guard s.text != nil, s.picture == nil, s.tableId == nil else { return false }
+        switch textOptions(of: s).fit {
+        case .shrink: return s.fontScale < 1 - 1e-6
+        case .resize: return false
+        case .none: return SlideTextCache.autofitScale(s) < 1 - 1e-6
+        }
+    }
+
+    func setTextOptions(_ o: TextOptions, on shapes: [SlideShape]) {
         guard !shapes.isEmpty else { return }
-        guard let was = selectedTextOptions, was != o || shapes.count > 1 else { return }
+        guard let was = shapes.first.map({ textOptions(of: $0) }), was != o || shapes.count > 1 else { return }
         _checkpoint()
         for s in shapes {
             s.anchor = o.anchor
@@ -2633,6 +2649,9 @@ final class DeckController: ChangeNotifier {
             s.autofit = o.fit == .shrink
             s.fitRule = o.fit == .shrink ? "a:normAutofit" : o.fit == .resize ? "a:spAutoFit" : "a:noAutofit"
             s.insets = o.insets
+            // What the file stated stays, unless this changes it: a changed count or spacing is written as the menu sets it.
+            if s.columns != max(1, o.columns) { s.numColStated = false }
+            if s.columnGap != o.columnGap { s.spcColStated = false }
             s.columns = max(1, o.columns)
             s.columnGap = o.columnGap
         }
@@ -4111,6 +4130,8 @@ final class DeckController: ChangeNotifier {
         st.fitRule = s.fitRule
         st.columns = s.columns
         st.columnGap = s.columnGap
+        st.numColStated = s.numColStated
+        st.spcColStated = s.spcColStated
         st.warp = s.warp
         st.runLooks = s.runLooks
         st.scene3d = s.scene3d
@@ -4280,6 +4301,8 @@ final class DeckController: ChangeNotifier {
         shape.fitRule = st.fitRule
         shape.columns = st.columns
         shape.columnGap = st.columnGap
+        shape.numColStated = st.numColStated
+        shape.spcColStated = st.spcColStated
         shape.warp = st.warp
         shape.runLooks = st.runLooks
         shape.scene3d = st.scene3d

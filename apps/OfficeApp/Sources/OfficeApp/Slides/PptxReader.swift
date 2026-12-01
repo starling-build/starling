@@ -2296,6 +2296,8 @@ struct SlideContext {
         st.textScene = text.textScene
         st.columns = text.columns
         st.columnGap = text.columnGap
+        st.numColStated = text.numColStated
+        st.spcColStated = text.spcColStated
         st.warp = text.warp
         st.runLooks = text.runLooks
         st.scene3d = Extrusion.read(spPr, colors: colors)

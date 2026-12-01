@@ -592,6 +592,8 @@ extension SlideContext {
         /// `bodyPr numCol` and `spcCol` (points).
         var columns = 1
         var columnGap = 0.0
+        var numColStated = false
+        var spcColStated = false
         var warp: TextWarp? = nil
         var runLooks: [[RunLook]] = []
     }

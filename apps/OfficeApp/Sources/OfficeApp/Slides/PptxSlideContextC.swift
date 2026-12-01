@@ -850,6 +850,7 @@ extension SlideContext {
                         noWrap: bodies.compactMap { $0?["wrap"] }.first == "none",
                         columns: max(1, min(16, attr("numCol").flatMap(Int.init) ?? 1)),
                         columnGap: attr("spcCol").flatMap(Double.init).map { $0 / Pptx.emu } ?? 0,
+                        numColStated: attr("numCol") != nil, spcColStated: attr("spcCol") != nil,
                         warp: warp, runLooks: runLooks)
         body0.sizeGroup = body?.first("a:bodyPr")?["starling:sizeGroup"]
         body0.keepsSize = body?.first("a:bodyPr")?["starling:keepsSize"] == "1"
