@@ -252,6 +252,19 @@ final class SlideCanvasState: State<StatefulWidget> {
             }
             layers.append(Positioned(key: ValueKey("chrome"), left: 0, top: 0, right: 0, bottom: 0,
                                      child: _selectionChrome(slide, ox: ox, oy: oy, px: px, fluent: fluent)))
+            // View > Ruler with a text box being edited: the ruler's top band becomes that box's text ruler, its zero at the text's
+            // left edge, with the paragraph's indent markers and tab stops to drag (as PowerPoint's).
+            if deck.showRuler, deck.drawTool == nil, let shape = _w.active, shape.rotation == 0, let c = shape.text {
+                let f = shape.frame
+                let setup = PageSetup(width: deck.slideSize.width, height: deck.slideSize.height, marginTop: 0, marginBottom: 0,
+                                      marginLeft: f.left + shape.insets.left,
+                                      marginRight: max(0, deck.slideSize.width - (f.right - shape.insets.right)))
+                layers.append(Positioned(key: ValueKey("text ruler"), left: ox, top: 0, width: w, height: Ruler.height,
+                                         child: AnimatedBuilder(animation: c, builder: { _, _ in
+                    Ruler(setup: setup, zoom: 1, pixelsPerPoint: px, sidePadding: 0, style: c.currentParagraphStyle, slides: true,
+                          onFormat: { c.setParagraphFormat($0) })
+                })))
+            }
             // The Draw tab's tool in hand: the whole stage takes the pen, the highlighter or the eraser (a finger too, unless
             // Draw with Touch is off, when it pans the slide), and the stroke being drawn is seen here before it is a shape.
             if deck.drawTool != nil {
