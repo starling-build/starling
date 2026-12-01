@@ -13,10 +13,13 @@ extension DocxFormat {
     /// without this its drawing groups printed as their text alone, with no
     /// boxes, connectors or fills, and its charts as grey boxes (R-SITE-2).
     /// Registration is keyed by attachment id, so calling it again only
-    /// redoes the same work. Not restored: the WordArt inside a group, which
-    /// the reader builds from the document's styles.
+    /// redoes the same work. The warped text of a WordArt shape is rebuilt
+    /// from the shape's own markup and the document's stored styles: a style
+    /// the page no longer names reads as Normal, and its numbering is not kept.
     static func registerKeptObjects(in doc: RichDocument) {
         let parts = doc.keptParts
+        var styleIds: [String: String] = doc.styleAliases
+        for style in doc.styles.styles where styleIds[style.id] == nil { styleIds[style.id] = style.id }
         func visit(_ paragraphs: [RichParagraph]) {
             for p in paragraphs {
                 if let att = p.image { register(att) }
@@ -36,7 +39,13 @@ extension DocxFormat {
             let notes = _Shared(kept: parts, rels: rels, rootNS: [:], part: { parts[$0] }, contentType: { _ in nil })
             notes.shapeTypes = node.descendants("v:shapetype")
             var copy = att
-            _registerDrawing(node, &copy, notes, wordArt: [:])
+            var wordArt: [ObjectIdentifier: WriterGroups.DrawingWordArt] = [:]
+            if node.descendant("wpg:wgp") != nil || att.outline == nil {
+                var targets: [String: String] = [:]
+                for (id, rel) in rels { targets[id] = rel.target }
+                wordArt = _wordArt(node, RichParagraphStyle(spaceAfter: 0, lineSpacing: 1.0), styleIds, [:], doc.styles, [:], targets, { parts[$0] }, notes)
+            }
+            _registerDrawing(node, &copy, notes, wordArt: wordArt)
         }
         visit(doc.paragraphs)
         for hf in doc.headerFooters { visit(hf.paragraphs) }

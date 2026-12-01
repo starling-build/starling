@@ -1165,6 +1165,15 @@ enum WriterGroups {
         return entries[attachment.id]?.shapes.map { ($0.fill, $0.line) } ?? []
     }
 
+    /// The text of each shape of `attachment` that the shape painter draws warped, and its warp (for tests).
+    static func warpedText(_ attachment: ImageAttachment) -> [(text: String, preset: String)] {
+        lock.lock()
+        defer { lock.unlock() }
+        return (entries[attachment.id]?.shapes ?? []).compactMap { s in
+            s.drawingWordArt.map { ($0.paragraphs.map(\.text).joined(separator: "\n"), $0.warp.preset) }
+        }
+    }
+
     /// A linked picture's description, as Word's PDF holds it: 1.2pt Calibri text, a 1.44pt line each (a blank one too), the first
     /// standing on the picture's top, from its left; fully transparent there, so it is only in the text layer (search, readers).
     /// Alpha 1/255 stands in for it (the PDF backend leaves out a paint of alpha 0; text mode 3 would need the engine's help).
