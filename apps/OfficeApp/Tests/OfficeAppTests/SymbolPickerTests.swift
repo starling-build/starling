@@ -114,7 +114,11 @@ final class SymbolPickerTests: XCTestCase {
         XCTAssertEqual(ui.overflowingFlexes(), 0, "symbols tab")
         XCTAssertTrue(ui.tap(id: "sym-tab-special")); ui.pump()
         XCTAssertTrue(ui.has(text: "Nonbreaking Hyphen"))
-        XCTAssertTrue(ui.has(text: "Alt+Ctrl+C"))
+        // The keys shown are the platform's: Windows' Alt+Ctrl+C here, the Option character on the Mac.
+        let copyright = try XCTUnwrap(SymbolData.specials.firstIndex { $0.name == "Copyright" })
+        XCTAssertFalse(SymbolData.shortcut(copyright).isEmpty)
+        XCTAssertTrue(ui.has(text: SymbolData.shortcut(copyright)), "the Copyright row shows \(SymbolData.shortcut(copyright))")
+        XCTAssertTrue(SymbolData.shortcut(copyright) == "Alt+Ctrl+C" || SymbolData.shortcut(copyright) == "\u{2325}G")
         XCTAssertEqual(ui.centre(ofText: "Symbol"), title, "the dialog does not move between tabs")
         XCTAssertTrue(ui.tap(id: "spc-2")); ui.tap(text: "Insert")
         XCTAssertEqual(log, ["\u{2011}|-"])

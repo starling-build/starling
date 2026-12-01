@@ -681,7 +681,9 @@ final class KeyboardTraversalTests: XCTestCase {
             guard let t = kt.tipCodes().first(where: { $0.stop.label() == label }) else { return false }
             ui.type(t.code); ui.pump(); ui.pump(); return true
         }
-        if !open("Insert a shape") { XCTAssertTrue(open("Drawing group")); XCTAssertTrue(open("Insert a shape")) }
+        // The button is "Insert a shape" where the Drawing group is open; where the Mac's wider words fold it, the group's own
+        // "Shapes" button (the same gallery) or the group's folded button, then "Insert a shape".
+        if !open("Insert a shape") && !open("Shapes") { XCTAssertTrue(open("Drawing group")); XCTAssertTrue(open("Insert a shape")) }
         let grid = try XCTUnwrap(ui.elements().first { ($0.widget.key as? ValueKey<String>)?.value == "shape-grid-panel" }?
             .findRenderObject() as? RenderBox)
         let g = grid.localToGlobal(Offset(0, 0))
@@ -698,6 +700,19 @@ final class KeyboardTraversalTests: XCTestCase {
             XCTAssertTrue(panel.contains(b.rect.center), "badge \(b.code) at \(b.rect) is drawn outside the gallery \(panel)")
         }
         ui.dispose()
+    }
+
+    /// A gallery's tiles sit side by side: a badge past a tile's right end would cover the next tile's face, so it sits on its own tile.
+    func testAGalleryTilesBadgeSitsOnTheTileNotOnItsNeighbour() {
+        let tiles = (0 ..< 4).map { Rect.fromLTWH(Double($0) * 24, 0, 24, 24) }
+        let placed = KeyTipLayer.place(tiles.enumerated().map { (rect: $0.element, code: "T\($0.offset)") }, inMenu: true, windowWidth: 400)
+        for (tile, p) in zip(tiles, placed) {
+            let b = Rect.fromLTWH(p.at.dx, p.at.dy, p.size.width, p.size.height)
+            XCTAssertTrue(tile.contains(b.center), "badge \(p.code) at \(b) is on its tile \(tile)")
+        }
+        // A wide item (a menu row) keeps the badge just past its end.
+        let row = KeyTipLayer.place([(rect: Rect.fromLTWH(0, 0, 200, 24), code: "ZZ")], inMenu: true, windowWidth: 400)
+        XCTAssertEqual(row[0].at.dx, 204, accuracy: 0.1)
     }
 
     /// Mac job 121: Alt held through a pointer drag (drawing a shape with Alt to skip the grid) is not a tap: releasing

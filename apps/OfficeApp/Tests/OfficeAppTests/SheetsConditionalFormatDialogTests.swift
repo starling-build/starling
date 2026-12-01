@@ -77,8 +77,11 @@ final class SheetsConditionalFormatDialogTests: XCTestCase {
     }
 
     func testTheHomeTabOpensTheDialogInTheSheetsShell() {
+        // Wide enough for the whole Home tab with its captions on every platform: at 1280 the Mac's text is wider than
+        // Linux's, the tab folds the button to its icon, and its name is then a tooltip (still reachable: tap(tip:) opens
+        // the same menu), not text to tap.
         let ui = WidgetTester(FluentApp(theme: OfficeAppearance.theme(.light),
-                                        home: SheetsShell(initialPath: nil, onSwitch: { _, _ in }), title: "T"), size: Size(1280, 800))
+                                        home: SheetsShell(initialPath: nil, onSwitch: { _, _ in }), title: "T"), size: Size(1920, 800))
         XCTAssertTrue(ui.tap(text: "Conditional Formatting"))
         XCTAssertTrue(ui.tap(text: "New Rule…"))
         XCTAssertTrue(ui.has(text: "Format cells based on"))
