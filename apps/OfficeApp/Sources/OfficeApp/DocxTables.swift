@@ -131,7 +131,8 @@ extension DocxFormat {
     static let _rPrOrder: [String: Int] = Dictionary(uniqueKeysWithValues: ["w:rStyle", "w:rFonts", "w:b", "w:bCs", "w:i", "w:iCs", "w:caps", "w:smallCaps",
         "w:strike", "w:dstrike", "w:outline", "w:shadow", "w:emboss", "w:imprint", "w:noProof", "w:snapToGrid", "w:vanish", "w:webHidden",
         "w:color", "w:spacing", "w:w", "w:kern", "w:position", "w:sz", "w:szCs", "w:highlight", "w:u", "w:effect", "w:bdr", "w:shd",
-        "w:fitText", "w:vertAlign", "w:rtl", "w:cs", "w:em", "w:lang", "w:eastAsianLayout", "w:specVanish", "w:oMath"].enumerated().map { ($1, $0) })
+        "w:fitText", "w:vertAlign", "w:rtl", "w:cs", "w:em", "w:lang", "w:eastAsianLayout", "w:specVanish", "w:oMath",
+        "w14:glow", "w14:shadow", "w14:reflection", "w14:textOutline", "w14:textFill"].enumerated().map { ($1, $0) })
     /// The top-level elements of a run of sibling XML elements: (name, start, end) as UTF-8 offsets.
     static func _rPrElements(_ xml: String) -> [(name: String, range: Range<Int>)] {
         let b = Array(xml.utf8); var out: [(String, Range<Int>)] = []

@@ -616,6 +616,7 @@ final class Ribbon: StatelessWidget {
                         DeckController.characterSpacings.map { name, points in (name, { DeckController.setCharacterSpacing(points, in: c) }) },
                         tip: "Character Spacing"),
         ]) + (session.onFontDialog == nil ? [] : [   // Writer only; the second row, which has the room (the first one sets the group's width)
+            Self._textEffectsMenu(session, fluent),
             Self._eastAsianMenu(session, fluent),
         ]) + [
             Chrome.gap(2),
@@ -1666,6 +1667,68 @@ final class Ribbon: StatelessWidget {
 extension Ribbon {
     /// W-CH-4: East Asian typography, in one menu beside the Font dialog: the Phonetic Guide (over the selected text), and
     /// the Asian Layout choices. Each item greys out where the selection cannot take it.
+    /// Home > Font > Text Effects: Outline, Shadow, Reflection and Glow, each a submenu of presets with the current one ticked,
+    /// and Clear All Text Effects. Each choice is one undo step on the selection (or on what is typed next).
+    static func _textEffectsMenu(_ session: OfficeSession, _ fluent: FluentThemeData) -> Widget {
+        let c = session.controller
+        let style = c.currentCharStyle
+        typealias T = TextEffects
+        let outline = T.currentOutline(style)
+        let glow = T.currentGlow(style)
+        func attr(_ name: String, _ a: String) -> Int? { T.attribute(style, name, a).flatMap { Int($0) } }
+        let shadowOn = T.element(style, T.shadowName) != nil
+        let reflectionOn = T.element(style, T.reflectionName) != nil
+        let weight = outline?.points ?? 0.75
+        let anyEffect = shadowOn || reflectionOn || glow != nil || outline != nil
+
+        let outlineItems: [MenuFlyoutItemBase] = [
+            MenuFlyoutItem(text: Text("No Outline"), onPressed: { c.setTextEffect(T.outlineName, to: nil) }, selected: outline == nil),
+            MenuFlyoutSeparator(),
+        ] + T.outlineColors.map { name, rgb in
+            MenuFlyoutItem(text: Text(name), onPressed: { c.setTextEffect(T.outlineName, to: T.outline(rgb: rgb, points: weight)) }, selected: outline?.rgb == rgb)
+        } + [
+            MenuFlyoutSeparator(),
+            MenuFlyoutSubItem(text: Text("Weight"), items: T.outlineWeights.map { w in
+                MenuFlyoutItem(text: Text("\(w == w.rounded() ? String(Int(w)) : NumberFormat.fixed(w, decimals: 2)) pt"), onPressed: {
+                    c.setTextEffect(T.outlineName, to: T.outline(rgb: outline?.rgb ?? "000000", points: w))
+                }, selected: outline.map { abs($0.points - w) < 0.001 } ?? false)
+            }),
+        ]
+        let shadowItems: [MenuFlyoutItemBase] = [
+            MenuFlyoutItem(text: Text("No Shadow"), onPressed: { c.setTextEffect(T.shadowName, to: nil) }, selected: !shadowOn),
+            MenuFlyoutSeparator(),
+        ] + T.shadowPlacements.map { p in
+            MenuFlyoutItem(text: Text("Offset: \(p.name)"), onPressed: { c.setTextEffect(T.shadowName, to: T.shadow(dir: p.dir, dist: p.dist)) },
+                           selected: shadowOn && attr(T.shadowName, "w14:dir") == p.dir && attr(T.shadowName, "w14:dist") == p.dist)
+        }
+        let reflectionItems: [MenuFlyoutItemBase] = [
+            MenuFlyoutItem(text: Text("No Reflection"), onPressed: { c.setTextEffect(T.reflectionName, to: nil) }, selected: !reflectionOn),
+        ] + T.reflectionOffsets.map { o in
+            MenuFlyoutSubItem(text: Text(o.name), items: T.reflectionSizes.map { z in
+                MenuFlyoutItem(text: Text("\(z.name) Reflection"), onPressed: {
+                    c.setTextEffect(T.reflectionName, to: T.reflection(startAlpha: z.startAlpha, endPos: z.endPos, dist: o.dist))
+                }, selected: reflectionOn && attr(T.reflectionName, "w14:endPos") == z.endPos && attr(T.reflectionName, "w14:dist") == o.dist)
+            })
+        }
+        let glowItems: [MenuFlyoutItemBase] = [
+            MenuFlyoutItem(text: Text("No Glow"), onPressed: { c.setTextEffect(T.glowName, to: nil) }, selected: glow == nil),
+            MenuFlyoutSeparator(),
+        ] + T.glowColors.map { color in
+            MenuFlyoutSubItem(text: Text(color.name), items: T.glowRadii.map { r in
+                MenuFlyoutItem(text: Text("\(r) pt Glow"), onPressed: { c.setTextEffect(T.glowName, to: T.glow(rgb: color.rgb, points: r)) },
+                               selected: glow.map { $0.rgb == color.rgb && $0.points == r } ?? false)
+            })
+        }
+        return Chrome.menuButton(FluentSystemIcons.textEffects, nil, "Text Effects", fluent, items: [
+            MenuFlyoutSubItem(text: Text("Outline"), items: outlineItems),
+            MenuFlyoutSubItem(text: Text("Shadow"), items: shadowItems),
+            MenuFlyoutSubItem(text: Text("Reflection"), items: reflectionItems),
+            MenuFlyoutSubItem(text: Text("Glow"), items: glowItems),
+            MenuFlyoutSeparator(),
+            MenuFlyoutItem(text: Text("Clear All Text Effects"), onPressed: anyEffect ? { c.clearTextEffects() } : nil),
+        ])
+    }
+
     static func _eastAsianMenu(_ session: OfficeSession, _ fluent: FluentThemeData) -> Widget {
         let c = session.controller
         let layout = c.eastAsianLayout
