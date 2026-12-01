@@ -519,7 +519,11 @@ final class AgentSessionTests: XCTestCase {
         let s = session(["x"])
         ok(send(s, ["id": 1, "op": "headerFooter", "header": "Report", "footer": "Page {PAGE} of {NUMPAGES}"]))
         XCTAssertEqual(s.controller.document.header, "Report")
-        XCTAssertEqual(s.controller.document.footer, "Page \(RichDocument.pageField) of \(RichDocument.pageCountField)")
+        // Written as paragraphs, so the page lays them out as Word does: the footer centred, the numbers fields.
+        let footer = s.controller.document.headerFooters.first { $0.kind == .footer && $0.type == "default" }?.paragraphs.first
+        XCTAssertEqual(footer?.text, "Page 1 of 1")
+        XCTAssertEqual(footer?.style.alignment, .center)
+        XCTAssertEqual(footer?.runs.compactMap { $0.style.field }, ["PAGE", "NUMPAGES"])
         ok(send(s, ["id": 2, "op": "headerFooter", "header": ""]))
         XCTAssertEqual(s.controller.document.header, "")
         XCTAssertFalse(s.controller.document.footer.isEmpty, "a side not given stays")
@@ -608,8 +612,20 @@ final class AgentSessionTests: XCTestCase {
         let u = AgentSession()
         ok(send(u, ["id": 4, "op": "open", "path": b]))
         ok(send(u, ["id": 5, "op": "save", "path": c]))
-        let db = try Data(contentsOf: URL(fileURLWithPath: b)), dc = try Data(contentsOf: URL(fileURLWithPath: c))
-        XCTAssertEqual(db, dc, "open + save of an agent-built docx changes nothing")
+        // Part for part; the save stamps its own time into the core properties' modified date (two saves a second apart).
+        func parts(_ path: String) throws -> [String: Data] {
+            var out: [String: Data] = [:]
+            for e in try Zip.read(try Data(contentsOf: URL(fileURLWithPath: path))) { out[e.name] = e.data }
+            if let core = out["docProps/core.xml"] {
+                out["docProps/core.xml"] = Data(DocProperties.setting("modified", to: "", in: String(decoding: core, as: UTF8.self)).utf8)
+            }
+            return out
+        }
+        let pb = try parts(b), pc = try parts(c)
+        XCTAssertEqual(pb.keys.sorted(), pc.keys.sorted())
+        for (name, data) in pb.sorted(by: { $0.key < $1.key }) {
+            XCTAssertEqual(data, pc[name], "open + save of an agent-built docx changes nothing: \(name)")
+        }
         // And what it reads back is what was written.
         let doc = t.controller.document
         XCTAssertEqual(doc.header, "Quarterly report")
