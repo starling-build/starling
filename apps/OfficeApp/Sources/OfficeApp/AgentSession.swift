@@ -41,6 +41,9 @@ final class AgentSession {
         let name: String
         let args: String
         let summary: String
+        /// An op that changes the document runs inside one controller edit: one undo step, and none of it kept when
+        /// it fails part way.
+        var edits = false
         let run: (AgentSession, Args) throws -> Reply
     }
 
@@ -58,7 +61,7 @@ final class AgentSession {
         Op(name: "select", args: "at | from+to", summary: "move the cursor or select a range; replies with the selected text") { s, _ in
             ["text": s.controller.selectedText]
         },
-    ]
+    ] + editOps
 
     static let opsByName: [String: Op] = Dictionary(uniqueKeysWithValues: ops.map { ($0.name, $0) })
 
@@ -95,7 +98,7 @@ final class AgentSession {
         guard let op = Self.opsByName[name] else { throw Failure("unknown op \"\(name)\"") }
         try placeCursor(request)
         let before = Set(controller.document.paragraphs.map(\.id))
-        var reply = try op.run(self, request)
+        var reply = op.edits ? try runAsOneEdit { try op.run(self, request) } : try op.run(self, request)
         controller.assignParagraphIDs()
         // Every reply says where the cursor is now, and which paragraphs the op made (new ids, in document order),
         // so an agent never has to count paragraphs. `open` replaces the document, so nothing there is "made".

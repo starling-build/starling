@@ -1,6 +1,8 @@
 import XCTest
 import Foundation
 import OfficeText
+import Flutter
+import FlutterSwiftBridge
 @testable import OfficeApp
 
 /// The agent session (W-AGENT-1, docs/plans/writer-agent-api.md): each test sends JSON lines through `handle` and
@@ -208,5 +210,116 @@ final class AgentSessionTests: XCTestCase {
             s.controller.setNamedStyle(RichNamedStyle.headingId(1))
         }
         fails(send(s, ["id": 1, "op": "select", "at": ["heading": "Notes"]]), "2 headings")
+    }
+
+    // MARK: writing (task 5)
+
+    private func texts(_ s: AgentSession) -> [String] { s.controller.document.paragraphs.map(\.text) }
+    private func styleId(_ s: AgentSession, _ i: Int) -> String {
+        s.controller.document.styles.id(of: s.controller.document.paragraphs[i].style)
+    }
+
+    func testTextWritesParagraphsWithAStyleAndNamesThem() {
+        let s = AgentSession()
+        let r = send(s, ["id": 1, "op": "text", "text": "Starling Office", "style": "Title"])
+        ok(r)
+        XCTAssertEqual(texts(s), ["Starling Office"], "the first text fills the blank document's empty paragraph")
+        XCTAssertEqual(styleId(s, 0), "Title")
+        XCTAssertEqual(r["para"] as? String, id(s, 0))
+        let h = send(s, ["id": 2, "op": "text", "text": "Introduction", "style": "Heading 1", "newParagraph": true])
+        ok(h)
+        let b = send(s, ["id": 3, "op": "text", "text": "One\nTwo", "style": "Normal", "newParagraph": true])
+        ok(b)
+        XCTAssertEqual(texts(s), ["Starling Office", "Introduction", "One", "Two"])
+        XCTAssertEqual(styleId(s, 1), "Heading1", "a style by its name")
+        XCTAssertEqual(styleId(s, 2), "Normal")
+        XCTAssertEqual(b["paras"] as? [String], [id(s, 2), id(s, 3)])
+        XCTAssertEqual(b["made"] as? [String], [id(s, 2), id(s, 3)])
+        XCTAssertTrue(s.controller.document.paragraphIDsAreUnique)
+        fails(send(s, ["id": 4, "op": "text", "text": "x", "style": "Nope"]), "no paragraph style")
+        XCTAssertEqual(texts(s).count, 4, "a bad style writes nothing")
+    }
+
+    func testTextAtAPlaceInsertsThere() {
+        let s = session(["Hello world"])
+        ok(send(s, ["id": 1, "op": "text", "text": "big ", "at": ["para": id(s, 0), "offset": 6]]))
+        XCTAssertEqual(texts(s), ["Hello big world"])
+    }
+
+    func testStyleFormatAndParagraphChangeTheSelection() {
+        let s = session(["Heading here", "Body words"])
+        ok(send(s, ["id": 1, "op": "style", "at": ["para": id(s, 0)], "style": "Heading2"]))
+        XCTAssertEqual(styleId(s, 0), "Heading2")
+        ok(send(s, ["id": 2, "op": "format", "from": ["para": id(s, 1)], "to": ["para": id(s, 1), "offset": 4],
+                    "bold": true, "size": 14, "color": "C00000", "font": "Arial"]))
+        let p = s.controller.document.paragraphs[1]
+        let st = p.style(at: 1)
+        XCTAssertTrue(st.bold)
+        XCTAssertEqual(st.fontSize, 14)
+        XCTAssertEqual(st.fontFamily, "Arial")
+        XCTAssertEqual(st.color, Color(0xFFC00000))
+        XCTAssertFalse(p.style(at: 6).bold, "only the selection")
+        ok(send(s, ["id": 3, "op": "paragraph", "at": ["para": id(s, 1)], "align": "center", "spaceAfter": 12, "lineSpacing": 1.5]))
+        let ps = s.controller.document.paragraphs[1].style
+        XCTAssertEqual(ps.alignment, .center)
+        XCTAssertEqual(ps.spaceAfter, 12)
+        XCTAssertEqual(ps.lineSpacing, 1.5)
+        fails(send(s, ["id": 4, "op": "format", "bold": "yes"]), "true or false")
+        fails(send(s, ["id": 5, "op": "format", "color": "red"]), "RRGGBB")
+        fails(send(s, ["id": 6, "op": "paragraph", "align": "middle"]), "align is")
+        fails(send(s, ["id": 7, "op": "format"]), "format needs")
+    }
+
+    func testListAndPageBreak() {
+        let s = session(["a", "b", "c"])
+        ok(send(s, ["id": 1, "op": "list", "from": ["para": id(s, 0)], "to": ["para": id(s, 1)], "kind": "bullet"]))
+        XCTAssertEqual(s.controller.document.paragraphs.map(\.style.list), [.bullet, .bullet, nil])
+        ok(send(s, ["id": 2, "op": "list", "at": ["para": id(s, 1)], "kind": "bullet", "level": 1]))
+        XCTAssertEqual(s.controller.document.paragraphs[1].style.list, .bullet, "asking again keeps it on")
+        XCTAssertEqual(s.controller.document.paragraphs[1].style.listLevel, 1)
+        ok(send(s, ["id": 3, "op": "list", "at": ["para": id(s, 0)], "kind": "none"]))
+        XCTAssertNil(s.controller.document.paragraphs[0].style.list)
+        let r = send(s, ["id": 4, "op": "pageBreak", "at": ["para": id(s, 2)]])
+        ok(r)
+        XCTAssertEqual(send(s, ["id": 5, "op": "info"])["pageCount"] as? Int, 2)
+        fails(send(s, ["id": 6, "op": "list", "kind": "dots"]), "kind is")
+    }
+
+    func testEachOpIsOneUndoStepAndRedoBringsItBack() {
+        let s = AgentSession()
+        ok(send(s, ["id": 1, "op": "text", "text": "One"]))
+        ok(send(s, ["id": 2, "op": "text", "text": " two"]))
+        XCTAssertEqual(texts(s), ["One two"])
+        ok(send(s, ["id": 3, "op": "undo"]))
+        XCTAssertEqual(texts(s), ["One"], "two typing ops are two steps")
+        ok(send(s, ["id": 4, "op": "redo"]))
+        XCTAssertEqual(texts(s), ["One two"])
+        ok(send(s, ["id": 5, "op": "undo"]))
+        ok(send(s, ["id": 6, "op": "undo"]))
+        XCTAssertEqual(texts(s), [""])
+        fails(send(s, ["id": 7, "op": "undo"]), "nothing to undo")
+    }
+
+    func testABatchIsOneUndoStepAndAFailureKeepsNothing() {
+        let s = AgentSession()
+        let r = send(s, ["id": 1, "op": "batch", "ops": [
+            ["id": "a", "op": "text", "text": "Report", "style": "Title"],
+            ["op": "text", "text": "Summary", "style": "Heading1", "newParagraph": true],
+            ["op": "format", "at": "start", "from": "start", "to": ["heading": "Summary", "end": true]],
+        ]])
+        fails(r, "not both")
+        XCTAssertEqual(texts(s), [""], "the failed batch left nothing")
+        let ok2 = send(s, ["id": 2, "op": "batch", "ops": [
+            ["id": "a", "op": "text", "text": "Report", "style": "Title"],
+            ["op": "text", "text": "Summary", "style": "Heading1", "newParagraph": true],
+            ["op": "format", "from": "start", "to": ["heading": "Summary", "end": true], "bold": true],
+        ]])
+        ok(ok2)
+        XCTAssertEqual(texts(s), ["Report", "Summary"])
+        XCTAssertEqual((ok2["results"] as? [[String: Any]])?.first?["id"] as? String, "a")
+        XCTAssertTrue(s.controller.document.paragraphs[1].style(at: 0).bold)
+        ok(send(s, ["id": 3, "op": "undo"]))
+        XCTAssertEqual(texts(s), [""], "the whole batch is one undo step")
+        fails(send(s, ["id": 4, "op": "batch", "ops": [["op": "undo"]]]), "cannot run inside")
     }
 }
