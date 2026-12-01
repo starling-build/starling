@@ -1724,7 +1724,7 @@ public final class RichEditableState: State<StatefulWidget> {
         for p in live.points { pts.append((p.dx - origin.left) / pt); pts.append((p.dy - origin.top) / pt) }
         if pts.count == 2 { pts += pts }   // a tap is a dot
         let hi = _controller.inkTool == .highlighter
-        _controller.addInk(page: pts, color: hi ? Color(0x80000000 | (_controller.inkColor.toARGB32() & 0xFFFFFF)) : _controller.inkColor,
+        _controller.addInk(page: pts, color: hi ? Color(Int64(0x80000000) | Int64(_controller.inkColor.toARGB32() & 0xFFFFFF)) : _controller.inkColor,
                            width: hi ? _controller.highlighterWeight : _controller.penWeight, highlighter: hi,
                            at: _layout.canvasPosition(at: first, _shownDocument))
         _repaint.notifyListeners()
@@ -2915,7 +2915,7 @@ public final class RichEditableState: State<StatefulWidget> {
             line.strokeCap = hi ? .square : .round
             line.strokeJoin = .round
             line.isAntiAlias = true
-            line.color = hi ? Color(0x80000000 | (_controller.inkColor.toARGB32() & 0xFFFFFF)) : _controller.inkColor
+            line.color = hi ? Color(Int64(0x80000000) | Int64(_controller.inkColor.toARGB32() & 0xFFFFFF)) : _controller.inkColor
             let path = Path()
             func at(_ o: Offset) -> Offset { Offset(o.dx + _originX, o.dy + _w.padding.top - _scrollY) }
             path.moveTo(at(first).dx, at(first).dy)

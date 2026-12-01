@@ -27,8 +27,9 @@ enum DrawPalette {
         ("Black", Color(0xFF000000)), ("Red", Color(0xFFE81123)), ("Orange", Color(0xFFF7630C)), ("Yellow", Color(0xFFFFE600)),
         ("Green", Color(0xFF107C10)), ("Blue", Color(0xFF0063B1)), ("Purple", Color(0xFF8764B8)), ("White", Color(0xFFFFFFFF)),
     ]
-    static func highlighter(_ c: Color) -> Color { Color((0x80 << 24) | (c.toARGB32() & 0xFFFFFF)) }
-    static func opaque(_ c: Color) -> Color { Color(0xFF000000 | (c.toARGB32() & 0xFFFFFF)) }
+    // Int64 throughout: on wasm Int is 32 bits, and an alpha of 0x80 or more does not fit it.
+    static func highlighter(_ c: Color) -> Color { Color(Int64(0x80000000) | Int64(c.toARGB32() & 0xFFFFFF)) }
+    static func opaque(_ c: Color) -> Color { Color(Int64(0xFF000000) | Int64(c.toARGB32() & 0xFFFFFF)) }
 }
 
 enum InkML {
@@ -52,7 +53,7 @@ enum InkML {
 
     /// The InkML document of strokes: a brush and a trace each.
     static func document(_ strokes: [ShowInkStroke], bounds: Rect) -> String {
-        func cm(_ v: Double) -> String { String(format: "%.4f", v * cmPerPoint) }
+        func cm(_ v: Double) -> String { NumberFormat.fixed(v * cmPerPoint, decimals: 4) }   // not String(format:), which the web build cannot link
         var brushes = "", traces = ""
         for (i, s) in strokes.enumerated() {
             let hex = String(Int(s.color.toARGB32() & 0xFFFFFF) | 0x1000000, radix: 16).uppercased().dropFirst()

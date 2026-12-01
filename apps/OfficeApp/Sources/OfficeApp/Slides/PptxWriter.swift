@@ -2673,7 +2673,8 @@ extension SlideXML {
         let off = "x=\"\(Int((box.left * emu).rounded()))\" y=\"\(Int((box.top * emu).rounded()))\""
         let ext = "cx=\"\(Int((box.width * emu).rounded()))\" cy=\"\(Int((box.height * emu).rounded()))\""
         // The fallback is the freeform alone, under this slide's own namespaces and the shape's id.
-        let fallback = ff.xml.replacingOccurrences(of: "<p:cNvPr id=\"0\" name=\"", with: "<p:cNvPr id=\"\(id)\" name=\"")
+        var fallback = ff.xml
+        if let r = fallback.rangeOfSubstring("<p:cNvPr id=\"0\" name=\"") { fallback.replaceSubrange(r, with: "<p:cNvPr id=\"\(id)\" name=\"") }
         return "<mc:AlternateContent xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\">"
             + "<mc:Choice xmlns:p14=\"http://schemas.microsoft.com/office/powerpoint/2010/main\" Requires=\"p14\">"
             + "<p:contentPart bwMode=\"auto\" r:id=\"\(rid)\"><p14:nvContentPartPr><p14:cNvPr id=\"\(id)\" name=\"\(name)\"/>"

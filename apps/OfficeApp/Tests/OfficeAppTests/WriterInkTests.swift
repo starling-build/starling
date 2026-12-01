@@ -159,6 +159,14 @@ final class WriterInkTests: XCTestCase {
         XCTAssertTrue(rels.contains("relationships/customXml\" Target=\"ink/"), "the document names the part")
     }
 
+    func testTheVMLFallbackWritesPointSizesToTwoPlaces() throws {
+        let c = controller()
+        c.addInk(page: [100, 100, 150, 140, 220, 110], color: Color(0xFF0063B1), width: 2.5, highlighter: false, at: RichPosition(paragraph: 0, offset: 0))
+        let doc = String(decoding: try XCTUnwrap(try saved(c).entries.first { $0.name == "word/document.xml" }).data, as: UTF8.self)
+        XCTAssertTrue(doc.contains("strokeweight=\"2.50pt\""), "the nib")
+        XCTAssertTrue(doc.contains("margin-left:97.75pt;margin-top:97.75pt;width:124.50pt;height:44.50pt"), "the box, two places")
+    }
+
     func testASavedStrokeIsReadBackWhereItWasAndSavesAgain() throws {
         let c = controller()
         c.addInk(page: [100, 100, 150, 140, 220, 110], color: Color(0xFF0063B1), width: 3, highlighter: false, at: RichPosition(paragraph: 0, offset: 0))

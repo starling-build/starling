@@ -163,6 +163,22 @@ final class SlidesDrawTests: XCTestCase {
         XCTAssertEqual(read.first(where: \.highlighter)?.points.first?.dy ?? 0, 100, accuracy: 0.5)
     }
 
+    /// The web build's Int is 32 bits: the colour maths of ink is done in Int64, and comes out the same.
+    func testThePaletteMakesHalfAndFullAlphaColoursWithTheSameRGB() {
+        let yellow = Color(0xFFFFE600)
+        XCTAssertEqual(DrawPalette.highlighter(yellow).toARGB32() & 0xFFFFFFFF, 0x80FFE600 & 0xFFFFFFFF)
+        XCTAssertEqual(DrawPalette.opaque(DrawPalette.highlighter(yellow)), yellow)
+        XCTAssertEqual(DrawPalette.opaque(Color(0x80E81123)).toARGB32() & 0xFFFFFFFF, 0xFFE81123 & 0xFFFFFFFF)
+    }
+
+    /// The numbers in InkML are written without String(format:), which the web build cannot link: same digits as before.
+    func testInkMLWritesItsBrushInCentimetresToFourPlaces() {
+        let s = ShowInkStroke(points: [Offset(10, 10), Offset(50, 30)], color: Color(0x80FFE600), width: 12, highlighter: true)
+        let xml = InkML.document(s, bounds: Rect.fromLTWH(10, 10, 40, 20))
+        XCTAssertTrue(xml.contains("name=\"width\" value=\"0.4233\" units=\"cm\""), xml)
+        XCTAssertTrue(xml.contains("1411 706"), "the second point: 40 pt, 20 pt in thousandths of a cm")
+    }
+
     func testAMovedStrokeIsSavedWhereItWasMovedTo() throws {
         let deck = DeckController()
         let (ui, state) = try canvas(deck)

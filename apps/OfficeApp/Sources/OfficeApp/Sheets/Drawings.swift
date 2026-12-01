@@ -1126,7 +1126,8 @@ extension WorkbookController {
             d.raw = nil; d.rawAnchor = nil; d.relId = nil
             var base = d.name
             while let last = base.last, last.isNumber { base.removeLast() }
-            base = base.trimmingCharacters(in: .whitespaces)
+            while let c = base.last, c == " " || c == "\t" { base.removeLast() }
+            while let c = base.first, c == " " || c == "\t" { base.removeFirst() }
             if base.isEmpty { base = "Object" }
             var n = 2
             while names.contains("\(base) \(n)") { n += 1 }

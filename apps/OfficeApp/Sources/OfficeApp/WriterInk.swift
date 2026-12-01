@@ -91,7 +91,8 @@ enum WriterInk {
         return out
     }
 
-    private static func fmt(_ v: Double) -> String { String(format: "%.2f", v) }
+    // NumberFormat.fixed, not String(format:), which the web build cannot link.
+    private static func fmt(_ v: Double) -> String { NumberFormat.fixed(v, decimals: 2) }
 
     // MARK: Reading
 
