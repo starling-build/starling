@@ -59,6 +59,16 @@ final class AgentSessionTests: XCTestCase {
         XCTAssertEqual(Set(AgentSession.ops.map(\.name)).count, AgentSession.ops.count, "names are unique")
     }
 
+    /// `--agent --ops-json`, which build/office-mcp.py makes its MCP tools from, is the same table in the same order.
+    func testOpsJSONIsTheOpTable() throws {
+        let table = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(AgentSession.opsJSON.utf8)) as? [[String: Any]])
+        XCTAssertEqual(table.compactMap { $0["name"] as? String }, AgentSession.ops.map(\.name))
+        XCTAssertEqual(table.compactMap { $0["args"] as? String }, AgentSession.ops.map(\.args))
+        XCTAssertEqual(table.compactMap { $0["edits"] as? Bool }, AgentSession.ops.map(\.edits))
+        let text = try XCTUnwrap(table.first { $0["name"] as? String == "text" })
+        XCTAssertEqual(text["edits"] as? Bool, true)
+    }
+
     // MARK: open, info, save
 
     func testANewSessionIsABlankWriterDocumentWithIdsAndTheAppsStyles() {
