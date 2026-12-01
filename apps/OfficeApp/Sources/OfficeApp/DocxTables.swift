@@ -2588,8 +2588,16 @@ extension DocxFormat {
             guard let data = keptAll[path] else { continue }
             keptAll[path] = Data(String(decoding: data, as: UTF8.self).replacingAll("relId=\"\(ids.old)\"", with: "relId=\"\(ids.new)\"").utf8)
         }
+        // So too a chart or SmartArt part that paints with scheme colours or the theme's fonts (a chart or SmartArt
+        // inserted here does): Word with no theme part uses its own current default (Aptos, other accents).
+        func drawsWithTheme(_ name: String, _ data: Data) -> Bool {
+            guard name.hasPrefix("word/charts/") || name.hasPrefix("word/diagrams/"), name.hasSuffix(".xml") else { return false }
+            let xml = String(decoding: data, as: UTF8.self)
+            return xml.containsSubstring("<a:schemeClr") || xml.containsSubstring("typeface=\"+mn-") || xml.containsSubstring("typeface=\"+mj-")
+        }
         if !keptAll.keys.contains(where: { $0.hasPrefix("word/theme/") }),
-           doc.paragraphs.contains(where: { $0.cell?.fillThemeAttrs != nil || $0.cell?.bordersXML?.containsSubstring("w:themeColor=") == true }) {
+           doc.paragraphs.contains(where: { $0.cell?.fillThemeAttrs != nil || $0.cell?.bordersXML?.containsSubstring("w:themeColor=") == true })
+            || keptAll.sorted(by: { $0.key < $1.key }).contains(where: { drawsWithTheme($0.key, $0.value) }) {
             keptAll["word/theme/theme1.xml"] = Data(_defaultThemePart().utf8)
         }
         // A document made here has no properties part: write the core and extended properties Word expects, so the
