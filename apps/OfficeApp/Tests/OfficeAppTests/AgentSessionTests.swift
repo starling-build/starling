@@ -499,4 +499,62 @@ final class AgentSessionTests: XCTestCase {
         XCTAssertEqual(doc.cellParagraphs(table: "t", row: 1, column: 1), [2])
         XCTAssertEqual(doc.cellParagraphs(table: "t", row: 2, column: 0), [])
     }
+
+    func testPageSetupChangesSizeOrientationAndMarginsAndUndoes() {
+        let s = session(["x"])
+        let r = send(s, ["id": 1, "op": "pageSetup", "size": "a4", "orientation": "landscape", "marginLeft": 54, "marginRight": 54])
+        ok(r)
+        XCTAssertEqual(s.pageSetup.width, PageSetup.a4.height, accuracy: 0.01)
+        XCTAssertEqual(s.pageSetup.height, PageSetup.a4.width, accuracy: 0.01)
+        XCTAssertEqual(s.pageSetup.marginLeft, 54)
+        let info = send(s, ["id": 2, "op": "info"])
+        XCTAssertEqual((info["pageSetup"] as? [String: Any])?["marginRight"] as? Double, 54, "info and save use the new page")
+        ok(send(s, ["id": 3, "op": "undo"]))
+        XCTAssertEqual(s.pageSetup.width, 612, "undo puts the page back")
+        fails(send(s, ["id": 4, "op": "pageSetup", "size": "tabloid"]), "size is letter")
+        fails(send(s, ["id": 5, "op": "pageSetup", "marginLeft": 300, "marginRight": 300]), "less than half an inch")
+    }
+
+    func testHeaderFooterSetsTextWithPageFields() {
+        let s = session(["x"])
+        ok(send(s, ["id": 1, "op": "headerFooter", "header": "Report", "footer": "Page {PAGE} of {NUMPAGES}"]))
+        XCTAssertEqual(s.controller.document.header, "Report")
+        XCTAssertEqual(s.controller.document.footer, "Page \(RichDocument.pageField) of \(RichDocument.pageCountField)")
+        ok(send(s, ["id": 2, "op": "headerFooter", "header": ""]))
+        XCTAssertEqual(s.controller.document.header, "")
+        XCTAssertFalse(s.controller.document.footer.isEmpty, "a side not given stays")
+        fails(send(s, ["id": 3, "op": "headerFooter"]), "needs")
+    }
+
+    func testTocListsTheHeadingsAndUpdates() {
+        let s = session(["", "One", "body", "Two"])
+        ok(send(s, ["id": 1, "op": "style", "at": ["para": id(s, 1)], "style": "Heading1"]))
+        ok(send(s, ["id": 2, "op": "style", "at": ["para": id(s, 3)], "style": "Heading 2"]))
+        let r = send(s, ["id": 3, "op": "toc", "at": "start"])
+        ok(r)
+        let doc = s.controller.document
+        let start = doc.paragraphs.firstIndex { $0.style.contentsStart != nil }
+        XCTAssertEqual(start, 0, "the empty first paragraph becomes the table")
+        XCTAssertTrue(doc.paragraphs[0].text.hasPrefix("One"))
+        XCTAssertTrue(doc.paragraphs[1].text.hasPrefix("Two"))
+        ok(send(s, ["id": 4, "op": "text", "at": "end", "text": "Three", "style": "Heading1", "newParagraph": true]))
+        ok(send(s, ["id": 5, "op": "updateToc"]))
+        XCTAssertTrue(s.controller.document.paragraphs[2].text.hasPrefix("Three"), "update lists the new heading")
+        let bare = session(["no headings"])
+        fails(send(bare, ["id": 6, "op": "toc"]), "no headings")
+        fails(send(bare, ["id": 7, "op": "updateToc"]), "no table of contents")
+    }
+
+    func testBookmarkMarksTheSelectionAndIsAPlace() {
+        let s = session(["Alpha beta", "Gamma"])
+        ok(send(s, ["id": 1, "op": "bookmark", "from": ["para": id(s, 0), "offset": 6], "to": ["para": id(s, 0), "end": true], "name": "Beta"]))
+        let b = s.controller.bookmarkEntries().first { $0.name == "Beta" }
+        XCTAssertEqual(b?.start.offset, 6)
+        let r = send(s, ["id": 2, "op": "select", "from": ["bookmark": "Beta"], "to": ["bookmark": "Beta", "end": true]])
+        XCTAssertEqual(r["text"] as? String, "beta")
+        fails(send(s, ["id": 3, "op": "bookmark", "name": "1bad"]), "not a bookmark name")
+        ok(send(s, ["id": 4, "op": "bookmark", "name": "Beta", "delete": true]))
+        XCTAssertTrue(s.controller.bookmarkEntries().isEmpty)
+        fails(send(s, ["id": 5, "op": "bookmark", "name": "Beta", "delete": true]), "no bookmark")
+    }
 }
