@@ -1126,111 +1126,10 @@ extension DocxFormat {
                     if att.isDropCap { att.dropCapXML = node.descendant("wp:docPr")?[DocxFormat._dropCapAttr] }
                 }
             }
-            // An embedded object's picture, a WMF or EMF its VML names
-            // (`WriterMetafiles`): the icon and caption of an attached
-            // file, or the first page of a document.
-            // (A drawing group's VML twin, in the Fallback, holds its arrows' pictures: not the group's own picture, or one arrow is
-            // stretched over the whole group: dx2 87097d3e's grey blob.)
-            if att.textBox == nil, node.descendant("wpg:wgp") == nil, let rid = node.descendant("v:imagedata")?["r:id"], let rel = notes.rels[rid], !rel.external,
-               let data = notes.part(_resolvePath("word", rel.target)) {
-                // (A VML picture of pixels — `w:pict`'s `v:imagedata`, a
-                // PNG or JPEG — is that picture: zh-64044a1d's nine charts
-                // and photos printed as nothing.)
-                if !WriterMetafiles.register(data, for: att.id), !Metafile.isMetafile(data), Self._isRasterImage(data) {
-                    att.data = data
-                    att.name = rel.target.lastPathComponent
-                    att.crop = Self._pictureCrop(node)
-                }
-            }
-            // A group's lines and boxes, each in its place (`WriterGroups`);
-            // and a shape alone that the outline above does not draw — an
-            // ellipse, a triangle, a box filled from the theme
-            // (shapes-with-text's, whose white text stood on nothing).
-            // (And a lone line with an arrow at an end, which the outline
-            // draws without: zh-2e7ef069's flowchart connectors, each a
-            // `wps:wsp` line with `a:tailEnd type="arrow"`, printed as bare
-            // lines.)
-            let arrowed = node.descendant("wpg:wgp") == nil && (node.descendant("wps:spPr")?.first("a:ln").map { ln in
-                [ln.first("a:headEnd"), ln.first("a:tailEnd")].contains { ($0?["type"]).map { $0 != "none" } ?? false }
-            } ?? false)
-            if arrowed, att.outline?.kind == .line { att.outline = nil }
-            // A drawing the file hides (`wp:docPr hidden="1"`) is not printed:
-            // lo-14656c7f's anchored rectangle was drawn over Word's first lines.
-            // It is still kept and written back; it just has no outline or group to paint.
-            let hiddenDrawing = ["1", "true"].contains(node.descendant("wp:docPr")?["hidden"] ?? "")
-            if hiddenDrawing { att.outline = nil; RuleTrace.hit("hidden-drawing-not-painted") }
-            if !hiddenDrawing, let group = node.descendant("wpg:wgp") ?? (att.outline == nil ? node.descendant("wps:wsp") : nil) {
-                let themeTarget = notes.rels.values.first(where: { $0.type.hasSuffix("/theme") && !$0.external })?.target ?? "theme/theme1.xml"
-                WriterGroups.register(group, for: att.id, themePart: notes.part(_resolvePath("word", themeTarget)), wordArt: drawingWordArt,
-                                      picture: { rid in
-                    guard let rel = notes.rels[rid], !rel.external, let data = notes.part(_resolvePath("word", rel.target)),
-                          Self._isRasterImage(data) else { return nil }
-                    return data
-                })
-            } else if node.descendant("wpg:wgp") == nil, let group = _vmlTop(node), group.name == "v:group" {
-                // (A VML group's lines and boxes likewise: zh-6e6b9821's
-                // flowchart printed its text alone, no arrows or edges.)
-                WriterGroups.registerVML(group, types: notes.shapeTypes, for: att.id, picture: { rid in
-                    guard let rel = notes.rels[rid], !rel.external, let data = notes.part(_resolvePath("word", rel.target)),
-                          Self._isRasterImage(data) else { return nil }
-                    return data
-                })
-            } else if node.descendant("wpg:wgp") == nil, node.descendant("wps:wsp") == nil, att.outline == nil,
-                      let shape = _vmlTop(node), ["v:rect", "v:roundrect", "v:oval", "v:shape"].contains(shape.name),
-                      !(shape.first("v:imagedata").map { $0["r:id"] != nil || $0["o:relid"] != nil } ?? false) {
-                // (A VML shape alone: its edges and fill — zh-7773163d's
-                // framed steps on p35 printed their text alone.)
-                WriterGroups.registerVMLShape(shape, types: notes.shapeTypes, for: att.id)
-            }
-            // A chart: its part read and drawn as Slides does one
-            // (`WriterCharts`), in the document's theme.
-            // (A chart in a group's `wpg:graphicFrame` is the group's, drawn in
-            // its place there, registered by its part: `WriterGroups`.)
-            for frame in node.descendants("wpg:graphicFrame") {
-                guard let rid = frame.descendant("c:chart")?["r:id"], let rel = notes.rels[rid], !rel.external,
-                      let data = notes.part(_resolvePath("word", rel.target)), let space = XNode.parse(data) else { continue }
-                let themeTarget = notes.rels.values.first(where: { $0.type.hasSuffix("/theme") && !$0.external })?.target ?? "theme/theme1.xml"
-                WriterCharts.register(space, for: att.id + "#" + rid, themePart: notes.part(_resolvePath("word", themeTarget)))
-            }
-            if node.descendant("wpg:graphicFrame") == nil, let rid = Self._ownChartRid(node), let rel = notes.rels[rid], !rel.external,
-               let data = notes.part(_resolvePath("word", rel.target)), let space = XNode.parse(data) {
-                let themeTarget = notes.rels.values.first(where: { $0.type.hasSuffix("/theme") && !$0.external })?.target ?? "theme/theme1.xml"
-                // (With the chart part's own theme override, for its faces.)
-                var comps = _resolvePath("word", rel.target).split(separator: "/").map(String.init)
-                let file = comps.popLast() ?? ""
-                let dir = comps.joined(separator: "/")
-                let over = notes.part(dir + "/_rels/" + file + ".rels").flatMap(XNode.parse)?.relationships()
-                    .first(where: { ($0["Type"] ?? "").hasSuffix("/themeOverride") && $0["TargetMode"] != "External" })?["Target"]
-                    .flatMap { notes.part(_resolvePath(dir, $0)) }
-                let shapes = notes.part(dir + "/_rels/" + file + ".rels").flatMap(XNode.parse)?.relationships()
-                    .first(where: { ($0["Type"] ?? "").hasSuffix("/chartUserShapes") && $0["TargetMode"] != "External" })?["Target"]
-                    .flatMap { notes.part(_resolvePath(dir, $0)) }.flatMap(XNode.parse)
-                // (A chart whose numbers live in a workbook it links to, not one it carries: Word prints its
-                // whole-number labels with thousands separators though the cache says General. Five
-                // documents of two sets (sa1 c11d31f3, dx2 f15415f0 ...: 1,030 and 11,965) against
-                // sa2 db23237f, whose embedded workbook prints 10999.)
-                let linkedSource = notes.part(dir + "/_rels/" + file + ".rels").flatMap(XNode.parse)?.relationships()
-                    .contains(where: { ($0["Type"] ?? "").hasSuffix("/oleObject") && $0["TargetMode"] == "External" }) ?? false
-                WriterCharts.register(space, for: att.id, themePart: notes.part(_resolvePath("word", themeTarget)), themeOverride: over, userShapes: shapes, linkedSource: linkedSource)
-            }
-            // A box-and-whisker chart (Office 2016's chartex part), drawn
-            // on a column chart's axes, or a sunburst: named by `cx:chart`
-            // (by `c:chart` it is read above, as chartex names its own).
-            if Self._ownChartRid(node) == nil, node.descendant("c:chart") == nil, let space = boxWhisker(node) {
-                let themeTarget = notes.rels.values.first(where: { $0.type.hasSuffix("/theme") && !$0.external })?.target ?? "theme/theme1.xml"
-                WriterCharts.register(space, for: att.id, themePart: notes.part(_resolvePath("word", themeTarget)))
-            }
+            Self._registerDrawing(node, &att, notes, wordArt: drawingWordArt)
             return att
         }
-        /// The chartex part a drawing names (`cx:chart`, or `c:chart` in
-        /// a chartex `a:graphicData`), where it is a chart this app draws
-        /// (`ChartXML.readWordChartex`: box-and-whisker, sunburst).
-        func boxWhisker(_ node: XNode) -> XNode? {
-            guard let rid = (node.descendant("cx:chart") ?? node.descendant("c:chart"))?["r:id"], let rel = notes.rels[rid], !rel.external,
-                  let data = notes.part(_resolvePath("word", rel.target)), let space = XNode.parse(data),
-                  ChartXML.readWordChartex(space) != nil else { return nil }
-            return space
-        }
+        func boxWhisker(_ node: XNode) -> XNode? { Self._boxWhisker(node, notes) }
         func addImage(_ drawing: XNode) {
             // (A group of a picture and shapes — lo tdf126426's photo under a
             // white text box — is a drawing, not the picture its first
@@ -2313,5 +2212,116 @@ extension DocxFormat {
         func pixels(_ v: Double) -> Double { v > 0.001 ? (v / 0.75).rounded(.up) * 0.75 : 0 }
         let pad = (pixels(left), pixels(right))
         return pad.0 > 0 || pad.1 > 0 ? pad : nil
+    }
+
+    /// The painters' registries for a kept drawing (`WriterMetafiles`, `WriterGroups`, `WriterCharts`), from its
+    /// `w:drawing`/`w:pict` node and the parts its relationships name. The reader calls it; so does
+    /// `registerKeptObjects`, for a document decoded from its stored form, whose drawings were never read.
+    static func _registerDrawing(_ node: XNode, _ att: inout ImageAttachment, _ notes: _Shared,
+                                 wordArt drawingWordArt: [ObjectIdentifier: WriterGroups.DrawingWordArt]) {
+        // An embedded object's picture, a WMF or EMF its VML names
+        // (`WriterMetafiles`): the icon and caption of an attached
+        // file, or the first page of a document.
+        // (A drawing group's VML twin, in the Fallback, holds its arrows' pictures: not the group's own picture, or one arrow is
+        // stretched over the whole group: dx2 87097d3e's grey blob.)
+        if att.textBox == nil, node.descendant("wpg:wgp") == nil, let rid = node.descendant("v:imagedata")?["r:id"], let rel = notes.rels[rid], !rel.external,
+           let data = notes.part(_resolvePath("word", rel.target)) {
+            // (A VML picture of pixels — `w:pict`'s `v:imagedata`, a
+            // PNG or JPEG — is that picture: zh-64044a1d's nine charts
+            // and photos printed as nothing.)
+            if !WriterMetafiles.register(data, for: att.id), !Metafile.isMetafile(data), Self._isRasterImage(data) {
+                att.data = data
+                att.name = rel.target.lastPathComponent
+                att.crop = Self._pictureCrop(node)
+            }
+        }
+        // A group's lines and boxes, each in its place (`WriterGroups`);
+        // and a shape alone that the outline above does not draw — an
+        // ellipse, a triangle, a box filled from the theme
+        // (shapes-with-text's, whose white text stood on nothing).
+        // (And a lone line with an arrow at an end, which the outline
+        // draws without: zh-2e7ef069's flowchart connectors, each a
+        // `wps:wsp` line with `a:tailEnd type="arrow"`, printed as bare
+        // lines.)
+        let arrowed = node.descendant("wpg:wgp") == nil && (node.descendant("wps:spPr")?.first("a:ln").map { ln in
+            [ln.first("a:headEnd"), ln.first("a:tailEnd")].contains { ($0?["type"]).map { $0 != "none" } ?? false }
+        } ?? false)
+        if arrowed, att.outline?.kind == .line { att.outline = nil }
+        // A drawing the file hides (`wp:docPr hidden="1"`) is not printed:
+        // lo-14656c7f's anchored rectangle was drawn over Word's first lines.
+        // It is still kept and written back; it just has no outline or group to paint.
+        let hiddenDrawing = ["1", "true"].contains(node.descendant("wp:docPr")?["hidden"] ?? "")
+        if hiddenDrawing { att.outline = nil; RuleTrace.hit("hidden-drawing-not-painted") }
+        if !hiddenDrawing, let group = node.descendant("wpg:wgp") ?? (att.outline == nil ? node.descendant("wps:wsp") : nil) {
+            let themeTarget = notes.rels.values.first(where: { $0.type.hasSuffix("/theme") && !$0.external })?.target ?? "theme/theme1.xml"
+            WriterGroups.register(group, for: att.id, themePart: notes.part(_resolvePath("word", themeTarget)), wordArt: drawingWordArt,
+                                  picture: { rid in
+                guard let rel = notes.rels[rid], !rel.external, let data = notes.part(_resolvePath("word", rel.target)),
+                      Self._isRasterImage(data) else { return nil }
+                return data
+            })
+        } else if node.descendant("wpg:wgp") == nil, let group = _vmlTop(node), group.name == "v:group" {
+            // (A VML group's lines and boxes likewise: zh-6e6b9821's
+            // flowchart printed its text alone, no arrows or edges.)
+            WriterGroups.registerVML(group, types: notes.shapeTypes, for: att.id, picture: { rid in
+                guard let rel = notes.rels[rid], !rel.external, let data = notes.part(_resolvePath("word", rel.target)),
+                      Self._isRasterImage(data) else { return nil }
+                return data
+            })
+        } else if node.descendant("wpg:wgp") == nil, node.descendant("wps:wsp") == nil, att.outline == nil,
+                  let shape = _vmlTop(node), ["v:rect", "v:roundrect", "v:oval", "v:shape"].contains(shape.name),
+                  !(shape.first("v:imagedata").map { $0["r:id"] != nil || $0["o:relid"] != nil } ?? false) {
+            // (A VML shape alone: its edges and fill — zh-7773163d's
+            // framed steps on p35 printed their text alone.)
+            WriterGroups.registerVMLShape(shape, types: notes.shapeTypes, for: att.id)
+        }
+        // A chart: its part read and drawn as Slides does one
+        // (`WriterCharts`), in the document's theme.
+        // (A chart in a group's `wpg:graphicFrame` is the group's, drawn in
+        // its place there, registered by its part: `WriterGroups`.)
+        for frame in node.descendants("wpg:graphicFrame") {
+            guard let rid = frame.descendant("c:chart")?["r:id"], let rel = notes.rels[rid], !rel.external,
+                  let data = notes.part(_resolvePath("word", rel.target)), let space = XNode.parse(data) else { continue }
+            let themeTarget = notes.rels.values.first(where: { $0.type.hasSuffix("/theme") && !$0.external })?.target ?? "theme/theme1.xml"
+            WriterCharts.register(space, for: att.id + "#" + rid, themePart: notes.part(_resolvePath("word", themeTarget)))
+        }
+        if node.descendant("wpg:graphicFrame") == nil, let rid = Self._ownChartRid(node), let rel = notes.rels[rid], !rel.external,
+           let data = notes.part(_resolvePath("word", rel.target)), let space = XNode.parse(data) {
+            let themeTarget = notes.rels.values.first(where: { $0.type.hasSuffix("/theme") && !$0.external })?.target ?? "theme/theme1.xml"
+            // (With the chart part's own theme override, for its faces.)
+            var comps = _resolvePath("word", rel.target).split(separator: "/").map(String.init)
+            let file = comps.popLast() ?? ""
+            let dir = comps.joined(separator: "/")
+            let over = notes.part(dir + "/_rels/" + file + ".rels").flatMap(XNode.parse)?.relationships()
+                .first(where: { ($0["Type"] ?? "").hasSuffix("/themeOverride") && $0["TargetMode"] != "External" })?["Target"]
+                .flatMap { notes.part(_resolvePath(dir, $0)) }
+            let shapes = notes.part(dir + "/_rels/" + file + ".rels").flatMap(XNode.parse)?.relationships()
+                .first(where: { ($0["Type"] ?? "").hasSuffix("/chartUserShapes") && $0["TargetMode"] != "External" })?["Target"]
+                .flatMap { notes.part(_resolvePath(dir, $0)) }.flatMap(XNode.parse)
+            // (A chart whose numbers live in a workbook it links to, not one it carries: Word prints its
+            // whole-number labels with thousands separators though the cache says General. Five
+            // documents of two sets (sa1 c11d31f3, dx2 f15415f0 ...: 1,030 and 11,965) against
+            // sa2 db23237f, whose embedded workbook prints 10999.)
+            let linkedSource = notes.part(dir + "/_rels/" + file + ".rels").flatMap(XNode.parse)?.relationships()
+                .contains(where: { ($0["Type"] ?? "").hasSuffix("/oleObject") && $0["TargetMode"] == "External" }) ?? false
+            WriterCharts.register(space, for: att.id, themePart: notes.part(_resolvePath("word", themeTarget)), themeOverride: over, userShapes: shapes, linkedSource: linkedSource)
+        }
+        // A box-and-whisker chart (Office 2016's chartex part), drawn
+        // on a column chart's axes, or a sunburst: named by `cx:chart`
+        // (by `c:chart` it is read above, as chartex names its own).
+        if Self._ownChartRid(node) == nil, node.descendant("c:chart") == nil, let space = _boxWhisker(node, notes) {
+            let themeTarget = notes.rels.values.first(where: { $0.type.hasSuffix("/theme") && !$0.external })?.target ?? "theme/theme1.xml"
+            WriterCharts.register(space, for: att.id, themePart: notes.part(_resolvePath("word", themeTarget)))
+        }
+    }
+
+    /// The chartex part a drawing names (`cx:chart`, or `c:chart` in
+    /// a chartex `a:graphicData`), where it is a chart this app draws
+    /// (`ChartXML.readWordChartex`: box-and-whisker, sunburst).
+    static func _boxWhisker(_ node: XNode, _ notes: _Shared) -> XNode? {
+        guard let rid = (node.descendant("cx:chart") ?? node.descendant("c:chart"))?["r:id"], let rel = notes.rels[rid], !rel.external,
+              let data = notes.part(_resolvePath("word", rel.target)), let space = XNode.parse(data),
+              ChartXML.readWordChartex(space) != nil else { return nil }
+        return space
     }
 }
