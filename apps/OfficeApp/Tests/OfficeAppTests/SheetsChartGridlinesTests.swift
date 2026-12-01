@@ -131,6 +131,22 @@ final class SheetsChartGridlinesTests: XCTestCase {
         XCTAssertFalse(ui.has(text: "Vertical Gridlines"), "no chart picked, no Chart Design")
     }
 
+    /// An empty `c:title` (autoTitleDeleted 0) is Excel's placeholder: it prints "Chart Title" above the plot (excel-win/cb-1.png).
+    func testAnEmptyTitleElementReadsAsTheChartTitlePlaceholder() throws {
+        func chart(series: Int, title: String, deleted: Int) throws -> Chart {
+            let ns = "xmlns:c=\"http://schemas.openxmlformats.org/drawingml/2006/chart\" xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\""
+            let ser = (0 ..< series).map { i in
+                "<c:ser><c:idx val=\"\(i)\"/><c:order val=\"\(i)\"/><c:tx><c:strRef><c:f>S!$\(["B", "C"][i])$1</c:f><c:strCache><c:ptCount val=\"1\"/><c:pt idx=\"0\"><c:v>\(["Sales", "Cost"][i])</c:v></c:pt></c:strCache></c:strRef></c:tx><c:val><c:numRef><c:f>S!$B$2:$B$3</c:f><c:numCache><c:ptCount val=\"2\"/><c:pt idx=\"0\"><c:v>5</c:v></c:pt><c:pt idx=\"1\"><c:v>7</c:v></c:pt></c:numCache></c:numRef></c:val></c:ser>"
+            }.joined()
+            let xml = "<c:chartSpace \(ns)><c:chart>\(title)<c:autoTitleDeleted val=\"\(deleted)\"/><c:plotArea><c:barChart><c:barDir val=\"col\"/><c:grouping val=\"clustered\"/>\(ser)<c:axId val=\"1\"/><c:axId val=\"2\"/></c:barChart><c:catAx><c:axId val=\"1\"/><c:axPos val=\"b\"/><c:crossAx val=\"2\"/></c:catAx><c:valAx><c:axId val=\"2\"/><c:axPos val=\"l\"/><c:crossAx val=\"1\"/></c:valAx></c:plotArea></c:chart></c:chartSpace>"
+            return try XCTUnwrap(ChartXML.read(XCTUnwrap(XNode.parse(Data(xml.utf8))), color: { _ in nil }))
+        }
+        XCTAssertEqual(try chart(series: 2, title: "<c:title/>", deleted: 0).title, "Chart Title")
+        XCTAssertEqual(try chart(series: 2, title: "<c:title><c:overlay val=\"0\"/></c:title>", deleted: 0).title, "Chart Title")
+        XCTAssertNil(try chart(series: 2, title: "", deleted: 1).title, "no title element and autoTitleDeleted: none")
+        XCTAssertNil(try chart(series: 2, title: "", deleted: 0).title, "no title element: none")
+    }
+
     /// Workbooks for Excel to open (set GRIDLINES_DIR): vertical lines added to a made-here column chart, and a file's chart re-saved with
     /// its horizontal lines off and vertical on; a bar chart with horizontal ones added; a scatter chart with both.
     func testSampleWorkbooksForExcel() throws {
