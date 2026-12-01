@@ -149,7 +149,7 @@ final class SheetsShellState: State<StatefulWidget> {
         trackDocumentPath(session)
         officeScene.setCellStyleSource({ [weak self] in
             guard let self else { return ("", []) }
-            return (self.session.path.map { ($0 as NSString).lastPathComponent } ?? "Workbook", self.wb.book.cellStyleDefs)
+            return (self.session.path.map { $0.lastPathComponent } ?? "Workbook", self.wb.book.cellStyleDefs)
         }, owner: self)
         // Whatever AutoSave has not yet written: a window's host closing (or the app quitting) must not drop what is unsaved. On iPad
         // the workbook is written to its own file; on the Mac, to a recovery copy beside it (as Writer does) that the
