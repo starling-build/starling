@@ -350,9 +350,13 @@ if [ "$CHECK" = 1 ]; then
     # OfficeApp is the whole suite now (Writer, Sheets, Slides, PDF export):
     # 21.3 MB on 2026-10-25, when the user accepted a bigger Office download,
     # so it has its own ceiling rather than the framework's plus 2 MB.
+    # 0.5.0 (2026-12-01) is 60,073,815 bytes after wasm-opt: the Word layout
+    # engine, two months of Word/Slides/Sheets features and an 8.8 MB Sheets
+    # GDI width table. The user accepted shipping it, so the ceiling is 0.5.0
+    # plus about 10 %. The 0.5.1 follow-up packs that table or loads it lazily.
     case "$TARGET" in
         CounterApp) ;;
-        OfficeApp) BUDGET=24000000 ;;
+        OfficeApp) BUDGET=66000000 ;;
         *) BUDGET=$((BUDGET + 2000000)) ;;
     esac
     [ "$CONFIG" = release ] || BUDGET=$((BUDGET * 4))
