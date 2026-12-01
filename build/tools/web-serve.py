@@ -28,7 +28,9 @@ class Handler(SimpleHTTPRequestHandler):
         if "/fonts/Noto" in self.path and os.environ.get("STARLING_SERVE_FONT_DELAY_MS"):
             time.sleep(int(os.environ["STARLING_SERVE_FONT_DELAY_MS"]) / 1000)
         path = self.translate_path(self.path)
-        accepted = self.headers.get("Accept-Encoding", "")
+        # STARLING_SERVE_PLAIN=1 serves like GitHub Pages: never a
+        # Content-Encoding, so only the page's own .gz/.br requests shrink.
+        accepted = "" if os.environ.get("STARLING_SERVE_PLAIN") else self.headers.get("Accept-Encoding", "")
         for encoding, suffix in ENCODINGS:
             if encoding in accepted and os.path.isfile(path + suffix):
                 self.encoding = encoding

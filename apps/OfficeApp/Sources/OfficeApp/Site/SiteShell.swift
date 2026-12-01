@@ -187,7 +187,7 @@ final class SiteShellState: State<StatefulWidget> {
             case "view": return self.showPages ? "pages" : "flow"
             case "status": return self._status ?? ""
             case "selection": return self._controller.selectedText
-            case "pages": return "\(self._pageInfo.count)"
+            case "pages": return "\(max(1, self._pageInfo.count))"
             case "page": return "\(self._pageInfo.page)"
             case "toc": return self._toc.map { "\($0.level)\t\($0.page ?? 0)\t\($0.text)" }.joined(separator: "\n")
             case "caret":
@@ -1361,7 +1361,7 @@ final class SiteShellState: State<StatefulWidget> {
 
     private func _statusBar(_ fluent: FluentThemeData) -> Widget {
         var parts: [String] = []
-        if showPages { parts.append("Page \(_pageInfo.page) of \(_pageInfo.count)") }
+        if showPages { parts.append("Page \(_pageInfo.page) of \(_pageInfo.count == 0 ? "…" : String(_pageInfo.count))") }
         if let s = _status { parts.append(s) }
         else if store.canEdit { parts.append("Local draft preview — edit and review here, then publish when ready.") }
         return DecoratedBox(
