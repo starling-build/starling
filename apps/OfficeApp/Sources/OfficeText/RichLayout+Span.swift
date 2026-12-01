@@ -2579,6 +2579,17 @@ extension RichLayout {
                 let a = map?.painter(u) ?? u
                 guard let box = painter.getBoxesForSelection(TextSelection(baseOffset: a, extentOffset: a + 1)).first?.toRect(), box.width > 0,
                       let line = lines.min(by: { abs($0.baseline - box.bottom) < abs($1.baseline - box.bottom) }) else { continue }
+                if em == "dot" {
+                    // (Word sets the over-dot as a "．" text glyph, a full-width period in the East Asian face, its baseline one em over the
+                    // line's and its origin 0.175 em left of the character's centre: xb jpn 837e72c4 GR16d, dots at 94.3 over 104.9, 10.56 pt.
+                    // It is text in Word's PDF, so the dots are lines of the page's text, and a mark drawn as a shape there is two lines lost.)
+                    let tp = TextPainter(text: TextSpan(text: "\u{FF0E}", style: s.copyWith(fontSize: size)), textDirection: .ltr)
+                    tp.layout(minWidth: 0, maxWidth: Double.infinity)
+                    let x = origin.dx + (box.left + box.right) / 2 - 0.175 * size
+                    tp.paint(canvas, Offset(x, origin.dy + line.baseline - size - tp.computeDistanceToActualBaseline(.alphabetic)))
+                    tp.dispose()
+                    continue
+                }
                 // (Word's marks, from its print of a 12pt MS Mincho line: each stands 1.08 em over the baseline, centred on the
                 // character. "dot" is a filled dot 0.13 em across, "circle" a ring 0.2 em across, "comma" a short stroke leaning
                 // down to the right, 0.25 em long; under-dot is the dot under the character.)

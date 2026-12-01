@@ -45,7 +45,7 @@ final class EastAsianDrawingTests: XCTestCase {
 
     private func marks(_ kind: String) -> MarkSpyCanvas {
         let c = controller("重要")
-        c.applyCharStyle { $0.emphasis = kind }
+        c.applyCharStyle { $0.emphasis = kind.isEmpty ? nil : kind }
         let (layout, _, doc) = laidOut(c.document)
         let onWin = RichTextTheme.wordWindowsPages
         RichTextTheme.wordWindowsPages = true
@@ -58,7 +58,7 @@ final class EastAsianDrawingTests: XCTestCase {
     /// The marks stand over the first line's text inside the paragraph's rows: a mark above them is cut at the rows' edge
     /// (the Word print has each clear above its character, and the line room for them).
     func testOverMarksStandInsideTheParagraphsRows() {
-        for kind in ["dot", "circle"] {
+        for kind in ["circle"] {
             let canvas = marks(kind)
             XCTAssertFalse(canvas.circles.isEmpty)
             for m in canvas.circles {
@@ -67,11 +67,12 @@ final class EastAsianDrawingTests: XCTestCase {
         }
     }
 
-    func testDotMarksAreFilledDotsOverEachCharacter() {
-        let canvas = marks("dot")
-        let dots = canvas.circles.filter { !$0.stroked }
-        XCTAssertEqual(dots.count, 2, "\(canvas.circles)")
-        XCTAssertTrue(dots.allSatisfy { $0.radius > 0.5 })
+    /// Word sets the over-dot as a "．" text glyph (a line of the page's text in its PDF), one over each character, not a shape:
+    /// drawn as a circle it was two lines lost on xb docx-837e72c4 (100.0 -> 93.1).
+    func testDotMarksAreTextGlyphsOverEachCharacter() {
+        let canvas = marks("dot"), plain = marks("")
+        XCTAssertTrue(canvas.circles.filter { !$0.stroked }.isEmpty, "\(canvas.circles)")
+        XCTAssertEqual(canvas.paragraphs - plain.paragraphs, 2)
     }
 
     func testCircleMarksAreRings() {
@@ -123,6 +124,7 @@ private final class MarkSpyCanvas: Canvas {
     var clipTop = -1e9
     var shiftY = 0.0
     var paths = 0
+    var paragraphs = 0
     var stack: [(Double, Double)] = []
     func save() { stack.append((shiftY, clipTop)) }
     func saveLayer(_ bounds: Rect?, _ paint: Paint) {}
@@ -156,7 +158,7 @@ private final class MarkSpyCanvas: Canvas {
     func drawImageRect(_ image: Image, _ src: Rect, _ dst: Rect, _ paint: Paint) {}
     func drawImageNine(_ image: Image, _ center: Rect, _ dst: Rect, _ paint: Paint) {}
     func drawPicture(_ picture: any FlutterSwiftBridge.Picture) {}
-    func drawParagraph(_ paragraph: any Paragraph, _ offset: Offset) {}
+    func drawParagraph(_ paragraph: any Paragraph, _ offset: Offset) { paragraphs += 1 }
     func drawPoints(_ pointMode: PointMode, _ points: [Offset], _ paint: Paint) {}
     func drawRawPoints(_ pointMode: PointMode, _ points: [Float], _ paint: Paint) {}
     func drawVertices(_ vertices: Vertices, _ blendMode: BlendMode, _ paint: Paint) {}
