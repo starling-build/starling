@@ -91,10 +91,14 @@ enum UIShot {
             } else if let name = step["press"] as? String {
                 guard let key = keys[name.lowercased()] else { throw Failure(message: "step \(n): press is one of \(keys.keys.sorted().joined(separator: ", "))") }
                 ui.press(key)
+            } else if let secs = number(step["hold"] as Any) {
+                // Keep the window alive and answering for a while, so an agent can connect to its socket and edit it.
+                let until = Date().addingTimeInterval(secs)
+                while Date() < until { RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.05)); ui.pump() }
             } else if let at = step["at"] as? [Any], at.count == 2, let x = number(at[0]), let y = number(at[1]) {
                 ui.tap(at: Offset(x, y))
             } else {
-                throw Failure(message: "step \(n) is one of tap, tip, id, type, press, at")
+                throw Failure(message: "step \(n) is one of tap, tip, id, type, press, at, hold")
             }
             ui.pump()
             settle(ui)

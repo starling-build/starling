@@ -239,4 +239,29 @@ final class AgentSheetsSlidesTests: XCTestCase {
         ok(g2(["op": "open", "path": path]))
         XCTAssertTrue(shapes(g2, 1).contains { ($0["text"] as? String) == "Kept" })
     }
+
+    /// A window clears its edited mark when the agent saves (the session tells it through onSaved).
+    func testSlidesSaveTellsTheWindow() {
+        let s = SlidesAgentSession()
+        var saved: String?
+        s.onSaved = { saved = $0 }
+        send(s.handle, ["op": "text", "shape": "title", "text": "x"])
+        let path = dir.appendingPathComponent("w.pptx").path
+        ok(send(s.handle, ["op": "save", "path": path]))
+        XCTAssertEqual(saved, path)
+    }
+
+    /// Inserting rows above a chart's data moves the chart's references with it (as Excel does).
+    func testSheetsInsertRowsShiftsChartReferences() throws {
+        let (_, go) = sheets()
+        ok(go(["op": "set", "cell": "A1", "values": [["Item", "Qty"], ["Apple", 3], ["Pear", 5]]]))
+        ok(go(["op": "chart", "range": "A1:B3", "type": "bar"]))
+        ok(go(["op": "insert", "rows": 2]))
+        let path = dir.appendingPathComponent("i.xlsx").path
+        ok(go(["op": "save", "path": path]))
+        let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/bin/unzip"); p.arguments = ["-p", path, "xl/charts/chart1.xml"]
+        let pipe = Pipe(); p.standardOutput = pipe; try p.run()
+        let xml = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self); p.waitUntilExit()
+        XCTAssertTrue(xml.contains("$A$3:$A$4") && xml.contains("$B$3:$B$4"), xml.prefix(600).description)
+    }
 }

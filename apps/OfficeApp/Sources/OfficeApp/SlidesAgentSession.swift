@@ -197,12 +197,16 @@ final class SlidesAgentSession {
         return out
     }
 
+    /// A window sets this to learn that the deck was written, so it can clear its edited mark (a headless session has none).
+    var onSaved: ((String) -> Void)?
+
     func save(_ a: Args) throws -> Reply {
         guard let target = try a.optionalString("path") ?? path else { throw Failure("no path: pass \"path\"") }
         let data: Data
         do { data = try Pptx.write(deck) } catch { throw Failure("cannot save: \(error)") }
         do { try data.write(to: URL(fileURLWithPath: target)) } catch { throw Failure("cannot write \(target): \(error)") }
         path = target
+        onSaved?(target)
         var out: Reply = ["path": target, "bytes": data.count]
         if let pdf = try a.optionalString("pdf") {
             var done: Bool? = nil
