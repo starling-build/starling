@@ -533,6 +533,8 @@ final class OfficeSession {
     var onUpdateFields: (() -> Void)?
     /// Opens Define New Number Format (false) or Define New Bullet (true).
     var onListFormatDialog: ((Bool) -> Void)?
+    /// Opens Bullet Size and Color (Slides): the size and colour of a list item's bullet or number.
+    var onBulletLookDialog: (() -> Void)?
     /// Opens Define New Multilevel List.
     var onMultilevelDialog: (() -> Void)?
     /// Multilevel List > Define New List Style…

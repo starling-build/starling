@@ -880,6 +880,12 @@ final class Ribbon: StatelessWidget {
             all.append(MenuFlyoutItem(text: Text(isBullet ? "Define New Bullet…" : "Define New Number Format…"),
                                       onPressed: { [session] in session.onListFormatDialog?(isBullet) }))
         }
+        if session.onBulletLookDialog != nil {
+            if session.onListFormatDialog == nil { all.append(MenuFlyoutSeparator()) }
+            all.append(MenuFlyoutItem(text: Text("Bullet Size and Color…"),
+                                      onPressed: c.document.paragraphs[c.selection.focus.paragraph].style.list != nil
+                                          ? { [session] in session.onBulletLookDialog?() } : nil))
+        }
         if library.contains(where: { $0.format != .bullet }) {
             all.append(MenuFlyoutSeparator())
             all.append(MenuFlyoutItem(text: Text("Restart at 1"), onPressed: c.isNumberedItem ? { c.restartNumbering() } : nil))
