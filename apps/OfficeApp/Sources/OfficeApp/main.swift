@@ -868,30 +868,19 @@ func headlessWordTheme() -> RichTextTheme {
 // on: under `ulimit -s 1024` (an iPad's main thread) a document that overflows it dies here with signal 11.
 if let i = CommandLine.arguments.firstIndex(of: "--paint-pages"), i + 1 < CommandLine.arguments.count {
     initializeHeadlessText()
+    let pngDir = CommandLine.arguments.firstIndex(of: "--png").flatMap { $0 + 1 < CommandLine.arguments.count ? CommandLine.arguments[$0 + 1] : nil }
     do {
         let opened = try OfficeFormats.read(CommandLine.arguments[i + 1])
-        let theme = headlessWordTheme()
-        let setup = opened.pageSetup ?? .letter
-        let layout = RichLayout(theme: theme, paragraphCount: opened.document.paragraphs.count)
-        layout.pageSetup = setup
-        layout.width = setup.columnWidth * theme.pixelsPerPoint
-        layout.ensureLaidOut(opened.document)
-        for round in 0 ..< 2 {   // (the second pass paints what the first one asked for: headers, text boxes)
-            for p in 0 ..< layout.pageCount {
-                let rect = layout.pageRect(p)
-                let recorder = NativePictureRecorder()
-                let canvas = NativeCanvas(recorder: recorder, cullRect: Rect.fromLTWH(0, 0, rect.width, rect.height))
-                canvas.translate(0, -rect.top)
-                layout.paint(canvas, visible: rect, document: opened.document, selection: nil, caret: nil,
-                             pageBackground: { _, r in
-                                 let paper = Paint()
-                                 paper.color = Color(0xFFFFFFFF)
-                                 paper.style = .fill
-                                 canvas.drawRect(r, paper)
-                             })
-                _ = recorder.endRecording()
+        let painter = PagePainter(document: opened.document, setup: opened.pageSetup ?? .letter, theme: headlessWordTheme())
+        let layout = painter.layout
+        if let dir = pngDir {   // `--png <dir>`: each page as <dir>/page-N.png, 1.5 image pixels per layout pixel
+            try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+            for p in 0 ..< painter.pageCount {
+                guard let png = painter.png(page: p, scale: 1.5) else { throw OfficeFormats.FormatError.unreadable }
+                try png.write(to: URL(fileURLWithPath: dir + "/page-\(p + 1).png"))
             }
-            _ = round
+        } else {
+            for p in 0 ..< painter.pageCount { painter.picture(page: p).dispose() }   // (the paint the window does)
         }
         print("painted \(layout.pageCount) pages")
         // STARLING_PAINT_BENCH=N: N more paints, one page each, walking down the document as a scroll does, each into a fresh
