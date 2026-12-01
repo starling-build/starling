@@ -1198,7 +1198,7 @@ public final class RichTextTheme {
                     .map { Shadow(color: line.color, offset: $0, blurRadius: 0) }
             }().map { ring in (style.shadow.map { sh in
                 // (In a PDF the shadow and the glow are drawn as paths and pictures, `_paintShadowPaths`: Word prints dx2 228c1f233c7a's glow too.)
-                if sh.ground != nil || Self.shadowsAsPaths { return [] }
+                if sh.ground != nil || Self.shadowsAsPaths || (wordRules && Self.wordWindowsPages) { return [] }
                 let k = pixelsPerPoint * scale
                 let device = sh.blur > 0 ? Self.shadowBlurDeviceScale : nil
                 if sh.glow {
@@ -1225,7 +1225,7 @@ public final class RichTextTheme {
                                offset: Offset(sh.dx * k, sh.dy * k), blurRadius: radius)]
             } ?? []) + ring } ?? style.shadow.map { sh in
                 // (In a PDF the shadow and the glow are drawn as paths and pictures, `_paintShadowPaths`: Word prints dx2 228c1f233c7a's glow too.)
-                if sh.ground != nil || Self.shadowsAsPaths { return [] }
+                if sh.ground != nil || Self.shadowsAsPaths || (wordRules && Self.wordWindowsPages) { return [] }
                 let k = pixelsPerPoint * scale
                 let device = sh.blur > 0 ? Self.shadowBlurDeviceScale : nil
                 if sh.glow {

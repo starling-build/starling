@@ -2653,7 +2653,8 @@ extension RichLayout {
     func _paintShadowPaths(_ p: RichParagraph, _ painter: TextPainter, at origin: Offset,
                            _ canvas: any Canvas, map: _OffsetMap? = nil) {
         if theme.wordRules { _paintReflections(p, painter, at: origin, canvas, map: map) }
-        guard RichTextTheme.shadowsAsPaths, !Self._hasEmptyLine(p) else { return }
+        // (In Word's Windows mode the shadow and the glow are drawn as paths and pictures on screen too, not as the engine's sharp copies: Word's own are soft.)
+        guard RichTextTheme.shadowsAsPaths || (theme.wordRules && RichTextTheme.wordWindowsPages), !Self._hasEmptyLine(p) else { return }
         var at = 0
         // PowerPoint draws a text shadow with its offset and blur shrunk by the LINE's largest text size:
         // f = 0.0503 * S^0.687 (S in points after autofit; MEASURED on the textshadow3 lab's 11 sizes, within 0.06 pt, not derived).
@@ -2697,8 +2698,11 @@ extension RichLayout {
         }
         for run in p.runs {
             defer { at += run.length }
-            guard run.length > 0, let sh = run.style.shadow, !sh.glow || RichTextTheme.shadowBlurDeviceScale != nil || theme.wordRules, sh.ground == nil,
+            guard run.length > 0, run.style.shadow != nil || run.style.textGlow != nil,
                   run.style.script == .normal, !run.style.noFill else { continue }
+            // (A Word run with a glow and a shadow draws both, the glow first.)
+            for sh in [run.style.textGlow, run.style.shadow].compactMap({ $0 }) {
+            guard !sh.glow || RichTextTheme.shadowBlurDeviceScale != nil || theme.wordRules, sh.ground == nil else { continue }
             let a = map?.painter(at) ?? at, b = (map?.painter(at + run.length - 1) ?? at + run.length - 1) + 1
             // (A run the offset map folds away, such as a line break beside empty runs, can map to a backwards range: draw nothing for it.)
             guard b > a else { continue }
@@ -2717,7 +2721,7 @@ extension RichLayout {
                 // (A PDF canvas drops both a path's blur and a layer's, so the halo is drawn as nested strokes on
                 // the outlines, outermost first, each thinner and laid so that the opacity at distance d from the edge
                 // is 1.375 alpha * 2Q(d / sigma), Q the normal tail (fitted to PowerPoint's print of an 18 pt glow, alpha 40%: 0.55, 0.31, 0.07 at 0, 2, 4 pt).)
-                let at0 = path.shift(Offset(origin.dx, origin.dy))
+                let at0 = path.shift(Offset(origin.dx, origin.dy + (theme.wordRules ? Self._shadowLineShift(painter.text, at: pa) : 0)))
                 // (PowerPoint's glow, from its prints of radius x alpha and radius x size grids: the letters grown by
                 // radius x 0.028 x size^0.7 (the glow stays near the letters at small sizes: 50% point 2.9 pt at 12 pt and 9.7 pt at 60 pt
                 // for radius 20; the same at every alpha and with or without a filled shape), the edge blurred with sigma 0.32 x that growth,
@@ -2803,6 +2807,7 @@ extension RichLayout {
                 canvas.drawPath(moved, paint)
             }
             }
+            }
         }
     }
 
@@ -2825,7 +2830,11 @@ extension RichLayout {
             for (n, line) in lineRanges.enumerated() where line.0 < b && line.1 > a && n < metrics.count {
                 guard let path = painter.glyphPath(range: max(a, line.0)..<min(b, line.1)) else { continue }
                 let m = metrics[n]
-                let base = origin.dy + m.baseline, axis = base + rf.dist
+                // (Word sets the image 1.15 of its distance below the baseline at 24 pt, and by the shadow's size rule: its print of the text effects sample,
+                // 4 pt and 8 pt reflections of Calibri 24 pt standing 4.6 and 9.3 pt down.)
+                let size = run.style.fontSize ?? 0
+                let off = _px(rf.dist * (RichTextTheme.wordWindowsPages && size > 0 ? 1.15 * pow(size / 24, 2.0 / 3) : 1))
+                let base = origin.dy + m.baseline, axis = base + off
                 let fade = max(0.5, rf.endPos * m.ascent)
                 let shown = path.shift(origin).getBounds()
                 let ink = Rect.fromLTRB(shown.left - 2 * rf.blur - 1, axis, shown.right + 2 * rf.blur + 1, axis + fade + 2 * rf.blur + 1)
@@ -3588,6 +3597,30 @@ extension RichLayout {
         }
         walk(root)
         return found
+    }
+
+    /// How far a text effect's picture reaches past its line, in points, above and below the run, for the line to grow by (Word's print
+    /// of the text effects sample, Calibri 24 pt, 1.08 spacing, measured on the lines' pitches and divided by the spacing):
+    /// - a glow: both ways, 0.75 of its radius by the shadow's size fraction (11 pt grows 4.1 each way; with a 8 pt glow and a shadow the line grew 3.72 above);
+    /// - a reflection: below, its fade's end past the face's own descent: 22.8 x endPos - 6.3 + 1.67 x distance, at 24 pt, and the
+    ///   distance counts by the shadow's size rule (35%, 55% and 90% touching grow 1.8, 6.9 and 15.4; 4 pt further grows 7.2 more, 8 pt 14.4).
+    static func _effectReach(shadow: CharShadow?, glow: CharShadow?, reflection: CharReflection?, pt: Double, ascent: Double, descent: Double) -> (above: Double, below: Double) {
+        var above = 0.0, below = 0.0
+        if let sh = shadow, !sh.glow, sh.blur > 0, sh.scale > 0 {
+            let r = _shadowReach(sh, pt: pt)
+            above += r.above; below += r.below
+        }
+        if let g = glow, g.blur > 0 {
+            let sizes = [0.0, 12, 24, 36, 55, 72], fracs = [0.0, 0.285, 0.465, 0.615, 0.84, 1.0]
+            var frac = 1.0
+            if pt < 72, let i = sizes.lastIndex(where: { $0 <= pt }) { frac = fracs[i] + (fracs[i + 1] - fracs[i]) * (pt - sizes[i]) / (sizes[i + 1] - sizes[i]) }
+            let reach = 0.75 * g.blur * frac
+            above += reach; below += reach
+        }
+        if let rf = reflection, rf.endPos > 0 {
+            below += max(0, rf.endPos * ascent - descent + 1.667 * rf.dist * pow(pt / 24, 2.0 / 3))
+        }
+        return (above, below)
     }
 
     /// The reach of a text shadow above and below its run, in points (lab shadow2): the blur radius past the offset, a fraction of it by size.

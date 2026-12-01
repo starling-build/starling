@@ -131,7 +131,8 @@ extension DocxFormat {
     static let _rPrOrder: [String: Int] = Dictionary(uniqueKeysWithValues: ["w:rStyle", "w:rFonts", "w:b", "w:bCs", "w:i", "w:iCs", "w:caps", "w:smallCaps",
         "w:strike", "w:dstrike", "w:outline", "w:shadow", "w:emboss", "w:imprint", "w:noProof", "w:snapToGrid", "w:vanish", "w:webHidden",
         "w:color", "w:spacing", "w:w", "w:kern", "w:position", "w:sz", "w:szCs", "w:highlight", "w:u", "w:effect", "w:bdr", "w:shd",
-        "w:fitText", "w:vertAlign", "w:rtl", "w:cs", "w:em", "w:lang", "w:eastAsianLayout", "w:specVanish", "w:oMath"].enumerated().map { ($1, $0) })
+        "w:fitText", "w:vertAlign", "w:rtl", "w:cs", "w:em", "w:lang", "w:eastAsianLayout", "w:specVanish", "w:oMath",
+        "w14:glow", "w14:shadow", "w14:reflection", "w14:textOutline", "w14:textFill"].enumerated().map { ($1, $0) })
     /// The top-level elements of a run of sibling XML elements: (name, start, end) as UTF-8 offsets.
     static func _rPrElements(_ xml: String) -> [(name: String, range: Range<Int>)] {
         let b = Array(xml.utf8); var out: [(String, Range<Int>)] = []
@@ -1155,7 +1156,8 @@ extension DocxFormat {
                     var glow = CharShadow(color: Color(argb: Int(((1 - alpha) * 255).rounded()), rgb.0, rgb.1, rgb.2),
                                           dx: 0, dy: 0, blur: (Double(child["w14:rad"] ?? "") ?? 0) / 12700)
                     glow.glow = true
-                    cs.shadow = glow
+                    // (A glow beside a shadow is a second effect, drawn with it: Word draws both.)
+                    if let have = cs.shadow, !have.glow { cs.textGlow = glow } else { cs.shadow = glow }
                 }
             case "w14:shadow":
                 // (A run's shadow, `w14:dist` EMU out along `w14:dir` (sixty-thousandths of a degree), blurred by `w14:blurRad`:
@@ -1165,6 +1167,7 @@ extension DocxFormat {
                     let dist = (Double(child["w14:dist"] ?? "") ?? 0) / 12700, dir = (Double(child["w14:dir"] ?? "") ?? 0) / 60000 * Double.pi / 180
                     // (w14:alpha is a transparency here too, as on a glow: Word's print of lab wobart's WordArt styles 1-3, 60000,
                     // is a light grey halo, darkest pixel about 160 of 255, not the 60% black it read as.)
+                    if let have = cs.shadow, have.glow { cs.textGlow = have }
                     cs.shadow = CharShadow(color: Color(argb: Int(((1 - alpha) * 255).rounded()), rgb.0, rgb.1, rgb.2),
                                            dx: dist * cos(dir), dy: dist * sin(dir), blur: (Double(child["w14:blurRad"] ?? "") ?? 0) / 12700)
                     // (A shadow scaled to nothing both ways, `sx` and `sy` 0, is no shadow: dx2 fa1598ff's headings carry one and Word's
