@@ -58,7 +58,7 @@ final class AgentSession {
         Op(name: "save", args: "path?, pdf?", summary: "save as .docx (path, default the opened file) and/or PDF (pdf)") { s, a in
             try s.save(path: a.optionalString("path"), pdf: a.optionalString("pdf"))
         },
-        Op(name: "select", args: "at | from+to", summary: "move the cursor or select a range; replies with the selected text") { s, _ in
+        Op(name: "select", args: "at | from, to?", summary: "move the cursor (at, or from alone) or select a range (from and to); replies with the selected text") { s, _ in
             ["text": s.controller.selectedText]
         },
     ] + editOps + readOps + objectOps + drawingOps + tableOps + pageOps

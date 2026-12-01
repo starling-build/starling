@@ -18,11 +18,14 @@ private final class FKeyed: StatelessWidget {
 
 final class FontDialog: StatefulWidget {
     let initial: RichDocumentController.CharFormat
+    /// The face the text draws with when it has none of its own (its style's, else the theme's body font): shown in
+    /// Font as Word shows it, and not applied as a direct font unless it is changed.
+    let inheritedFamily: String?
     let onOK: (RichDocumentController.CharFormat) -> Void
     let onCancel: () -> Void
-    init(initial: RichDocumentController.CharFormat,
+    init(initial: RichDocumentController.CharFormat, inheritedFamily: String? = nil,
          onOK: @escaping (RichDocumentController.CharFormat) -> Void, onCancel: @escaping () -> Void) {
-        self.initial = initial; self.onOK = onOK; self.onCancel = onCancel
+        self.initial = initial; self.inheritedFamily = inheritedFamily; self.onOK = onOK; self.onCancel = onCancel
         super.init()
     }
     override func createState() -> State<StatefulWidget> { FontDialogState() }
@@ -48,17 +51,21 @@ final class FontDialogState: State<StatefulWidget> {
     override func initState() {
         super.initState()
         v = _w.initial
-        _family.text = v.family ?? ""
+        _family.text = v.family ?? _w.inheritedFamily ?? ""
         _eastAsia.text = v.eastAsiaFamily ?? ""
         _complex.text = v.complexFamily ?? ""
         _scale.text = String(Int(((v.scale ?? 1) * 100).rounded()))
     }
 
+    /// What the Font box shows.
+    var familyText: String { _family.text }
+
     /// The format the dialog would apply now: the typed face and scale folded in.
     var result: RichDocumentController.CharFormat {
         var f = v
         let face = _family.text.trimmingWhitespace()
-        f.family = face.isEmpty ? nil : face
+        // (The inherited face left as shown stays inherited: OK does not pin it on as a direct font.)
+        f.family = face.isEmpty || (v.family == nil && face == _w.inheritedFamily) ? nil : face
         let asian = _eastAsia.text.trimmingWhitespace()
         f.eastAsiaFamily = asian.isEmpty ? nil : asian
         let cs = _complex.text.trimmingWhitespace()

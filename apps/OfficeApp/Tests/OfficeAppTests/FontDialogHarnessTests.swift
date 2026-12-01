@@ -35,6 +35,22 @@ final class FontDialogHarnessTests: XCTestCase {
         XCTAssertFalse(session.controller.currentCharStyle.doubleStrike)
     }
 
+    /// W-AGENT-4: text with no font of its own showed an empty Font box; Word shows the face it draws with (the
+    /// style's or the theme's body font). OK with it unchanged applies no direct font.
+    func testFontShowsTheInheritedFaceAndOKDoesNotPinIt() throws {
+        let (ui, session) = shell()
+        session.controller.insertText("hello"); session.controller.selectAll()
+        XCTAssertNil(session.controller.currentCharStyle.fontFamily, "no direct font")
+        let face = session.effectiveFontFamily
+        XCTAssertFalse(face.isEmpty)
+        session.onFontDialog?(); ui.pump()
+        let dialog = try XCTUnwrap(ui.state(FontDialogState.self))
+        XCTAssertEqual(dialog.familyText, face)
+        XCTAssertNil(dialog.result.family)
+        ui.press(.enter); ui.pump()
+        XCTAssertNil(session.controller.currentCharStyle.fontFamily, "OK left the inherited face inherited")
+    }
+
     func testEscapeCancelsWithoutChange() {
         let (ui, session) = shell()
         session.controller.insertText("hello"); session.controller.selectAll()

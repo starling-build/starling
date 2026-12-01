@@ -29,15 +29,36 @@ enum UIShot {
     /// gives a shot.
     static func settle(_ ui: WidgetTester) {
         for _ in 0 ..< 3000 {
-            guard let editor = ui.state(RichEditableState.self), editor.busyOpening else { return }
+            guard let editor = ui.state(RichEditableState.self), editor.busyOpening else { break }
             // (Each slice asks for the next one's repaint on the main queue, which no window drains here.)
             _ = RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.002))
             ui.pump()
         }
+        flush(ui)
+    }
+
+    /// Runs what the last frames left on the main queue and waits for the pictures they asked for, so a shot shows
+    /// what a window would a moment later: the status bar's page count is posted on the main queue after a layout
+    /// (it said "Page 1 of 1" without this), and a picture is a grey box until its decode arrives (at most 8 s, as
+    /// a PDF export waits).
+    static func flush(_ ui: WidgetTester) {
+        let deadline = Date().addingTimeInterval(8)
+        var quiet = 0
+        while quiet < 3, Date() < deadline {
+            _ = RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.005))
+            var pending = WriterMetafiles.hasPendingImages || WriterGroups.hasPendingImages
+            for editor in ui.elements().compactMap({ ($0 as? StatefulElement)?.state as? RichEditableState }) {
+                editor.applyDecodedPictures()
+                pending = pending || editor.hasPendingPictures
+            }
+            ui.pump()
+            quiet = pending ? 0 : quiet + 1
+        }
     }
 
     /// The PNG the spec describes.
-    static func shoot(_ spec: [String: Any]) throws -> Data {
+    /// `inspect` sees the settled window just before it is painted (tests).
+    static func shoot(_ spec: [String: Any], inspect: ((WidgetTester) -> Void)? = nil) throws -> Data {
         let app = ((spec["app"] as? String) ?? "writer").lowercased()
         let width = number(spec["width"]) ?? 1280, height = number(spec["height"]) ?? 800
         let scale = number(spec["scale"]) ?? 1
@@ -93,6 +114,7 @@ enum UIShot {
             guard r > l, b > t else { throw Failure(message: "crop lies outside the window") }
             crop = Rect.fromLTRB(l, t, r, b)
         }
+        inspect?(ui)
         guard let png = ui.png(scale: scale, crop: crop) else { throw Failure(message: "the UI did not paint") }
         return png
     }

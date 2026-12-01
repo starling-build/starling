@@ -225,17 +225,30 @@ final class AgentDrawingTests: XCTestCase {
         let xml = try XCTUnwrap(g.sourceXML)
         XCTAssertEqual(xml.components(separatedBy: "<wps:cNvCnPr>").count - 1, 2, "two connectors")
         XCTAssertTrue(xml.contains("<a:stCxn id=\"1\" idx=\"2\"/><a:endCxn id=\"2\" idx=\"0\"/>"), "apps' bottom to sdk's top")
-        XCTAssertTrue(xml.contains("<a:stCxn id=\"2\" idx=\"3\"/><a:endCxn id=\"3\" idx=\"1\"/>"), "the engine stands more beside than below: right to left")
+        XCTAssertTrue(xml.contains("<a:stCxn id=\"2\" idx=\"2\"/><a:endCxn id=\"3\" idx=\"0\"/>"), "the engine stands lower (no height shared): bottom to top")
         XCTAssertTrue(xml.contains("bentConnector3"))
         XCTAssertTrue(xml.contains("<a:tailEnd type=\"triangle\"/>"))
         XCTAssertTrue(xml.contains("FlutterSwift"))
         // The group's boxes keep their words through a save.
         let back = try reread(s, "diagram.docx")
         let again = try XCTUnwrap(back.paragraphs.compactMap(\.image).first)
-        XCTAssertTrue(again.sourceXML?.contains("<a:endCxn id=\"3\" idx=\"1\"/>") == true)
+        XCTAssertTrue(again.sourceXML?.contains("<a:endCxn id=\"3\" idx=\"0\"/>") == true)
         XCTAssertNil(again.float)
         ok(send(s, ["id": 2, "op": "undo"]))
         XCTAssertNil(s.controller.document.paragraphs.first { $0.image != nil })
+    }
+
+    /// W-AGENT-4: a link from the end of one row of boxes to the start of the next is wider apart than tall, and used to
+    /// run right to left at the first row's height, across every box in it. Boxes side by side (sharing height) join
+    /// right to left; any other pair joins bottom to top, through the gap between the rows.
+    func testALinkToTheNextRowGoesDownNotAcrossTheRow() throws {
+        let row1 = (0 ..< 3).map { WordDiagram.Node(key: "a\($0)", text: "", x: Double($0) * 150, y: 0, width: 120, height: 40) }
+        let next = WordDiagram.Node(key: "b", text: "", x: 0, y: 80, width: 120, height: 40)
+        let g = try WordDiagram.groupXML(nodes: row1 + [next],
+                                         links: [WordDiagram.Link(from: "a0", to: "a1", elbow: false),
+                                                 WordDiagram.Link(from: "a2", to: "b", elbow: true)])
+        XCTAssertTrue(g.xml.contains("<a:stCxn id=\"1\" idx=\"3\"/><a:endCxn id=\"2\" idx=\"1\"/>"), "side by side: right to left")
+        XCTAssertTrue(g.xml.contains("<a:stCxn id=\"3\" idx=\"2\"/><a:endCxn id=\"4\" idx=\"0\"/>"), "to the next row: bottom to top")
     }
 
     func testElbowDownAndRightRunsFromItsStartToItsEnd() throws {

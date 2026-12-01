@@ -79,8 +79,8 @@ extension AgentSession {
             guard request["from"] == nil, request["to"] == nil else { throw Failure("give \"at\" or \"from\"/\"to\", not both") }
             controller.moveTo(try resolve(at), extend: false)
         } else if let from = request["from"] {
-            guard let to = request["to"] else { throw Failure("\"from\" needs \"to\"") }
-            let a = try resolve(from), b = try resolve(to)
+            // (`from` alone is a caret, as `at` is.)
+            let a = try resolve(from), b = try request["to"].map(resolve) ?? a
             controller.moveTo(a, extend: false)
             controller.moveTo(b, extend: true)
         } else if request["to"] != nil {

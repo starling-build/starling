@@ -106,11 +106,29 @@ final class ContentsInsertTests: XCTestCase {
         XCTAssertEqual(c.document.paragraphs.count, 5)
     }
 
-    func testNoHeadingsInsertsNothing() {
+    /// Word inserts a table of contents before there are headings: its field result reads "No table of contents
+    /// entries found." (bold), and Update Table fills it in once headings exist. (W-AGENT-4: the agent had to write
+    /// every heading before the contents.)
+    func testNoHeadingsInsertsWordsPlaceholderAndUpdateFillsIt() throws {
         let c = RichDocumentController()
-        c.load(RichDocument(paragraphs: [RichParagraph(text: "plain")]))
-        XCTAssertFalse(c.insertTableOfContents(ContentsOptions(), width: 400, pageOf: { _ in "1" }))
-        XCTAssertEqual(c.document.paragraphs.count, 1)
+        c.load(RichDocument(paragraphs: [RichParagraph(text: ""), RichParagraph(text: "plain")]))
+        XCTAssertTrue(c.insertTableOfContents(ContentsOptions(), width: 400, pageOf: { _ in "1" }))
+        XCTAssertEqual(c.document.paragraphs[0].text, "No table of contents entries found.")
+        XCTAssertTrue(c.document.paragraphs[0].runs[0].style.bold)
+        XCTAssertNotNil(c.document.paragraphs[0].style.contentsStart)
+        XCTAssertNotNil(c.contentsRange())
+        let back = try DocxFormat.read(DocxFormat.write(c.document, pageSetup: .letter)).document
+        XCTAssertNotNil(back.paragraphs[0].style.contentsStart, "the empty table is still a table after a save")
+        XCTAssertEqual(back.paragraphs[0].text, "No table of contents entries found.")
+        // An update with still no headings keeps the table (it used to leave only its closing paragraph).
+        XCTAssertTrue(c.updateTableOfContents(pagesOnly: false, width: 400, pageOf: { _ in "1" }))
+        XCTAssertNotNil(c.contentsRange())
+        c.moveTo(RichPosition(paragraph: c.document.paragraphs.count - 1, offset: 5), extend: false)
+        c.insertParagraphBreak()
+        c.insertText("Later")
+        c.applyParagraphStyle { $0.heading = 1 }
+        XCTAssertTrue(c.updateTableOfContents(pagesOnly: false, width: 400, pageOf: { _ in "1" }))
+        XCTAssertTrue(c.document.paragraphs[0].text.hasPrefix("Later"), c.document.paragraphs[0].text)
     }
 
     func testUpdatePagesOnlyAndEntireTable() {

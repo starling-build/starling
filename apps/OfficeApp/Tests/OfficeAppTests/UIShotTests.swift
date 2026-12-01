@@ -46,4 +46,54 @@ final class UIShotTests: XCTestCase {
         let blank = try XCTUnwrap(ui.png(crop: Rect.fromLTWH(1205, 104, 70, 26)))
         XCTAssertGreaterThan(shot.count, blank.count * 2, "the Table button's label did not paint")
     }
+
+    // MARK: W-AGENT-4
+
+    /// A document built by the agent and saved: `pages` page breaks, a picture on the first page if asked.
+    private func savedDocument(pages: Int, picture: Bool) throws -> String {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("uishot-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        var doc = WordDesign.blank(defaultLine: nil)
+        doc.paragraphs = [RichParagraph(text: "One")]
+        let s = AgentSession(document: doc)
+        func run(_ r: [String: Any]) {
+            let data = try! JSONSerialization.data(withJSONObject: r)
+            let reply = s.handle(String(decoding: data, as: UTF8.self))
+            let back = try? JSONSerialization.jsonObject(with: Data(reply.utf8)) as? [String: Any]
+            XCTAssertEqual(back?["ok"] as? Bool, true, reply)
+        }
+        if picture {
+            run(["id": 1, "op": "render", "dir": dir.path, "scale": 0.25])
+            run(["id": 2, "op": "picture", "at": "end", "path": dir.appendingPathComponent("page-1.png").path])
+        }
+        for k in 1 ..< pages {
+            run(["id": 10 + k, "op": "pageBreak"])
+            run(["id": 50 + k, "op": "text", "text": "Page \(k + 1)"])
+        }
+        let path = dir.appendingPathComponent("doc.docx").path
+        run(["id": 99, "op": "save", "path": path])
+        return path
+    }
+
+    /// The status bar's page count is posted on the main queue after the layout; the shot ran it before painting
+    /// (it said "Page 1 of 1" for any document).
+    func testTheStatusBarCountsTheDocumentsPages() throws {
+        let path = try savedDocument(pages: 3, picture: false)
+        var texts: [String] = []
+        _ = try UIShot.shoot(["app": "writer", "open": path], inspect: { texts = $0.texts() })
+        XCTAssertTrue(texts.contains("Page 1 of 3"), texts.filter { $0.hasPrefix("Page") }.description)
+    }
+
+    /// A picture is a grey box until its decode arrives; the shot waits for it, under a dialog too.
+    func testAPictureIsDecodedBeforeTheShotEvenBehindADialog() throws {
+        let path = try savedDocument(pages: 1, picture: true)
+        var pending = true, editors = 0
+        _ = try UIShot.shoot(["app": "writer", "open": path, "steps": [["tip": "Font… (⌘D)"]]], inspect: { ui in
+            let all = ui.elements().compactMap { ($0 as? StatefulElement)?.state as? RichEditableState }
+            editors = all.count
+            pending = all.contains { $0.hasPendingPictures }
+        })
+        XCTAssertGreaterThan(editors, 0)
+        XCTAssertFalse(pending, "a picture was still decoding when the shot was painted")
+    }
 }

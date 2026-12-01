@@ -1498,10 +1498,8 @@ final class OfficeShellState: State<StatefulWidget> {
     /// W-FD-2: a table of contents of the headings, with the page numbers the document lays out to.
     private func _insertContents(_ options: ContentsOptions) {
         let labels = PdfExport.pageLabels(controller.document, pageSetup: session.pageSetup, theme: session.theme)
-        if !controller.insertTableOfContents(options, width: session.pageSetup.columnWidth, pageOf: labels, layout: { PdfExport.pageLabels($0, pageSetup: self.session.pageSetup, theme: self.session.theme) }) {
-            _flash(options.caption.map { "There are no \($0) captions to list: use References > Insert Caption first" }
-                   ?? "There are no headings to list: give a paragraph a Heading style first")
-        }
+        // (With nothing to list yet it holds Word's "No table of contents entries found." until it is updated.)
+        controller.insertTableOfContents(options, width: session.pageSetup.columnWidth, pageOf: labels, layout: { PdfExport.pageLabels($0, pageSetup: self.session.pageSetup, theme: self.session.theme) })
     }
 
     /// W-PA-7: the drop cap of the paragraph at the caret, as one undo step.
@@ -2634,6 +2632,7 @@ final class OfficeShellState: State<StatefulWidget> {
                 window,
                 Positioned(left: 0, top: 0, right: 0, bottom: 0, child: FontDialog(
                     initial: RichDocumentController.CharFormat(controller.currentCharStyle),
+                    inheritedFamily: session.effectiveFontFamily.isEmpty ? nil : session.effectiveFontFamily,
                     onOK: { [weak self] f in
                         guard let self else { return }
                         self.controller.setCharFormat(f)

@@ -14,7 +14,7 @@ extension AgentSession {
            summary: "Insert > Shapes: a floating shape standing x, y points from the page's top left corner (preset rect, roundRect, ellipse, triangle, rightArrow or another DrawingML preset; default 96 x 72 pt), anchored to the paragraph at the cursor; text typed in it, fill and line as RRGGBB or none; replies the anchor para",
            edits: true) { s, a in try s.shape(a) },
         Op(name: "diagram", args: "nodes:[{id, text, x, y, w, h, shape?, fill?, line?, color?, size?, bold?}], links?:[{from, to, elbow?, arrow?, color?, width?, fromSide?, toSide?}]",
-           summary: "a diagram in line with the text as its own paragraph: one group of boxes with their words and connectors glued to them (Word moves a line with its box); positions in points from the diagram's top left; a link leaves by the bottom and enters at the top when its box stands below, else right to left (sides t, b, l, r to choose); replies the para",
+           summary: "a diagram in line with the text as its own paragraph: one group of boxes with their words and connectors glued to them (Word moves a line with its box); positions in points from the diagram's top left; a link runs right to left between boxes side by side (heights overlap), else bottom to top, so a link to the next row goes down, not across (sides t, b, l, r to choose); replies the para",
            edits: true) { s, a in try s.diagram(a) },
         Op(name: "smartart", args: "layout, items:[text | {text, level}], colors?, style?, width?, height?",
            summary: "Insert > SmartArt as its own paragraph, its Text pane filled: layout blockList, stepProcess, circleCycle or hierarchyBlocks; items one a node in outline order (level 0 top, 1 under the item above...; a text's lines are its paragraphs); colors accent1 (default), colorful, accent2-6, dark2 or outline1; style simple (default), flat, bold or shadow; size in points (default 432 x 252); replies the para",
@@ -151,6 +151,7 @@ extension AgentSession {
         }
         controller.insertImage(image)
         guard let i = controller.document.paragraphs.firstIndex(where: { $0.image?.id == image.id }) else { throw Failure("the diagram was not inserted") }
+        ownParagraph(i)
         controller.assignParagraphIDs()
         return ["para": Self.idString(controller.document.paragraphs[i].id), "width": image.width, "height": image.height]
     }
@@ -201,6 +202,7 @@ extension AgentSession {
               let i = controller.document.paragraphs.firstIndex(where: { $0.image?.id == image.id }) else {
             throw Failure("the chart was not inserted")
         }
+        ownParagraph(i)
         controller.assignParagraphIDs()
         return ["para": Self.idString(controller.document.paragraphs[i].id), "width": width, "height": height]
     }
@@ -243,6 +245,7 @@ extension AgentSession {
               let i = controller.document.paragraphs.firstIndex(where: { $0.image?.id == image.id }) else {
             throw Failure("the SmartArt was not inserted")
         }
+        ownParagraph(i)
         // Typed into its Text pane: the sample nodes take the items in turn, more are added, the rest let go.
         let filled = WordSmartArt.edit(controller, at: i) { model in
             let have = model.outline.map(\.id)
