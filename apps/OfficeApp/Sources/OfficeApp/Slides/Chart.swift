@@ -66,6 +66,8 @@ struct ChartErrBars: Equatable {
     var noCap = false
     var color: Color? = nil
     var width = 0.75
+    /// The rule the bars follow (set in Chart Design, or read from the file), so they are worked out again when the cells change; nil for a file's own lists.
+    var spec: ChartErrSpec? = nil
 }
 
 /// One error bar's stroke from `from` to `end` across `at` (vertical along y, else along x), with PowerPoint's 5 pt caps.
@@ -3122,6 +3124,7 @@ enum ChartXML {
         let ln = eb.first("c:spPr")?.first("a:ln")
         out.color = ln?.first("a:solidFill").flatMap { color($0) }
         out.width = ln?["w"].flatMap(Double.init).map { $0 / 12700 } ?? 0.75
+        if let k = ChartErrSpec.Kind(rawValue: kind) { out.spec = ChartErrSpec(kind: k, amount: amount, type: type) }
         return out
     }
 
@@ -3292,7 +3295,13 @@ enum ChartXML {
             c.pointColors.sorted { $0.key < $1.key }.map { "<c:dPt><c:idx val=\"\($0.key)\"/>\(extra)<c:spPr><a:solidFill>\(c.pointColorXML[$0.key] ?? "<a:srgbClr val=\"\(PptxText.hex($0.value))\"/>")</a:solidFill></c:spPr></c:dPt>" }.joined()
         }
         // A series' trendline, where it has one (after the points' own parts, before its values).
-        func trend(_ i: Int) -> String {
+        func trend(_ i: Int) -> String { trendline(i) + errorBars(i) }
+        // A series' error bars from Chart Design's rule (after its trendline, before its values; a scatter's have an x pair and a y pair).
+        func errorBars(_ i: Int) -> String {
+            guard let spec = c.series[i].errBars?.spec, c.supportsErrorBars else { return "" }
+            return c.type == .scatter ? spec.xml(dir: "x") + spec.xml(dir: "y") : spec.xml(dir: nil)
+        }
+        func trendline(_ i: Int) -> String {
             guard let t = c.series[i].trendline, [.column, .area, .line, .scatter].contains(c.type) else { return "" }
             let look = t.color.map { "<a:solidFill><a:srgbClr val=\"\(PptxText.hex($0))\"/></a:solidFill>" } ?? _solid(c, i)
             var kind = "<c:trendlineType val=\"\(t.kind.typeName)\"/>"

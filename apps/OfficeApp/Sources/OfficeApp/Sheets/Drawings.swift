@@ -66,6 +66,7 @@ struct SheetChart: Equatable {
     /// Major gridlines set in Chart Design on the file's own chart; the save patches its axes.
     var gridEdit: ChartGridEdit? = nil
     var trendEdit: ChartTrendEdit? = nil
+    var errEdit: ChartErrEdit? = nil
     /// Every `<c:f>` in that part (series, titles, labels…): as read → as
     /// it reads now, after rows, columns or sheets moved. A save rewrites
     /// the part's references through it and keeps everything else.
@@ -87,7 +88,7 @@ struct SheetChart: Equatable {
     var pivotSeries: [String] = []
 
     static func == (a: SheetChart, b: SheetChart) -> Bool {
-        a.chart == b.chart && a.path == b.path && a.titleEdit == b.titleEdit && a.colorEdit == b.colorEdit && a.labelEdit == b.labelEdit && a.axisEdit == b.axisEdit && a.gridEdit == b.gridEdit && a.trendEdit == b.trendEdit && a.legendEdit == b.legendEdit && a.catTitleEdit == b.catTitleEdit && a.valTitleEdit == b.valTitleEdit && a.seriesEdit == b.seriesEdit && a.formulas == b.formulas && a.refs.count == b.refs.count
+        a.chart == b.chart && a.path == b.path && a.titleEdit == b.titleEdit && a.colorEdit == b.colorEdit && a.labelEdit == b.labelEdit && a.axisEdit == b.axisEdit && a.gridEdit == b.gridEdit && a.trendEdit == b.trendEdit && a.errEdit == b.errEdit && a.legendEdit == b.legendEdit && a.catTitleEdit == b.catTitleEdit && a.valTitleEdit == b.valTitleEdit && a.seriesEdit == b.seriesEdit && a.formulas == b.formulas && a.refs.count == b.refs.count
             && zip(a.refs, b.refs).allSatisfy { $0.name == $1.name && $0.cat == $1.cat && $0.val == $1.val }
     }
 }
@@ -631,6 +632,7 @@ extension SheetChart {
         for i in c.series.indices where c.series[i].values.count < n {
             c.series[i].values += Array(repeating: nil, count: n - c.series[i].values.count)
         }
+        c.refreshErrorBars()
         return c
     }
 }
@@ -697,7 +699,7 @@ extension SheetDrawingsXML {
         var shapeId = 2
         for d in ws.drawings {
             shapeId += 1
-            if case .chart(let sc) = d.kind, let path = sc.path, sc.formulasChanged || sc.retype != nil || sc.variant != nil || sc.titleEdit != nil || sc.legendEdit != nil || sc.catTitleEdit != nil || sc.valTitleEdit != nil || sc.seriesEdit != nil || sc.trendEdit != nil || !sc.colorEdit.isEmpty || sc.labelEdit != nil || sc.axisEdit != nil || sc.gridEdit != nil, let bytes = original[path] {
+            if case .chart(let sc) = d.kind, let path = sc.path, sc.formulasChanged || sc.retype != nil || sc.variant != nil || sc.titleEdit != nil || sc.legendEdit != nil || sc.catTitleEdit != nil || sc.valTitleEdit != nil || sc.seriesEdit != nil || sc.trendEdit != nil || sc.errEdit != nil || !sc.colorEdit.isEmpty || sc.labelEdit != nil || sc.axisEdit != nil || sc.gridEdit != nil, let bytes = original[path] {
                 // The file's own chart, its references moved with the cells.
                 var xml = String(decoding: bytes, as: UTF8.self)
                 if sc.formulasChanged { xml = _rewriteFormulas(xml, sc.formulas) }
@@ -707,6 +709,7 @@ extension SheetDrawingsXML {
                 if let e = sc.axisEdit { xml = ChartPartPatch.valueAxis(xml, e) }
                 if let e = sc.gridEdit { xml = ChartPartPatch.gridlines(xml, e) }
                 if let e = sc.trendEdit { xml = ChartPartPatch.trendlines(xml, e) }
+                if let e = sc.errEdit { xml = ChartPartPatch.errorBars(xml, e) }
                 if sc.retype != nil { xml = ChartPartType.retype(xml, to: sc.chart) ?? xml }
                 if let v = sc.variant { xml = ChartPartType.apply(xml, v, type: sc.chart.type) ?? xml }
                 if let e = sc.titleEdit { xml = ChartPartPatch.title(xml, e) }
@@ -1240,7 +1243,7 @@ extension WorkbookController {
                 sc.path = nil
                 sc.retype = nil; sc.variant = nil
                 sc.titleEdit = nil; sc.legendEdit = nil; sc.catTitleEdit = nil; sc.valTitleEdit = nil
-                sc.seriesEdit = nil; sc.colorEdit = []; sc.labelEdit = nil; sc.axisEdit = nil; sc.gridEdit = nil; sc.trendEdit = nil
+                sc.seriesEdit = nil; sc.colorEdit = []; sc.labelEdit = nil; sc.axisEdit = nil; sc.gridEdit = nil; sc.trendEdit = nil; sc.errEdit = nil
                 d.kind = .chart(sc)
             default: break
             }
@@ -1282,6 +1285,9 @@ extension WorkbookController {
             }
             if chart.series.map(\.trendline) != sc.chart.series.map(\.trendline) {
                 sc.trendEdit = ChartTrendEdit(kind: chart.series.first?.trendline?.kind)
+            }
+            if chart.series.map(\.errBars?.spec) != sc.chart.series.map(\.errBars?.spec) {
+                sc.errEdit = ChartErrEdit(spec: chart.errorBarSpec, scatter: chart.type == .scatter)
             }
         }
         sc.chart = chart
@@ -1623,6 +1629,17 @@ extension WorkbookController {
         editChart(index) { c in
             for j in c.series.indices { c.series[j].trendline = kind.map { ChartTrendline(kind: $0, width: 1.5) } }
         }
+    }
+
+    /// The error-bar rule on chart `index`: nil for none; the outer nil where the chart cannot have bars (stacked, percent, pie, radar...).
+    func chartErrorBars(_ index: Int) -> ChartErrSpec?? {
+        guard sheet.drawings.indices.contains(index), case .chart(let sc) = sheet.drawings[index].kind, sc.chart.supportsErrorBars else { return nil }
+        return .some(sc.chart.errorBarSpec)
+    }
+    /// Puts the rule `spec` on every series of chart `index` (nil takes the bars off), one undo step.
+    func setChartErrorBars(_ index: Int, _ spec: ChartErrSpec?) {
+        guard chartErrorBars(index) != nil else { return }
+        editChart(index) { $0.setErrorBars(spec); $0.refreshErrorBars() }
     }
 
     /// Chart Design → Add Chart Element → Gridlines: the lines that run across the plot, `horizontal` and `vertical` as they are drawn (a bar

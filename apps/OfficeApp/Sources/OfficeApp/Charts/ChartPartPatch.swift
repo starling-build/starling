@@ -353,7 +353,7 @@ enum ChartPartPatch {
     // MARK: series colours (X-CH-1f: Format Data Series)
 
     /// The part's first chart group's series (what the model lists), in document order, and that group's tag ("barChart", "lineChart"…).
-    private static func _firstGroup(_ xml: String) -> (sers: [Range<String.Index>], tag: String)? {
+    static func _firstGroup(_ xml: String) -> (sers: [Range<String.Index>], tag: String)? {
         guard let g = xml.findRange(of: "<c:plotArea>", in: xml.startIndex ..< xml.endIndex) else { return nil }
         var sers: [Range<String.Index>] = []
         var at = g.upperBound

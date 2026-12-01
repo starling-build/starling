@@ -490,6 +490,14 @@ extension Ribbon {
             for k in kinds { items.append(MenuFlyoutItem(text: Text((current == k ? "✓ " : "    ") + k.title), onPressed: { wb.setChartTrendline(i, k) })) }
             elements.append(Chrome.rows([Chrome.menuButton(nil, "Trendline", "Add a trendline to the series", fluent, items: items)]))
         }
+        // Error Bars: one rule on every series (where the chart can have them).
+        if let current = wb.chartErrorBars(i) {
+            var items: [MenuFlyoutItemBase] = [MenuFlyoutItem(text: Text((current == nil ? "✓ " : "    ") + "None"), onPressed: { wb.setChartErrorBars(i, nil) })]
+            for k in [ChartErrSpec.Kind.stdErr, .percentage, .stdDev, .fixedVal] {
+                items.append(MenuFlyoutItem(text: Text((current?.kind == k ? "✓ " : "    ") + k.title), onPressed: { wb.setChartErrorBars(i, ChartErrSpec(kind: k)) }))
+            }
+            elements.append(Chrome.rows([Chrome.menuButton(nil, "Error Bars", "Add error bars to the series", fluent, items: items)]))
+        }
         let sides = ["b": "Legend Bottom", "r": "Legend Right", "t": "Legend Top"].sorted { $0.value < $1.value }
         return [
             Chrome.group("Chart Elements", fluent, elements),
