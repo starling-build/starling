@@ -808,6 +808,13 @@ extension RichDocumentController {
             new.outline = outline
         }
         guard new.sourceXML != xml else { return false }
+        // A shape is painted from what was read of its markup: read it afresh, as a turn does, so the new colour draws.
+        if id == nil, old.float != nil, let reader = Self.shapeReader, var redrawn = reader(old, out, document.keptParts) {
+            redrawn.width = old.width
+            redrawn.height = old.height
+            redrawn.float = old.float
+            new = redrawn
+        }
         _store(index, id, old: old, new: new)
         return true
     }

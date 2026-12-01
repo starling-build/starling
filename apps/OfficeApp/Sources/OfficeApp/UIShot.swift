@@ -1,0 +1,84 @@
+#if !os(WASI)
+import Foundation
+import Flutter
+import FlutterSwiftBridge
+
+/// W-AGENT-2: a screenshot of the app's own UI with no window, for docs. The real shell (Writer, Sheets or Slides,
+/// ribbon and all) is built in a headless `WidgetTester`, driven by a list of steps (taps, typing, keys) as a person
+/// would, then painted to PNG, whole or cropped to one widget. `OfficeApp --ui-shot <spec.json> <out.png>` and the
+/// agent op `uishot` both run it. The spec:
+///
+///     {"app": "writer", "width": 1280, "height": 800, "scale": 1, "dark": false, "open": "a.docx",
+///      "steps": [{"tap": "Insert"}, {"tip": "Table"}, {"id": "some-key"}, {"type": "abc"}, {"press": "escape"},
+///                {"at": [x, y]}],
+///      "crop": "widget-id" | [x, y, w, h]}
+enum UIShot {
+    struct Failure: Error { let message: String }
+
+    static let keys: [String: WidgetTester.Key] = [
+        "enter": .enter, "escape": .escape, "tab": .tab, "backspace": .backspace, "f6": .f6, "space": .space,
+        "alt": .alt, "left": .left, "right": .right, "up": .up, "down": .down,
+    ]
+
+    static func number(_ v: Any?) -> Double? { (v as? NSNumber)?.doubleValue }
+
+    /// The PNG the spec describes.
+    static func shoot(_ spec: [String: Any]) throws -> Data {
+        let app = ((spec["app"] as? String) ?? "writer").lowercased()
+        let width = number(spec["width"]) ?? 1280, height = number(spec["height"]) ?? 800
+        let scale = number(spec["scale"]) ?? 1
+        guard (200 ... 4000).contains(width), (150 ... 4000).contains(height) else { throw Failure(message: "width and height are 200...4000 and 150...4000") }
+        guard (0.25 ... 4).contains(scale) else { throw Failure(message: "scale is 0.25...4") }
+        let open = spec["open"] as? String
+        if let open, !FileManager.default.fileExists(atPath: open) { throw Failure(message: "no file \(open)") }
+        let home: Widget
+        switch app {
+        case "writer", "word", "document": home = OfficeShell(initialPath: open, startBlank: open == nil)
+        case "sheets", "excel", "workbook": home = SheetsShell(initialPath: open, onSwitch: { _, _ in })
+        case "slides", "powerpoint", "presentation": home = SlidesShell(initialPath: open, startBlank: open == nil, onSwitch: { _, _ in })
+        default: throw Failure(message: "app is writer, sheets or slides")
+        }
+        let dark = spec["dark"] as? Bool ?? false
+        let ui = WidgetTester(FluentApp(theme: OfficeAppearance.theme(dark ? .dark : .light), home: home, title: "Starling Office"),
+                              size: Size(width, height))
+        defer { ui.dispose() }
+        for (k, step) in ((spec["steps"] as? [[String: Any]]) ?? []).enumerated() {
+            let n = k + 1
+            if let label = step["tap"] as? String {
+                guard ui.tap(text: label) else { throw Failure(message: "step \(n): no control labelled \"\(label)\" on screen") }
+            } else if let tip = step["tip"] as? String {
+                guard ui.tap(tip: tip) else { throw Failure(message: "step \(n): no control with the tooltip \"\(tip)\"") }
+            } else if let id = step["id"] as? String {
+                guard ui.tap(id: id) else { throw Failure(message: "step \(n): no widget keyed \"\(id)\"") }
+            } else if let text = step["type"] as? String {
+                ui.type(text)
+            } else if let name = step["press"] as? String {
+                guard let key = keys[name.lowercased()] else { throw Failure(message: "step \(n): press is one of \(keys.keys.sorted().joined(separator: ", "))") }
+                ui.press(key)
+            } else if let at = step["at"] as? [Any], at.count == 2, let x = number(at[0]), let y = number(at[1]) {
+                ui.tap(at: Offset(x, y))
+            } else {
+                throw Failure(message: "step \(n) is one of tap, tip, id, type, press, at")
+            }
+            ui.pump()
+        }
+        var crop: Rect? = nil
+        if let id = spec["crop"] as? String {
+            guard let r = ui.rect(id: id) else { throw Failure(message: "crop: no widget keyed \"\(id)\"") }
+            crop = r
+        } else if let box = spec["crop"] as? [Any] {
+            let v = box.compactMap(number)
+            guard v.count == 4, v[2] > 0, v[3] > 0 else { throw Failure(message: "crop is a widget id or [x, y, width, height]") }
+            crop = Rect.fromLTWH(v[0], v[1], v[2], v[3])
+        }
+        if let c = crop {
+            // (Kept inside the window: what lies outside it was never painted.)
+            let l = max(0, c.left), t = max(0, c.top), r = min(width, c.right), b = min(height, c.bottom)
+            guard r > l, b > t else { throw Failure(message: "crop lies outside the window") }
+            crop = Rect.fromLTRB(l, t, r, b)
+        }
+        guard let png = ui.png(scale: scale, crop: crop) else { throw Failure(message: "the UI did not paint") }
+        return png
+    }
+}
+#endif
