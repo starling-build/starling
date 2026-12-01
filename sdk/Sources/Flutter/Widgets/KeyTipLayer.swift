@@ -18,6 +18,7 @@ private final class _KeyTipLayerState: State<StatefulWidget> {
         if (widget as! KeyTipLayer).modal { KeyboardTraversal.shared.tipMenuOpened() }
         _listener = KeyboardTraversal.shared.addTipsListener { [weak self] in
             guard let self, self.mounted else { return }
+            self._reruns = 0
             self.setState {}
         }
     }
@@ -28,25 +29,50 @@ private final class _KeyTipLayerState: State<StatefulWidget> {
         super.dispose()
     }
 
+
+    /// What the badges are placed from: the controls' places, the words near them, and a string that changes when either moves.
+    private var _builtWith = ""
+    private var _reruns = 0
+    private func _snapshot(_ context: any BuildContext) -> (items: [(rect: Rect, code: String)], labels: [Rect], home: Offset, window: Double?, signature: String)? {
+        let layer = widget as! KeyTipLayer
+        guard KeyboardTraversal.shared.tipsOn, let box = context.findRenderObject() as? RenderBox, box.attached, box.hasSize else { return nil }
+        let home = box.localToGlobal(Offset(0, 0))
+        let codes = KeyboardTraversal.shared.tipCodes().filter { $0.stop.modal == layer.modal }
+        // The window's width (the topmost box above this one), so a menu's letters stay on screen.
+        var root: RenderObject = box
+        while let up = root.parent { root = up }
+        let window = (root as? RenderBox)?.size.width
+        let items = codes.compactMap { t in t.stop.rect().map { (rect: $0, code: t.code) } }
+        let labels = layer.modal ? [] : KeyTipLayer.labels(under: box, near: items.map { $0.rect })
+        func r(_ x: Rect) -> String { "\(Int(x.left.rounded())),\(Int(x.top.rounded())),\(Int(x.right.rounded())),\(Int(x.bottom.rounded()))" }
+        let signature = items.map { "\($0.code)@\(r($0.rect))" }.joined(separator: ";") + "|" + labels.map(r).joined(separator: ";")
+        return (items, labels, home, window, signature)
+    }
+
     override func build(_ context: any BuildContext) -> Widget {
         let layer = widget as! KeyTipLayer
         // The same tree with the tips on or off: a different shape would remount everything under it, and a menu a
         // letter opened would be anchored to a button that is gone (it opened at the window's corner).
         var badges: [Widget] = []
-        if KeyboardTraversal.shared.tipsOn, let box = context.findRenderObject() as? RenderBox, box.attached, box.hasSize {
-            let home = box.localToGlobal(Offset(0, 0))
-            let codes = KeyboardTraversal.shared.tipCodes().filter { $0.stop.modal == layer.modal }
-            // The window's width (the topmost box above this one), so a menu's letters stay on screen.
-            var root: RenderObject = box
-            while let up = root.parent { root = up }
-            let window = (root as? RenderBox)?.size.width
-            let items = codes.compactMap { t in t.stop.rect().map { (rect: $0, code: t.code) } }
-            let labels = layer.modal ? [] : KeyTipLayer.labels(under: box, near: items.map { $0.rect })
-            for p in KeyTipLayer.place(items, inMenu: layer.modal, windowWidth: window, labels: labels) {
-                badges.append(Positioned(left: p.at.dx - home.dx, top: p.at.dy - home.dy, child: DecoratedBox(
+        if let snap = _snapshot(context) {
+            for p in KeyTipLayer.place(snap.items, inMenu: layer.modal, windowWidth: snap.window, labels: snap.labels) {
+                badges.append(Positioned(left: p.at.dx - snap.home.dx, top: p.at.dy - snap.home.dy, child: DecoratedBox(
                     decoration: BoxDecoration(color: Color(0xFF222222), borderRadius: BorderRadius.all(Radius(circular: 3))),
                     child: SizedBox(width: p.size.width, height: p.size.height, child: Center(
                         child: Text(p.code, style: TextStyle(color: Color(0xFFFFFFFF), fontSize: KeyTipLayer.fontSize, height: 1.0)))))))
+            }
+            // The controls' places were read from the layout as it stood when this built. A page that lays out again
+            // (a ribbon folding its groups once its words are measured: the Mac's are wider than Linux's) moves them,
+            // and the badges would stay where the controls were: ask once the frame is done whether anything moved.
+            _builtWith = snap.signature
+            if _reruns < 8 {
+                FrameCallbackScheduler.shared.addPostFrameCallback { [weak self] _ in
+                    guard let self, self.mounted, KeyboardTraversal.shared.tipsOn else { return }
+                    if let ctx = self.context, let now = self._snapshot(ctx), now.signature != self._builtWith {
+                        self._reruns += 1
+                        self.setState {}
+                    }
+                }
             }
         }
         // The badges' layer fills the child and never sizes it: a Stack of only positioned badges takes all the room it
@@ -92,6 +118,12 @@ extension KeyTipLayer {
         if inMenu {
             for it in items {
                 let sz = badgeSize(it.code)
+                // A tile (a gallery's icon button, no wider than two badges): the badge sits on the tile itself, since past
+                // its end it would cover the next tile's face.
+                if it.rect.width <= sz.width * 2 {
+                    out.append((it.code, Offset(it.rect.center.dx - sz.width / 2, it.rect.center.dy - sz.height / 2), sz))
+                    continue
+                }
                 // Just past the item's right end, clear of its text; past its left end when that would leave the window.
                 var x = it.rect.right + 4
                 if let w = windowWidth, x + sz.width > w { x = it.rect.left - 4 - sz.width }
