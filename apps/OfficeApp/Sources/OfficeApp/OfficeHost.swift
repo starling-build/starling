@@ -264,6 +264,22 @@ final class OfficeScene {
         }
     }
 
+    /// A Sheets editor in this window offers its workbook's own cell styles to Merge Styles in the others: its name, and the
+    /// styles. Set while the editor is mounted.
+    private(set) var cellStyleSource: (() -> (name: String, defs: [CellStyleDef]))?
+    private var cellStyleSourceOwner: ObjectIdentifier?
+
+    /// `owner` offers its styles (nil withdraws them, counting only from the editor that set them last).
+    func setCellStyleSource(_ source: (() -> (name: String, defs: [CellStyleDef]))?, owner: AnyObject) {
+        if let source { cellStyleSource = source; cellStyleSourceOwner = ObjectIdentifier(owner) }
+        else if cellStyleSourceOwner == ObjectIdentifier(owner) { cellStyleSource = nil; cellStyleSourceOwner = nil }
+    }
+
+    /// The workbooks open in other windows that have cell styles of their own to merge from.
+    static func cellStyleSources(besides scene: OfficeScene?) -> [(name: String, defs: [CellStyleDef])] {
+        live.compactMap { $0.scene }.filter { $0 !== scene }.compactMap { $0.cellStyleSource?() }.filter { !$0.defs.isEmpty }
+    }
+
     /// Set by a host that can bring this window to the front (the iPad: raises its view, or its scene).
     var raise: (() -> Void)?
 

@@ -1223,6 +1223,7 @@ final class WorkbookController: ChangeNotifier {
         var workbookProtection: [String: String]? = nil
         var slicerCaches: [SlicerCache] = []
         var externals: [ExternalBook] = []
+        var cellStyleDefs: [CellStyleDef] = []
     }
 
     private var _undo: [Step] = []
@@ -1261,7 +1262,7 @@ final class WorkbookController: ChangeNotifier {
     }
 
     private func _bookState() -> _BookState {
-        _BookState(sheets: book.sheets.map { $0.copy() }, names: book.names, fileNames: book.fileNames, activeSheet: activeSheet, workbookProtection: book.workbookProtection, slicerCaches: book.slicerCaches, externals: book.externals)
+        _BookState(sheets: book.sheets.map { $0.copy() }, names: book.names, fileNames: book.fileNames, activeSheet: activeSheet, workbookProtection: book.workbookProtection, slicerCaches: book.slicerCaches, externals: book.externals, cellStyleDefs: book.cellStyleDefs)
     }
 
     private func _restore(_ s: _BookState) {
@@ -1271,6 +1272,7 @@ final class WorkbookController: ChangeNotifier {
         book.workbookProtection = s.workbookProtection
         book.slicerCaches = s.slicerCaches
         book.externals = s.externals
+        book.cellStyleDefs = s.cellStyleDefs
         _selections.removeAll()
         let target = min(s.activeSheet, book.sheets.count - 1)
         if activeSheet != target { activeSheet = target }
@@ -1283,6 +1285,14 @@ final class WorkbookController: ChangeNotifier {
         _sheetOverride = si
         body()
         _sheetOverride = was
+    }
+
+    /// Runs `body` and drops the undo steps it recorded: a caller that wraps `body` in `structural` has the whole as one
+    /// step (New Cell Style adds a style and formats the selection with it).
+    func absorbingUndo(_ body: () -> Void) {
+        let n = _undo.count
+        body()
+        if _undo.count > n { _undo.removeLast(_undo.count - n) }
     }
 
     func structural(_ change: () -> Void) {

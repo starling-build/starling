@@ -698,6 +698,9 @@ final class Worksheet {
 final class Workbook {
     var sheets: [Worksheet]
     var styles: [CellStyle] = [.plain]
+    /// The cell styles of the workbook's own (made here, or in the file without a `builtinId`), in the order shown.
+    var cellStyleDefs: [CellStyleDef] = []
+    func cellStyleDef(named name: String) -> CellStyleDef? { cellStyleDefs.first { $0.name == name } }
     /// The file's default font (its first one, the Normal style's) where
     /// that is not Calibri 11: a style whose `fontName`/`fontSize` is nil
     /// draws in it, and column widths are counted in its digits.

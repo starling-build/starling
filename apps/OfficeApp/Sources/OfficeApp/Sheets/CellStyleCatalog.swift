@@ -28,7 +28,7 @@ enum CellStyleCatalog {
     }
 
     enum Group: Int, CaseIterable {
-        case goodBadNeutral, dataAndModel, titles, themed, number
+        case goodBadNeutral, dataAndModel, titles, themed, number, custom
 
         var title: String {
             switch self {
@@ -37,6 +37,7 @@ enum CellStyleCatalog {
             case .titles: return "Titles and Headings"
             case .themed: return "Themed Cell Styles"
             case .number: return "Number Format"
+            case .custom: return "Custom"
             }
         }
     }
@@ -127,4 +128,83 @@ enum CellStyleCatalog {
     static func entry(named name: String) -> Entry? { all.first { $0.name == name } }
     static func entry(id: Int) -> Entry? { all.first { $0.id == id } }
     static func entries(in group: Group) -> [Entry] { all.filter { $0.group == group } }
+}
+
+// MARK: Styles of the workbook's own
+
+/// What a cell style can carry: the six boxes of Excel's "Style includes".
+enum StyleAspect: String, CaseIterable, Sendable {
+    case number, alignment, font, border, fill, protection
+
+    var title: String {
+        switch self {
+        case .number: return "Number"
+        case .alignment: return "Alignment"
+        case .font: return "Font"
+        case .border: return "Border"
+        case .fill: return "Fill"
+        case .protection: return "Protection"
+        }
+    }
+
+    /// What the built-in styles carry: font, border, fill and number format (alignment and protection are the cell's).
+    static let builtin: Set<StyleAspect> = [.number, .font, .border, .fill]
+}
+
+/// A cell style the user made (or the file carried without a `builtinId`): a name, a look and which parts of the look
+/// it takes over. Cells that wear it keep a copy of the look (as Excel's cell formats do); changing the style
+/// re-applies it to every cell that wears it.
+struct CellStyleDef: Equatable, Sendable {
+    var name: String
+    /// The look. Only the parts in `includes` matter.
+    var look: CellStyle
+    var includes: Set<StyleAspect>
+    /// Changed here since the file was read: its `cellStyleXfs` entry is written afresh.
+    var edited = false
+
+    /// A style named `name` that takes `includes` from the formatting of `cell`.
+    init(name: String, from cell: CellStyle, includes: Set<StyleAspect>) {
+        self.name = name
+        var l = cell
+        l.namedStyle = nil; l.linkStyle = false; l.baseXf = nil; l.pivotButton = false
+        self.look = l
+        self.includes = includes
+    }
+
+    /// Gives `s` what the style includes; the rest of `s` stays. The cell is marked as wearing the style.
+    func apply(to s: inout CellStyle) {
+        let l = look
+        if includes.contains(.number) { s.numberFormat = l.numberFormat }
+        if includes.contains(.font) {
+            s.bold = l.bold; s.italic = l.italic
+            s.underline = l.underline; s.doubleUnderline = l.doubleUnderline; s.accounting = l.accounting
+            s.strike = l.strike; s.script = l.script
+            s.fontName = l.fontName; s.fontSize = l.fontSize; s.color = l.color
+        }
+        if includes.contains(.border) { s.borders = l.borders }
+        if includes.contains(.fill) { s.fill = l.fill; s.pattern = l.pattern }
+        if includes.contains(.alignment) {
+            s.hAlign = l.hAlign; s.centerAcross = l.centerAcross; s.vAlign = l.vAlign
+            s.wrap = l.wrap; s.shrink = l.shrink; s.justify = l.justify
+            s.readingOrder = l.readingOrder; s.indent = l.indent; s.rotation = l.rotation
+        }
+        if includes.contains(.protection) { s.locked = l.locked; s.formulaHidden = l.formulaHidden }
+        s.namedStyle = name
+    }
+
+    /// Whether `s` has the style's look in every part the style includes.
+    func matches(_ s: CellStyle) -> Bool {
+        var probe = s
+        apply(to: &probe)
+        probe.namedStyle = s.namedStyle
+        return probe == s
+    }
+
+    /// The style as a catalog entry, for drawing its swatch in the gallery (id -1: no `builtinId`).
+    var entry: CellStyleCatalog.Entry {
+        var shown = CellStyle()
+        apply(to: &shown)
+        shown.namedStyle = nil
+        return CellStyleCatalog.Entry(name: name, id: -1, group: .custom, style: shown)
+    }
 }
