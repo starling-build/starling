@@ -1671,6 +1671,12 @@ public final class RichEditableState: State<StatefulWidget> {
         return Rect.fromLTWH(c.left + _originX, c.top + _w.padding.top - _scrollY, c.width, c.height)
     }
 
+    /// Whether a point in this widget's own coordinates is on a table's column border, where a press starts a
+    /// column resize (tests find the border through it). Reads the layout as it stands, laying nothing out.
+    func isColumnBorder(at local: Offset) -> Bool {
+        _layout.width > 0 && _layout.columnBorder(at: _layout.flowPoint(_canvasPoint(local))) != nil
+    }
+
     func imageRectOnScreen(_ i: Int) -> Rect? {
         _syncLayoutIfNeeded()
         guard let flow = _layout.imageRect(i), let c = _layout.floatCanvasRect(i, flow) else { return nil }

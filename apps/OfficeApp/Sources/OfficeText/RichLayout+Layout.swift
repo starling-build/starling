@@ -3118,9 +3118,14 @@ extension RichLayout {
     public func previewColumns(_ table: String, _ widths: [Double]?, _ document: RichDocument) {
         if widths == nil { _columnPreview[table] = nil } else { _columnPreview[table] = widths }
         _tablesDirty = true
+        // (Its cells are laid out afresh, their rows' places unset, so placement must reach every one of them: a click
+        // on a column border, which previews no change, otherwise left the rows where a fresh layout puts them, all
+        // at the table's top, and the table vanished from the page.)
         for i in document.paragraphs.indices where document.paragraphs[i].cell?.table == table {
             _painters[i]?.dispose()
             _painters[i] = nil
+            _firstDirty = min(_firstDirty ?? i, i)
+            _lastDirty = max(_lastDirty, i)
         }
         _topsValid = false
     }
