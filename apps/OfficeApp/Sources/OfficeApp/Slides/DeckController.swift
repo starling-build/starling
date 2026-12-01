@@ -164,6 +164,8 @@ struct ShapeState: Equatable {
     var keepsFirstSpace = false
     var columns = 1
     var columnGap = 0.0
+    var numColStated = false
+    var spcColStated = false
     var warp: TextWarp? = nil
     var runLooks: [[RunLook]] = []
     // scene3d: in `_rare` (ShapeRare)
@@ -2647,6 +2649,9 @@ final class DeckController: ChangeNotifier {
             s.autofit = o.fit == .shrink
             s.fitRule = o.fit == .shrink ? "a:normAutofit" : o.fit == .resize ? "a:spAutoFit" : "a:noAutofit"
             s.insets = o.insets
+            // What the file stated stays, unless this changes it: a changed count or spacing is written as the menu sets it.
+            if s.columns != max(1, o.columns) { s.numColStated = false }
+            if s.columnGap != o.columnGap { s.spcColStated = false }
             s.columns = max(1, o.columns)
             s.columnGap = o.columnGap
         }
@@ -4125,6 +4130,8 @@ final class DeckController: ChangeNotifier {
         st.fitRule = s.fitRule
         st.columns = s.columns
         st.columnGap = s.columnGap
+        st.numColStated = s.numColStated
+        st.spcColStated = s.spcColStated
         st.warp = s.warp
         st.runLooks = s.runLooks
         st.scene3d = s.scene3d
@@ -4294,6 +4301,8 @@ final class DeckController: ChangeNotifier {
         shape.fitRule = st.fitRule
         shape.columns = st.columns
         shape.columnGap = st.columnGap
+        shape.numColStated = st.numColStated
+        shape.spcColStated = st.spcColStated
         shape.warp = st.warp
         shape.runLooks = st.runLooks
         shape.scene3d = st.scene3d

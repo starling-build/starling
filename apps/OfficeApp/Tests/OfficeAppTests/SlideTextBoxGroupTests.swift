@@ -217,3 +217,66 @@ final class SlideTextBoxSampleTests: XCTestCase {
         XCTAssertEqual(back.slides[1].shapes.compactMap { s in s.bodyVert }.sorted(), ["vert", "vert", "vert270", "wordArtVert"])
     }
 }
+
+/// numCol / spcCol as a file stated them: a deck saved again keeps them (a one-column box that states both, a spacing of 0),
+/// and only what the Columns menu changes is written the PowerPoint way.
+final class SlideColumnAttributesRoundTripTests: XCTestCase {
+    override class func setUp() { super.setUp(); _ = TestText.icuLoaded }
+
+    private func bodyPr(_ data: Data) throws -> String {
+        let slide = try XCTUnwrap(Zip.read(data).first { $0.name == "ppt/slides/slide1.xml" })
+        let xml = String(decoding: slide.data, as: UTF8.self)
+        let at = try XCTUnwrap(xml.rangeOfSubstring("<a:bodyPr"))
+        let end = try XCTUnwrap(xml[at.lowerBound...].firstIndex(of: ">"))
+        return String(xml[at.lowerBound ... end])
+    }
+
+    /// A one-box deck whose bodyPr carries `attrs`, as a file wrote it.
+    private func deck(_ attrs: String) throws -> (DeckController, Data) {
+        let ui = WidgetTester(FluentApp(theme: OfficeAppearance.theme(.light),
+                                        home: SlidesShell(initialPath: nil, startBlank: true, onSwitch: { _, _ in }), title: "Test"),
+                              size: Size(1500, 800))
+        defer { ui.dispose() }
+        let first = try XCTUnwrap(ui.state(SlidesShellState.self)?.session.deck)
+        first.slides[first.current].shapes.removeAll()
+        _ = first.addTextBox(at: Rect.fromLTWH(50, 50, 300, 100))
+        let written = try Pptx.write(first)
+        var entries = try Zip.read(written)
+        let i = try XCTUnwrap(entries.firstIndex { $0.name == "ppt/slides/slide1.xml" })
+        let xml = String(decoding: entries[i].data, as: UTF8.self)
+        let at = try XCTUnwrap(xml.rangeOfSubstring("<a:bodyPr"))
+        let end = try XCTUnwrap(xml[at.lowerBound...].firstIndex(of: ">"))
+        let patched = String(xml[..<at.lowerBound]) + "<a:bodyPr" + attrs + String(xml[end...])
+        entries[i] = ZipEntry(name: entries[i].name, data: Data(patched.utf8))
+        let data = try Zip.write(entries)
+        let (state, theme, package) = try Pptx.read(data)
+        let deck = DeckController()
+        deck.load(state, theme: theme, package: package)
+        return (deck, data)
+    }
+
+    func testStatedColumnAttributesSurviveASave() throws {
+        for attrs in [" numCol=\"1\" spcCol=\"91440\"", " numCol=\"3\" spcCol=\"0\"", " numCol=\"2\"", " numCol=\"2\" spcCol=\"228600\""] {
+            let (deck, _) = try deck(attrs)
+            let pr = try bodyPr(try Pptx.write(deck))
+            for word in attrs.split(separator: " ") { XCTAssertTrue(pr.containsSubstring(String(word)), "\(attrs) -> \(pr)") }
+            XCTAssertEqual(pr.containsSubstring("spcCol"), attrs.containsSubstring("spcCol"), "\(attrs) -> \(pr)")
+        }
+    }
+
+    func testAChangedCountIsWrittenAsTheMenuSetsIt() throws {
+        let (deck, _) = try deck(" numCol=\"1\" spcCol=\"91440\"")
+        let box = try XCTUnwrap(deck.currentSlide.shapes.first { $0.text != nil })
+        deck.selectShapes([box])
+        var o = try XCTUnwrap(deck.selectedTextOptions)
+        o.columns = 2
+        deck.setTextOptions(o)
+        var pr = try bodyPr(try Pptx.write(deck))
+        XCTAssertTrue(pr.containsSubstring("numCol=\"2\""), pr)
+        XCTAssertTrue(pr.containsSubstring("spcCol=\"91440\""), "a spacing the file had stays: \(pr)")
+        o.columns = 1
+        deck.setTextOptions(o)
+        pr = try bodyPr(try Pptx.write(deck))
+        XCTAssertFalse(pr.containsSubstring("numCol"), pr)
+    }
+}

@@ -950,6 +950,9 @@ final class SlideShape {
     /// points (`spcCol`) apart. (Drawn so; the editor edits one column.)
     var columns = 1
     var columnGap = 0.0
+    /// Whether the file stated `numCol` / `spcCol` (a one-column box can state both, and a spacing of 0): saved as it was.
+    var numColStated = false
+    var spcColStated = false
     /// WordArt: the bend the text is drawn in (`WordArt.paint`), and each
     /// paragraph's runs' looks as the file has them — by position, so
     /// they hold only while the text has the runs it was read with.
