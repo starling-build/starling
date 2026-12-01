@@ -265,6 +265,8 @@ public enum WordDesign {
     public static func blank(defaultLine line: String?) -> RichDocument {
         var blank = RichDocument()
         blank.styles = OfficeStyles.sheet
+        // What its save writes into settings.xml, so the page lays it out before the save as after it (Word 2013 on).
+        blank.compatibilityMode = 15
         guard let change = decodeDefault(line), let d = try? applying(change, to: blank, page: .letter) else { return blank }
         return d
     }
