@@ -231,6 +231,9 @@ class HoverButtonState: State<StatefulWidget> {
         w = Listener(
             onPointerDown: { [weak self] event in
                 guard let self = self, self.enabled else { return }
+                // Only the primary button (or a finger or pen) presses a button, as a tap does: a right-click on a
+                // menu item that opened under the pointer must not run it (Delete Table, 2026-12-01).
+                if event.buttons != 0, event.buttons & kPrimaryButton == 0 { return }
                 self._downAt = event.position
                 self.setState { self._pressing = true }
                 widget.onTapDown?()
