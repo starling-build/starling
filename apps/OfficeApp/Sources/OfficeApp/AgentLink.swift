@@ -40,7 +40,8 @@ final class AgentLink {
 
     /// The status bar's switch.
     static func button(_ session: OfficeSession, _ fluent: FluentThemeData) -> [Widget] {
-        guard let toggle = session.onToggleAgent else { return [] }
+        // A touch device (an iPad) has no use for a local agent socket, and the switch would widen the status bar past a narrow screen.
+        guard let toggle = session.onToggleAgent, !fluent.isTouch else { return [] }
         return [Chrome.toggle(FluentSystemIcons.link, session.agentOn ? "Stop letting an agent control this window" : "Let an agent control this window", session.agentOn, fluent, action: toggle),
                 Chrome.gap(12)]
     }
