@@ -2103,6 +2103,20 @@ extension DocxFormat {
                     }
                     let prior = p.runs.prefix(runIndex).last { $0.length > 0 }
                     let next = p.runs.dropFirst(runIndex + 1).first { $0.length > 0 }
+                    if let over = s.overlay, s.overlaySize > 0, instr.hasPrefix("EQ \\o\\ac(") {
+                        // Enclose Characters, as Word writes it: the field with no result, its code in runs of their own: the
+                        // shape at the text's size, the characters inside at their smaller one.
+                        var inner = _runLook(s, doc)
+                        inner.overlay = nil; inner.overlaySize = 0; inner.fontSize = s.overlaySize; inner.complexFontSize = s.overlaySize
+                        let innerPr = _rPrXML(inner, fileFonts: doc.fileFonts, changeId: nil)
+                        let innerXML = innerPr.isEmpty ? "" : "<w:rPr>\(innerPr)</w:rPr>"
+                        runXML = "<w:r>\(rPrXML)<w:fldChar w:fldCharType=\"begin\"/></w:r>"
+                            + "<w:r>\(rPrXML)<w:instrText xml:space=\"preserve\"> EQ \\o\\ac(</w:instrText></w:r>"
+                            + "<w:r>\(rPrXML)<w:instrText>\(_esc(piece))</w:instrText></w:r>"
+                            + "<w:r>\(rPrXML)<w:instrText>,</w:instrText></w:r>"
+                            + "<w:r>\(innerXML)<w:instrText>\(_esc(over)))</w:instrText></w:r>"
+                            + "<w:r>\(rPrXML)<w:fldChar w:fldCharType=\"end\"/></w:r>"
+                    } else {
                     if !sameField(prior) {
                         let properties = s.preservedFieldProperties.keys.sorted().map {
                             " \($0)=\"\(_esc(s.preservedFieldProperties[$0]!))\""
@@ -2111,6 +2125,7 @@ extension DocxFormat {
                     }
                     if !sameField(next) {
                         runXML += "<w:r>\(rPrXML)<w:fldChar w:fldCharType=\"end\"/></w:r>"
+                    }
                     }
                 } else if let ff = s.formField, ff.containsSubstring("<w:textInput") {
                     // A legacy text form field (FORMTEXT) goes back as the field, its settings as read and its result

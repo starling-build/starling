@@ -507,6 +507,8 @@ final class OfficeSession {
     var onPhoneticGuideDialog: (() -> Void)?
     /// W-CH-4: Fit Text (the selected text set to a width).
     var onFitTextDialog: (() -> Void)?
+    /// W-CH-4: Enclose Characters (one or two selected characters in a shape).
+    var onEncloseDialog: (() -> Void)?
     var onDateTimeDialog: (() -> Void)?
     /// Review > Language (W-CH-5): the selection's proofing language and Do not check spelling.
     var onLanguageDialog: (() -> Void)?

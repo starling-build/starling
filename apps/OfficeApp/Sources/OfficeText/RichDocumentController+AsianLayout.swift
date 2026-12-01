@@ -133,3 +133,76 @@ extension RichDocumentController {
         applyCharStyle { $0.horizontalScale = percent == 100 ? nil : percent / 100 }
     }
 }
+
+/// W-CH-4: Enclose Characters. One or two characters set inside a ring, square, triangle or diamond, as Word does it: an
+/// `EQ \o\ac(○,字)` field (the shape over the characters, aligned centre), the characters at two thirds of the text's size.
+public enum EnclosureShape: String, CaseIterable, Sendable {
+    case circle, square, triangle, diamond
+    public var glyph: String {
+        switch self {
+        case .circle: return "○"
+        case .square: return "□"
+        case .triangle: return "△"
+        case .diamond: return "◇"
+        }
+    }
+    public var label: String { rawValue.prefix(1).uppercased() + rawValue.dropFirst() }
+    public init?(glyph: String) { guard let s = Self.allCases.first(where: { $0.glyph == glyph }) else { return nil }; self = s }
+}
+
+extension RichDocumentController {
+    /// The characters Enclose Characters would act on: the one or two selected in a paragraph (a ring already around
+    /// them counts, and gives them back), nil otherwise.
+    public var enclosableText: String? {
+        let a = document.clamped(selection.start), b = document.clamped(selection.end)
+        guard a.paragraph == b.paragraph, b.offset > a.offset, document.paragraphs.indices.contains(a.paragraph) else { return nil }
+        let p = document.paragraphs[a.paragraph]
+        if let ring = enclosure { return ring.text }
+        let u = Array(p.text.utf16)
+        let text = String(decoding: u[a.offset ..< min(b.offset, u.count)], as: UTF16.self)
+        guard (1 ... 2).contains(text.count), !text.unicodeScalars.contains(where: { $0.value < 0x20 || $0 == "\u{FFFC}" }) else { return nil }
+        return text
+    }
+
+    /// The enclosure the selection is, if it is exactly one: its shape and the characters inside.
+    public var enclosure: (shape: EnclosureShape, text: String)? {
+        let a = document.clamped(selection.start), b = document.clamped(selection.end)
+        guard a.paragraph == b.paragraph, document.paragraphs.indices.contains(a.paragraph) else { return nil }
+        let p = document.paragraphs[a.paragraph]
+        guard b.offset > a.offset else { return nil }
+        let s = p.style(at: a.offset + 1)
+        let u = Array(p.text.utf16)
+        guard let over = s.overlay, b.offset - a.offset == 1, a.offset < u.count,
+              let shape = EnclosureShape(glyph: String(decoding: [u[a.offset]], as: UTF16.self)) else { return nil }
+        return (shape, over)
+    }
+
+    /// Sets the selected characters inside `shape` (nil takes an enclosure off, giving the characters back), as one undo
+    /// step. `baseSize` is the text's size in points: the characters inside go to two thirds of it.
+    public func encloseCharacters(_ shape: EnclosureShape?, baseSize: Double) {
+        guard !readOnly, let text = enclosableText else { return }
+        let a = document.clamped(selection.start)
+        let id = (document.paragraphs.flatMap { $0.runs }.map { $0.style.fieldResult }.max() ?? 0) + 1
+        edit {
+            var style = document.paragraphs[a.paragraph].style(at: a.offset + 1)
+            _deleteSelectionOps()
+            let pos = document.clamped(selection.start)
+            if let shape {
+                let size = style.fontSize ?? baseSize
+                style.preservedField = "EQ \\o\\ac(\(shape.glyph),\(text))"
+                style.field = nil
+                style.fieldResult = id
+                style.overlay = text
+                style.overlaySize = ((size * 2 / 3) * 2).rounded() / 2
+                style.link = nil; style.note = nil; style.revision = nil
+                perform(.insertText(pos, shape.glyph, [Run(length: shape.glyph.utf16.count, style: style)]))
+                selection = RichSelection(anchor: pos, focus: RichPosition(paragraph: pos.paragraph, offset: pos.offset + shape.glyph.utf16.count))
+            } else {
+                style.preservedField = nil; style.field = nil; style.fieldResult = 0
+                style.overlay = nil; style.overlaySize = 0
+                perform(.insertText(pos, text, [Run(length: text.utf16.count, style: style)]))
+                selection = RichSelection(anchor: pos, focus: RichPosition(paragraph: pos.paragraph, offset: pos.offset + text.utf16.count))
+            }
+        }
+    }
+}

@@ -1672,6 +1672,7 @@ extension Ribbon {
         let scale = Int(((c.currentCharStyle.horizontalScale ?? 1) * 100).rounded())
         return Chrome.menuButton(nil, "文", "East Asian Typography", fluent, items: [
             MenuFlyoutItem(text: Text("Phonetic Guide…"), onPressed: c.phoneticBase == nil ? nil : { [session] in session.onPhoneticGuideDialog?() }),
+            MenuFlyoutItem(text: Text("Enclose Characters…"), onPressed: c.enclosableText == nil ? nil : { [session] in session.onEncloseDialog?() }),
             MenuFlyoutSeparator(),
             MenuFlyoutItem(text: Text("Two Lines in One"), onPressed: {
                 let on = !c.eastAsianLayout.combine

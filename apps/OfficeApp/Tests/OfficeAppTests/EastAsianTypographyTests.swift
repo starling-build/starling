@@ -204,4 +204,58 @@ final class EastAsianTypographyTests: XCTestCase {
         XCTAssertEqual(RunPropertyXML.setting(set, "w:fitText", to: nil), kept)
         XCTAssertNil(RunPropertyXML.setting("<w:fitText w:val=\"20\" w:id=\"1\"/>", "w:fitText", to: nil))
     }
+
+    // MARK: Enclose Characters
+
+    func testEncloseCharactersSavesAsWordsEQField() throws {
+        let c = controller("第一章")
+        select(c, 1, 2)
+        XCTAssertEqual(c.enclosableText, "一")
+        c.encloseCharacters(.circle, baseSize: 12)
+        let p = c.document.paragraphs[0]
+        XCTAssertEqual(p.text, "第○章")
+        let ring = try XCTUnwrap(p.runs.first { $0.style.overlay != nil }).style
+        XCTAssertEqual(ring.overlay, "一")
+        XCTAssertEqual(ring.overlaySize, 8, "two thirds of the text's size")
+        let x = try xml(c.document)
+        XCTAssertTrue(x.containsSubstring("<w:instrText xml:space=\"preserve\"> EQ \\o\\ac(</w:instrText>"), x)
+        XCTAssertTrue(x.containsSubstring("<w:instrText>○</w:instrText>"), x)
+        XCTAssertTrue(x.containsSubstring("<w:instrText>,</w:instrText>"), x)
+        XCTAssertTrue(x.containsSubstring("<w:sz w:val=\"16\"/><w:szCs w:val=\"16\"/></w:rPr><w:instrText>一)</w:instrText>"), x)
+        XCTAssertFalse(x.containsSubstring("fldCharType=\"separate\""), "Word writes no result for it")
+        // It reads back as the same enclosure.
+        let back = try DocxFormat.read(try DocxFormat.write(c.document, pageSetup: .letter)).document.paragraphs[0]
+        XCTAssertEqual(back.text, "第○章")
+        let again = try XCTUnwrap(back.runs.first { $0.style.overlay != nil }).style
+        XCTAssertEqual(again.overlay, "一")
+        XCTAssertEqual(again.overlaySize, 8)
+        // The ring selected gives its shape back, and changes to another.
+        select(c, 1, 2)
+        XCTAssertEqual(c.enclosure?.shape, .circle)
+        c.encloseCharacters(.square, baseSize: 12)
+        XCTAssertEqual(c.document.paragraphs[0].text, "第□章")
+        c.encloseCharacters(nil, baseSize: 12)
+        XCTAssertEqual(c.document.paragraphs[0].text, "第一章")
+        XCTAssertFalse(try xml(c.document).containsSubstring("EQ "))
+        c.undo()
+        XCTAssertEqual(c.document.paragraphs[0].text, "第□章", "one undo step")
+        // Three characters are too many; so is nothing.
+        select(c, 0, 3)
+        XCTAssertNil(c.enclosableText)
+    }
+
+    func testEncloseCharactersDialog() throws {
+        let ui = WidgetTester(FluentApp(theme: OfficeAppearance.theme(.light), home: OfficeShell(initialPath: nil, startBlank: true), title: "t"))
+        defer { ui.dispose() }
+        let session = try XCTUnwrap(ui.state(OfficeShellState.self)).session
+        let c = session.controller
+        c.insertText("甲乙丙")
+        c.selection = RichSelection(anchor: RichPosition(paragraph: 0, offset: 0), focus: RichPosition(paragraph: 0, offset: 1))
+        session.onEncloseDialog?(); ui.pump()
+        XCTAssertTrue(ui.has(id: "enc-diamond"))
+        XCTAssertTrue(ui.tap(id: "enc-diamond")); ui.pump()
+        ui.press(.enter); ui.pump()
+        XCTAssertEqual(c.document.paragraphs[0].text, "◇乙丙")
+        XCTAssertEqual(ui.overflowingFlexes(), 0)
+    }
 }
