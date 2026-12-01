@@ -247,7 +247,8 @@ extension DocxFormat {
             let parts = _keptRunProperties(kept).filter { $0.key != "w:w" && $0.key != "w:position" }
             kept = parts.keys.sorted().map { parts[$0]! }.joined()
         }
-        rPr += kept
+        // (A fitText or eastAsianLayout the Asian Layout menu sets belongs before the typed elements that follow it in the schema.)
+        if kept.containsSubstring("<w:fitText ") || kept.containsSubstring("<w:eastAsianLayout ") { rPr = _mergeRPr(rPr, kept) } else { rPr += kept }
     } else if let langXML { rPr += langXML }
         return rPr
     }
@@ -2080,7 +2081,7 @@ extension DocxFormat {
                     let lengths = p.runs.map(\.length)
                     let prior = p.runs.indices.prefix(runIndex).last { lengths[$0] > 0 }.map { p.runs[$0].style.ruby }
                     let later = p.runs.indices.dropFirst(runIndex + 1).first { lengths[$0] > 0 }.map { p.runs[$0].style.ruby }
-                    if prior != ruby { runXML += "<w:r>\(rPrXML)<w:ruby>\(ruby.xml.isEmpty ? Self._rubyXML(ruby, baseSize: s.fontSize ?? 10.5) : ruby.xml)<w:rubyBase>" }
+                    if prior != ruby { runXML += "<w:r>\(rPrXML)<w:ruby>\(ruby.xml.isEmpty ? Self._rubyXML(ruby, baseSize: s.fontSize ?? doc.styles[RichNamedStyle.normalId]?.char.fontSize ?? 10.5) : ruby.xml)<w:rubyBase>" }
                     runXML += "<w:r>\(rPrXML)\(_text(piece))</w:r>"
                     if later != ruby { runXML += "</w:rubyBase></w:ruby></w:r>" }
                 } else {
@@ -2102,6 +2103,20 @@ extension DocxFormat {
                     }
                     let prior = p.runs.prefix(runIndex).last { $0.length > 0 }
                     let next = p.runs.dropFirst(runIndex + 1).first { $0.length > 0 }
+                    if let over = s.overlay, s.overlaySize > 0, instr.hasPrefix("EQ \\o\\ac(") {
+                        // Enclose Characters, as Word writes it: the field with no result, its code in runs of their own: the
+                        // shape at the text's size, the characters inside at their smaller one.
+                        var inner = _runLook(s, doc)
+                        inner.overlay = nil; inner.overlaySize = 0; inner.fontSize = s.overlaySize; inner.complexFontSize = s.overlaySize
+                        let innerPr = _rPrXML(inner, fileFonts: doc.fileFonts, changeId: nil)
+                        let innerXML = innerPr.isEmpty ? "" : "<w:rPr>\(innerPr)</w:rPr>"
+                        runXML = "<w:r>\(rPrXML)<w:fldChar w:fldCharType=\"begin\"/></w:r>"
+                            + "<w:r>\(rPrXML)<w:instrText xml:space=\"preserve\"> EQ \\o\\ac(</w:instrText></w:r>"
+                            + "<w:r>\(rPrXML)<w:instrText>\(_esc(piece))</w:instrText></w:r>"
+                            + "<w:r>\(rPrXML)<w:instrText>,</w:instrText></w:r>"
+                            + "<w:r>\(innerXML)<w:instrText>\(_esc(over)))</w:instrText></w:r>"
+                            + "<w:r>\(rPrXML)<w:fldChar w:fldCharType=\"end\"/></w:r>"
+                    } else {
                     if !sameField(prior) {
                         let properties = s.preservedFieldProperties.keys.sorted().map {
                             " \($0)=\"\(_esc(s.preservedFieldProperties[$0]!))\""
@@ -2110,6 +2125,7 @@ extension DocxFormat {
                     }
                     if !sameField(next) {
                         runXML += "<w:r>\(rPrXML)<w:fldChar w:fldCharType=\"end\"/></w:r>"
+                    }
                     }
                 } else if let ff = s.formField, ff.containsSubstring("<w:textInput") {
                     // A legacy text form field (FORMTEXT) goes back as the field, its settings as read and its result
@@ -2863,9 +2879,20 @@ extension DocxFormat {
         let hps = Int(((ruby.size > 0 ? ruby.size : baseSize) * 2).rounded())
         let raise = max(0, Int((ruby.raise * 2).rounded()))
         let base = Int((baseSize * 2).rounded())
+        // The guide's language, as Word tags it: Hangul is Korean, Bopomofo is Taiwanese Chinese, anything else Japanese.
+        var lid = "ja-JP", cjk = false
+        for u in ruby.text.unicodeScalars {
+            switch u.value {
+            case 0x1100 ... 0x11FF, 0x3130 ... 0x318F, 0xAC00 ... 0xD7AF: lid = "ko-KR"; cjk = true
+            case 0x3100 ... 0x312F, 0x31A0 ... 0x31BF: lid = "zh-TW"; cjk = true
+            case 0x3040 ... 0x30FF, 0x4E00 ... 0x9FFF: cjk = true
+            default: break
+            }
+        }
+        let hint = cjk ? "<w:rFonts w:hint=\"eastAsia\"/>" : ""
         return "<w:rubyPr><w:rubyAlign w:val=\"\(align)\"/><w:hps w:val=\"\(hps)\"/><w:hpsRaise w:val=\"\(raise)\"/>"
-            + "<w:hpsBaseText w:val=\"\(base)\"/><w:lid w:val=\"ja-JP\"/></w:rubyPr>"
-            + "<w:rt><w:r><w:rPr><w:sz w:val=\"\(hps)\"/><w:szCs w:val=\"\(hps)\"/></w:rPr>\(_text(ruby.text))</w:r></w:rt>"
+            + "<w:hpsBaseText w:val=\"\(base)\"/><w:lid w:val=\"\(lid)\"/></w:rubyPr>"
+            + "<w:rt><w:r><w:rPr>\(hint)<w:sz w:val=\"\(hps)\"/><w:szCs w:val=\"\(hps)\"/></w:rPr>\(_text(ruby.text))</w:r></w:rt>"
     }
 
     static func _text(_ s: String) -> String {

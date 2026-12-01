@@ -336,7 +336,9 @@ extension DocxFormat {
         guard compact.lowercased().hasPrefix("eq\\o\\ac("), compact.hasSuffix(")") else { return nil }
         let inner = compact.dropFirst("eq\\o\\ac(".count).dropLast()
         let parts = inner.split(separator: ",", omittingEmptySubsequences: false)
-        guard parts.count == 2, ["○", "◯"].contains(String(parts[0])) else { return nil }
+        guard parts.count == 2, ["○", "◯", "□", "△", "◇"].contains(String(parts[0])) else { return nil }
+        // (Enclose Characters' other shapes, a square, triangle or diamond, are kept as the shape; the characters go over it as the ring's do.)
+        if !["○", "◯"].contains(String(parts[0])) { return String(parts[0]) }
         // (Not a number to ring, `eq \o\ac(○,예)`: Word still sets the ring an em wide and
         // overlays the other character at 8 pt on it. We keep the ring, so the line takes its
         // width; 6a68f6ca's four fields had been dropped and its pages ran 9.5 against 86.9.)
@@ -352,7 +354,9 @@ extension DocxFormat {
         let compact = instr.filter { !$0.isWhitespace }
         guard compact.lowercased().hasPrefix("eq\\o\\ac("), compact.hasSuffix(")") else { return nil }
         let parts = compact.dropFirst("eq\\o\\ac(".count).dropLast().split(separator: ",", omittingEmptySubsequences: false)
-        guard parts.count == 2, ["○", "◯"].contains(String(parts[0])), Int(parts[1]) == nil, !parts[1].isEmpty else { return nil }
+        guard parts.count == 2, ["○", "◯", "□", "△", "◇"].contains(String(parts[0])), !parts[1].isEmpty else { return nil }
+        // (A number over the ring is the circled number; over any other shape it is a character to overlay.)
+        if ["○", "◯"].contains(String(parts[0])), Int(parts[1]) != nil { return nil }
         return String(parts[1])
     }
 

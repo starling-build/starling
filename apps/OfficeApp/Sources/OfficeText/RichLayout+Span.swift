@@ -2104,6 +2104,26 @@ extension RichLayout {
                 children.append(contentsOf: _spanStyled(&ctx, p.text[a ..< b], hidden, at: pos - run.length, next: b < utf16.endIndex ? p.text[b] : nil))
                 continue
             }
+            // Horizontal in vertical (`w:eastAsianLayout w:vert`) in a horizontal line: Word turns the run a quarter, to read
+            // upward, and the line takes the run's length for its height (its print of "令和12年" at 12pt: 4 em tall, centred
+            // on the line's own middle, 0.38 em over its baseline). A turned box in the line, the run's own text kept and hidden.
+            if theme.wordRules, let kept = run.style.keptXML, kept.containsSubstring("w:vert=\"1\"") || kept.containsSubstring("w:vert=\"true\"") || kept.containsSubstring("w:vert=\"on\""),
+               !(index.map { _verticalBody($0) } ?? false),
+               case let text = String(p.text[a ..< b]), !text.isEmpty, !text.contains(where: { $0.isNewline }),
+               let box = _vertBox(text, run.style, p, named: named, document) {
+                let style = theme.textStyle(for: run.style, in: p.style, named: named, normal: _normalChar(document), scale: scale, fontScale: fontScale, gridPitch: pitch)
+                let size = run.style.fontSize ?? named?.char.fontSize ?? _normalChar(document)?.fontSize ?? theme.fontSize
+                let h = _px(box.height).rounded()
+                let dims = PlaceholderDimensions(size: Size(_px(box.width).rounded(), h), alignment: PlaceholderAlignment.baseline,
+                                                 baseline: TextBaseline.alphabetic, baselineOffset: h / 2 + 0.38 * _px(size))
+                children.append(RichImageSpan(alignment: PlaceholderAlignment.baseline, baseline: TextBaseline.alphabetic, style: style))
+                inline.append((box, dims))
+                ctx.inserts.append(pos - run.length)
+                var hidden = run.style
+                hidden.hidden = true
+                children.append(contentsOf: _spanStyled(&ctx, p.text[a ..< b], hidden, at: pos - run.length, next: b < utf16.endIndex ? p.text[b] : nil))
+                continue
+            }
             // A form's check box ("☐", "☒" — the reader's FORMCHECKBOX)
             // is a drawn square in Word's print, not a character: at 10pt
             // a 9.36pt box stroked 0.72, 1.06 before it and 1.08 after (an
@@ -2561,7 +2581,8 @@ extension RichLayout {
                       let line = lines.min(by: { abs($0.baseline - box.bottom) < abs($1.baseline - box.bottom) }) else { continue }
                 if em == "dot" {
                     // (Word sets the over-dot as a "．" text glyph, a full-width period in the East Asian face, its baseline one em over the
-                    // line's and its origin 0.175 em left of the character's centre: xb jpn 837e72c4 GR16d, dots at 94.3 over 104.9, 10.56 pt.)
+                    // line's and its origin 0.175 em left of the character's centre: xb jpn 837e72c4 GR16d, dots at 94.3 over 104.9, 10.56 pt.
+                    // It is text in Word's PDF, so the dots are lines of the page's text, and a mark drawn as a shape there is two lines lost.)
                     let tp = TextPainter(text: TextSpan(text: "\u{FF0E}", style: s.copyWith(fontSize: size)), textDirection: .ltr)
                     tp.layout(minWidth: 0, maxWidth: Double.infinity)
                     let x = origin.dx + (box.left + box.right) / 2 - 0.175 * size
@@ -2569,9 +2590,33 @@ extension RichLayout {
                     tp.dispose()
                     continue
                 }
+                // (Word's marks, from its print of a 12pt MS Mincho line: each stands 1.08 em over the baseline, centred on the
+                // character. "dot" is a filled dot 0.13 em across, "circle" a ring 0.2 em across, "comma" a short stroke leaning
+                // down to the right, 0.25 em long; under-dot is the dot under the character.)
                 let cx = origin.dx + (box.left + box.right) / 2 - 0.1 * _px(1)
                 let cy = origin.dy + line.baseline + (under ? 0.29 : -1.08) * size
-                canvas.drawCircle(Offset(cx, cy), (under ? 0.065 : 0.06) * size, paint)
+                switch em {
+                case "comma":
+                    let stroke = Paint()
+                    stroke.style = .stroke
+                    stroke.color = paint.color
+                    stroke.strokeWidth = 0.07 * size
+                    stroke.strokeCap = .round
+                    stroke.isAntiAlias = true
+                    let path = Path()
+                    path.moveTo(cx - 0.07 * size, cy - 0.1 * size)
+                    path.lineTo(cx + 0.06 * size, cy + 0.09 * size)
+                    canvas.drawPath(path, stroke)
+                case "circle":
+                    let ring = Paint()
+                    ring.style = .stroke
+                    ring.color = paint.color
+                    ring.strokeWidth = max(1, 0.035 * size)
+                    ring.isAntiAlias = true
+                    canvas.drawCircle(Offset(cx, cy), 0.095 * size, ring)
+                default:
+                    canvas.drawCircle(Offset(cx, cy), (under ? 0.065 : 0.07) * size, paint)
+                }
             }
         }
     }

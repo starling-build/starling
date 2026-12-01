@@ -2783,6 +2783,9 @@ public final class RichDocumentController: ChangeNotifier {
         /// nil leaves them to the style.
         public var complexFamily: String?
         public var complexSize: Double?
+        /// Emphasis mark over (or under) each character, as Word names it (`w:em`: "dot", "comma", "circle" over the
+        /// text, "underDot" under it); nil for none.
+        public var emphasis: String?
         public init() {}
         public init(_ s: CharStyle) {
             family = s.fontFamily; size = s.fontSize
@@ -2795,6 +2798,7 @@ public final class RichDocumentController: ChangeNotifier {
             underlineColor = s.underline ? s.underlineColor : nil
             eastAsiaFamily = s.eastAsiaFontFamily
             complexFamily = s.complexFontFamily; complexSize = s.complexFontSize
+            emphasis = s.emphasis
         }
     }
 
@@ -2816,6 +2820,7 @@ public final class RichDocumentController: ChangeNotifier {
             }
             s.eastAsiaFontFamily = f.eastAsiaFamily
             s.complexFontFamily = f.complexFamily; s.complexFontSize = f.complexSize
+            s.emphasis = f.emphasis
         }
     }
 
