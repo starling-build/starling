@@ -61,7 +61,7 @@ final class AgentSession {
         Op(name: "select", args: "at | from+to", summary: "move the cursor or select a range; replies with the selected text") { s, _ in
             ["text": s.controller.selectedText]
         },
-    ] + editOps + readOps + objectOps + tableOps
+    ] + editOps + readOps + objectOps + tableOps + pageOps
 
     static let opsByName: [String: Op] = Dictionary(uniqueKeysWithValues: ops.map { ($0.name, $0) })
 
@@ -100,6 +100,7 @@ final class AgentSession {
         let before = Set(controller.document.paragraphs.map(\.id))
         var reply = op.edits ? try runAsOneEdit { try op.run(self, request) } : try op.run(self, request)
         controller.assignParagraphIDs()
+        syncPageSetup()
         // Every reply says where the cursor is now, and which paragraphs the op made (new ids, in document order),
         // so an agent never has to count paragraphs. `open` replaces the document, so nothing there is "made".
         if reply["cursor"] == nil { reply["cursor"] = cursorReply() }
