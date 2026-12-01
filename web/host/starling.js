@@ -1299,7 +1299,19 @@ export async function startStarling({ canvas, app, appBrotli, preloaded, immutab
     return text;
   };
 
-  return { skwasm, swift, debug, a11y, fontsPending: () => fontsPending, loadFonts: families => Promise.all(families.map(fontLoader.load)), retryFonts: fontLoader.retry };
+  // What the page holds, in MB, for a phone's memory budget: `starling.memory()`
+  // in a console, and logged once the first frame is up.
+  const memory = () => {
+    const mb = (n) => Math.round((n || 0) / 1048576);
+    return {
+      appMemory: mb(swift.memory.buffer.byteLength),
+      skwasmMemory: mb(skwasm.wasmMemory.buffer.byteLength),
+      canvasBacking: mb(canvas.width * canvas.height * 4),
+      jsHeap: mb(performance.memory?.usedJSHeapSize),
+    };
+  };
+  setTimeout(() => console.info('starling: memory (MB)', JSON.stringify(memory())), 5000);
+  return { memory, skwasm, swift, debug, a11y, fontsPending: () => fontsPending, loadFonts: families => Promise.all(families.map(fontLoader.load)), retryFonts: fontLoader.retry };
 }
 
 // Recent files (docs/plans/web-parity.md item 3): a tab has no paths, so the
