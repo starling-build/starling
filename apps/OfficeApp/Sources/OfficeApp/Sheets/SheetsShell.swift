@@ -234,6 +234,9 @@ final class SheetsShellState: State<StatefulWidget> {
     }
 
     override func dispose() {
+        #if !os(WASI)
+        _agent.stop()
+        #endif
         officeScene.publishToolbar(nil, owner: self)
         officeScene.unregisterFlush(owner: self)
         officeScene.setPictureDrop(nil, owner: self)
@@ -248,7 +251,23 @@ final class SheetsShellState: State<StatefulWidget> {
         super.dispose()
     }
 
+    #if !os(WASI)
+    private let _agent = AgentLink()
+    private var _agentSession: SheetsAgentSession?
+    private func _toggleAgent() {
+        _agent.toggle(session: session, say: { [weak self] m in self?.setState { self?._status = m } },
+                      changed: { [weak self] edit in self?.setState { edit() } }) { [weak self] line in
+            guard let self else { return "{\"ok\":false,\"error\":\"the window is gone\"}" }
+            if self._agentSession?.controller !== self.wb { self._agentSession = SheetsAgentSession(controller: self.wb, path: self.session.path) }
+            return self._agentSession!.handle(line)
+        }
+    }
+    #endif
+
     private func _wire() {
+        #if !os(WASI)
+        session.onToggleAgent = { [weak self] in self?._toggleAgent() }
+        #endif
         session.onBackstage = { [weak self] open in self?.setState { self?._backstage = open ? .home : nil } }
         session.onNew = { [weak self] in self?._newWorkbook() }
         session.guardWindowClose()
@@ -1299,7 +1318,13 @@ final class SheetsShellState: State<StatefulWidget> {
             left.append(Chrome.gap(20))
             left.append(Text(message, style: dim))
         }
+        #if !os(WASI)
+        left += AgentLink.indicator(session, fluent, caption: caption, dim: dim)
+        #endif
         var right: [Widget] = []
+        #if !os(WASI)
+        right += AgentLink.button(session, fluent)
+        #endif
         for (f, value) in _statusFigures() where Self.statusShown.contains(f) {
             guard let value else { continue }
             right.append(Text("\(f.label): \(value)", style: caption))
@@ -1414,7 +1439,7 @@ final class SheetsShellState: State<StatefulWidget> {
             onCancel: { [weak self] in self?.wb.cancelSheetDelete() })] } ?? []) + [
             _formulaBar(fluent),
             Expanded(child: Row(crossAxisAlignment: .stretch, children: [
-                Expanded(child: KeyboardPage(focus: { [weak self] in self?._grid?.focus.requestFocus() }, child: SheetGrid(
+                Expanded(child: Padding(key: ValueKey("sheet-grid"), padding: EdgeInsets(left: 0, top: 0, right: 0, bottom: 0), child: KeyboardPage(focus: { [weak self] in self?._grid?.focus.requestFocus() }, child: SheetGrid(
                 key: _gridKey, controller: wb, zoom: _zoom,
                 onEditText: { [weak self] text in
                     // The bar over the keyboard is a formula's keys while a cell is typed in, and number commands otherwise.
@@ -1432,7 +1457,7 @@ final class SheetsShellState: State<StatefulWidget> {
                 onFilterMenu: { [weak self] point, col, table in self?._showFilterMenu(at: point, col: col, table: table) },
                 onListMenu: { [weak self] point, cell, choices in self?._showListMenu(at: point, cell: cell, choices) },
                 onPasteOptions: { [weak self] point in self?._showPasteOptions(at: point) },
-                onZoom: { [weak self] f in self?.setState { self?._zoom = max(0.25, min(4, (self?._zoom ?? 1) * f)) } }))),
+                onZoom: { [weak self] f in self?.setState { self?._zoom = max(0.25, min(4, (self?._zoom ?? 1) * f)) } })))),
                 KeyboardRegion(name: "pane", child: PivotFieldsPane(controller: wb, onChange: { [weak self] in self?.setState {} },
                                 onValueSettings: { [weak self] k in self?.setState { self?._pvValueOpen = k } },
                                 onGroup: { [weak self] f in self?.setState { self?._pvGroupOpen = f } })),

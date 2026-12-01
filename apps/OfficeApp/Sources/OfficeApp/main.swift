@@ -880,21 +880,36 @@ if let i = CommandLine.arguments.firstIndex(of: "--ui-shot"), i + 2 < CommandLin
 }
 
 if let i = CommandLine.arguments.firstIndex(of: "--agent") {
-    let rest = Array(CommandLine.arguments[(i + 1)...])
-    if rest.first == "--help" { print(AgentSession.help); exit(0) }
-    if rest.first == "--ops-json" { print(AgentSession.opsJSON); exit(0) }
+    // `--agent [--sheets|--slides] [--help|--ops-json|file]`: Writer by default; a .xlsx or .pptx file, or the flag, picks the app.
+    var rest = Array(CommandLine.arguments[(i + 1)...])
+    var kind = "writer"
+    if let k = rest.first, k == "--sheets" || k == "--slides" || k == "--writer" { kind = String(k.dropFirst(2)); rest.removeFirst() }
+    else if let f = rest.first?.lowercased() { kind = f.hasSuffix(".xlsx") ? "sheets" : f.hasSuffix(".pptx") ? "slides" : "writer" }
+    if rest.first == "--help" { print(kind == "sheets" ? SheetsAgentSession.help() : kind == "slides" ? SlidesAgentSession.help() : AgentSession.help); exit(0) }
+    if rest.first == "--ops-json" { print(kind == "sheets" ? SheetsAgentSession.opsJSON() : kind == "slides" ? SlidesAgentSession.opsJSON() : AgentSession.opsJSON); exit(0) }
     initializeHeadlessText()
-    let session = AgentSession()
-    if let file = rest.first {
-        do { _ = try session.open(file) } catch let f as AgentSession.Failure {
-            FileHandle.standardError.write("agent: \(f.message)\n".data(using: .utf8)!)
-            exit(1)
-        } catch { exit(1) }
+    var handle: (String) -> String
+    func fail(_ m: String) -> Never { FileHandle.standardError.write("agent: \(m)\n".data(using: .utf8)!); exit(1) }
+    switch kind {
+    case "sheets":
+        let session = SheetsAgentSession()
+        if let file = rest.first { do { try session.open(file) } catch let f as AgentWire.Failure { fail(f.message) } catch { exit(1) } }
+        handle = { session.handle($0) }
+    case "slides":
+        let session = SlidesAgentSession()
+        if let file = rest.first { do { try session.open(file) } catch let f as AgentWire.Failure { fail(f.message) } catch { exit(1) } }
+        handle = { session.handle($0) }
+    default:
+        let session = AgentSession()
+        if let file = rest.first {
+            do { _ = try session.open(file) } catch let f as AgentSession.Failure { fail(f.message) } catch { exit(1) }
+        }
+        handle = { session.handle($0) }
     }
     setvbuf(stdout, nil, _IOLBF, 0)
     while let line = readLine(strippingNewline: true) {
         if line.allSatisfy({ $0 == " " || $0 == "\t" || $0 == "\r" }) { continue }
-        print(session.handle(line))
+        print(handle(line))
     }
     exit(0)
 }
