@@ -527,10 +527,11 @@ extension RichLayout {
         var from = min(_firstDirty ?? 0, max(0, _heights.count - 1))
         // Inside a table, restart at the table's first paragraph: a cell
         // spanning rows above the change decides heights below it.
+        let edited = from
         while from > 0, let c = _cells[from], let d = _cells[from - 1], c.table == d.table { from -= 1 }
         let settled = _lastDirty   // paragraphs above this may have moved
         if changed || !_topsValid {
-            _placeBlocks(document, from: from, settled: settled)
+            _placeBlocks(document, from: from, settled: settled, edited: edited)
             _topsValid = true
             _pagesValid = false
         }
@@ -3145,8 +3146,9 @@ extension RichLayout {
 
     /// Stack the blocks: ordinary paragraphs one under another, a table row's
     /// cells side by side with each column's paragraphs stacked inside it.
-    func _placeBlocks(_ document: RichDocument, from start: Int = 0, settled: Int = Int.max) {
+    func _placeBlocks(_ document: RichDocument, from start: Int = 0, settled: Int = Int.max, edited: Int? = nil) {
         let n = _heights.count
+        _placedCells = 0
         // The cells merged down from their row (rowSpan > 1), in order, and where
         // each paragraph's run of one table's cells begins: a row asks which cells
         // above it reach into it, and walking back over every paragraph of a
@@ -3187,6 +3189,43 @@ extension RichLayout {
                 }
             } else { y = _tops[i - 1] + _heights[i - 1] }
         }
+        // Whether row `row` of `table`, first paragraph `f`, begins clean: the row above is its neighbour (no row of
+        // merged cells alone between them) and no cell from above reaches into it. Its rows' heights then depend on
+        // nothing above it, and nothing above on it.
+        func clean(_ f: Int, _ table: String, _ row: Int) -> Bool {
+            guard row > 0, f > 0, let above = _cells[f - 1], above.table == table, above.row == row - 1 else { return false }
+            var reaches = false
+            eachMerged(above: f, in: table) { _, _, last in
+                if last >= row { reaches = true; return false }
+                return true
+            }
+            return !reaches
+        }
+        // (A key in a row of a table is placed again from the nearest row at or above it that begins clean, at the top
+        // the last placement gave it, where that top is the plain running sum of the rows above (`plainTop`), rather
+        // than from the table's first row; and placement stops at a row below that begins clean and comes out where it
+        // was. bug65649 placed the 4,858 paragraphs of its table again at every key.)
+        let rowsOnly = settled != Int.max && _avoidBands.isEmpty && _followBands.isEmpty
+        var resume: (at: Int, y: Double)? = nil
+        if rowsOnly, let e = edited, e > i, e < n, let c = _cells[e], _cells[i]?.table == c.table,
+           !_floatsOver(c.table, document), document.tableStyles[c.table]?.floatOffsetY == nil {
+            var f = e
+            while f > i, _cells[f - 1]!.row == _cells[f]!.row { f -= 1 }
+            while f > i {
+                let row = _cells[f]!.row
+                var end = f
+                while end < n, let d = _cells[end], d.table == c.table, d.row == row { end += 1 }
+                if clean(f, c.table, row), let k = (f ..< end).first(where: { _cells[$0]!.plainTop }) {
+                    resume = (f, _cells[k]!.rowTop)
+                    i = f
+                    y = _cells[k]!.rowTop
+                    break
+                }
+                f -= 1
+                while f > i, _cells[f - 1]!.row == _cells[f]!.row { f -= 1 }
+            }
+        }
+        var stops = true
         while i < n {
             // Past the last change, a block whose top is unchanged means
             // every block below is too (heights above it are the same).
@@ -3214,6 +3253,7 @@ extension RichLayout {
             let table = c.table
             let ins = _cellInsets(table, document)
             var rows: [(first: Int, end: Int, top: Double, height: Double)] = []
+            let partFrom = i, partY = y
             // The room a rule takes (`theme.tableRulesTakeRoom`): the
             // first row's top one, and every row's bottom one.
             let ts = document.tableStyles[table]
@@ -3263,8 +3303,17 @@ extension RichLayout {
                 }
                 return foot
             }
+            // (Placed from a row inside it: the rows above stand as placed, held here by empty rows that ask nothing.)
+            let inside = resume?.at == i
+            if inside { for _ in 0 ..< c.row { rows.append((i, i, y, 0)); rules.append((0, 0)) } }
+            let mayStop = stops && rowsOnly && floatsFrom == nil
+            var stopped = false
             var k0 = i
             while k0 < n, let d = _cells[k0], d.table == table {
+                if mayStop, k0 > settled, k0 > i, _cells[k0]!.plainTop, _rowTops[k0] == y, clean(k0, table, d.row) {
+                    stopped = true
+                    break
+                }
                 // A row with no paragraph of its own — every cell of it
                 // merged down from above — is a row all the same: as
                 // tall as the file says, and counted by the cells that
@@ -3593,7 +3642,7 @@ extension RichLayout {
                 k0 = j
             }
             // (… and so are such rows after the last that has one.)
-            while theme.wordRules, !rows.isEmpty, rows.count <= _tableRows[table] ?? 0 {
+            while theme.wordRules, !stopped, !rows.isEmpty, rows.count <= _tableRows[table] ?? 0 {
                 let h = _px(document.tableStyles[table]?.rowHeights[rows.count] ?? 0) + spanFoot(rows.count, k0)
                 rows.append((k0, k0, y, h))
                 rules.append((0, 0))
@@ -3610,6 +3659,10 @@ extension RichLayout {
             // whole, a 14pt line with 8pt after in each cell, are 22 and
             // 22, not 22 over both; a thin cell beside them and they are
             // its height. A table of such rows ran a page short.)
+            // (The rows whose tops the passes below move: a row no pass moves stands at the running sum of the rows above it.)
+            var added = rows.map { _ in false }
+            // (Grown past the last row this part reached, as a merged cell taller than its rows pushes the rows below it.)
+            var pushed = false
             if theme.wordRules {
                 var alone = rows.map { _ in false }
                 var own = rows.map { _ in 0.0 }
@@ -3670,6 +3723,7 @@ extension RichLayout {
                 var shift = 0.0
                 for r in rows.indices {
                     rows[r].top += shift
+                    if shift != 0 { added[r] = true }
                     guard !alone[r], !(ts?.rowsExactHeight.contains(r) ?? false) else { continue }
                     let want = (own[r] + rules[r].above + rules[r].below).rounded(.up)
                     if want > rows[r].height + 0.01 {
@@ -3722,7 +3776,8 @@ extension RichLayout {
                     let extra = cell.need - have
                     rows[cell.last].height += extra
                     stretched[cell.last] += extra
-                    for (rr, later) in rows.enumerated() where rr > cell.last { rows[rr].top = later.top + extra }
+                    for (rr, later) in rows.enumerated() where rr > cell.last { rows[rr].top = later.top + extra; added[rr] = true }
+                    pushed = true
                 }
             }
             // Turned cells: wrapped at the height the rows now have (as
@@ -3767,7 +3822,8 @@ extension RichLayout {
                     if need > spanned + 0.01 {
                         let extra = need - spanned
                         rows[last].height += extra
-                        for (rr, later) in rows.enumerated() where rr > last { rows[rr].top = later.top + extra }
+                        for (rr, later) in rows.enumerated() where rr > last { rows[rr].top = later.top + extra; added[rr] = true }
+                        pushed = true
                     }
                 }
             }
@@ -3909,6 +3965,8 @@ extension RichLayout {
                     _rowTops[k] = row.top
                     stack[cell.column] = offset + _heights[k]
                     _cells[k]!.rowTop = row.top
+                    _cells[k]!.plainTop = !added[r]
+                    _placedCells += 1
                     _cells[k]!.ownRowHeight = row.height + ghosts
                     _cells[k]!.ghostRows = ghostCount
                     _cells[k]!.ghostBounds = bounds
@@ -3919,6 +3977,15 @@ extension RichLayout {
                         _cells[k]!.rowHeight = row.height
                     }
                 }
+            }
+            if stopped {
+                // (Stopped above a row that came out where it was: everything below stands, unless a pass moved a
+                // row of this part or pushed the rows below it, when the row it stopped at may not. This part is placed again then, to the table's end.)
+                if !added.contains(true), !pushed { return }
+                stops = false
+                i = partFrom
+                y = partY
+                continue
             }
             if let last = rows.last { y = floatsFrom ?? last.top + last.height }
             i = k0

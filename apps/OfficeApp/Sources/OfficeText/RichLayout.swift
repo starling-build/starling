@@ -1970,6 +1970,10 @@ public final class RichLayout {
         /// The row's own height when the cell spans rows (rowHeight then
         /// covers every row it spans).
         var ownRowHeight: Double = 0
+        /// The row's top is the running sum of the rows above it alone: nothing above it in its table was raised,
+        /// stretched or shifted (`_placeBlocks`). Placement may start again at such a row, or stop above it when it
+        /// comes out where it was, and match a placement of the whole table to the last bit.
+        var plainTop = false
         /// The cell's own border sides, over the table's (`CellRef.edges`).
         var edges: BorderEdges? = nil
         /// Where the content sits in a taller row (`CellRef.verticalAlign`).
@@ -2336,6 +2340,8 @@ public final class RichLayout {
         var id: String?
     }
     var _topsValid = false
+    /// How many table cells the last placement set (the tests' measure of a key's work).
+    var _placedCells = 0
     var _listValid = false
 
     public init(theme: RichTextTheme, paragraphCount: Int) {

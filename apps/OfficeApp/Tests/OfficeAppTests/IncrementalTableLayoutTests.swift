@@ -130,6 +130,31 @@ final class IncrementalTableLayoutTests: XCTestCase {
         assertSamePlaces(l, layout(doc), doc, "a grown body paragraph")
     }
 
+    /// A key in a row of a long table places that table again from the row it is in, not from the table's first row,
+    /// and stops at the first row below that comes out where it was (bug65649 placed the 4,858 paragraphs of its table
+    /// again at every key). A merged cell the key makes taller than its rows pushes the rows below, which the stop must
+    /// not hide: everything still lands where a fresh layout puts it.
+    func testAKeyInATablePlacesOnlyTheRowsItMoves() {
+        let was = RichTextTheme.wordWindowsPages
+        RichTextTheme.wordWindowsPages = true
+        defer { RichTextTheme.wordWindowsPages = was }
+        var doc = document(foot: false)
+        let l = layout(doc)
+        // A key in row 46 of t1 (its merged cell covers rows 45-47), at the end of a cell that stays one line.
+        guard let i = doc.paragraphs.firstIndex(where: { $0.cell?.table == "t1" && $0.cell?.row == 46 && $0.cell?.column == 1 }) else { return XCTFail() }
+        doc.paragraphs[i].insert("x", at: doc.paragraphs[i].text.count)
+        l.apply([.changed(i)], paragraphCount: doc.paragraphs.count)
+        l.ensureLaidOut(doc)
+        XCTAssertLessThan(l._placedCells, 12, "a key re-placed \(l._placedCells) of t1's 120 cells")
+        assertSamePlaces(l, layout(doc), doc, "a key in a cell")
+        // The merged cell over rows 45-47 grows past the three rows: the rows below it move down.
+        guard let m = doc.paragraphs.firstIndex(where: { $0.cell?.table == "t1" && $0.cell?.row == 45 && $0.cell?.column == 0 }) else { return XCTFail() }
+        doc.paragraphs[m].insert(String(repeating: "a merged cell grown taller than its rows ", count: 8), at: 0)
+        l.apply([.changed(m)], paragraphCount: doc.paragraphs.count)
+        l.ensureLaidOut(doc)
+        assertSamePlaces(l, layout(doc), doc, "a merged cell grown")
+    }
+
     /// The section walk is skipped while the edited paragraphs neither carry a section break nor did; a break put on
     /// or taken off a paragraph, or the paragraphs it ends, must still move what follows as a fresh layout does.
     func testSectionBreaksPutOnAndTakenOffPlaceEverythingAsAFreshLayout() {
