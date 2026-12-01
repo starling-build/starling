@@ -225,7 +225,7 @@ extension RichLayout {
         // took the whole table over.)
         if theme.wordRules, let image = document.paragraphs[k].image, image.textBox?.growsToFit == true,
            let inside = _textBox(image, document) {
-            let top = g.textTop + (k < _imageDrop.count ? _imageDrop[k] : 0) + _px(image.textBox?.insetTop ?? 0)
+            let top = g.textTop + Self._q((k < _imageDrop.count ? _imageDrop[k] : 0) + _px(image.textBox?.insetTop ?? 0))
             var rows = Set<Double>()
             for m in 0 ..< min(inside.document.paragraphs.count, inside.layout._cells.count) {
                 if let c = inside.layout._cells[m], c.firstInRow, c.table == inside.layout._cells.compactMap({ $0 }).first?.table {
@@ -275,7 +275,7 @@ extension RichLayout {
         // (The shift a lifted first line carries — a bullet larger than its text — stands over every line the part
         // can end on, as it does in `_heights`: xb rus-z8098805's p3 row cut a bullet paragraph's lines 4.7pt
         // short, drew its second line half under the foot and again on page 4.)
-        let lift = theme.wordRules && RichTextTheme.wordWindowsPages && k < _numberLiftShift.count ? _numberLiftShift[k] : 0
+        let lift = Self._q(theme.wordRules && RichTextTheme.wordWindowsPages && k < _numberLiftShift.count ? _numberLiftShift[k] : 0)
         var lines = Self._lineBottoms(g.painter).map { g.textTop + lift + $0 }
         // (Whatever a raised footer frame does to the body's widows
         // — `widowControlSuspended` — a cell keeps its own: zh-7654804a,

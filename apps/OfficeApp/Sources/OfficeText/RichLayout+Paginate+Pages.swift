@@ -387,7 +387,7 @@ extension RichLayout {
                 let spare = cut - d.pad.top - d.pad.bottom - text
                 let room = d.verticalAlign == "center" ? spare : max(0, spare)
                 let at = d.rowTop + d.pad.top + (d.verticalAlign == "center" ? room / 2 : d.verticalAlign == "bottom" ? room : 0)
-                let up = d.vertical ? 0 : _tops[n] - at
+                let up = d.vertical ? 0 : Self._q(_tops[n] - at)
                 let pageY = pgs.y + (d.rowTop - h.rowTop)
                 for k in n ... last {
                     var piece = PagePiece(paragraph: k, flowTop: d.rowTop + up, flowBottom: d.rowTop + up + cut, page: pgs.page, pageY: pageY)

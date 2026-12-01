@@ -1247,7 +1247,7 @@ extension RichLayout {
                    return (xml.containsSubstring("<w:top w:val=\"nil\"") || xml.containsSubstring("<w:top w:val=\"none\"")) && d.edges?.top != true } ?? false
            }) {
             RuleTrace.hit("word-row-opening-a-page-under-nil-tops-has-no-line-over-it")
-            headDrop = c.rules
+            headDrop = Self._q(c.rules)
             shown -= headDrop
         }
         if abs(shown - c.ownRowHeight) > 0.01 {
@@ -1259,7 +1259,7 @@ extension RichLayout {
             let edge = min(_px(2), c.ownRowHeight / 4)
             for k in pgs.i ..< j {
                 let d = _cells[k]!
-                let down = d.rowSpan > 1 ? headDrop : headDrop + (d.verticalAlign == "center" ? (spare - headDrop) / 2 : d.verticalAlign == "bottom" ? spare - headDrop : 0)
+                let down = Self._q(d.rowSpan > 1 ? headDrop : headDrop + (d.verticalAlign == "center" ? (spare - headDrop) / 2 : d.verticalAlign == "bottom" ? spare - headDrop : 0))
                 var text = PagePiece(paragraph: k, flowTop: c.rowTop + down,
                                      flowBottom: d.rowSpan > 1 ? c.rowTop + d.rowHeight : c.rowTop + down + shown, page: pgs.page, pageY: pgs.y)
                 text.part = .text
@@ -1486,7 +1486,7 @@ extension RichLayout {
                         FileHandle.standardError.write(Data("centred-part cell \(g.first): part \(part / _px(1)) free \(free / _px(1)) text \(text / _px(1)) room \(room / _px(1)) shown \(shown / _px(1)) cuts \((g.first ... g.last).map { k in _pg_cellCuts(&pgs, document, k).map { ($0 - _tops[g.first]) / _px(1) } })\n".utf8))
                     }
                 }
-                for k in g.first ... g.last { lift[k] = up }
+                for k in g.first ... g.last { lift[k] = Self._q(up) }
             }
         }
         for k in pgs.i ..< j {
