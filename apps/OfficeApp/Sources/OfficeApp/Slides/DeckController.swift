@@ -4646,6 +4646,23 @@ extension DeckController {
 
     /// Sets the selection's spacing between letters. A run in a face drawn at a stand-in's widths keeps what the reader
     /// added for it (`SlideContext.faceSpacing`), so "Normal" looks and saves as the file's normal.
+    /// The Font dialog's result, as far as a deck saves it: face, size, style, underline kind, strikethrough, double strike, super
+    /// and subscript, small and all caps, and the spacing (only when it was changed, so a run's stand-in shift survives).
+    static func setFontFormat(_ f: RichDocumentController.CharFormat, from initial: RichDocumentController.CharFormat,
+                              in text: RichDocumentController) {
+        text.applyCharStyle { s in
+            s.fontFamily = f.family; s.fontSize = f.size
+            s.bold = f.bold; s.italic = f.italic; s.underline = f.underline
+            s.underlineKind = f.underline ? f.underlineKind : nil
+            s.strikethrough = f.strikethrough || f.doubleStrike; s.doubleStrike = f.doubleStrike
+            s.script = f.script; s.smallCaps = f.smallCaps; s.caps = f.caps
+            if f.spacing != initial.spacing {
+                let v = (f.spacing ?? 0) + SlideContext.faceSpacingShift(s)
+                s.letterSpacing = v == 0 ? nil : v
+            }
+        }
+    }
+
     static func setCharacterSpacing(_ points: Double, in text: RichDocumentController) {
         text.applyCharStyle { s in
             let v = points + SlideContext.faceSpacingShift(s)

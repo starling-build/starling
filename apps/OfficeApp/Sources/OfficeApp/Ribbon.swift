@@ -600,8 +600,8 @@ final class Ribbon: StatelessWidget {
                 ("tOGGLE cASE", { c.changeCase(.toggle) }),
             ], tip: "Change Case"),
             Chrome.icon(FluentSystemIcons.textClearFormatting, "Clear All Formatting", fluent) { c.clearFormatting() },
-        ] + (session.onFontDialog == nil ? [] : [   // Writer only: Slides has no Font dialog yet
-            Chrome.icon(FluentSystemIcons.textFont, "Font… (⌘D)", fluent) { [session] in session.onFontDialog?() },
+        ] + (session.onFontDialog == nil ? [] : [
+            Chrome.icon(FluentSystemIcons.textFont, "Font… (\(session.fontDialogKeys))", fluent) { [session] in session.onFontDialog?() },
         ])))
         let fontRow2 = Chrome.row([
             Chrome.toggle(FluentSystemIcons.textBold, "Bold (⌘B)".keys, s.bold, fluent) { c.toggleBold() },
@@ -615,7 +615,7 @@ final class Ribbon: StatelessWidget {
             Chrome.menu(nil, Text("AV", style: fluent.typography.body?.copyWith(fontSize: 12, letterSpacing: 2)), fluent,
                         DeckController.characterSpacings.map { name, points in (name, { DeckController.setCharacterSpacing(points, in: c) }) },
                         tip: "Character Spacing"),
-        ]) + (session.onFontDialog == nil ? [] : [   // Writer only; the second row, which has the room (the first one sets the group's width)
+        ]) + (session.onFontDialog == nil || session.deck != nil ? [] : [   // Writer only (Slides has the Font dialog but not these); the second row, which has the room (the first one sets the group's width)
             Self._textEffectsMenu(session, fluent),
             Self._eastAsianMenu(session, fluent),
         ]) + [

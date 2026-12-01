@@ -26,9 +26,12 @@ final class FontDialog: StatefulWidget {
     /// OK: the format, and the text effects the Text Effects page changed (`w14:` element name, its new XML or nil to take it off).
     let onOK: (RichDocumentController.CharFormat, [String: String?]) -> Void
     let onCancel: () -> Void
-    init(initial: RichDocumentController.CharFormat, style: CharStyle = CharStyle(), inheritedFamily: String? = nil,
+    /// Slides: only what a deck saves (the face, size, style, underline kind, strikethrough, double strike, super and subscript,
+    /// small and all caps, and the spacing between letters), under PowerPoint's own page name; no Text Effects page.
+    let slides: Bool
+    init(initial: RichDocumentController.CharFormat, style: CharStyle = CharStyle(), inheritedFamily: String? = nil, slides: Bool = false,
          onOK: @escaping (RichDocumentController.CharFormat, [String: String?]) -> Void, onCancel: @escaping () -> Void) {
-        self.initial = initial; self.style = style; self.inheritedFamily = inheritedFamily; self.onOK = onOK; self.onCancel = onCancel
+        self.initial = initial; self.style = style; self.inheritedFamily = inheritedFamily; self.slides = slides; self.onOK = onOK; self.onCancel = onCancel
         super.init()
     }
     override func createState() -> State<StatefulWidget> { FontDialogState() }
@@ -85,6 +88,7 @@ final class FontDialogState: State<StatefulWidget> {
         let kinds = Self.underlineKinds.map { k in
             toggle("ft-ul-\(k.0 ?? "single")", k.1, v.underlineKind == k.0) { $0.underlineKind = k.0 }
         }
+        if _w.slides { return Column(crossAxisAlignment: .start, children: [row("Underline style", Array(kinds[..<4])), row("", Array(kinds[4...]))]) }
         var colors: [Widget] = [toggle("ft-ulc-auto", "Automatic", v.underlineColor == nil) { $0.underlineColor = nil }]
         for c in ColorBar.standard {
             let hex = String(printf: "%06X", UInt32(truncatingIfNeeded: c.value & 0xFFFFFF))
@@ -200,11 +204,11 @@ final class FontDialogState: State<StatefulWidget> {
         }
         let fontPage = Column(crossAxisAlignment: .start, children: [
             row("Font", [SizedBox(width: 200, height: Chrome.fieldHeight, child: FKeyed("ft-family", FluentTextBox(controller: _family)))]),
-            row("Asian text font", [SizedBox(width: 200, height: Chrome.fieldHeight, child: FKeyed("ft-eastasia", FluentTextBox(controller: _eastAsia)))]),
+            _w.slides ? Chrome.gap(0) : row("Asian text font", [SizedBox(width: 200, height: Chrome.fieldHeight, child: FKeyed("ft-eastasia", FluentTextBox(controller: _eastAsia)))]),
             spin("ft-size", "Size (pt)", v.size ?? 11, 1, 1638) { [weak self] n in self?.v.size = n },
             // Word's Complex scripts box: the face and size of Arabic, Hebrew, Thai and Indic text (w:cs, w:szCs).
-            row("Complex scripts", [SizedBox(width: 200, height: Chrome.fieldHeight, child: FKeyed("ft-complex", FluentTextBox(controller: _complex)))]),
-            spin("ft-cs-size", "Complex size", v.complexSize ?? v.size ?? 11, 1, 1638) { [weak self] n in self?.v.complexSize = n },
+            _w.slides ? Chrome.gap(0) : row("Complex scripts", [SizedBox(width: 200, height: Chrome.fieldHeight, child: FKeyed("ft-complex", FluentTextBox(controller: _complex)))]),
+            _w.slides ? Chrome.gap(0) : spin("ft-cs-size", "Complex size", v.complexSize ?? v.size ?? 11, 1, 1638) { [weak self] n in self?.v.complexSize = n },
             row("Style", [
                 toggle("ft-bold", "Bold", v.bold) { $0.bold.toggle() },
                 toggle("ft-italic", "Italic", v.italic) { $0.italic.toggle() },
@@ -219,19 +223,20 @@ final class FontDialogState: State<StatefulWidget> {
                 toggle("ft-super", "Superscript", v.script == .superscript) { $0.script = $0.script == .superscript ? .normal : .superscript },
                 toggle("ft-sub", "Subscript", v.script == .subscript) { $0.script = $0.script == .subscript ? .normal : .subscript },
             ]),
-            row("Emphasis mark", Self.emphasisKinds.prefix(3).map { k in
+            _w.slides ? Chrome.gap(0) : row("Emphasis mark", Self.emphasisKinds.prefix(3).map { k in
                 toggle("ft-em-\(k.0 ?? "none")", k.1, v.emphasis == k.0) { $0.emphasis = k.0 }
             }),
-            row("", Self.emphasisKinds.suffix(2).map { k in
+            _w.slides ? Chrome.gap(0) : row("", Self.emphasisKinds.suffix(2).map { k in
                 toggle("ft-em-\(k.0 ?? "none")", k.1, v.emphasis == k.0) { $0.emphasis = k.0 }
             }),
             row("", [
                 toggle("ft-smallcaps", "Small caps", v.smallCaps) { $0.smallCaps.toggle(); if $0.smallCaps { $0.caps = false } },
                 toggle("ft-caps", "All caps", v.caps) { $0.caps.toggle(); if $0.caps { $0.smallCaps = false } },
-                toggle("ft-hidden", "Hidden", v.hidden) { $0.hidden.toggle() },
-            ]),
+            ] + (_w.slides ? [] : [toggle("ft-hidden", "Hidden", v.hidden) { $0.hidden.toggle() }])),
         ])
-        let advancedPage = Column(crossAxisAlignment: .start, children: [
+        let advancedPage = _w.slides ? Column(crossAxisAlignment: .start, children: [
+            spin("ft-spacing", "Spacing (pt)", v.spacing ?? 0, -100, 100) { [weak self] n in self?.v.spacing = n == 0 ? nil : n },
+        ]) : Column(crossAxisAlignment: .start, children: [
             spin("ft-spacing", "Spacing (pt)", v.spacing ?? 0, -100, 100) { [weak self] n in self?.v.spacing = n == 0 ? nil : n },
             row("Scale (%)", [SizedBox(width: 90, height: Chrome.fieldHeight, child: FKeyed("ft-scale", FluentTextBox(controller: _scale)))]),
             spin("ft-raised", "Position (pt)", v.raised ?? 0, -1584, 1584) { [weak self] n in self?.v.raised = n == 0 ? nil : n },
@@ -240,8 +245,8 @@ final class FontDialogState: State<StatefulWidget> {
             ]),
             v.kerningFrom == nil ? Chrome.gap(0) : spin("ft-kern-size", "Points and above", v.kerningFrom ?? 11, 1, 1638) { [weak self] n in self?.v.kerningFrom = n },
         ])
-        return DialogShell(title: "Font", tabs: [DialogTab(title: "Font", page: fontPage), DialogTab(title: "Advanced", page: advancedPage),
-                                                 DialogTab(title: "Text Effects", page: effectsPage(toggle, row, fluent))],
+        let tabs = [DialogTab(title: "Font", page: fontPage), DialogTab(title: _w.slides ? "Character Spacing" : "Advanced", page: advancedPage)]
+        return DialogShell(title: "Font", tabs: _w.slides ? tabs : tabs + [DialogTab(title: "Text Effects", page: effectsPage(toggle, row, fluent))],
                            width: 540,
                            onOK: { [weak self] in guard let self else { return }; self._w.onOK(self.result, self.effects) },
                            onCancel: { [weak self] in self?._w.onCancel() })

@@ -58,7 +58,7 @@ final class ControlSweepTests: XCTestCase {
     private static let slidesFormatting: Set<String> = Set([
         "Align Left", "Align Right", "Center", "Justify", "Bold (⌘B)", "Italic (⌘I)", "Underline (⌘U)",
         "Strikethrough", "Subscript", "Superscript", "Bullets", "Numbering", "Increase Indent", "Decrease Indent",
-        "Clear All Formatting",
+        "Clear All Formatting", "Font… (⌘T)",
     ].map(\.keys))
 
     private func names(_ l: [String]) -> Set<String> { Set(l.map { String($0.split(separator: "/", maxSplits: 2)[2]) }) }

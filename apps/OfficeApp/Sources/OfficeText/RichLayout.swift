@@ -961,6 +961,21 @@ public final class RichTextTheme {
         }
     }
 
+    /// The inverse of `drawingMLUnderline`: DrawingML's `a:rPr u` for an underline kind (nil: single).
+    public static func drawingMLUnderlineValue(_ kind: String?) -> String {
+        switch kind {
+        case "double": return "dbl"
+        case "thick": return "heavy"
+        case "dashedHeavy": return "dashHeavy"
+        case "dashDotHeavy": return "dotDashHeavy"
+        case "dashDotDotHeavy": return "dotDotDashHeavy"
+        case "wave": return "wavy"
+        case "wavyDouble": return "wavyDbl"
+        case "dotted", "dottedHeavy", "dash", "dashLong", "dashLongHeavy", "dotDash", "dotDotDash", "wavyHeavy", "words": return kind!
+        default: return "sng"
+        }
+    }
+
     /// An underline colour as the file gives it ("RRGGBB"); "auto" and anything else follow the text.
     static func ruleColor(_ hex: String) -> Color? {
         guard hex.utf8.count == 6, let v = UInt32(hex, radix: 16) else { return nil }
