@@ -70,7 +70,12 @@ extension RichLayout {
            // (Columns flowed by the paginator restart on their physical page's first column: the floor
            // a section's columns start at, and the balanced blocks, belong to the page, not to the column.)
            case let p = RichTextTheme.sectionColumnsFlow && _columns > 1 ? p0 - p0 % _columns : p0, p > 0, p < _pages.count,
-           let first = _pages[p].first(where: { !$0.repeated }), first.part == .all {
+           let first = _pages[p].first(where: { !$0.repeated }), first.part == .all,
+           // (… and that piece opens its paragraph: zh-344a8d08's paragraph 8, beside a float, is set whole in a piece
+           // at page 4's foot and another at page 5's head; restarted at the second, its footnotes, set at page 4's
+           // foot, were set again at page 5's, and two lines went over.)
+           first.paragraph + 1 < _pieceStart.count, _pieceStart[first.paragraph] < _allPieces.count,
+           _allPieces[_pieceStart[first.paragraph]].page >= p {
             pgs.page = p
             pgs.i = first.paragraph
             pgs.resumeCursor = first.flowTop

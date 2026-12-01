@@ -710,6 +710,23 @@ extension RichLayout {
         while j < count, let d = _cells[j], d.table == c.table, d.row == c.row { j += 1 }
         let rowBottom = c.rowTop + c.ownRowHeight
         pgs.resumeCursor = nil   // a row restarts whole
+        // (A turned cell merged down from this row stands at the whole merge's length until this row's page parts it
+        // again below: wrapped to an earlier pagination's part, it kept that part's lines where the rows now go over
+        // whole, as a fresh layout does not — zh-b4d36718's cell over two rows, wrapped to the 54 px of them a page
+        // held before a key above moved the table down.)
+        if theme.wordRules, RichTextTheme.wordWindowsPages {
+            var k = pgs.i
+            while k < j {
+                let d = _cells[k]!
+                var e = k
+                while e + 1 < j, _cells[e + 1]!.column == d.column { e += 1 }
+                if d.rowSpan > 1, d.vertical, (k ... e).contains(where: { m in _cells[m]!.turnedPart != nil || _turnedFull[m].map { $0 != _textWidth[m] } ?? false }) {
+                    for m in k ... e { _cells[m]!.turnedPart = nil }
+                    _wrapTurned(k, e, d, nil, document)
+                }
+                k = e + 1
+            }
+        }
         // (A table that opens a section, after a section of columns whose breaks made its columns:
         // it stands under the longest of them, on the page they are on, as a paragraph would —
         // dx2 c96f6a72's balance sheet, under the report's two-column heading block, not in the

@@ -281,6 +281,8 @@ extension RichLayout {
                 _mirrored.removeAll()
                 _cellMins.removeAll(); _cellFitMins.removeAll(); _spanCache.removeAll(); _detachedMemo.removeAll()
                 let at = min(at, _painters.count)
+                // (Keyed by paragraph: the keys past the change move with their paragraphs.)
+                if !_turnedFull.isEmpty { _turnedFull = Dictionary(uniqueKeysWithValues: _turnedFull.map { ($0.key >= at ? $0.key + n : $0.key, $0.value) }) }
                 _painters.insert(contentsOf: Array(repeating: nil, count: n), at: at)
                 _imageSize.insert(contentsOf: Array(repeating: nil, count: n), at: at)
                 _imageShift.insert(contentsOf: Array(repeating: 0, count: n), at: at)
@@ -325,6 +327,7 @@ extension RichLayout {
                 _cellMins.removeAll(); _cellFitMins.removeAll(); _spanCache.removeAll(); _detachedMemo.removeAll()
                 let at = min(at, _painters.count)
                 let end = min(at + n, _painters.count)
+                if !_turnedFull.isEmpty { _turnedFull = Dictionary(uniqueKeysWithValues: _turnedFull.compactMap { $0.key < at ? ($0.key, $0.value) : $0.key >= end ? ($0.key - (end - at), $0.value) : nil }) }
                 for i in at ..< end { _painters[i]?.dispose() }
                 _painters.removeSubrange(at ..< end)
                 _imageSize.removeSubrange(at ..< end)
@@ -3913,7 +3916,10 @@ extension RichLayout {
                         let inset = cell.pad.top + cell.pad.bottom + _px(style.indentLeft) + _px(style.indentRight)
                         guard let painter = _painters[m] else { continue }
                         var length = max(1, spanned - inset)
-                        painter.layout(minWidth: length, maxWidth: length)
+                        // (Laid out afresh, here and in `_wrapTurned`: moved from an earlier width its centred line
+                        // stood a float's rounding off one set at this one, as a new painter's is — zh-b4d36718's
+                        // turned cell, 12.599994 after a page's part against 12.601562 fresh.)
+                        painter.layoutAfresh(minWidth: length, maxWidth: length)
                         // No shorter than its longest word: the paragraph
                         // engine breaks the word instead, where PowerPoint
                         // makes the row taller. (The engine knows the word
@@ -3926,9 +3932,14 @@ extension RichLayout {
                         let keepsRow = theme.wordRules && RichTextTheme.wordWindowsPages
                         if word > length + 0.01, !keepsRow {
                             length = word
-                            painter.layout(minWidth: length, maxWidth: length)
+                            painter.layoutAfresh(minWidth: length, maxWidth: length)
                         }
                         _textWidth[m] = length
+                        // (The whole merge's length as it now stands, for a page that parts the merge to wrap it back
+                        // to: kept from an earlier placement it is the length before a key made a row it spans taller,
+                        // and the cell was wrapped back to that, its lines unlike a fresh layout's — zh-0cd7bbaf's
+                        // turned cell over six rows, 109 px set where the rows now give 126.)
+                        _turnedFull[m] = length
                         _heights[m] = (_spaceBefore[m] + painter.height + _px(style.spaceAfter)).rounded(.up)
                         need = max(need, painter.longestLine + inset)
                     }
@@ -4129,9 +4140,10 @@ extension RichLayout {
             _turnedFull[m] = full
             var length = turned.map { max(1, $0 - inset) } ?? full
             if abs(length - _textWidth[m]) < 0.01 { continue }
-            painter.layout(minWidth: length, maxWidth: length)
+            painter.layoutAfresh(minWidth: length, maxWidth: length)
             let word = painter.minIntrinsicWidth.rounded(.up)
-            if word > length + 0.01 { length = word; painter.layout(minWidth: length, maxWidth: length) }
+            // (Back at the whole length, as placement set it: placement does not widen to a word in Word's pages.)
+            if turned != nil, word > length + 0.01 { length = word; painter.layoutAfresh(minWidth: length, maxWidth: length) }
             _textWidth[m] = length
             _heights[m] = (_spaceBefore[m] + painter.height + _px(style.spaceAfter)).rounded(.up)
             changed = true
