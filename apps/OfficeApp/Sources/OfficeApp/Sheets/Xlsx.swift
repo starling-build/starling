@@ -1144,7 +1144,7 @@ enum Xlsx {
         // Excel 365 marks a dynamic-array formula with cell metadata (cm=…)
         // pointing at an XLDAPR entry in xl/metadata.xml: the file's own
         // entry when it has one, else a part made for it.
-        let hasDynamic = book.sheets.contains { $0.cells.values.contains { $0.dynamic && $0.formula != nil && ($0.spillRange != nil || $0.arrayRef != nil) } }
+        let hasDynamic = book.sheets.contains { $0.cells.values.contains { $0.dynamic && $0.formula != nil && !$0.isLegacyArray && ($0.spillRange != nil || $0.arrayRef != nil) } }
         let originalWorkbookRels = _relList(originalParts["xl/_rels/workbook.xml.rels"])
         let metadataPath = originalWorkbookRels.first { $0.type.hasSuffix("/sheetMetadata") }.map { _resolve($0.target, base: "xl/") }
         var dynamicCm: Int? = nil
@@ -1862,7 +1862,7 @@ enum Xlsx {
     private static func _cellXML(_ a: CellAddress, _ c: Cell, dynamicCm: Int? = nil, stringIndex: (String) -> Int) -> String {
         var s = "<c r=\"\(a.a1)\"" + (c.style != 0 ? " s=\"\(c.style)\"" : "")
         var attrs = c.keptAttrs
-        if let cm = dynamicCm, c.dynamic, c.formula != nil, c.spillRange != nil || c.arrayRef != nil { attrs["cm"] = "\(cm)" }
+        if let cm = dynamicCm, c.dynamic, c.formula != nil, !c.isLegacyArray, c.spillRange != nil || c.arrayRef != nil { attrs["cm"] = "\(cm)" }
         for (k, v) in attrs.sorted(by: { $0.key < $1.key }) { s += " \(k)=\"\(_esc(v))\"" }
         if c.formula == nil, let raw = c.rawFormula {
             switch c.value {
@@ -1905,7 +1905,7 @@ enum Xlsx {
     private static func _arrayAttrs(_ c: Cell) -> String {
         // A spill is written as an array formula over its range: every Excel
         // shows its values there.
-        (c.spillRange?.a1 ?? c.arrayRef).map { " t=\"array\" ref=\"\(_esc($0))\"" } ?? ""
+        (c.isLegacyArray ? c.arrayRef : c.spillRange?.a1 ?? c.arrayRef).map { " t=\"array\" ref=\"\(_esc($0))\"" } ?? ""
     }
 
     /// A number as Excel writes it: shortest round-trip, no trailing .0.

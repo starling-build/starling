@@ -260,7 +260,11 @@ extension Ribbon {
             ]),
         ])
         let editing = Chrome.group("Editing", fluent, [Chrome.rows([
-            Chrome.small(FluentSystemIcons.mathFormula, "AutoSum", fluent) { Self._autoSum(wb) },
+            Chrome.menu(Text("AutoSum", style: fluent.typography.caption), Icon(FluentSystemIcons.mathFormula, size: Chrome.iconSize,
+                        color: fluent.resources.textFillColorPrimary), fluent,
+                        Self.autoSumChoices.map { c in (c.title, { Self._autoSum(wb, function: c.function) }) },
+                        tip: "AutoSum (Alt+=)",
+                        tail: [MenuFlyoutSeparator(), MenuFlyoutItem(text: Text("More Functions…"), onPressed: { wb.onCommand?(.insertFunction) })]),
             Chrome.menu(Text("Fill", style: fluent.typography.caption), Icon(FluentSystemIcons.grid, size: Chrome.iconSize,
                         color: fluent.resources.textFillColorPrimary), fluent, [
                 ("Down (⌘D)".keys, { wb.fillDown() }),
@@ -318,10 +322,20 @@ extension Ribbon {
         return sections.joined(separator: ";")
     }
 
+    /// The AutoSum menu: Excel's five, and the dialog for the rest.
+    static let autoSumChoices: [(title: String, function: String)] = [
+        ("Sum", "SUM"), ("Average", "AVERAGE"), ("Count Numbers", "COUNT"), ("Max", "MAX"), ("Min", "MIN"),
+    ]
+
+    static func _autoSumItems(_ wb: WorkbookController) -> [MenuFlyoutItemBase] {
+        autoSumChoices.map { c in MenuFlyoutItem(text: Text(c.title), onPressed: { _autoSum(wb, function: c.function) }) as MenuFlyoutItemBase }
+            + [MenuFlyoutSeparator(), MenuFlyoutItem(text: Text("More Functions…"), onPressed: { wb.onCommand?(.insertFunction) })]
+    }
+
     /// AutoSum: =SUM over the numbers above the active cell (or left of
     /// it). The total takes the summed cells' number format, as Excel's does,
     /// when they agree on one and the cell has none of its own.
-    static func _autoSum(_ wb: WorkbookController) {
+    static func _autoSum(_ wb: WorkbookController, function: String = "SUM") {
         let a = wb.active
         func isNum(_ x: CellAddress) -> Bool { wb.sheet.value(x).number != nil }
         func start(_ r: CellRange) {
@@ -331,7 +345,7 @@ extension Ribbon {
                wb.book.style(wb.sheet.cells[a]?.style ?? 0).numberFormat == "General" {
                 wb.setStyle({ $0.numberFormat = f }, range: CellRange(a))
             }
-            wb.onCommand?(.startFormula("=SUM(" + r.a1 + ")"))
+            wb.onCommand?(.startFormula("=" + function + "(" + r.a1 + ")"))
         }
         var top = a.row
         while top > 0, isNum(CellAddress(row: top - 1, col: a.col)) { top -= 1 }
@@ -345,7 +359,7 @@ extension Ribbon {
             start(CellRange(top: a.row, left: left, bottom: a.row, right: a.col - 1))
             return
         }
-        wb.onCommand?(.startFormula("=SUM("))
+        wb.onCommand?(.startFormula("=" + function + "("))
     }
 
     private func _namesGroup(_ wb: WorkbookController, _ fluent: FluentThemeData) -> Widget {
@@ -362,7 +376,7 @@ extension Ribbon {
     private func _autoSumGroup(_ wb: WorkbookController, _ fluent: FluentThemeData) -> Widget {
         Chrome.group("Function Library", fluent, [
             Chrome.big(FluentSystemIcons.mathFormula, "Insert Function", fluent) { wb.onCommand?(.insertFunction) },
-            Chrome.big(FluentSystemIcons.mathFormula, "AutoSum", fluent) { Self._autoSum(wb) },
+            Chrome.menuButton(FluentSystemIcons.mathFormula, "AutoSum", "AutoSum (Alt+=)", fluent, items: Self._autoSumItems(wb)),
         ])
     }
 

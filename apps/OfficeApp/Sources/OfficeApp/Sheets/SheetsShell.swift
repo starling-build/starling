@@ -461,7 +461,7 @@ final class SheetsShellState: State<StatefulWidget> {
         // Excel's does (a whole row selected still reads "A6").
         let name = wb.active.a1
         if _nameBox.text != name { _nameBox.text = name }
-        if !_formulaEditing && _grid?.edit == nil { _setFormulaText(wb.input(wb.active)) }
+        if !_formulaEditing && _grid?.edit == nil { _setFormulaText(wb.barText(wb.active)) }
     }
 
     private func _pickPicture() {

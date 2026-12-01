@@ -622,8 +622,8 @@ final class WorkbookController: ChangeNotifier {
 
     /// Several cells in one step (paste, fill, Ctrl+Enter).
     /// `rich`: a rich string for a cell, its runs as formatted in the editor (nil: plain).
-    func setInputs(_ items: [(CellAddress, String)], sheet si: Int? = nil, rich: [CellAddress: RichText?] = [:]) {
-        if si == nil, _groupEdit({ setInputs(items) }) { return }
+    func setInputs(_ items: [(CellAddress, String)], sheet si: Int? = nil, rich: [CellAddress: RichText?] = [:], array: CellRange? = nil) {
+        if si == nil, array == nil, _groupEdit({ setInputs(items) }) { return }
         let si = si ?? _sheetOverride ?? activeSheet
         if refusesEdit(items.map(\.0), sheet: si) { return }
         let ws = book.sheets[si]
@@ -634,6 +634,7 @@ final class WorkbookController: ChangeNotifier {
             var cell = ws.cells[a] ?? Cell(input: "")
             if ws.cells[a] == nil, !text.isEmpty { cell.style = ws.defaultStyle(at: a) }   // a formatted row or column's style
             cell.rawFormula = nil      // what is typed replaces what the file had
+            cell.arrayRef = nil        // (an array formula's range goes with it, unless this entry is one: below)
             cell.keptAttrs = [:]
             if text.isEmpty {
                 if cell.style == 0 { ws.cells[a] = nil; continue }
@@ -663,6 +664,8 @@ final class WorkbookController: ChangeNotifier {
                     let f = try Formula.parse(text)
                     cell.formula = f
                     cell.dynamic = true          // as in Excel 365: an array result spills
+                    // Ctrl+Shift+Enter: the formula is {=…} over the range, with no spill of its own.
+                    if let array, a == CellAddress(row: array.top, col: array.left) { cell.arrayRef = array.a1 }
                     cell.value = .empty
                     if book.style(cell.style).numberFormat == "General", let fmt = _impliedFormat(f, ws) {
                         var st = book.style(cell.style)
@@ -690,6 +693,22 @@ final class WorkbookController: ChangeNotifier {
             }
         }
         _record(sheet: si, before: before)
+    }
+
+    /// Ctrl+Shift+Enter: `text` (a formula) entered as an array formula over `range`: the first cell holds it, the
+    /// others show its results; one undo step. A text that is no formula is entered as it is, in the first cell.
+    func setArrayFormula(_ text: String, over range: CellRange) {
+        let anchor = CellAddress(row: range.top, col: range.left)
+        guard text.hasPrefix("=") else { setInputs([(anchor, text)]); return }
+        var items: [(CellAddress, String)] = [(anchor, text)]
+        for a in sheet.cells.keys where range.contains(a) && a != anchor { items.append((a, "")) }
+        setInputs(items, array: range)
+    }
+
+    /// What the formula bar shows for `a`: the input, an array formula in braces.
+    func barText(_ a: CellAddress) -> String {
+        let t = input(a)
+        return sheet.cells[a]?.isLegacyArray == true && t.hasPrefix("=") ? "{" + t + "}" : t
     }
 
     /// Delete: clear the selection's contents, keeping formats.
