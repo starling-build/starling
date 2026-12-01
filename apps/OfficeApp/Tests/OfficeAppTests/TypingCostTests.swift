@@ -233,6 +233,74 @@ final class TypingCostTests: XCTestCase {
         XCTAssertEqual(r.kept, 0)
     }
 
+    /// W-PERF-24: body text, then a table whose first column is a turned cell merged down three rows at a time (a
+    /// cell's text running down it, as zh-0cd7bbaf's and zh-b4d36718's), long enough to run over pages.
+    private func turnedDocument(rows: Int = 60, span: Int = 3, fit: Bool = false) -> RichDocument {
+        var ps = [RichParagraph(text: "Before the table.")]
+        let text = "根据有关规定现将本年度工作安排如下加强组织领导完善制度建设落实责任分工"
+        for r in 0 ..< rows {
+            if r % span == 0 {
+                var m = RichParagraph(text: "\(r)" + text)
+                m.cell = CellRef(table: "t", row: r, column: 0)
+                m.cell?.rowSpan = min(span, rows - r)
+                m.cell?.textDirection = .down
+                m.cell?.uprightIdeographs = true
+                ps.append(m)
+            }
+            var p = RichParagraph(text: "Row \(r) " + Self.filler)
+            p.cell = CellRef(table: "t", row: r, column: 1)
+            ps.append(p)
+        }
+        ps.append(RichParagraph(text: "After the table."))
+        var doc = RichDocument(paragraphs: ps)
+        doc.tableColumns["t"] = [40, 200]
+        if fit {
+            var style = TableStyle()
+            style.contentFit = true
+            style.autoCellWidths = true
+            doc.tableStyles = ["t": style]
+        }
+        doc.compatibilityMode = 15
+        return doc
+    }
+
+    /// Types `text` at the end of paragraph `at`, `keys` times, and checks after every key, once the layout settles,
+    /// that the pages and every paragraph's lines are the ones a fresh layout sets.
+    private func typeAndCompareAll(_ doc: RichDocument, at: Int, _ text: String, keys: Int = 8, file: StaticString = #filePath, line: UInt = #line) {
+        let was = RichTextTheme.wordWindowsPages
+        RichTextTheme.wordWindowsPages = true
+        defer { RichTextTheme.wordWindowsPages = was }
+        let theme = theme()
+        let c = RichDocumentController(document: doc)
+        let l = layout(c.document, theme)
+        for k in 0 ..< keys {
+            c.moveTo(RichPosition(paragraph: at, offset: c.document.paragraphs[at].text.utf16.count), extend: false)
+            c.insertText(text)
+            l.apply(c.drainChanges(), paragraphCount: c.document.paragraphs.count)
+            l.ensureLaidOut(c.document)
+            l.settle(c.document)
+            let fresh = layout(c.document, theme)
+            XCTAssertTrue(l.pieces == fresh.pieces, "key \(k): the pages are the ones a fresh layout sets", file: file, line: line)
+            for i in 0 ..< c.document.paragraphs.count {
+                let n = c.document.paragraphs[i].text.utf16.count
+                XCTAssertEqual(lineSig(l, i, n), lineSig(fresh, i, n), "key \(k) paragraph \(i)", file: file, line: line)
+            }
+        }
+    }
+
+    func testATurnedMergedCellMatchesAFreshLayoutWhenItsRowsGrow() {
+        // (Its rows grow under it: the length placement sets the turned text is the one pagination goes back to.)
+        typeAndCompareAll(turnedDocument(), at: 3, " grows the row by more words", keys: 6)
+    }
+
+    func testATurnedMergedCellMatchesAFreshLayoutWhenItsRowsMoveOverAPage() {
+        // (An autofit table whose first row grows, so the rows a page parts move; a cell wrapped to the part of its
+        // rows on one page is set back whole when its rows no longer part, though the table is not placed again.)
+        for span in [4, 8] {
+            typeAndCompareAll(turnedDocument(span: span, fit: true), at: 2, " more words in the row, line after line of them " + Self.filler, keys: 12)
+        }
+    }
+
     func testFontNamesArePassedAsCStrings() {
         let names = _FamilyNames("Calibri", ["微软雅黑", "", "Noto Sans"])
         XCTAssertEqual(names.count, 4)
