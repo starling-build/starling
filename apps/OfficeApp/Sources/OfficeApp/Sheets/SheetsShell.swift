@@ -1808,6 +1808,8 @@ final class SheetsShellState: State<StatefulWidget> {
                         onApply: { [weak self] edit in self?.wb.formatCells(edit) },
                         onClose: { [weak self] in self?._closeFormatCells() })
                     d.startTab = _formatTab
+                    let v = wb.sheet.value(wb.selection.topLeft)
+                    d.sample = v.isEmpty ? nil : v
                     return d
                 }(),
             ])

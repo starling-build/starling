@@ -134,7 +134,7 @@ final class SheetsFormatCellsDialogTests: XCTestCase {
         var got: CellFormatEdit?
         let ui = dialog({ got = $0 }, {})
         XCTAssertTrue(ui.tap(text: "Number"))
-        XCTAssertTrue(ui.tap(id: "fc-num-Percentage"))
+        XCTAssertTrue(ui.tap(id: "fc-num-cat-Percentage"))
         ui.press(.enter)
         XCTAssertEqual(got?.numberFormat, .set("0.00%"))
     }
@@ -142,18 +142,20 @@ final class SheetsFormatCellsDialogTests: XCTestCase {
     func testTypedCodeIsApplied() {
         var got: CellFormatEdit?
         let ui = dialog({ got = $0 }, {})
-        XCTAssertTrue(ui.tap(id: "fc-num-Thousands"))
+        XCTAssertTrue(ui.tap(id: "fc-num-cat-Number"))
+        XCTAssertTrue(ui.tap(id: "fc-num-thousands"))
         XCTAssertTrue(ui.tap(id: "fc-num-code"))
         ui.type(";0")
         ui.press(.enter)
-        XCTAssertEqual(got?.numberFormat, .set("#,##0;0"))
+        XCTAssertEqual(got?.numberFormat, .set("#,##0.00;0"))
     }
 
     func testBadCodeBlocksOKUntilFixed() {
         var got: CellFormatEdit?
         var closed = false
         let ui = dialog({ got = $0 }, { closed = true })
-        XCTAssertTrue(ui.tap(id: "fc-num-Thousands"))
+        XCTAssertTrue(ui.tap(id: "fc-num-cat-Number"))
+        XCTAssertTrue(ui.tap(id: "fc-num-thousands"))
         XCTAssertTrue(ui.tap(id: "fc-num-code"))
         ui.type("\"")
         XCTAssertTrue(ui.has(text: "A quote is not closed."))
@@ -161,7 +163,7 @@ final class SheetsFormatCellsDialogTests: XCTestCase {
         XCTAssertNil(got); XCTAssertFalse(closed)
         ui.press(.backspace)
         ui.press(.enter)
-        XCTAssertEqual(got?.numberFormat, .set("#,##0"))
+        XCTAssertEqual(got?.numberFormat, .set("#,##0.00"))
     }
 
     func testControlKeysSetLayoutFields() {
@@ -185,10 +187,10 @@ final class SheetsFormatCellsShellTests: XCTestCase {
         XCTAssertFalse(ui.has(id: "fc-wrap"))
         shell._openFormatCells()
         ui.pump()
-        XCTAssertTrue(ui.has(id: "fc-num-Percentage"))
+        XCTAssertTrue(ui.has(id: "fc-num-cat-Percentage"))
         ui.press(.escape)
         ui.pump()
-        XCTAssertFalse(ui.has(id: "fc-num-Percentage"))
+        XCTAssertFalse(ui.has(id: "fc-num-cat-Percentage"))
     }
 }
 
