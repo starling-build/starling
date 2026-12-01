@@ -89,11 +89,79 @@ struct SheetChart: Equatable {
     }
 }
 
+/// The strokes of one ink drawing: points in points from the drawing's top left corner, as laid out at `width` × `height`
+/// (the frame the drawing had when its strokes were made; a resized frame scales them).
+struct SheetInk: Equatable {
+    var strokes: [DocInkStroke]
+    var width: Double
+    var height: Double
+    /// The part the strokes came from (a file's own ink); nil for ink made here.
+    var path: String? = nil
+
+    /// Takes the box from the strokes: their own bounds (a hair's room each way, so a dot or a straight line has a frame).
+    mutating func fit() {
+        var w = 1.0, h = 1.0
+        for s in strokes {
+            let o = s.offsets
+            w = max(w, o.map(\.dx).max() ?? 0)
+            h = max(h, o.map(\.dy).max() ?? 0)
+        }
+        width = w; height = h
+    }
+
+    /// A stroke made at `points` (sheet points), as an ink drawing of its own: its frame is the stroke's bounds, its points
+    /// from that frame's corner.
+    static func make(points: [Offset], color: Color, width: Double, highlighter: Bool) -> (ink: SheetInk, x: Double, y: Double)? {
+        guard let first = points.first else { return nil }
+        let left = points.map(\.dx).min() ?? first.dx, top = points.map(\.dy).min() ?? first.dy
+        var flat: [Double] = []
+        for p in points { flat.append(p.dx - left); flat.append(p.dy - top) }
+        var ink = SheetInk(strokes: [DocInkStroke(points: flat, color: color, width: width, highlighter: highlighter)], width: 1, height: 1)
+        ink.fit()
+        return (ink, left, top)
+    }
+
+    /// The strokes in a box of `frame`'s size: scaled as the drawing was resized.
+    func scaled(toWidth w: Double, height h: Double) -> [DocInkStroke] {
+        let sx = width > 0 ? w / width : 1, sy = height > 0 ? h / height : 1
+        guard sx != 1 || sy != 1 else { return strokes }
+        return strokes.map { s in
+            var t = s
+            t.points = s.points.enumerated().map { $0.offset % 2 == 0 ? $0.element * sx : $0.element * sy }
+            return t
+        }
+    }
+
+    /// The Choice's replacement for a reader that does not know ink: the strokes as one freeform (the first's brush).
+    func fallbackXML(id: Int, name: String) -> String {
+        let emu = SheetDrawingsXML.emuPerPt
+        guard let first = strokes.first else { return "" }
+        var paths = ""
+        for s in strokes {
+            let o = s.offsets
+            guard let a = o.first else { continue }
+            func pt(_ q: Offset) -> String { "<a:pt x=\"\(Int((q.dx * emu).rounded()))\" y=\"\(Int((q.dy * emu).rounded()))\"/>" }
+            var body = "<a:moveTo>\(pt(a))</a:moveTo>"
+            for q in (o.count == 1 ? [Offset(a.dx + 0.1, a.dy)] : Array(o.dropFirst())) { body += "<a:lnTo>\(pt(q))</a:lnTo>" }
+            paths += "<a:path w=\"\(Int((width * emu).rounded()))\" h=\"\(Int((height * emu).rounded()))\" fill=\"none\">\(body)</a:path>"
+        }
+        let hex = String(Int(first.color.toARGB32() & 0xFFFFFF) | 0x1000000, radix: 16).uppercased().dropFirst()
+        let alpha = first.color.a < 1 ? "<a:alpha val=\"\(Int((first.color.a * 100000).rounded()))\"/>" : ""
+        return "<xdr:sp macro=\"\" textlink=\"\"><xdr:nvSpPr><xdr:cNvPr id=\"\(id)\" name=\"\(name)\"/><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr>"
+            + "<a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"\(Int((width * emu).rounded()))\" cy=\"\(Int((height * emu).rounded()))\"/></a:xfrm>"
+            + "<a:custGeom><a:avLst/><a:gdLst/><a:ahLst/><a:cxnLst/><a:rect l=\"0\" t=\"0\" r=\"r\" b=\"b\"/><a:pathLst>\(paths)</a:pathLst></a:custGeom><a:noFill/>"
+            + "<a:ln w=\"\(Int((first.width * emu).rounded()))\" cap=\"\(first.highlighter ? "sq" : "rnd")\"><a:solidFill><a:srgbClr val=\"\(hex)\">\(alpha)</a:srgbClr></a:solidFill><a:round/></a:ln>"
+            + "</xdr:spPr></xdr:sp>"
+    }
+}
+
 struct SheetDrawing: Equatable {
     enum Kind: Equatable {
         /// The media part's path (the decode cache's key) and its bytes.
         case picture(path: String, data: Data)
         case chart(SheetChart)
+        /// Ink: pen strokes drawn on the sheet (the Draw tab, or a file's `contentPart`), saved as an InkML part.
+        case ink(SheetInk)
         /// A shape or text box (its XML always written back as read).
         case shape(SheetShape)
         /// A slicer (Slicers.swift), by its name; the frame's XML is written back as read while it stays put.
@@ -215,6 +283,15 @@ enum SheetDrawingsXML {
                       let name = gd.child("slicer")?["name"] {
                 d.name = name
                 d.kind = .slicer(name)
+            } else if let cp = el.child("AlternateContent")?.child("Choice")?.child("contentPart"), let rid = cp["r:id"], let path = rels[rid],
+                      let ink = parts[path].flatMap({ XNode.parse($0) }), let strokes = InkStrokes.strokes(InkStrokes.traces(ink), width: 0, height: 0),
+                      !strokes.isEmpty {
+                // Ink: Excel's InkML part, its strokes from the corner of the ink's own bounds (which the frame is).
+                d.name = cp.child("nvContentPartPr")?.child("cNvPr")?["name"] ?? "Ink"
+                var inkBox = SheetInk(strokes: strokes, width: 1, height: 1, path: path)
+                inkBox.fit()
+                d.kind = .ink(inkBox)
+                d.relId = rid
             } else if let sp = el.child("sp") ?? el.child("cxnSp") {
                 d.name = (sp.child("nvSpPr") ?? sp.child("nvCxnSpPr"))?.child("cNvPr")?["name"] ?? "Shape"
                 d.kind = .shape(SheetShape.read(sp, colors: colors))
@@ -662,6 +739,19 @@ extension SheetDrawingsXML {
                     + "<xdr:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"0\" cy=\"0\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom><a:solidFill><a:prstClr val=\"white\"/></a:solidFill>"
                     + "<a:ln w=\"1\"><a:solidFill><a:prstClr val=\"green\"/></a:solidFill></a:ln></xdr:spPr><xdr:txBody><a:bodyPr vertOverflow=\"clip\" horzOverflow=\"clip\"/><a:lstStyle/>"
                     + "<a:p><a:r><a:rPr lang=\"en-US\" sz=\"1100\"/><a:t>This shape represents a slicer. Slicers are supported in Excel 2010 or later.</a:t></a:r></a:p></xdr:txBody></xdr:sp></mc:Fallback></mc:AlternateContent>"
+            case .ink(let ink):
+                // Excel's ink: the InkML in xl/ink/inkN.xml named by a contentPart (a freeform of the same stroke for a reader that has none).
+                let inkPath = fresh("xl/ink/", "ink")
+                out.parts[inkPath] = Data(InkML.document(ink.strokes, width: ink.width, height: ink.height).utf8)
+                out.overrides.append(("/" + inkPath, InkML.contentType))
+                let id = relTo("customXml", inkPath)
+                let emu = Int((ink.width * emuPerPt).rounded()), emuH = Int((ink.height * emuPerPt).rounded())
+                content = "<mc:AlternateContent xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\">"
+                    + "<mc:Choice xmlns:xdr14=\"http://schemas.microsoft.com/office/excel/2010/spreadsheetDrawing\" Requires=\"xdr14\">"
+                    + "<xdr:contentPart bwMode=\"auto\" r:id=\"\(id)\"><xdr14:nvContentPartPr><xdr14:cNvPr id=\"\(shapeId)\" name=\"\(name)\"/>"
+                    + "<xdr14:cNvContentPartPr><a14:cpLocks xmlns:a14=\"http://schemas.microsoft.com/office/drawing/2010/main\" noRot=\"1\" noChangeAspect=\"1\"/></xdr14:cNvContentPartPr>"
+                    + "</xdr14:nvContentPartPr><xdr14:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"\(emu)\" cy=\"\(emuH)\"/></xdr14:xfrm></xdr:contentPart></mc:Choice>"
+                    + "<mc:Fallback>\(ink.fallbackXML(id: shapeId, name: name))</mc:Fallback></mc:AlternateContent>"
             case .picture(let path, let data):
                 // A picture put in here carries its bytes: the media part is new.
                 if original[path] == nil, !path.isEmpty { out.parts[path] = data; taken.insert(path) }

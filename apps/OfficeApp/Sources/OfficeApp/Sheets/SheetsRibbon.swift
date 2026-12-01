@@ -79,6 +79,7 @@ extension Ribbon {
         case .insert: return [_tablesGroup(wb, fluent), _illustrationsGroup(wb, fluent), _chartsGroup(wb, fluent), _sparklinesGroup(wb, fluent), _filtersGroup(wb, fluent), _functionsGroup(wb, fluent), _symbolsGroup(wb, fluent)]
         case .formulas: return [_autoSumGroup(wb, fluent), _functionsGroup(wb, fluent), _namesGroup(wb, fluent)]
         case .data: return [_sortGroup(wb, fluent), _dataToolsGroup(wb, fluent), _outlineGroup(wb, fluent)]
+        case .draw: return _sheetsDrawGroups(wb, fluent)
         case .layout: return [_pageSetupGroup(wb, fluent), _scaleToFitGroup(wb, fluent), _sheetOptionsGroup(wb, fluent)]
         case .view: return [_sheetsZoomGroup(wb, fluent)]
         case .review: return [_commentsGroup(wb, fluent), _notesGroup(wb, fluent), _protectGroup(wb, fluent)]
@@ -912,5 +913,48 @@ extension Ribbon {
             Chrome.big(FluentSystemIcons.zoomOut, "Zoom Out", fluent) { wb.onCommand?(.zoom(1 / 1.1)) },
             Chrome.big(FluentSystemIcons.grid, "100%", fluent) { wb.onCommand?(.zoom(0)) },
         ])
+    }
+}
+
+extension Ribbon {
+    /// Sheets' Draw tab: the same tools as Writer's and Slides' (pen, highlighter, eraser, the colours, the weight, Draw with
+    /// Touch); the strokes lie on the sheet as drawings of their own. Picking a tool puts it in the workbook's hand; leaving
+    /// the tab puts it down.
+    func _sheetsDrawGroups(_ wb: WorkbookController, _ fluent: FluentThemeData) -> [Widget] {
+        func tool(_ icon: IconData, _ label: String, _ t: InkTool) -> Widget {
+            Chrome.bigToggle(icon, label, wb.inkTool == t, fluent) { [wb] in wb.inkTool = wb.inkTool == t ? nil : t }
+        }
+        let inking = wb.inkTool == .pen || wb.inkTool == .highlighter
+        let swatches: [Widget] = DrawPalette.colors.map { (name, color) in
+            let on = inking && DrawPalette.opaque(wb.inkColor) == color
+            return SizedBox(key: ValueKey("draw.color.\(name)"), width: 32, height: 32, child: FlatButton(
+                child: Chrome.swatch(color, fluent), tip: name, checked: on, isToggle: true, width: 32, height: 32) { [wb] in
+                    wb.inkColor = color
+                    if wb.inkTool == nil || wb.inkTool == .eraser { wb.inkTool = .pen }
+                })
+        }
+        let weight = wb.inkTool == .highlighter ? wb.highlighterWeight : wb.penWeight
+        return [
+            Chrome.group("Tools", fluent, [
+                tool(FluentSystemIcons.edit, "Pen", .pen),
+                tool(FluentSystemIcons.highlight, "Highlighter", .highlighter),
+                tool(FluentSystemIcons.textClearFormatting, "Eraser", .eraser),
+            ]),
+            Chrome.group("Colour and Weight", fluent, [
+                Chrome.rows([Chrome.row(Array(swatches.prefix(4))), Chrome.row(Array(swatches.dropFirst(4)))]),
+                Chrome.rows([
+                    Chrome.spinner("Weight", weight, fluent, step: 0.5, unit: "pt", minimum: 0.25) { [wb] in
+                        let v = max(0.25, min(48, $0))
+                        if wb.inkTool == .highlighter { wb.highlighterWeight = v } else { wb.penWeight = v }
+                    },
+                ]),
+            ]),
+            Chrome.group("Ink", fluent, [
+                Chrome.rows([
+                    Chrome.textToggle("Draw with Touch", wb.inkWithTouch, fluent) { [wb] in wb.inkWithTouch = !wb.inkWithTouch },
+                    Chrome.small(FluentSystemIcons.delete, "Clear Ink", fluent, enabled: wb.hasInk) { [wb] in wb.clearInk() },
+                ]),
+            ]),
+        ]
     }
 }
