@@ -572,6 +572,7 @@ extension RichLayout {
         }
         mark("place")
         if pageSetup != nil && !_pagesValid { _paginate(document, from: from, settled: settled) }
+        _tailShift = nil
         _firstDirty = nil
         _lastDirty = 0
         mark("paginate")
@@ -3229,6 +3230,7 @@ extension RichLayout {
     func _placeBlocks(_ document: RichDocument, from start: Int = 0, settled: Int = Int.max, edited: Int? = nil) {
         let n = _heights.count
         _placedCells = 0
+        _tailShift = nil
         // The cells merged down from their row (rowSpan > 1), in order, and where
         // each paragraph's run of one table's cells begins: a row asks which cells
         // above it reach into it, and walking back over every paragraph of a
@@ -3306,6 +3308,16 @@ extension RichLayout {
             }
         }
         var stops = true
+        // (W-PERF-22: past the change, a block that begins clean but out by the change's height may move every block
+        // below by it, once a pass; `_tailShifts` says where it may.)
+        let placedFrom = i
+        var shiftAt = -1, stopDelta = 0.0
+        func tryShift(_ k: Int, _ top: Double) -> Bool {
+            shiftAt = n
+            guard _tailShifts(from: k, by: top - _rowTops[k], n, document) else { return false }
+            stopDelta = top - _rowTops[k]
+            return true
+        }
         while i < n {
             // Past the last change, a block whose top is unchanged means
             // every block below is too (heights above it are the same).
@@ -3320,6 +3332,10 @@ extension RichLayout {
                 }
                 let top = y - _sharedSpace(i, document)
                 if i > settled, _rowTops[i] == top { return }
+                if i > settled, shiftAt < i, rowsOnly {
+                    if _tailShifts(from: i, by: top - _rowTops[i], n, document) { _shiftTail(from: i, by: top - _rowTops[i], n, placedFrom: placedFrom); return }
+                    shiftAt = n
+                }
                 _tops[i] = top
                 _rowTops[i] = top
                 y = top + _heights[i]
@@ -3327,6 +3343,10 @@ extension RichLayout {
                 continue
             }
             if i > settled, _rowTops[i] == y { return }
+            if i > settled, shiftAt < i, rowsOnly {
+                if _tailShifts(from: i, by: y - _rowTops[i], n, document) { _shiftTail(from: i, by: y - _rowTops[i], n, placedFrom: placedFrom); return }
+                shiftAt = n
+            }
             // The table: every row of it, placed in turn; a cell spanning
             // rows takes its height from the rows it covers, and stretches
             // the last of them when its own content is taller.
@@ -3347,7 +3367,7 @@ extension RichLayout {
                 sharedMemo[k] = v
                 return v
             }
-            if theme.wordRules, let down = ts?.floatOffsetY { y += _px(down) }
+            if theme.wordRules, let down = ts?.floatOffsetY { y += Self._q(_px(down)) }
             // (A table floating over the text of a header or footer, raised by a negative
             // `w:tblpY`, stands that far above the line it hangs from — off the page's head
             // too: LibreOffice's tdf105688 header table, tblpY -1554 twips, has its
@@ -3390,7 +3410,8 @@ extension RichLayout {
             var stopped = false
             var k0 = i
             while k0 < n, let d = _cells[k0], d.table == table {
-                if mayStop, k0 > settled, k0 > i, _cells[k0]!.plainTop, _rowTops[k0] == y, clean(k0, table, d.row) {
+                if mayStop, k0 > settled, k0 > i, _cells[k0]!.plainTop, _rowTops[k0] == y || shiftAt < k0, clean(k0, table, d.row),
+                   _rowTops[k0] == y || tryShift(k0, y) {
                     stopped = true
                     break
                 }
@@ -3401,7 +3422,7 @@ extension RichLayout {
                 // measured against the row after them, never stretched
                 // its own, and ran into the text below.)
                 while rows.count < d.row {
-                    let h = _px(document.tableStyles[table]?.rowHeights[rows.count] ?? 0) + spanFoot(rows.count, k0)
+                    let h = Self._q(_px(document.tableStyles[table]?.rowHeights[rows.count] ?? 0) + spanFoot(rows.count, k0))
                     rows.append((k0, k0, y, h))
                     rules.append((0, 0))
                     y += h
@@ -3435,7 +3456,7 @@ extension RichLayout {
                               k + 1 == j || _cells[k + 1]!.column != cell.column,
                               (cell.row ... min(rows.count + 1000, cell.row + cell.rowSpan - 1)).allSatisfy({ ts?.rowsExactHeight.contains($0) ?? false }) else { continue }
                         let q = document.paragraphs[k]
-                        if q.text.isEmpty, q.image == nil, q.inlineImages.isEmpty { _heights[k] = 0.01 }
+                        if q.text.isEmpty, q.image == nil, q.inlineImages.isEmpty { _heights[k] = Self._q(0.01) }
                     }
                 }
                 var stack: [Int: Double] = [:]
@@ -3471,10 +3492,10 @@ extension RichLayout {
                         while steps < 20, let b = bands.first(where: { $0.top < top + line - 0.01 && $0.bottom > top + 0.01 }) { push += b.bottom - top; top = b.bottom; steps += 1 }
                         if push > 0.01 {
                             RuleTrace.hit("word-cell-empty-line-meeting-a-picture-band-stands-at-its-foot")
-                            _spaceBefore[k] += push; _heights[k] += push
+                            push = Self._q(push); _spaceBefore[k] += push; _heights[k] += push
                         }
                     }
-                    _tops[k] = y + ruleAbove + cell.pad.top + offset
+                    _tops[k] = y + Self._q(ruleAbove + cell.pad.top + offset)
                     if RichTextTheme.wordWindowsPages, let image = document.paragraphs[k].image, image.float == nil, image.textBox?.growsToFit == true {
                         _blockPush[k] = _textBox(image, document).map { $0.layout._avoidPush }.flatMap { $0 > 0.01 ? $0 : nil }
                     }
@@ -3710,6 +3731,7 @@ extension RichLayout {
                     }
                 }
                 rowHeight += ruleAbove + ruleBelow
+                rowHeight = Self._q(rowHeight)
                 rules.append((ruleAbove, ruleBelow))
                 for k in k0 ..< j {
                     _cells[k]!.rowTop = y
@@ -3723,7 +3745,7 @@ extension RichLayout {
             }
             // (… and so are such rows after the last that has one.)
             while theme.wordRules, !stopped, !rows.isEmpty, rows.count <= _tableRows[table] ?? 0 {
-                let h = _px(document.tableStyles[table]?.rowHeights[rows.count] ?? 0) + spanFoot(rows.count, k0)
+                let h = Self._q(_px(document.tableStyles[table]?.rowHeights[rows.count] ?? 0) + spanFoot(rows.count, k0))
                 rows.append((k0, k0, y, h))
                 rules.append((0, 0))
                 y += h
@@ -3853,7 +3875,7 @@ extension RichLayout {
                 let exact = theme.wordRules && (cell.first ... cell.last).allSatisfy { ts?.rowsExactHeight.contains($0) ?? false }
                     || (theme.wordRules && RichTextTheme.wordWindowsPages && ts?.rowsExactHeight.contains(cell.last) == true)
                 if cell.need > have + 0.01, !exact {
-                    let extra = cell.need - have
+                    let extra = Self._q(cell.need - have)
                     rows[cell.last].height += extra
                     stretched[cell.last] += extra
                     for (rr, later) in rows.enumerated() where rr > cell.last { rows[rr].top = later.top + extra; added[rr] = true }
@@ -3900,7 +3922,7 @@ extension RichLayout {
                         need = max(need, painter.longestLine + inset)
                     }
                     if need > spanned + 0.01 {
-                        let extra = need - spanned
+                        let extra = Self._q(need - spanned)
                         rows[last].height += extra
                         for (rr, later) in rows.enumerated() where rr > last { rows[rr].top = later.top + extra; added[rr] = true }
                         pushed = true
@@ -4040,19 +4062,19 @@ extension RichLayout {
                         _tops[k] = row.top
                         _cells[k]!.across = cell.acrossStart + offset + shift
                     } else {
-                        _tops[k] = row.top + rules[r].above + roomTop + offset + shift
+                        _tops[k] = row.top + Self._q(rules[r].above + roomTop + offset + shift)
                     }
                     _rowTops[k] = row.top
                     stack[cell.column] = offset + _heights[k]
                     _cells[k]!.rowTop = row.top
                     _cells[k]!.plainTop = !added[r]
                     _placedCells += 1
-                    _cells[k]!.ownRowHeight = row.height + ghosts
+                    _cells[k]!.ownRowHeight = Self._q(row.height + ghosts)
                     _cells[k]!.ghostRows = ghostCount
                     _cells[k]!.ghostBounds = bounds
                     _cells[k]!.stretched = given
                     if cell.rowSpan > 1 {
-                        _cells[k]!.rowHeight = spanned
+                        _cells[k]!.rowHeight = Self._q(spanned)
                     } else {
                         _cells[k]!.rowHeight = row.height
                     }
@@ -4061,7 +4083,11 @@ extension RichLayout {
             if stopped {
                 // (Stopped above a row that came out where it was: everything below stands, unless a pass moved a
                 // row of this part or pushed the rows below it, when the row it stopped at may not. This part is placed again then, to the table's end.)
-                if !added.contains(true), !pushed { return }
+                if !added.contains(true), !pushed {
+                    if stopDelta != 0 { _shiftTail(from: k0, by: stopDelta, n, placedFrom: placedFrom) }
+                    return
+                }
+                stopDelta = 0
                 stops = false
                 i = partFrom
                 y = partY
@@ -4412,8 +4438,8 @@ extension RichLayout {
 
     static func _lineBottoms(_ painter: TextPainter) -> [Double] {
         let raw = _rawLineBottoms(painter)
-        guard let pair = _paired(painter), pair.shifts.count == raw.count else { return raw }
-        return zip(raw, pair.shifts).map { $0 + $1 }
+        guard let pair = _paired(painter), pair.shifts.count == raw.count else { return raw.map(_q) }
+        return zip(raw, pair.shifts).map { _q($0 + $1) }
     }
 
     static func _rawLineBottoms(_ painter: TextPainter) -> [Double] {
