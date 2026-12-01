@@ -3,11 +3,16 @@ import XCTest
 import Foundation
 #if canImport(Glibc)
 import Glibc
+#elseif canImport(Darwin)
+import Darwin
 #endif
 import Flutter
 import FlutterSwiftBridge
 @testable import OfficeApp
 @testable import OfficeText
+
+/// The C `connect`, outside the test class (whose own `connect(_:)` would shadow it).
+private func systemConnect(_ fd: Int32, _ address: UnsafePointer<sockaddr>, _ length: socklen_t) -> Int32 { connect(fd, address, length) }
 
 /// W-AGENT-4 phase (c): an outside agent drives the open Writer window through a local socket that is off until the
 /// user switches it on, and the status bar says while one is connected.
@@ -15,14 +20,14 @@ final class AgentSocketTests: XCTestCase {
     private func settle(_ ui: WidgetTester, _ secs: Double = 0.05) { for _ in 0 ..< 3 { ui.pump(); RunLoop.main.run(until: Date().addingTimeInterval(secs)) } }
 
     private func connect(_ path: String) -> Int32 {
-        let fd = socket(AF_UNIX, Int32(SOCK_STREAM.rawValue), 0)
+        let fd = socket(AF_UNIX, agentStreamSocketType, 0)
         var addr = sockaddr_un()
         addr.sun_family = sa_family_t(AF_UNIX)
         withUnsafeMutableBytes(of: &addr.sun_path) { raw in
             for (i, b) in path.utf8.enumerated() { raw[i] = b }
         }
         let r = withUnsafePointer(to: &addr) { p in
-            p.withMemoryRebound(to: sockaddr.self, capacity: 1) { Glibc.connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
+            p.withMemoryRebound(to: sockaddr.self, capacity: 1) { systemConnect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
         }
         return r == 0 ? fd : -1
     }
