@@ -2048,7 +2048,7 @@ extension RichLayout {
                     paint.style = .stroke
                     paint.strokeWidth = max(1, h * 0.16)
                     canvas.drawPath(d, paint)
-                case 5:
+                case 8:
                     // The shadowed square (Wingdings 71): a square with its top-right and bottom-left corners cut, a window in it.
                     let d = Path(), w = r.right - r.left, h = r.bottom - r.top
                     func pt(_ x: Double, _ y: Double) -> (Double, Double) { (r.left + w * x, r.top + h * y) }
@@ -2066,15 +2066,6 @@ extension RichLayout {
                     d.close()
                     d.fillType = .evenOdd
                     canvas.drawPath(d, paint)
-                case 6:
-                    // Four diamonds (Wingdings 76): top, left, right, bottom.
-                    let w = r.right - r.left, h = r.bottom - r.top
-                    for (fx, fy) in [(0.5, 0.196), (0.202, 0.494), (0.798, 0.494), (0.5, 0.792)] {
-                        let d = Path()
-                        let cx = r.left + w * fx, cy = r.top + h * fy, a = w * 0.2025
-                        d.moveTo(cx, cy - a); d.lineTo(cx + a, cy); d.lineTo(cx, cy + a); d.lineTo(cx - a, cy); d.close()
-                        canvas.drawPath(d, paint)
-                    }
                 default: canvas.drawRect(r, paint)
                 }
             }

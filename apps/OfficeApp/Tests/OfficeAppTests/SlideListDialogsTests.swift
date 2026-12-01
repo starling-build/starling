@@ -156,4 +156,56 @@ final class SlideWingdingsBulletTests: XCTestCase {
         s.bulletChar = "§"
         XCTAssertEqual(s.bulletGlyph, "▪")
     }
+
+    /// Every ink kind is one shape: the shadowed square (0x71) and the ring (0xA2) once shared a kind, so the square drew as a ring.
+    func testEveryWingdingsBulletHasItsOwnShape() {
+        var kinds: [UInt32: Double] = [:]
+        for code: UInt32 in [0x6C, 0x6E, 0xA7, 0x75, 0x71, 0x76, 0xD8, 0xA2, 0xFC] {
+            var s = LevelStyle()
+            s.bulletFont = "Wingdings"
+            s.bulletChar = String(Unicode.Scalar(code)!)
+            kinds[code] = s.bulletInk?.first
+            XCTAssertNotNil(kinds[code], "0x\(String(code, radix: 16)) has an ink shape")
+        }
+        XCTAssertNotEqual(kinds[0x71], kinds[0xA2], "❑ is not the ring")
+        XCTAssertNotEqual(kinds[0x76], kinds[0x75], "❖ is not the diamond")
+        // 0x6C/0x6E/0xA7 are the round and square kinds shared by design; the rest are one kind each.
+        let own: [UInt32] = [0x71, 0x76, 0xD8, 0xA2, 0xFC]
+        XCTAssertEqual(Set(own.compactMap { kinds[$0] }).count, own.count)
+        var plain = LevelStyle()
+        plain.bulletFont = "Wingdings 3"
+        plain.bulletChar = "u"
+        XCTAssertEqual(plain.bulletInk?.first, 6, "Wingdings 3's right triangle keeps its own")
+    }
+}
+
+/// A sample for PowerPoint's print (WINGDINGS_SAMPLE=file writes it): the Wingdings bullets this app draws as shapes.
+final class SlideWingdingsSampleTests: XCTestCase {
+    override class func setUp() { super.setUp(); _ = TestText.icuLoaded }
+
+    func testSampleDeck() throws {
+        let ui = WidgetTester(FluentApp(theme: OfficeAppearance.theme(.light),
+                                        home: SlidesShell(initialPath: nil, startBlank: true, onSwitch: { _, _ in }), title: "Test"),
+                              size: Size(1500, 800))
+        defer { ui.dispose() }
+        let deck = try XCTUnwrap(ui.state(SlidesShellState.self)?.session.deck)
+        deck.slides[deck.current].shapes.removeAll()
+        // (char, what it is): Wingdings' codes as PowerPoint's own decks spell them.
+        let bullets: [(String, String)] = [("l", "6C round"), ("n", "6E square"), ("§", "A7 small square"), ("u", "75 diamond"), ("q", "71 shadowed square"),
+                                           ("v", "76 four diamonds"), ("Ø", "D8 arrowhead"), ("¢", "A2 ring"), ("ü", "FC check")]
+        for (i, (ch, name)) in bullets.enumerated() {
+            let b = deck.addTextBox(at: Rect.fromLTWH(30 + Double(i % 3) * 300, 30 + Double(i / 3) * 130, 280, 110))
+            let c = try XCTUnwrap(b.text)
+            c.load(RichDocument(paragraphs: [RichParagraph(text: name), RichParagraph(text: "second item")]))
+            b.frame = Rect.fromLTWH(30 + Double(i % 3) * 300, 30 + Double(i / 3) * 130, 280, 110)
+            b.outline = Color(0xFF7F7F7F); b.outlineWidth = 0.75
+            c.selectAll()
+            c.toggleList(.bullet)
+            c.applyParagraphStyle { $0.bulletText = ch; $0.bulletFontFamily = "Wingdings" }
+        }
+        let data = try Pptx.write(deck)
+        if let path = ProcessInfo.processInfo.environment["WINGDINGS_SAMPLE"] { try data.write(to: URL(fileURLWithPath: path)) }
+        let xml = String(decoding: try XCTUnwrap(Zip.read(data).first { $0.name == "ppt/slides/slide1.xml" }).data, as: UTF8.self)
+        XCTAssertTrue(xml.containsSubstring("<a:buChar char=\"q\"/>"), xml)
+    }
 }
