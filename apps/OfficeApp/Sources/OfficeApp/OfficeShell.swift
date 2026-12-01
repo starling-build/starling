@@ -1611,12 +1611,8 @@ final class OfficeShellState: State<StatefulWidget> {
                     } else { self._flash("This picture cannot be changed") }
                     return
                 }
-                let maxW = self.session.pageSetup.contentWidth
-                var w = px * 0.75, h = py * 0.75
-                if w > maxW { h *= maxW / w; w = maxW }
-                self.controller.insertImage(ImageAttachment(data: data, width: w, height: h,
-                                                            name: name,
-                                                            naturalWidth: px * 0.75, naturalHeight: py * 0.75))
+                self.controller.insertImage(ImageAttachment.inserted(data: data, name: name, pixelWidth: px, pixelHeight: py,
+                                                                     maxWidth: self.session.pageSetup.contentWidth))
                 self._flash("Inserted \(path.lastPathComponent)")
             } catch {
                 self._flash("Not an image Office can decode: \(path.lastPathComponent)")

@@ -377,4 +377,69 @@ final class AgentSessionTests: XCTestCase {
         fails(send(s, ["id": 5, "op": "render", "dir": out, "pages": [3]]), "no page 3")
         fails(send(s, ["id": 6, "op": "render"]), "missing \"dir\"")
     }
+
+    /// A rendered page as a PNG file, 1.0 scale: 612 x 792 pixels for a Letter page.
+    private func pngFile(_ name: String) throws -> String {
+        let s = session(["x"])
+        let out = dir.appendingPathComponent(name).path
+        let r = send(s, ["id": 1, "op": "render", "dir": out, "scale": 1])
+        return try XCTUnwrap((r["files"] as? [String])?.first)
+    }
+
+    func testPictureInsertsAFileSizedAsInsertPicturesDoes() throws {
+        let path = try pngFile("png")
+        let s = session(["Before", "After"])
+        let r = send(s, ["id": 1, "op": "picture", "at": ["para": id(s, 0), "end": true], "path": path, "alt": "A page"])
+        ok(r)
+        let doc = s.controller.document
+        let i = try XCTUnwrap(doc.paragraphs.firstIndex { $0.image != nil })
+        XCTAssertEqual(r["para"] as? String, id(s, i))
+        let image = try XCTUnwrap(doc.paragraphs[i].image)
+        XCTAssertEqual(image.width, s.pageSetup.contentWidth, accuracy: 0.01, "a page at 96 dpi is wider than the text: scaled to it")
+        XCTAssertEqual(image.height / image.width, 792.0 / 612.0, accuracy: 0.001)
+        let px = try XCTUnwrap(ImageAttachment.headerPixelSize(try Data(contentsOf: URL(fileURLWithPath: path))))
+        XCTAssertEqual(image.naturalWidth ?? 0, Double(px.width) * 0.75, accuracy: 0.01, "its own size at 96 dpi")
+        XCTAssertEqual(image.altText, "A page")
+        XCTAssertEqual(texts(s).first, "Before")
+        XCTAssertEqual(texts(s).last, "After")
+        let small = send(s, ["id": 2, "op": "picture", "at": "end", "path": path, "width": 100])
+        XCTAssertEqual(small["height"] as? Double ?? 0, 100 * 792 / 612, accuracy: 0.01, "width alone keeps the aspect")
+        XCTAssertNotNil(small["made"])
+        ok(send(s, ["id": 3, "op": "undo"]))
+        XCTAssertEqual(s.controller.document.paragraphs.filter { $0.image != nil }.count, 1, "a picture is one undo step")
+        let text = dir.appendingPathComponent("not-a-picture.txt")
+        try Data("hello".utf8).write(to: text)
+        fails(send(s, ["id": 4, "op": "picture", "path": text.path]), "not a PNG or JPEG")
+        fails(send(s, ["id": 5, "op": "picture", "path": dir.appendingPathComponent("none.png").path]), "cannot read")
+    }
+
+    func testJpegHeaderGivesItsPixelSize() {
+        // SOI, an APP0 segment, then SOF0 with height 0x01E0 (480) and width 0x0280 (640).
+        let jpeg = Data([0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x04, 0x00, 0x00,
+                         0xFF, 0xC0, 0x00, 0x11, 0x08, 0x01, 0xE0, 0x02, 0x80, 0x03, 0, 0, 0, 0])
+        let size = ImageAttachment.headerPixelSize(jpeg)
+        XCTAssertEqual(size?.width, 640)
+        XCTAssertEqual(size?.height, 480)
+        XCTAssertNil(ImageAttachment.headerPixelSize(Data("hello".utf8)))
+    }
+
+    func testCaptionGoesBelowThePictureNumbered() throws {
+        let path = try pngFile("png2")
+        let s = session(["Intro"])
+        let pic = send(s, ["id": 1, "op": "picture", "at": "end", "path": path, "width": 100])
+        let picId = try XCTUnwrap(pic["para"] as? String)
+        let c = send(s, ["id": 2, "op": "caption", "at": ["para": picId], "title": ": A page"])
+        ok(c)
+        XCTAssertEqual(c["text"] as? String, "Figure 1: A page")
+        let doc = s.controller.document
+        let p = try s.paragraphIndex(id: picId)
+        XCTAssertEqual(doc.paragraphs[p + 1].text, "Figure 1: A page", "below the picture")
+        XCTAssertEqual(styleId(s, p + 1), "Caption")
+        XCTAssertEqual(c["para"] as? String, id(s, p + 1))
+        XCTAssertEqual(c["made"] as? [String], [id(s, p + 1)])
+        let t = send(s, ["id": 3, "op": "caption", "at": ["para": picId], "label": "Table", "place": "above", "title": " Data"])
+        XCTAssertEqual(t["text"] as? String, "Table 1 Data")
+        XCTAssertEqual(s.controller.document.paragraphs[p].text, "Table 1 Data", "above the picture")
+        fails(send(s, ["id": 4, "op": "caption", "place": "left"]), "below or above")
+    }
 }
