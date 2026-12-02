@@ -18,19 +18,27 @@ final class ControlSweepTests: XCTestCase {
     private static let tabs = ["Home", "Insert", "Design", "Layout", "Transitions", "Review", "View", "Data", "Formulas", "Page Layout", "Draw", "References", "Animations", "Slide Show", "Mailings"]
 
     /// `make` builds a shell and returns it with a closure reading its model and view state.
-    private func sweep(_ name: String, _ make: () -> (WidgetTester, () -> String)) -> [String] {
+    private func sweep(_ name: String, only: Set<String>? = nil, _ make: () -> (WidgetTester, () -> String)) -> [String] {
         var dead: [String] = []
         let (probe, _) = make()
         let tabs = Self.tabs.filter { probe.has(text: $0) }
         for tab in tabs {
             probe.tap(text: tab)
+            // The shell is reused while taps change nothing (a dead control leaves it as it was); a tap that changed
+            // something gets a fresh shell for the next control.
+            var live: (WidgetTester, () -> String)?
             for tip in Array(Set(probe.tips())).sorted() {
-                let (ui, state) = make()
-                ui.tap(text: tab)
+                if let only, !only.contains(tip) { continue }
+                if live == nil { let l = make(); l.0.tap(text: tab); live = l }
+                let (ui, state) = live!
                 let before = (state(), ui.texts().sorted(), ui.tips().sorted())
                 guard ui.tap(tip: tip) else { continue }
                 let after = (state(), ui.texts().sorted(), ui.tips().sorted())
-                if before == after { dead.append("\(name)/\(tab)/\(tip)") }
+                if before == after { dead.append("\(name)/\(tab)/\(tip)") } else {
+                    // A menu or dialog it opened closes on Escape; if that leaves the shell as it was, the shell is reusable.
+                    for _ in 0..<3 where (state(), ui.texts().sorted(), ui.tips().sorted()) != before { ui.press(.escape); ui.pump() }
+                    if (state(), ui.texts().sorted(), ui.tips().sorted()) != before { live = nil }
+                }
             }
         }
         return dead
@@ -73,7 +81,9 @@ final class ControlSweepTests: XCTestCase {
             }
         }
         // Dead on an empty page and still dead with text selected.
-        let w = names(sweep("Writer", writer(selected: false))).intersection(names(sweep("Writer", writer(selected: true))))
+        // (Only what is dead on the empty page can be dead in both, so the second pass tries just those.)
+        let deadEmpty = names(sweep("Writer", writer(selected: false)))
+        let w = deadEmpty.intersection(names(sweep("Writer", only: deadEmpty, writer(selected: true))))
         let p = names(sweep("Slides") {
             let ui = self.app(SlidesShell(initialPath: nil, startBlank: true, onSwitch: { _, _ in }))
             let s = ui.state(SlidesShellState.self)!
