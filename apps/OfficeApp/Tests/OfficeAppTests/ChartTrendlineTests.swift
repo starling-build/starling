@@ -43,7 +43,7 @@ final class ChartTrendlineTests: XCTestCase {
 
     // MARK: A Sheets chart
 
-    private func chartBook(_ type: ChartType = .column) -> (WorkbookController, Int) {
+    func chartBook(_ type: ChartType = .column) -> (WorkbookController, Int) {
         let c = WorkbookController()
         let rows: [(String, Double, Double)] = [("Jan", 5, 3), ("Feb", 7, 4), ("Mar", 6, 6), ("Apr", 9, 7), ("May", 11, 9)]
         c.setInputs([(CellAddress(row: 0, col: 0), "Q"), (CellAddress(row: 0, col: 1), "Sales"), (CellAddress(row: 0, col: 2), "Cost")]
@@ -53,7 +53,7 @@ final class ChartTrendlineTests: XCTestCase {
         XCTAssertTrue(c.insertChart(type))
         return (c, c.selectedDrawing!)
     }
-    private func part(_ c: WorkbookController) throws -> String {
+    func part(_ c: WorkbookController) throws -> String {
         let e = try XCTUnwrap(try Zip.read(try Xlsx.write(c.book)).first { $0.name.hasPrefix("xl/charts/chart") && $0.name.hasSuffix(".xml") })
         return String(decoding: e.data, as: UTF8.self)
     }
@@ -116,6 +116,16 @@ final class ChartTrendlineTests: XCTestCase {
         let g = WorkbookController(); g.load(try Xlsx.read(try Xlsx.write(m.book)))
         let gi = try XCTUnwrap(g.sheet.drawings.firstIndex(where: { $0.isChart }))
         g.setChartTrendline(gi, .linear); g.setChartTrendline(gi, nil); try save(g, "trend-file-column-none.xlsx")
+        // Equation, R-squared and forecast: the label's words, numbers and place are Excel's to confirm.
+        let shown: [(String, ChartType, ChartTrendline.Kind, Double, Double)] = [
+            ("trend-eq-scatter-linear-fwd2-back1", .scatter, .linear, 2, 1), ("trend-eq-scatter-poly2", .scatter, .polynomial(2), 0, 0),
+            ("trend-eq-scatter-exp", .scatter, .exponential, 0, 0), ("trend-eq-scatter-log", .scatter, .logarithmic, 0, 0),
+            ("trend-eq-scatter-power", .scatter, .power, 0, 0), ("trend-eq-line-linear", .line, .linear, 0, 0), ("trend-eq-column-poly3", .column, .polynomial(3), 0, 0),
+        ]
+        for (name, type, kind, fwd, back) in shown {
+            let (c, i) = chartBook(type); c.setChartTrendline(i, kind)
+            c.setChartTrendlineOptions(i, equation: true, rSquared: true, forward: fwd, backward: back); try save(c, name + ".xlsx")
+        }
         // A saved chart read back and saved again keeps its trendline.
         let (r, ri) = chartBook(.line); r.setChartTrendline(ri, .polynomial(2))
         let r2 = WorkbookController(); r2.load(try Xlsx.read(try Xlsx.write(r.book))); try save(r2, "trend-line-poly2-resaved.xlsx")
@@ -197,4 +207,107 @@ final class TrendSpyCanvas: Canvas {
     func drawAtlas(_ atlas: Image, _ transforms: [RSTransform], _ rects: [Rect], _ colors: [Color]?, _ blendMode: BlendMode?, _ cullRect: Rect?, _ paint: Paint) {}
     func drawRawAtlas(_ atlas: Image, _ rstTransforms: [Float], _ rects: [Float], _ colors: [Int32]?, _ blendMode: BlendMode?, _ cullRect: Rect?, _ paint: Paint) {}
     func drawShadow(_ path: Path, _ color: Color, _ elevation: Double, _ transparentOccluder: Bool) {}
+}
+
+// MARK: Equation, R-squared and forecast
+
+extension ChartTrendlineTests {
+    private func xy(_ f: (Double) -> Double, _ xs: [Double] = [1, 2, 3, 4, 5]) -> [(x: Double, y: Double)] { xs.map { ($0, f($0)) } }
+
+    func testTheEquationAndRSquaredAreExcelsWordsForAnExactFit() throws {
+        let cases: [(ChartTrendline.Kind, (Double) -> Double, String)] = [
+            (.linear, { 2 * $0 + 1 }, "y = 2x + 1"), (.linear, { $0 - 3 }, "y = x - 3"), (.linear, { -1.5 * $0 }, "y = -1.5x"),
+            (.polynomial(2), { 0.5 * $0 * $0 - 2 * $0 + 3 }, "y = 0.5x² - 2x + 3"), (.polynomial(3), { $0 * $0 * $0 - 4 * $0 + 1 }, "y = x³ - 4x + 1"),
+            (.logarithmic, { 2 * log($0) + 1 }, "y = 2ln(x) + 1"), (.power, { 2 * pow($0, 1.5) }, "y = 2x^1.5"),
+            (.exponential, { 3 * exp(0.4 * $0) }, "y = 3e^0.4x"),
+        ]
+        for (kind, f, want) in cases {
+            let t = ChartTrendline(kind: kind, equation: true, rSquared: true)
+            XCTAssertEqual(t.label(xy(f)), want + "\nR² = 1", "\(kind)")
+        }
+        XCTAssertEqual(ChartTrendline(kind: .linear, equation: true).label(xy { 2 * $0 + 1 }), "y = 2x + 1", "the R-squared only when asked")
+        XCTAssertEqual(ChartTrendline(kind: .linear, rSquared: true).label(xy { 2 * $0 + 1 }), "R² = 1")
+        XCTAssertNil(ChartTrendline(kind: .linear).label(xy { $0 }), "nothing asked, nothing shown")
+        XCTAssertNil(ChartTrendline(kind: .movingAverage(2), equation: true).label(xy { $0 }), "a moving average has no equation")
+        // Excel's r4 prints: four decimals with the trailing zeros dropped; a term that rounds to zero is not written.
+        XCTAssertEqual(ChartTrendline(kind: .polynomial(3), equation: true).label(xy({ 0.1667 * $0 * $0 * $0 - 1.2143 * $0 * $0 + 3.619 * $0 + 2.6 })),
+                       "y = 0.1667x³ - 1.2143x² + 3.619x + 2.6")
+        XCTAssertEqual(ChartTrendline(kind: .polynomial(3), equation: true).label(xy({ 0.0714 * $0 * $0 + 1.0714 * $0 + 1.8 })),
+                       "y = 0.0714x² + 1.0714x + 1.8", "a cubic whose x³ is nothing reads as a quadratic")
+        XCTAssertEqual(ChartTrendline(kind: .linear, equation: true).label(xy { 0.00001 * $0 + 4 }), "y = 4", "a slope that rounds to zero is dropped")
+        XCTAssertEqual([0.99, 3.619, 2.6, 0.1667, 4.22061, 0.18284].map { ChartTrendline.number($0) }, ["0.99", "3.619", "2.6", "0.1667", "4.2206", "0.1828"], "four decimals, zeros dropped")
+        // Exponential R-squared is taken on the points' own values (Excel r4: Sales 0.8805, Cost 0.9794; the log fit's own is 0.8454, 0.9808).
+        let sales = [(1.0, 5.0), (2, 7), (3, 6), (4, 9), (5, 11)], cost = [(1.0, 3.0), (2, 4), (3, 6), (4, 7), (5, 9)]
+        XCTAssertEqual(ChartTrendline(kind: .exponential, equation: true, rSquared: true).label(sales), "y = 4.2206e^0.1828x\nR² = 0.8805")
+        XCTAssertEqual(ChartTrendline(kind: .exponential, rSquared: true).label(cost), "R² = 0.9794")
+        // Noisy data: the R-squared is 1 - residuals / total, to four places.
+        let noisy = ChartTrendline(kind: .linear, rSquared: true).label([(1, 5), (2, 7), (3, 6), (4, 9), (5, 11)])
+        XCTAssertEqual(noisy, "R² = 0.8448")
+    }
+
+    /// Every label Excel for Windows printed for the sample workbook's Sales and Cost (the r4 prints).
+    func testTheLabelsAreWhatExcelPrintedForTheSampleData() throws {
+        let sales = [(1.0, 5.0), (2, 7), (3, 6), (4, 9), (5, 11)], cost = [(1.0, 3.0), (2, 4), (3, 6), (4, 7), (5, 9)]
+        let want: [(ChartTrendline.Kind, String, String)] = [
+            (.logarithmic, "y = 3.2431ln(x) + 4.4947\nR² = 0.7324", "y = 3.5815ln(x) + 2.3708\nR² = 0.9088"),
+            (.power, "y = 4.8156x^0.4351\nR² = 0.7886", "y = 2.8045x^0.6817\nR² = 0.9736"),
+            (.polynomial(2), "y = 0.2857x² - 0.3143x + 5.4\nR² = 0.8941", "y = 0.0714x² + 1.0714x + 1.8\nR² = 0.99"),
+            (.polynomial(3), "y = 0.1667x³ - 1.2143x² + 3.619x + 2.6\nR² = 0.9113", "y = 0.0714x² + 1.0714x + 1.8\nR² = 0.99"),
+            (.linear, "y = 1.4x + 3.4\nR² = 0.8448", "y = 1.5x + 1.3\nR² = 0.9868"),
+        ]
+        for (kind, s, c) in want {
+            let t = ChartTrendline(kind: kind, equation: true, rSquared: true)
+            XCTAssertEqual(t.label(sales), s, "\(kind) Sales"); XCTAssertEqual(t.label(cost), c, "\(kind) Cost")
+        }
+    }
+
+    func testAForecastRunsTheLineOnPastThePointsAndBackBeforeThem() throws {
+        var t = ChartTrendline(kind: .linear)
+        let line = try XCTUnwrap(t.curve(xy { 2 * $0 + 1 }))
+        XCTAssertEqual([line.first?.x, line.last?.x], [1, 5])
+        t.forward = 2; t.backward = 0.5
+        let more = try XCTUnwrap(t.curve(xy { 2 * $0 + 1 }))
+        XCTAssertEqual([more.first?.x, more.last?.x], [0.5, 7])
+        XCTAssertEqual(more.last?.y, 15)
+        t.kind = .polynomial(2)
+        let poly = try XCTUnwrap(t.curve(xy { $0 * $0 }))
+        XCTAssertEqual(poly.last?.x, 7); XCTAssertEqual(try XCTUnwrap(poly.last?.y), 49, accuracy: 1e-6)
+        var ma = ChartTrendline(kind: .movingAverage(2)); ma.forward = 3
+        XCTAssertEqual(try XCTUnwrap(ma.curve(xy { $0 })).last?.x, 5, "no forecast for a moving average")
+    }
+
+    func testOptionsSaveReadBackAndPatchIntoAFilesTrendlineKeepingItsName() throws {
+        let (c, i) = chartBook(.scatter)
+        c.setChartTrendline(i, .linear)
+        c.setChartTrendlineOptions(i, equation: true, rSquared: true, forward: 2, backward: 1)
+        let xml = try part(c)
+        XCTAssertTrue(xml.contains("<c:forward val=\"2\"/><c:backward val=\"1\"/><c:dispRSqr val=\"1\"/><c:dispEq val=\"1\"/><c:trendlineLbl>"), xml)
+        let back = WorkbookController(); back.load(try Xlsx.read(try Xlsx.write(c.book)))
+        let j = try XCTUnwrap(back.sheet.drawings.firstIndex(where: { $0.isChart }))
+        let t = try XCTUnwrap(back.chartTrendlineOptions(j))
+        XCTAssertEqual([t.equation, t.rSquared], [true, true]); XCTAssertEqual([t.forward, t.backward], [2, 1])
+        // On the file's own chart, with its own named trendline: only the flags and the forecast change.
+        var named = try XCTUnwrap(String(data: try XCTUnwrap(Zip.read(try Xlsx.write(c.book)).first { $0.name.hasPrefix("xl/charts/chart") }?.data), encoding: .utf8))
+        named = named.replacingOccurrences(of: "<c:trendline>", with: "<c:trendline><c:name>Mine</c:name>")
+        XCTAssertTrue(named.contains("<c:name>Mine</c:name>"))
+        let patched = ChartPartPatch.trendlines(named, ChartTrendEdit(trend: ChartTrendline(kind: .linear, equation: false, rSquared: true, forward: 0, backward: 3)))
+        XCTAssertEqual(patched.components(separatedBy: "<c:name>Mine</c:name>").count - 1, 2, "the file's name stays")
+        XCTAssertFalse(patched.contains("<c:forward"))
+        XCTAssertTrue(patched.contains("<c:backward val=\"3\"/><c:dispRSqr val=\"1\"/><c:dispEq val=\"0\"/><c:trendlineLbl>"), patched)
+        let off = ChartPartPatch.trendlines(patched, ChartTrendEdit(trend: ChartTrendline(kind: .linear)))
+        XCTAssertFalse(off.contains("trendlineLbl")); XCTAssertTrue(off.contains("<c:dispRSqr val=\"0\"/><c:dispEq val=\"0\"/>"))
+        c.undo()
+        XCTAssertEqual(c.chartTrendlineOptions(i)?.equation, false, "one undo step")
+    }
+
+    func testAChangedKindKeepsTheFlagsAndAScatterPaintsItsLabel() throws {
+        let (c, i) = chartBook(.scatter)
+        c.setChartTrendline(i, .linear)
+        c.setChartTrendlineOptions(i, equation: true)
+        c.setChartTrendline(i, .polynomial(2))
+        XCTAssertEqual(c.chartTrendlineOptions(i)?.equation, true)
+        c.setChartTrendline(i, .movingAverage(2))
+        c.setChartTrendlineOptions(i, forward: 3)
+        XCTAssertEqual(c.chartTrendlineOptions(i)?.forward, 0, "a moving average takes no forecast")
+    }
 }

@@ -1284,7 +1284,7 @@ extension WorkbookController {
                 sc.gridEdit = ChartGridEdit(value: chart.valueGrid, category: chart.type == .scatter ? chart.scatterXGrid : chart.categoryGrid)
             }
             if chart.series.map(\.trendline) != sc.chart.series.map(\.trendline) {
-                sc.trendEdit = ChartTrendEdit(kind: chart.series.first?.trendline?.kind)
+                sc.trendEdit = ChartTrendEdit(trend: chart.series.first?.trendline)
             }
             if chart.series.map(\.errBars?.spec) != sc.chart.series.map(\.errBars?.spec) {
                 sc.errEdit = ChartErrEdit(spec: chart.errorBarSpec, scatter: chart.type == .scatter)
@@ -1627,7 +1627,39 @@ extension WorkbookController {
     func setChartTrendline(_ index: Int, _ kind: ChartTrendline.Kind?) {
         guard chartTrendline(index) != nil else { return }
         editChart(index) { c in
-            for j in c.series.indices { c.series[j].trendline = kind.map { ChartTrendline(kind: $0, width: 1.5) } }
+            for j in c.series.indices {
+                // (A new kind keeps what the old one showed and how far it ran on; a moving average has no forecast.)
+                let old = c.series[j].trendline
+                c.series[j].trendline = kind.map {
+                    var t = ChartTrendline(kind: $0, width: 1.5)
+                    if case .movingAverage = $0 { return t }
+                    t.equation = old?.equation ?? false; t.rSquared = old?.rSquared ?? false
+                    t.forward = old?.forward ?? 0; t.backward = old?.backward ?? 0
+                    return t
+                }
+            }
+        }
+    }
+    /// What chart `index`'s trendlines show and how far they run on (the first series' stands for all); nil without one.
+    func chartTrendlineOptions(_ index: Int) -> ChartTrendline? {
+        guard sheet.drawings.indices.contains(index), case .chart(let sc) = sheet.drawings[index].kind else { return nil }
+        return sc.chart.series.first?.trendline
+    }
+    /// Sets what every trendline of chart `index` shows (the equation, the R-squared) and how far it runs on (forward and backward, in
+    /// periods); an argument left nil stays. One undo step.
+    func setChartTrendlineOptions(_ index: Int, equation: Bool? = nil, rSquared: Bool? = nil, forward: Double? = nil, backward: Double? = nil) {
+        guard chartTrendlineOptions(index) != nil else { return }
+        editChart(index) { c in
+            for j in c.series.indices {
+                guard var t = c.series[j].trendline else { continue }
+                if let equation { t.equation = equation }
+                if let rSquared { t.rSquared = rSquared }
+                if case .movingAverage = t.kind {} else {
+                    if let forward { t.forward = max(0, forward) }
+                    if let backward { t.backward = max(0, backward) }
+                }
+                c.series[j].trendline = t
+            }
         }
     }
 

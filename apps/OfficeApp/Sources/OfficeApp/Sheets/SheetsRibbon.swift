@@ -488,6 +488,17 @@ extension Ribbon {
             let kinds: [ChartTrendline.Kind] = [.linear, .exponential, .logarithmic, .polynomial(2), .power, .movingAverage(2)]
             var items: [MenuFlyoutItemBase] = [MenuFlyoutItem(text: Text((current == nil ? "✓ " : "    ") + "None"), onPressed: { wb.setChartTrendline(i, nil) })]
             for k in kinds { items.append(MenuFlyoutItem(text: Text((current == k ? "✓ " : "    ") + k.title), onPressed: { wb.setChartTrendline(i, k) })) }
+            // What the line shows and how far it runs on (not for a moving average, which has no forecast).
+            if let t = wb.chartTrendlineOptions(i) {
+                items.append(MenuFlyoutSeparator())
+                items.append(MenuFlyoutItem(text: Text((t.equation ? "✓ " : "    ") + "Display Equation on Chart"), onPressed: { wb.setChartTrendlineOptions(i, equation: !t.equation) }))
+                items.append(MenuFlyoutItem(text: Text((t.rSquared ? "✓ " : "    ") + "Display R-squared Value on Chart"), onPressed: { wb.setChartTrendlineOptions(i, rSquared: !t.rSquared) }))
+                // (A category chart's axis does not reach past its categories: forecasts are a scatter chart's.)
+                if c.type == .scatter, !{ if case .movingAverage = t.kind { return true } else { return false } }() {
+                    items.append(MenuFlyoutItem(text: Text((t.forward > 0 ? "✓ " : "    ") + "Forecast Forward 2 Periods"), onPressed: { wb.setChartTrendlineOptions(i, forward: t.forward > 0 ? 0 : 2) }))
+                    items.append(MenuFlyoutItem(text: Text((t.backward > 0 ? "✓ " : "    ") + "Forecast Backward 2 Periods"), onPressed: { wb.setChartTrendlineOptions(i, backward: t.backward > 0 ? 0 : 2) }))
+                }
+            }
             elements.append(Chrome.rows([Chrome.menuButton(nil, "Trendline", "Add a trendline to the series", fluent, items: items)]))
         }
         // Error Bars: one rule on every series (where the chart can have them).

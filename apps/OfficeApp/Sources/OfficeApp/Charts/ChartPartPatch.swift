@@ -31,7 +31,13 @@ struct ChartGridEdit: Equatable {
 /// A trendline added in Chart Design to every series of a chart (Excel asks which series only when it has several; here it is all of them);
 /// nil removes them.
 struct ChartTrendEdit: Equatable {
-    var kind: ChartTrendline.Kind?
+    var trend: ChartTrendline?
+    var kind: ChartTrendline.Kind? { trend?.kind }
+    /// A trendline of the same kind stays as the file has it (its name and look) with only its forecast and what it shows changed.
+    static func == (a: ChartTrendEdit, b: ChartTrendEdit) -> Bool {
+        a.trend?.kind == b.trend?.kind && a.trend?.equation == b.trend?.equation && a.trend?.rSquared == b.trend?.rSquared
+            && a.trend?.forward == b.trend?.forward && a.trend?.backward == b.trend?.backward
+    }
 }
 
 /// One series of a chart as Select Data edits it: where it came from in the part (`source`, its position among the part's series; nil for a new one) and the cells it reads.
@@ -610,14 +616,22 @@ enum ChartPartPatch {
         var x = xml
         for r in g.sers.reversed() {
             var s = String(x[r])
+            if let t = edit.trend, let a = s.findRange(of: "<c:trendline>", in: s.startIndex ..< s.endIndex), let b = s.findRange(of: "</c:trendline>", in: a.upperBound ..< s.endIndex),
+               let same = _sameTrendline(String(s[a.lowerBound ..< b.upperBound]), t) {
+                // The file's own trendline of this kind: only its forecast and what it shows change.
+                s.replaceSubrange(a.lowerBound ..< b.upperBound, with: same)
+                x.replaceSubrange(r, with: s)
+                continue
+            }
             while let a = s.findRange(of: "<c:trendline>", in: s.startIndex ..< s.endIndex), let b = s.findRange(of: "</c:trendline>", in: a.upperBound ..< s.endIndex) {
                 s.replaceSubrange(a.lowerBound ..< b.upperBound, with: "")
             }
-            if let kind = edit.kind {
+            if let t = edit.trend {
+                let kind = t.kind
                 var el = "<c:trendline><c:spPr><a:ln w=\"19050\" cap=\"rnd\"/></c:spPr><c:trendlineType val=\"\(kind.typeName)\"/>"
                 if case .polynomial(let k) = kind { el += "<c:order val=\"\(k)\"/>" }
                 if case .movingAverage(let p) = kind { el += "<c:period val=\"\(p)\"/>" }
-                el += "<c:dispRSqr val=\"0\"/><c:dispEq val=\"0\"/></c:trendline>"
+                el += t.tailXML + "</c:trendline>"
                 var at = s.endIndex
                 for t in ["<c:errBars>", "<c:cat>", "<c:val>", "<c:xVal>", "<c:yVal>", "<c:smooth", "<c:shape", "<c:bubbleSize>", "<c:extLst>"] {
                     if let q = s.findRange(of: t, in: s.startIndex ..< s.endIndex), q.lowerBound < at { at = q.lowerBound }
@@ -626,6 +640,34 @@ enum ChartPartPatch {
             }
             x.replaceSubrange(r, with: s)
         }
+        return x
+    }
+
+    /// `old` (a whole `c:trendline`) with the forecast and flags of `t`, when it is a trendline of `t`'s kind; nil when it is another kind.
+    private static func _sameTrendline(_ old: String, _ t: ChartTrendline) -> String? {
+        func val(_ tag: String) -> String? {
+            guard let a = old.findRange(of: "<c:\(tag) val=\"", in: old.startIndex ..< old.endIndex), let b = old.findRange(of: "\"", in: a.upperBound ..< old.endIndex) else { return nil }
+            return String(old[a.upperBound ..< b.lowerBound])
+        }
+        guard let type = val("trendlineType"), ChartTrendline.kind(type: type, order: val("order").flatMap(Int.init), period: val("period").flatMap(Int.init)) == t.kind else { return nil }
+        var x = old
+        for tag in ["forward", "backward", "dispRSqr", "dispEq"] {
+            while let a = x.findRange(of: "<c:\(tag) ", in: x.startIndex ..< x.endIndex), let b = x.findRange(of: "/>", in: a.upperBound ..< x.endIndex) { x.replaceSubrange(a.lowerBound ..< b.upperBound, with: "") }
+        }
+        let shows = t.equation || t.rSquared
+        if !shows, let a = x.findRange(of: "<c:trendlineLbl>", in: x.startIndex ..< x.endIndex), let b = x.findRange(of: "</c:trendlineLbl>", in: a.upperBound ..< x.endIndex) {
+            x.replaceSubrange(a.lowerBound ..< b.upperBound, with: "")
+        }
+        let tail = t.tailXML
+        let reach = tail.components(separatedBy: "<c:dispRSqr").first ?? ""
+        let flags = String(tail.dropFirst(reach.count))
+        let flagsOnly = flags.components(separatedBy: "<c:trendlineLbl>").first ?? flags
+        let atLabel = x.findRange(of: "<c:trendlineLbl>", in: x.startIndex ..< x.endIndex)?.lowerBound
+        let end = atLabel ?? x.findRange(of: "</c:trendline>", in: x.startIndex ..< x.endIndex)?.lowerBound ?? x.endIndex
+        x.insert(contentsOf: flagsOnly, at: end)
+        let beforeReach = x.findRange(of: "<c:intercept", in: x.startIndex ..< x.endIndex)?.lowerBound ?? x.findRange(of: "<c:dispRSqr", in: x.startIndex ..< x.endIndex)?.lowerBound ?? end
+        x.insert(contentsOf: reach, at: beforeReach)
+        if shows, atLabel == nil, let close = x.findRange(of: "</c:trendline>", in: x.startIndex ..< x.endIndex) { x.insert(contentsOf: ChartTrendline.labelXML, at: close.lowerBound) }
         return x
     }
 

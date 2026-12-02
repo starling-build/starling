@@ -1991,7 +1991,11 @@ enum ChartXML {
                                               period: t.first("c:period")?["val"].flatMap(Int.init)) {
                 let ln = t.first("c:spPr")?.first("a:ln")
                 s.trendline = ChartTrendline(kind: kind, color: ln?.first("a:solidFill").flatMap { color($0) }, width: ln?["w"].flatMap(Double.init).map { $0 / 12700 } ?? 2.25,
-                                             name: t.first("c:name")?.text.trimmingWhitespace())
+                                             name: t.first("c:name")?.text.trimmingWhitespace(),
+                                             equation: ["1", "true"].contains(t.first("c:dispEq")?["val"] ?? "0"),
+                                             rSquared: ["1", "true"].contains(t.first("c:dispRSqr")?["val"] ?? "0"),
+                                             forward: t.first("c:forward")?["val"].flatMap(Double.init) ?? 0,
+                                             backward: t.first("c:backward")?["val"].flatMap(Double.init) ?? 0)
             }
             // (A line hidden, and its marks: chartex's stock chart sets its
             // three series' lines to none, Close marked by 3pt dots.)
@@ -3331,7 +3335,7 @@ enum ChartXML {
             let named = t.name.map { "<c:name>\(_esc($0))</c:name>" } ?? ""
             if case .polynomial(let k) = t.kind { kind += "<c:order val=\"\(k)\"/>" }
             if case .movingAverage(let p) = t.kind { kind += "<c:period val=\"\(p)\"/>" }
-            return "<c:trendline>\(named)<c:spPr><a:ln w=\"\(Int((t.width * 12700).rounded()))\" cap=\"rnd\">\(look)<a:round/></a:ln></c:spPr>\(kind)<c:dispRSqr val=\"0\"/><c:dispEq val=\"0\"/></c:trendline>"
+            return "<c:trendline>\(named)<c:spPr><a:ln w=\"\(Int((t.width * 12700).rounded()))\" cap=\"rnd\">\(look)<a:round/></a:ln></c:spPr>\(kind)\(t.tailXML)</c:trendline>"
         }
         for (i, s) in seriesList.enumerated() {
             let col = column(i + 1)
@@ -6169,6 +6173,12 @@ enum ChartPainter {
                         xAll.append(v + ((eb.plus[safe: i] ?? nil) ?? 0)); xAll.append(v - ((eb.minus[safe: i] ?? nil) ?? 0))
                     }
                 }
+                // (A trendline's forecast reaches the axis' range as well: forward past the last x, backward before the first.)
+                for (j, ser) in c.series.enumerated() {
+                    guard let t = ser.trendline, t.forward > 0 || t.backward > 0 else { continue }
+                    let xj = (0 ..< n).compactMap { i in (ser.values[safe: i] ?? nil) != nil ? xt(c.x(j, i)) : nil }
+                    if let a = xj.min(), let b = xj.max() { xAll.append(a - t.backward); xAll.append(b + t.forward) }
+                }
                 let xHead = bubbleAxes ? 0 : 0.05
                 xScale = scale(xAll.min() ?? 0, xAll.max() ?? 1, intervals: 8, headroom: xHead)
                 if c.onSheet, c.xMin == nil, c.xMax == nil {
@@ -7924,6 +7934,38 @@ enum ChartPainter {
                 }
             }
         }
+        // A trendline's label, as Excel's prints stand it: 9 pt, the muted grey, the equation and R-squared on lines centred on each other, the
+        // exponent of an e^ or x^ term a smaller raised run; its right edge 13 pt left of the line's end, its top 10 pt above the end (and
+        // not above the plot's top plus 10.5 pt), kept inside the plot.
+        func paintTrendLabel(_ t: ChartTrendline, _ pts: [(x: Double, y: Double)], end: Offset, series j: Int) {
+            guard let text = t.label(pts) else { return }
+            let color = c.textColor ?? (c.plainText ? theme.text : _mix(theme.text, theme.background, 0.65))
+            func face(_ size: Double) -> Flutter.TextStyle {
+                Flutter.TextStyle(color: color, fontSize: max(2, size), fontFamily: OfficeFonts.substitute(c.font ?? theme.bodyFont), fontFamilyFallback: Self.glyphFallback(c))
+            }
+            let style = face(max(3, c.baseTextSize * k)), small = face(c.baseTextSize * k * 2 / 3)
+            func painter(_ t: String, _ st: Flutter.TextStyle) -> TextPainter {
+                let tp = TextPainter(text: TextSpan(text: t, style: st), textDirection: .ltr)
+                tp.layout(minWidth: 0, maxWidth: .infinity)
+                return tp
+            }
+            // Each line: its base run and the raised run after a "^".
+            var lines: [(base: TextPainter, sup: TextPainter?)] = []
+            for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
+                let parts = line.split(separator: "^", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
+                lines.append((painter(parts[0], style), parts.count > 1 ? painter(parts[1], small) : nil))
+            }
+            let widths = lines.map { $0.base.width + ($0.sup?.width ?? 0) }
+            let wide = widths.max() ?? 0, rowHeight = lines.first?.base.height ?? 0, total = rowHeight * Double(lines.count)
+            let right = min(end.dx - 13 * k, plot.right), left = max(plot.left, right - wide)
+            let top = min(max(end.dy - 10 * k, plot.top + 10.5 * k), plot.bottom - total)
+            for (i, line) in lines.enumerated() {
+                let x = left + (wide - widths[i]) / 2, y = top + rowHeight * Double(i)
+                line.base.paint(canvas, Offset(x, y))
+                if let sup = line.sup { sup.paint(canvas, Offset(x + line.base.width, y - 0.5 * k)) }
+                line.base.dispose(); line.sup?.dispose()
+            }
+        }
         // A series' trendline across a category chart: fitted on the points' numbers (1, 2, 3, ...) and drawn through the categories'
         // centres (an area's points stand on the edges). Not on a stacked, percent or sideways chart.
         func paintTrendlines(onEdges: Bool) {
@@ -7931,7 +7973,9 @@ enum ChartPainter {
             for j in 0 ..< s {
                 guard let t = c.series[j].trendline else { continue }
                 let pts = (0 ..< n).compactMap { i in (c.series[j].values[safe: i] ?? nil).map { (x: Double(i + 1), y: $0) } }
-                guard let line = t.curve(pts), line.count >= 2 else { continue }
+                // (A category chart's axis does not reach past its categories here: no forecast.)
+                var whole = t; whole.forward = 0; whole.backward = 0
+                guard let line = whole.curve(pts), line.count >= 2 else { continue }
                 let tp = Paint()
                 tp.style = .stroke
                 tp.isAntiAlias = true
@@ -7947,6 +7991,7 @@ enum ChartPainter {
                     if m == 0 { path.moveTo(px, py) } else { path.lineTo(px, py) }
                 }
                 canvas.drawPath(path, tp)
+                if let q = line.last { paintTrendLabel(t, pts, end: Offset(plot.left + (onEdges ? (q.x - 1) / Double(n - 1) : (q.x - 0.5) / Double(n)) * plot.width, vp(q.y)), series: j) }
             }
         }
 
@@ -8506,6 +8551,7 @@ enum ChartPainter {
                             if m == 0 { path.moveTo(px, py) } else { path.lineTo(px, py) }
                         }
                         canvas.drawPath(path, tp)
+                        if let q = line.last { paintTrendLabel(t, pts, end: Offset(plot.left + (xt(q.x) - xs.lo) / (xs.hi - xs.lo) * plot.width, vpj(q.y)), series: j) }
                     }
                 }
                 for i in 0 ..< n {
