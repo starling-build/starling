@@ -1412,7 +1412,7 @@ private struct SlideXML {
         defer { _current = nil }
         let name = PptxXML.escape(s.name, attribute: true)
         // Hidden by the user or the file; a shape a hidden group drew is hidden by the group's own attribute.
-        let hid = s.invisible && s.group?.hidden != true ? " hidden=\"1\"" : ""
+        let hid = s.invisible && s.group?.hiddenInChain != true ? " hidden=\"1\"" : ""
         switch s.kind {
         case .opaque(let o):
             // XML made here (ink kept from the show: no source part) names no other part, so it needs no source file.
@@ -1889,7 +1889,7 @@ private struct SlideXML {
     /// drawn from, and the frame that places it.
     private mutating func _chart(_ chart: Chart, _ s: ShapeState, name: String, media: inout MediaParts,
                                  builder: inout PackageBuilder) -> String {
-        let hid = s.invisible && s.group?.hidden != true ? " hidden=\"1\"" : ""
+        let hid = s.invisible && s.group?.hiddenInChain != true ? " hidden=\"1\"" : ""
         // A number no part of this save holds yet: a chart kept from the file keeps its part's name, which may be one
         // of ours from an earlier save.
         repeat { media.charts += 1 } while builder.parts["ppt/charts/slides_chart\(media.charts).xml"] != nil

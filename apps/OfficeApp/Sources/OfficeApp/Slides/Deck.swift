@@ -126,6 +126,8 @@ struct ShapeGroup: Equatable {
     var outer: [ShapeGroup] = []
     /// This group and those around it, outermost first.
     var chain: [ShapeGroup] { outer + [self] }
+    /// Hidden itself or inside a hidden group: its members are not drawn.
+    var hiddenInChain: Bool { chain.contains { $0.hidden } }
 }
 
 /// A connector as read (`p:cxnSp`): the deck draws it as a straight line
