@@ -19,6 +19,8 @@ enum SiteBlog {
         var date: String?       // "2026-12-02"
         var abstract: String
         var cover: String?      // route-relative file name, e.g. "cover.png"
+        var minutes: Int = 1    // reading time
+        var author: String?     // the document's author
     }
 
     // MARK: Abstract
@@ -131,13 +133,8 @@ enum SiteBlog {
         isoDay(node.date) ?? isoDay(doc.property("created")) ?? isoDay(firstCommit)
     }
 
-    static let months = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
-
     /// "December 2, 2026" from "2026-12-02".
-    static func display(_ day: String) -> String {
-        guard let iso = isoDay(day), let m = Int(iso.dropFirst(5).prefix(2)), let d = Int(iso.suffix(2)) else { return day }
-        return "\(months[m - 1]) \(d), \(iso.prefix(4))"
-    }
+    static func display(_ day: String) -> String { SiteDay.display(day) }
 
     /// Newest first; pages with the same date, or none, keep the site's order.
     static func newestFirst(_ posts: [Post]) -> [Post] {
@@ -215,37 +212,157 @@ enum SiteBlog {
         return firstPicture(doc)
     }
 
+    // MARK: Reading time
+
+    /// Whole minutes to read `text`: about 230 words a minute, and 400
+    /// characters a minute for Chinese, Japanese and Korean text; at least 1.
+    static func readingMinutes(_ text: String) -> Int {
+        var cjk = 0, words = 0, inWord = false
+        for u in text.unicodeScalars {
+            if isCJK(u) { cjk += 1; inWord = false }
+            else if u.properties.isWhitespace { inWord = false }
+            else if !inWord { inWord = true; words += 1 }
+        }
+        let minutes = Double(words) / 230 + Double(cjk) / 400
+        return max(1, Int(minutes.rounded(.up)))
+    }
+
+    static func readingLabel(_ minutes: Int) -> String { "\(minutes) min read" }
+
+    // MARK: Names and addresses
+
+    /// The blog's name: the publication's title, "Starling blog" when it has none.
+    static func name(_ title: String) -> String {
+        let t = title.trimmingWhitespace()
+        return t.isEmpty ? "Starling blog" : t
+    }
+
+    static let projectURL = "https://github.com/starling-build/starling"
+
+    /// The year the footer's copyright names: the newest post's, else `fallback`.
+    static func copyrightYear(posts: [Post], fallback: Int) -> Int {
+        posts.compactMap { $0.date.flatMap { Int($0.prefix(4)) } }.max() ?? fallback
+    }
+
+    /// An absolute address for a file under the blog's folder; `canonical` is the front page's address
+    /// ("https://host/blog/"). nil when the site has no address.
+    static func absolute(_ canonical: URL?, base: String, path: String) -> String? {
+        guard let canonical else { return nil }
+        let root = canonical.absoluteString
+        return (root.hasSuffix("/") ? root : root + "/") + path
+    }
+
+    // MARK: Shared page parts
+
+    /// The favicon, served as `favicon.svg`: a white page on the accent colour.
+    static let favicon = """
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#2449df"/><path d="M20 14h17l9 9v27a2 2 0 0 1-2 2H20a2 2 0 0 1-2-2V16a2 2 0 0 1 2-2z" fill="#fff"/><path d="M37 14v9h9z" fill="#b9c6f5"/><path d="M24 31h16M24 37h16M24 43h10" stroke="#2449df" stroke-width="3" stroke-linecap="round"/></svg>
+
+    """
+
+    /// The `<head>` lines every blog page shares: icon and feed.
+    static func headLinks(base: String) -> String {
+        let esc = SiteShellPage.escape
+        return "<link rel=\"icon\" href=\"\(esc(base))favicon.svg\" type=\"image/svg+xml\">\n"
+            + "<link rel=\"alternate\" type=\"application/atom+xml\" title=\"Feed\" href=\"\(esc(base))feed.xml\">\n"
+    }
+
+    /// The card tags for sharing: Open Graph's image and Twitter's card.
+    static func shareTags(title: String, description: String, image: String?) -> String {
+        let esc = SiteShellPage.escape
+        var out = "<meta name=\"twitter:card\" content=\"\(image == nil ? "summary" : "summary_large_image")\">\n"
+        out += "<meta name=\"twitter:title\" content=\"\(esc(title))\">\n<meta name=\"twitter:description\" content=\"\(esc(description))\">\n"
+        if let image {
+            out += "<meta property=\"og:image\" content=\"\(esc(image))\">\n<meta name=\"twitter:image\" content=\"\(esc(image))\">\n"
+        }
+        return out
+    }
+
+    /// The footer: the blog's name and year, what made it, and the feed.
+    static func footer(name: String, base: String, year: Int, rights: String?, byline: String?) -> String {
+        let esc = SiteShellPage.escape
+        var extra = ""
+        if let byline, !byline.isEmpty { extra += "<p>\(esc(byline))</p>\n" }
+        if let rights, !rights.isEmpty { extra += "<p>\(esc(rights))</p>\n" }
+        return """
+        <footer class="colophon"><div class="wrap">
+        <p class="legal"><strong>\(esc(name))</strong> <span>© \(year)</span></p>
+        \(extra)<p class="links"><a href="\(esc(projectURL))">Made with Starling Office</a><a href="\(esc(base))feed.xml">Feed</a></p>
+        </div></footer>
+
+        """
+    }
+
+    // MARK: A post's page
+
+    /// What a post's own page says about itself in its `<head>`.
+    struct PostHead {
+        var name: String
+        var post: Post
+        var image: String?      // absolute address of the cover
+
+        func headTags(base: String, title: String, description: String) -> String {
+            let esc = SiteShellPage.escape
+            var out = SiteBlog.headLinks(base: base)
+            out += SiteBlog.shareTags(title: title, description: description, image: image)
+            if let d = post.date { out += "<meta property=\"article:published_time\" content=\"\(esc(d))\">\n" }
+            if let a = post.author, !a.isEmpty { out += "<meta property=\"article:author\" content=\"\(esc(a))\">\n" }
+            return out
+        }
+    }
+
     // MARK: Front page
 
-    /// The front page: plain HTML and CSS, no script, light and dark.
+    /// The front page: plain HTML and CSS, no script, light and dark. The
+    /// newest post is the feature; the others are a list under it.
     static func frontPage(base: String, title: String, details: SitePublicationDetails?,
-                          posts: [Post], canonical: URL?) -> String {
+                          posts: [Post], canonical: URL?, year: Int = 2026) -> String {
         let esc = SiteShellPage.escape
-        let intro = details?.summary ?? ""
-        var cards = ""
-        for post in newestFirst(posts) {
-            let href = esc(base + post.slug + "/")
-            cards += "<article class=\"post\">\n"
-            if let cover = post.cover {
-                cards += "<a class=\"cover\" href=\"\(href)\" tabindex=\"-1\" aria-hidden=\"true\"><img src=\"\(esc(base + post.slug + "/" + cover))\" alt=\"\" loading=\"lazy\" decoding=\"async\"></a>\n"
+        let name = Self.name(title)
+        let tagline = details?.summary ?? ""
+        let sorted = newestFirst(posts)
+        func href(_ p: Post) -> String { esc(base + p.slug + "/") }
+        func meta(_ p: Post) -> String {
+            var parts: [String] = []
+            if let day = p.date { parts.append("<time datetime=\"\(esc(day))\">\(esc(display(day)))</time>") }
+            parts.append("<span>\(esc(readingLabel(p.minutes)))</span>")
+            return "<p class=\"meta\">" + parts.joined(separator: "<span class=\"dot\" aria-hidden=\"true\">·</span>") + "</p>"
+        }
+        var main = ""
+        if let first = sorted.first {
+            main += "<article class=\"feature\">\n"
+            if let cover = first.cover {
+                main += "<a class=\"cover\" href=\"\(href(first))\" tabindex=\"-1\" aria-hidden=\"true\"><img src=\"\(esc(base + first.slug + "/" + cover))\" alt=\"\" decoding=\"async\" fetchpriority=\"high\"></a>\n"
             }
-            cards += "<div class=\"body\">\n"
-            if let day = post.date { cards += "<time datetime=\"\(esc(day))\">\(esc(display(day)))</time>\n" }
-            cards += "<h2><a href=\"\(href)\">\(esc(post.title))</a></h2>\n"
-            if !post.abstract.isEmpty { cards += "<p class=\"abstract\">\(esc(post.abstract))</p>\n" }
-            cards += "<a class=\"read\" href=\"\(href)\" aria-label=\"Read \(esc(post.title))\">Read <span aria-hidden=\"true\">→</span></a>\n</div>\n</article>\n"
+            main += "<div class=\"text\">\n<p class=\"kicker\">Latest</p>\n\(meta(first))\n<h2><a href=\"\(href(first))\">\(esc(first.title))</a></h2>\n"
+            if !first.abstract.isEmpty { main += "<p class=\"dek\">\(esc(first.abstract))</p>\n" }
+            main += "<a class=\"read\" href=\"\(href(first))\" aria-label=\"Read \(esc(first.title))\">Read the post <span aria-hidden=\"true\">→</span></a>\n</div>\n</article>\n"
+        }
+        if sorted.count > 1 {
+            main += "<section class=\"older\" aria-labelledby=\"earlier\">\n<h2 id=\"earlier\" class=\"label\">Earlier posts</h2>\n"
+            for p in sorted.dropFirst() {
+                main += "<article class=\"item\">\n<div class=\"text\">\n\(meta(p))\n<h3><a href=\"\(href(p))\">\(esc(p.title))</a></h3>\n"
+                if !p.abstract.isEmpty { main += "<p class=\"abstract\">\(esc(p.abstract))</p>\n" }
+                main += "</div>\n"
+                if let cover = p.cover {
+                    main += "<a class=\"thumb\" href=\"\(href(p))\" tabindex=\"-1\" aria-hidden=\"true\"><img src=\"\(esc(base + p.slug + "/" + cover))\" alt=\"\" loading=\"lazy\" decoding=\"async\"></a>\n"
+                }
+                main += "</article>\n"
+            }
+            main += "</section>\n"
         }
         let address = canonical.map { esc($0.absoluteString) }
-        let desc = esc(String((intro.isEmpty ? title : intro).prefix(300)))
+        let desc = esc(String((tagline.isEmpty ? name : tagline).prefix(300)))
         let lang = esc(details?.language ?? "en")
+        let image = sorted.first.flatMap { p in p.cover.flatMap { absolute(canonical, base: base, path: p.slug + "/" + $0) } }
         var head = "<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<meta name=\"color-scheme\" content=\"light dark\">\n"
-        head += "<base href=\"\(esc(base))\">\n<title>\(esc(title))</title>\n<meta name=\"description\" content=\"\(desc)\">\n"
-        head += "<meta property=\"og:type\" content=\"website\">\n<meta property=\"og:site_name\" content=\"\(esc(title))\">\n<meta property=\"og:title\" content=\"\(esc(title))\">\n<meta property=\"og:description\" content=\"\(desc)\">\n"
+        head += "<base href=\"\(esc(base))\">\n<title>\(esc(name))</title>\n<meta name=\"description\" content=\"\(desc)\">\n"
+        head += "<meta property=\"og:type\" content=\"website\">\n<meta property=\"og:site_name\" content=\"\(esc(name))\">\n<meta property=\"og:title\" content=\"\(esc(name))\">\n<meta property=\"og:description\" content=\"\(desc)\">\n"
+        head += shareTags(title: name, description: String((tagline.isEmpty ? name : tagline).prefix(300)), image: image)
         if let address { head += "<link rel=\"canonical\" href=\"\(address)\">\n<meta property=\"og:url\" content=\"\(address)\">\n" }
         if let by = details?.byline { head += "<meta name=\"author\" content=\"\(esc(by))\">\n" }
-        var foot = ""
-        if let by = details?.byline { foot += "<p>\(esc(by))</p>\n" }
-        if let r = details?.rights { foot += "<p>\(esc(r))</p>\n" }
+        head += headLinks(base: base)
+        head += fontFaces(base: base)
         return """
         <!doctype html>
         <html lang="\(lang)">
@@ -253,58 +370,124 @@ enum SiteBlog {
         \(head)<style>\(css)</style>
         </head>
         <body class="blog">
-        <header class="masthead">
-        <h1>\(esc(title))</h1>
-        \(intro.isEmpty ? "" : "<p class=\"intro\">\(esc(intro))</p>")
-        </header>
-        <main class="posts" aria-label="Posts">
-        \(cards)</main>
-        <footer class="colophon">
-        \(foot)</footer>
-        </body>
+        <header class="masthead"><div class="wrap">
+        <div class="brand"><h1><a href="\(esc(base))">\(esc(name))</a></h1>\(tagline.isEmpty ? "" : "\n<p class=\"tagline\">\(esc(tagline))</p>")</div>
+        <nav aria-label="Blog"><a href="\(esc(base))" aria-current="page">Home</a><a href="\(esc(base))feed.xml">Feed</a></nav>
+        </div></header>
+        <main class="wrap" id="posts" aria-label="Posts">
+        \(main)</main>
+        \(footer(name: name, base: base, year: year, rights: details?.rights, byline: details?.byline))</body>
         </html>
 
         """
     }
 
+    /// The text face: Libre Franklin (SIL OFL), served from the site's own fonts folder.
+    static func fontFaces(base: String) -> String {
+        let esc = SiteShellPage.escape
+        func face(_ file: String, weight: Int, style: String) -> String {
+            "@font-face{font-family:\"Libre Franklin\";font-style:\(style);font-weight:\(weight);font-display:swap;src:url(\"\(esc(base))fonts/LibreFranklin-\(file).ttf\") format(\"truetype\")}"
+        }
+        let faces = [face("Regular", weight: 400, style: "normal"), face("Italic", weight: 400, style: "italic"),
+                     face("Medium", weight: 500, style: "normal"), face("Bold", weight: 700, style: "normal")]
+        return "<style>" + faces.joined() + "</style>\n"
+    }
+
     static let css = """
-    :root{--bg:#f7f6f2;--card:#fff;--ink:#1c2024;--muted:#5d6670;--line:#e3e1da;--accent:#1f4fd8;--shadow:0 1px 2px rgba(20,24,30,.05),0 6px 20px rgba(20,24,30,.05)}
-    @media (prefers-color-scheme:dark){:root{--bg:#12151a;--card:#1a1e25;--ink:#e8eaee;--muted:#a1a9b4;--line:#2a303a;--accent:#8fa9ff;--shadow:none}}
+    :root{--bg:#fbfaf7;--surface:#fff;--ink:#16191d;--text:#2a2f36;--muted:#666e79;--line:#e6e3dc;--accent:#2449df;--accent-ink:#fff;--tint:#f1efe9}
+    @media (prefers-color-scheme:dark){:root{--bg:#101318;--surface:#171b21;--ink:#f1f3f6;--text:#cfd4db;--muted:#97a0ab;--line:#262c35;--accent:#8fa9ff;--accent-ink:#101318;--tint:#171b21}}
     *{box-sizing:border-box}
-    html{-webkit-text-size-adjust:100%}
-    body.blog{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif}
-    .masthead,.posts,.colophon{max-width:720px;margin:0 auto;padding-left:16px;padding-right:16px}
-    .masthead{padding-top:48px;padding-bottom:12px}
-    .masthead h1{margin:0;font-size:clamp(30px,6vw,44px);line-height:1.15;letter-spacing:-.02em}
-    .intro{margin:14px 0 0;color:var(--muted);font-size:18px;max-width:34em}
-    .posts{display:grid;gap:20px;padding-top:28px;padding-bottom:32px}
-    .post{background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden;box-shadow:var(--shadow)}
-    .post .cover{display:block;aspect-ratio:16/9;background:var(--line)}
-    .post .cover img{display:block;width:100%;height:100%;object-fit:cover}
-    .post .body{padding:18px 18px 20px}
-    .post time{display:block;color:var(--muted);font-size:14px;letter-spacing:.02em}
-    .post h2{margin:4px 0 8px;font-size:clamp(21px,4.4vw,26px);line-height:1.25;letter-spacing:-.01em}
-    .post h2 a{color:inherit;text-decoration:none}
-    .post h2 a:hover{text-decoration:underline}
-    .abstract{margin:0 0 14px;color:var(--muted);overflow-wrap:anywhere}
-    .read{display:inline-block;color:var(--accent);font-weight:600;text-decoration:none;padding:4px 0}
-    .read:hover{text-decoration:underline}
+    html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+    body.blog{margin:0;background:var(--bg);color:var(--text);font:400 18px/1.65 "Libre Franklin",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;overflow-wrap:break-word}
+    .wrap{max-width:1080px;margin:0 auto;padding-left:20px;padding-right:20px}
+    a{color:inherit}
     a:focus-visible{outline:3px solid var(--accent);outline-offset:3px;border-radius:4px}
-    .colophon{padding-top:8px;padding-bottom:56px;color:var(--muted);font-size:14px}
-    .colophon p{margin:4px 0}
-    @media (min-width:700px){.masthead{padding-top:72px;padding-left:24px;padding-right:24px}.posts{padding-left:24px;padding-right:24px;gap:24px}.colophon{padding-left:24px;padding-right:24px}.post .body{padding:22px 26px 24px}}
+    .masthead{border-bottom:1px solid var(--line)}
+    .masthead .wrap{display:flex;align-items:center;justify-content:space-between;gap:16px;padding-top:18px;padding-bottom:18px}
+    .brand h1{margin:0;font-size:22px;line-height:1.2;font-weight:700;letter-spacing:-.015em;color:var(--ink)}
+    .brand h1 a{text-decoration:none}
+    .tagline{margin:3px 0 0;font-size:14px;line-height:1.4;color:var(--muted)}
+    .masthead nav{display:flex;gap:4px;flex:none}
+    .masthead nav a{font-size:15px;font-weight:500;color:var(--muted);text-decoration:none;padding:8px 12px;border-radius:8px}
+    .masthead nav a:hover{color:var(--ink);background:var(--tint)}
+    .masthead nav a[aria-current]{color:var(--ink)}
+    main.wrap{padding-top:32px;padding-bottom:24px}
+    .meta{margin:0;display:flex;flex-wrap:wrap;gap:0 8px;align-items:center;font-size:14px;line-height:1.5;color:var(--muted);letter-spacing:.01em}
+    .meta .dot{opacity:.7}
+    .feature .cover{display:block;aspect-ratio:16/9;background:var(--tint);border-radius:14px;overflow:hidden;border:1px solid var(--line)}
+    .feature .cover img{display:block;width:100%;height:100%;object-fit:cover;object-position:top}
+    .feature .text{max-width:760px;padding:26px 0 8px}
+    .kicker{margin:0 0 10px;font-size:13px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:var(--accent)}
+    .feature h2{margin:8px 0 14px;font-size:clamp(30px,6.4vw,50px);line-height:1.1;font-weight:700;letter-spacing:-.028em;color:var(--ink)}
+    .feature h2 a{text-decoration:none}
+    .feature h2 a:hover{text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:5px}
+    .dek{margin:0 0 22px;font-size:clamp(18px,3.4vw,21px);line-height:1.55;color:var(--text);max-width:42em;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:6;overflow:hidden}
+    .read{display:inline-block;font-weight:700;font-size:16px;color:var(--accent-ink);background:var(--accent);text-decoration:none;padding:11px 20px;border-radius:999px}
+    .read:hover{filter:brightness(1.08)}
+    .older{margin-top:48px;border-top:1px solid var(--line);padding-top:28px}
+    .label{margin:0 0 6px;font-size:13px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:var(--muted)}
+    .item{display:flex;gap:20px;justify-content:space-between;align-items:flex-start;padding:22px 0;border-bottom:1px solid var(--line)}
+    .item:last-child{border-bottom:0}
+    .item .text{min-width:0;max-width:680px}
+    .item h3{margin:4px 0 6px;font-size:clamp(20px,4.6vw,24px);line-height:1.25;font-weight:700;letter-spacing:-.015em;color:var(--ink)}
+    .item h3 a{text-decoration:none}
+    .item h3 a:hover{text-decoration:underline;text-underline-offset:4px}
+    .abstract{margin:0;font-size:16px;line-height:1.6;color:var(--muted);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+    .thumb{flex:none;width:176px;aspect-ratio:3/2;border-radius:10px;overflow:hidden;background:var(--tint);border:1px solid var(--line)}
+    .thumb img{display:block;width:100%;height:100%;object-fit:cover;object-position:top}
+    .colophon{margin-top:40px;border-top:1px solid var(--line);font-size:14px;line-height:1.6;color:var(--muted)}
+    .colophon .wrap{padding-top:28px;padding-bottom:48px;display:flex;flex-wrap:wrap;gap:6px 24px;align-items:baseline;justify-content:space-between}
+    .colophon p{margin:0}
+    .colophon strong{color:var(--ink);font-weight:700}
+    .colophon .links{display:flex;gap:18px}
+    .colophon a{color:var(--muted);text-decoration:underline;text-underline-offset:3px}
+    .colophon a:hover{color:var(--ink)}
+    @media (max-width:640px){.thumb{width:92px}.feature .cover{border-radius:10px}.masthead .wrap{padding-top:14px;padding-bottom:14px}main.wrap{padding-top:20px}.item{gap:14px}.abstract{-webkit-line-clamp:2}}
+    @media (min-width:900px){.wrap{padding-left:32px;padding-right:32px}.masthead .wrap{padding-top:22px;padding-bottom:22px}main.wrap{padding-top:44px}.feature .text{padding-top:32px}}
     """
+
+    // MARK: Atom feed
+
+    /// The feed, `feed.xml`: each post's title, summary, date and link.
+    static func feed(base: String, title: String, details: SitePublicationDetails?, posts: [Post], canonical: URL?) -> String {
+        let esc = SiteShellPage.escape
+        let name = Self.name(title)
+        let sorted = newestFirst(posts)
+        func iso(_ day: String?) -> String { (day ?? sorted.compactMap(\.date).first ?? "1970-01-01") + "T00:00:00Z" }
+        let home = absolute(canonical, base: base, path: "") ?? base
+        let selfLink = absolute(canonical, base: base, path: "feed.xml") ?? (base + "feed.xml")
+        var out = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<feed xmlns=\"http://www.w3.org/2005/Atom\"\(details?.language.map { " xml:lang=\"\(esc($0))\"" } ?? "")>\n"
+        out += "  <title>\(esc(name))</title>\n"
+        if let sub = details?.summary, !sub.isEmpty { out += "  <subtitle>\(esc(sub))</subtitle>\n" }
+        out += "  <link rel=\"self\" type=\"application/atom+xml\" href=\"\(esc(selfLink))\"/>\n  <link rel=\"alternate\" type=\"text/html\" href=\"\(esc(home))\"/>\n"
+        out += "  <id>\(esc(home))</id>\n  <updated>\(iso(sorted.first?.date))</updated>\n"
+        out += "  <author><name>\(esc(details?.byline ?? name))</name></author>\n  <generator uri=\"\(esc(projectURL))\">Starling Office</generator>\n"
+        for p in sorted {
+            let link = absolute(canonical, base: base, path: p.slug + "/") ?? (base + p.slug + "/")
+            out += "  <entry>\n    <title>\(esc(p.title))</title>\n    <link rel=\"alternate\" type=\"text/html\" href=\"\(esc(link))\"/>\n    <id>\(esc(link))</id>\n"
+            out += "    <updated>\(iso(p.date))</updated>\n"
+            if let d = p.date { out += "    <published>\(d)T00:00:00Z</published>\n" }
+            if let a = p.author, !a.isEmpty { out += "    <author><name>\(esc(a))</name></author>\n" }
+            if !p.abstract.isEmpty { out += "    <summary>\(esc(p.abstract))</summary>\n" }
+            out += "  </entry>\n"
+        }
+        return out + "</feed>\n"
+    }
 }
 #endif
 
 extension SiteManifest {
     /// The same manifest with each page's worked-out date written in, where
     /// the page has no date of its own, so the reader can list posts by date.
-    func withDates(_ dates: [String: String]) -> SiteManifest {
+    func withDates(_ dates: [String: String], authors: [String: String] = [:], minutes: [String: Int] = [:],
+                   summaries: [String: String] = [:]) -> SiteManifest {
         func fill(_ nodes: [SiteNode]) -> [SiteNode] {
             nodes.map { node in
                 var n = node
                 if n.date == nil { n.date = dates[n.slug] }
+                if n.author == nil { n.author = authors[n.slug] }
+                if n.minutes == nil { n.minutes = minutes[n.slug] }
+                if n.summary == nil { n.summary = summaries[n.slug] }
                 n.children = node.children.map(fill)
                 return n
             }

@@ -26,6 +26,11 @@ struct SiteNode: Codable, Equatable {
     var summary: String? = nil
     var cover: String? = nil
     var date: String? = nil
+    /// Worked out by the build and written into the published manifest only
+    /// (never into site.json): the post's author and its reading time in
+    /// minutes, for the post header the reader draws above the document.
+    var author: String? = nil
+    var minutes: Int? = nil
 }
 
 /// `site.json`.
@@ -509,6 +514,7 @@ enum SiteBuilder {
             let text = SiteFiles.plainText(doc)
             if !hasCJK, text.unicodeScalars.contains(where: { $0.value >= 0x2E80 }) { hasCJK = true }
             entries.append(SiteSearchEntry(slug: node.slug, title: node.title, text: text))
+            var blogHead: SiteBlog.PostHead?
             var description = node.slug == manifest.home ? (config.details?.summary ?? SiteFiles.summary(doc)) : SiteFiles.summary(doc)
             if manifest.isBlog {
                 let abstract = SiteBlog.abstract(node: node, doc: doc)
@@ -518,9 +524,13 @@ enum SiteBuilder {
                     coverName = "cover." + cover.ext
                     try cover.data.write(to: URL(fileURLWithPath: out + "/" + node.slug + "/" + coverName!), options: .atomic)
                 }
-                posts.append(SiteBlog.Post(slug: node.slug, title: node.title,
-                                           date: SiteBlog.date(node: node, doc: doc, firstCommit: repo.flatMap { Self.firstCommitDay(repo: $0, slug: node.slug) }),
-                                           abstract: abstract, cover: coverName))
+                let author = doc.property("creator").trimmingWhitespace()
+                let day = SiteBlog.date(node: node, doc: doc, firstCommit: repo.flatMap { Self.firstCommitDay(repo: $0, slug: node.slug) })
+                let post = SiteBlog.Post(slug: node.slug, title: node.title, date: day, abstract: abstract, cover: coverName,
+                                         minutes: SiteBlog.readingMinutes(text), author: author.isEmpty ? config.details?.byline : author)
+                posts.append(post)
+                blogHead = SiteBlog.PostHead(name: SiteBlog.name(manifest.title), post: post,
+                                             image: post.cover.flatMap { SiteBlog.absolute(SitePublicAddress.url(website: config.url, route: manifest.base), base: manifest.base, path: node.slug + "/" + $0) })
             }
             let html = SiteShellPage.render(template: template, base: manifest.base, route: manifest.route(node.slug),
                                             title: node.title, siteTitle: manifest.title,
@@ -531,7 +541,7 @@ enum SiteBuilder {
                                             canonical: SitePublicAddress.url(website: config.url, route: manifest.route(node.slug)),
                                             readerText: SiteReaderText(document: doc, route: manifest.base + node.slug + "/"),
                                             history: manifest.historyURL(node.slug),
-                                            allPosts: manifest.isBlog ? manifest.base : nil)
+                                            allPosts: manifest.isBlog ? manifest.base : nil, blog: blogHead)
             if node.slug == manifest.home && !manifest.isBlog {
                 try html.write(toFile: out + "/index.html", atomically: true, encoding: .utf8)
             }
@@ -542,6 +552,10 @@ enum SiteBuilder {
             try SiteBlog.frontPage(base: manifest.base, title: manifest.title, details: config.details, posts: posts,
                                    canonical: SitePublicAddress.url(website: config.url, route: manifest.base))
                 .write(toFile: out + "/index.html", atomically: true, encoding: .utf8)
+            try SiteBlog.feed(base: manifest.base, title: manifest.title, details: config.details, posts: posts,
+                              canonical: SitePublicAddress.url(website: config.url, route: manifest.base))
+                .write(toFile: out + "/feed.xml", atomically: true, encoding: .utf8)
+            try SiteBlog.favicon.write(toFile: out + "/favicon.svg", atomically: true, encoding: .utf8)
         }
         // Unknown routes remain navigable even when the app cannot load.
         try SiteShellPage.render(template: template, base: manifest.base, route: manifest.base, title: manifest.title,
@@ -553,7 +567,10 @@ enum SiteBuilder {
         encoder.outputFormatting = [.sortedKeys]
         // A blog's reader lists posts by date: the worked-out dates go in.
         let published = manifest.isBlog
-            ? manifest.withDates(Dictionary(posts.compactMap { p in p.date.map { (p.slug, $0) } }, uniquingKeysWith: { a, _ in a }))
+            ? manifest.withDates(Dictionary(posts.compactMap { p in p.date.map { (p.slug, $0) } }, uniquingKeysWith: { a, _ in a }),
+                                 authors: Dictionary(posts.compactMap { p in p.author.map { (p.slug, $0) } }, uniquingKeysWith: { a, _ in a }),
+                                 minutes: Dictionary(posts.map { ($0.slug, $0.minutes) }, uniquingKeysWith: { a, _ in a }),
+                                 summaries: Dictionary(posts.filter { !$0.abstract.isEmpty }.map { ($0.slug, $0.abstract) }, uniquingKeysWith: { a, _ in a }))
             : manifest
         try encoder.encode(published).write(to: URL(fileURLWithPath: out + "/" + SiteFiles.manifest), options: .atomic)
         try encoder.encode(entries).write(to: URL(fileURLWithPath: out + "/" + SiteFiles.search), options: .atomic)
@@ -628,9 +645,9 @@ enum SiteShellPage {
                        nav: [(title: String, route: String, depth: Int)] = [],
                        downloads: (pdf: String, docx: String)? = nil, details: SitePublicationDetails? = nil,
                        canonical: URL? = nil, indexable: Bool = true, readerText: SiteReaderText? = nil,
-                       history: String? = nil, allPosts: String? = nil) -> String {
+                       history: String? = nil, allPosts: String? = nil, blog: SiteBlog.PostHead? = nil) -> String {
         let desc = String(description.replacingAll("\n", with: " ").prefix(300))
-        let full = title == siteTitle ? title : "\(title) — \(siteTitle)"
+        let full = title == siteTitle ? title : "\(title) — \(blog?.name ?? siteTitle)"
         var meta = """
         <meta property="og:type" content="article">
         <meta property="og:site_name" content="\(escape(siteTitle))">
@@ -646,6 +663,7 @@ enum SiteShellPage {
             meta += "<link rel=\"canonical\" href=\"\(address)\">\n<meta property=\"og:url\" content=\"\(address)\">\n"
         }
         if let byline = details?.byline { meta += "<meta name=\"author\" content=\"\(escape(byline))\">\n" }
+        if let blog { meta += blog.headTags(base: base, title: title, description: desc) }
         if let edition = details?.edition { meta += "<meta name=\"starling-edition\" content=\"\(escape(edition))\">\n" }
         if let rights = details?.rights { meta += "<meta name=\"copyright\" content=\"\(escape(rights))\">\n" }
         var html = template

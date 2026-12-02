@@ -154,6 +154,8 @@ final class SiteShellState: State<StatefulWidget> {
     private var _viewHeight = 900.0
     private var zoomMode: SiteZoom { _zoomMode ?? (_compact ? .percent(1.0) : .fitWidth) }
     private var _showsPosts: Bool { _manifest?.isBlog == true && !store.canEdit }
+    /// A blog's reader lists posts in a left panel only when there are others to list.
+    private var _hasPanel: Bool { !_showsPosts || (_manifest?.flattened().count ?? 0) > 1 }
     private var _previousMetrics: (() -> Void)?
 
     // MARK: Lifecycle
@@ -1102,7 +1104,7 @@ final class SiteShellState: State<StatefulWidget> {
                 _statusBar(fluent),
             ])))
         let content: Widget
-        if _compact && _navigationOpen {
+        if _compact && _navigationOpen && _hasPanel {
             // A drawer over the reader, behind a scrim that closes it.
             content = Stack(children: [
                 main,
@@ -1113,13 +1115,35 @@ final class SiteShellState: State<StatefulWidget> {
             ])
         } else {
             var row: [Widget] = []
-            if !_compact, !_sidebarCollapsed { row.append(_sidebar(fluent)) }
+            if !_compact, !_sidebarCollapsed, _hasPanel { row.append(_sidebar(fluent)) }
             row.append(Expanded(child: main))
             content = Row(crossAxisAlignment: .stretch, children: row)
         }
         return ColoredBox(color: WikiAppearance.paper, child: Column(crossAxisAlignment: .stretch, children: [
             _brandHeader(), Expanded(child: content),
-        ]))
+        ] + (_showsPosts ? [_blogFooter()] : [])))
+    }
+
+    /// The blog's footer, the same words as the front page's: the name and year, what made it, and the feed.
+    private func _blogFooter() -> Widget {
+        guard let m = _manifest else { return SizedBox(width: 0, height: 0, child: nil) }
+        let year = m.postsNewestFirst().compactMap { $0.date.map { String($0.prefix(4)) } }.max()
+        let muted = Color(0xFF666E79)
+        let style = WikiAppearance.text(13, color: muted)
+        let link = WikiAppearance.text(13, color: muted)
+        let name = m.title.isEmpty ? "Starling blog" : m.title
+        let title = Text(name + (year.map { " © " + $0 } ?? ""), style: WikiAppearance.text(13, bold: true, color: WikiAppearance.ink))
+        let made = Text("Made with Starling Office", style: style, softWrap: false, overflow: .ellipsis)
+        let buttons: [Widget] = [
+            Button(onPressed: { hostOpenURL?("https://github.com/starling-build/starling") }, child: Text("Project", style: link)),
+            Chrome.gap(4),
+            Button(onPressed: { hostOpenURL?(m.base + "feed.xml") }, child: Text("Feed", style: link)),
+        ]
+        // (On a phone the credit goes under the name: one row is too narrow for both.)
+        let left: [Widget] = _compact
+            ? [Expanded(child: Column(mainAxisAlignment: .center, crossAxisAlignment: .start, children: [title, Chrome.vgap(2), made]))]
+            : [title, Chrome.gap(16), Expanded(child: made)]
+        return SizedBox(height: _compact ? 58 : 44, child: Padding(padding: EdgeInsets(horizontal: _compact ? 20 : 32), child: Row(children: left + buttons)))
     }
 
     private func _brandHeader() -> Widget {
@@ -1140,10 +1164,13 @@ final class SiteShellState: State<StatefulWidget> {
         }
         if let m = _manifest, m.isBlog, !store.canEdit {
             // The front page is its own plain page: a full page load, in this tab.
-            items.append(Button(onPressed: { hostOpenURL?(m.base) }, child: Text("← All posts")))
+            items.append(Button(onPressed: { hostOpenURL?(m.base) }, child: Text("Home")))
+            items.append(Chrome.gap(4))
+            items.append(Button(onPressed: { hostOpenURL?(m.base + "feed.xml") }, child: Text("Feed")))
             items.append(Chrome.gap(8))
         }
         if _compact {
+          if _hasPanel {
             // The one drawer button: a list icon (named for screen readers), or Close while the drawer is open.
             items.append(Semantics(label: _navigationOpen ? "Close" : (_showsPosts ? "Posts list" : "Pages list"), button: true, child: Button(onPressed: { [weak self] in
                 guard let self else { return }
@@ -1153,11 +1180,12 @@ final class SiteShellState: State<StatefulWidget> {
                 if !self._navigationOpen { self._recordPlace() }
                 self.setState { self._navigationOpen.toggle() }
             }, child: _navigationOpen ? Text("Close") : Icon(FluentSystemIcons.bulletList, size: 18, color: WikiAppearance.ink))))
+          }
         } else if let leave = (widget as! SiteShell).onLeave {
             items.append(Text("LOCAL COPY", style: WikiAppearance.text(13, bold: true, color: WikiAppearance.muted)))
             items.append(Chrome.gap(16))
             items.append(Button(onPressed: _publishing ? nil : { leave() }, child: Text("Close publication")))
-        } else {
+        } else if !_showsPosts {
             items.append(Text(store.canEdit ? "LOCAL COPY" : "PUBLISHED", style: WikiAppearance.text(13, bold: true, color: WikiAppearance.muted)))
         }
         return SizedBox(height: store.canEdit ? 72 : 52, child: ColoredBox(color: WikiAppearance.white, child:
@@ -1414,7 +1442,11 @@ final class SiteShellState: State<StatefulWidget> {
             }
         }
         if !store.canEdit, _slug != nil, !_publishOpen {
-            return _toolbar(fluent, title: title, primary: Array(items[..<primaryCount]), more: Array(items[primaryCount...]))
+            let bar = _toolbar(fluent, title: title, primary: Array(items[..<primaryCount]), more: Array(items[primaryCount...]))
+            if _showsPosts, let post = _slug.flatMap({ _manifest?.node($0) }) {
+                return Column(crossAxisAlignment: .stretch, children: [_postHeader(post), bar])
+            }
+            return bar
         }
         if _slug != nil { items.insert(contentsOf: [_zoomControl(), Chrome.gap(8)], at: 0) }
         var heading: [Widget] = [
@@ -1445,6 +1477,24 @@ final class SiteShellState: State<StatefulWidget> {
                 Column(crossAxisAlignment: .stretch, children: heading)))
     }
 
+    /// A blog post's header, above the document: title, the abstract as a dek, then the author, date and reading time.
+    private func _postHeader(_ post: SiteNode) -> Widget {
+        let ink = Color(0xFF16191D), text = Color(0xFF2A2F36), muted = Color(0xFF666E79)
+        var parts: [String] = []
+        if let a = post.author ?? _manifest?.details?.byline, !a.isEmpty { parts.append(a) }
+        if let d = post.date { parts.append(SiteDay.display(d)) }
+        if let m = post.minutes { parts.append("\(m) min read") }
+        var col: [Widget] = []
+        if !parts.isEmpty { col += [Text(parts.joined(separator: "  ·  "), style: WikiAppearance.text(_compact ? 13 : 14, color: muted)), Chrome.vgap(10)] }
+        col += [Text(post.title, style: WikiAppearance.text(_compact ? 26 : 34, bold: true, color: ink))]
+        if let dek = post.summary, !dek.isEmpty {
+            col += [Chrome.vgap(_compact ? 8 : 10), Text(dek, style: WikiAppearance.text(_compact ? 16 : 17, color: text), overflow: .ellipsis, maxLines: _compact ? 3 : 2)]
+        }
+        return Align(alignment: Alignment.topLeft, child: ConstrainedBox(constraints: BoxConstraints(maxWidth: 860), child:
+            Padding(padding: EdgeInsets(left: _compact ? 20 : 40, top: _compact ? 16 : 24, right: _compact ? 20 : 40, bottom: _compact ? 8 : 12),
+                    child: Column(crossAxisAlignment: .start, children: col))))
+    }
+
     /// The reader's one compact row: the panel toggle, the title, the zoom
     /// and the buttons; what More opens goes on a second row.
     private func _toolbar(_ fluent: FluentThemeData, title: String, primary: [Widget], more: [Widget]) -> Widget {
@@ -1457,14 +1507,18 @@ final class SiteShellState: State<StatefulWidget> {
                 self.setState { self._sidebarCollapsed.toggle() }
             }
         }, child: Text(_compact ? (_showsPosts ? "Posts" : "Pages") : (_sidebarCollapsed ? "Show \(_showsPosts ? "posts" : "pages")" : "Hide panel")))
-        let name = Expanded(child: Text(title, style: WikiAppearance.text(_compact ? 16 : 18, bold: true), softWrap: false, overflow: .ellipsis))
+        // (A blog post's title is in the post header above, so the bar does not repeat it.)
+        let name = Expanded(child: _showsPosts ? SizedBox(width: 0, height: 0, child: nil)
+                            : Text(title, style: WikiAppearance.text(_compact ? 16 : 18, bold: true), softWrap: false, overflow: .ellipsis))
         var rows: [Widget] = []
         if _compact {
-            rows.append(Row(children: [name]))   // (the header's list button opens the panel on a phone)
-            rows.append(Chrome.vgap(6))
+            if !_showsPosts {
+                rows.append(Row(children: [name]))   // (the header's list button opens the panel on a phone)
+                rows.append(Chrome.vgap(6))
+            }
             rows.append(Wrap(spacing: 0, runSpacing: 6, children: [_zoomControl(), Chrome.gap(8)] + primary))
         } else {
-            rows.append(Row(children: [toggle, Chrome.gap(12), name, Chrome.gap(12), _zoomControl(), Chrome.gap(12)] + primary))
+            rows.append(Row(children: (_hasPanel ? [toggle, Chrome.gap(12)] : []) + [name, Chrome.gap(12), _zoomControl(), Chrome.gap(12)] + primary))
         }
         if !more.isEmpty { rows += [Chrome.vgap(6), Wrap(spacing: 0, runSpacing: 6, children: more)] }
         return DecoratedBox(
