@@ -928,7 +928,11 @@ export async function startStarling({ canvas, app, appBrotli, preloaded, immutab
   // through push_route instead).
   host.open_url = (pointer, length) => {
     const url = textIn(pointer, length);
-    try { window.open(url, '_blank', 'noopener'); } catch (error) { console.warn(`starling: open ${url}: ${error}`); }
+    try {
+      // A page of this same site (the blog's front page) opens in this tab; anything else in a new one.
+      if (new URL(url, location.href).origin === location.origin) location.assign(url);
+      else window.open(url, '_blank', 'noopener');
+    } catch (error) { console.warn(`starling: open ${url}: ${error}`); }
   };
   host.copy_location = () => {
     navigator.clipboard?.writeText(location.href).catch((error) => console.warn(`starling: clipboard: ${error}`));

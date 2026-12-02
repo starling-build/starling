@@ -43,9 +43,11 @@ private final class _SitePublicationDetailsState: State<StatefulWidget> {
     private var snapshot: SitePublicationDetailsStore.Snapshot?
     private let fields = (0..<5).map { _ in TextEditingController() }
     private var notice: String?
+    private var blog = false
     private var values: SitePublicationDetails {
         SitePublicationDetails(byline: fields[0].text, summary: fields[1].text, edition: fields[2].text,
-                               language: fields[3].text, rights: fields[4].text)
+                               language: fields[3].text, rights: fields[4].text,
+                               layout: blog ? SitePublicationDetails.blogLayout : nil)
     }
     private var edited: Bool {
         guard let snapshot else { return false }
@@ -58,6 +60,7 @@ private final class _SitePublicationDetailsState: State<StatefulWidget> {
             let saved = try SitePublicationDetailsStore.load(repo: panel.repo)
             snapshot = saved
             let details = saved.config.details ?? SitePublicationDetails()
+            blog = details.isBlog
             for (i, value) in [details.byline, details.summary, details.edition, details.language, details.rights].enumerated() {
                 fields[i].text = value ?? ""
             }
@@ -90,6 +93,10 @@ private final class _SitePublicationDetailsState: State<StatefulWidget> {
                         FluentTextBox(controller: fields[i], placeholderText: examples[i], onChanged: { [weak self] _ in self?.setState {} },
                                       enabled: snapshot != nil, style: WikiAppearance.text(17), tabGroup: "publication-details", tabOrder: i))]
         }
+        rows += [Chrome.vgap(24), Text("Front page", style: WikiAppearance.text(16, bold: true)), Chrome.vgap(8),
+                 Button(onPressed: snapshot == nil ? nil : { [weak self] in self?.setState { self?.blog.toggle() } },
+                        child: Text(blog ? "Blog front page: on (tap to turn off)" : "Blog front page: off (tap to turn on)")),
+                 Chrome.vgap(8), Text("On: the home address shows one card per page, newest first, with its title, date, abstract and cover. Each card opens the page. Set a page's abstract, cover and date from the page menu.", style: WikiAppearance.text(14, color: WikiAppearance.muted))]
         rows += [Chrome.vgap(18), Text("An edition label identifies this publication; it does not archive an older version. Leaving a field empty removes it. The byline is separate from your Git author settings.", style: WikiAppearance.text(14, color: WikiAppearance.muted)),
                  Chrome.vgap(18), FilledButton(onPressed: snapshot == nil ? nil : { [weak self] in self?.save() }, child: Text("Save details"))]
         return ColoredBox(color: WikiAppearance.paper, child: Padding(padding: EdgeInsets(all: 28), child:
