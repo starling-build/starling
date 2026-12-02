@@ -100,6 +100,8 @@ final class SheetsAgentSession {
             try s.save(a)
         },
         Op(name: "addSheet", args: "name?", summary: "add a sheet at the end and make it active; name renames it", edits: true) { s, a in
+            let depth = s.controller.undoDepth
+            defer { s.controller.coalesceUndo(since: depth) }
             s.controller.addSheet()
             if let n = try a.optionalString("name") {
                 guard s.controller.renameSheet(s.controller.activeSheet, n) else { throw Failure("cannot name the sheet \"\(n)\" (empty, taken, too long, or has : \\ / ? * [ ])") }
@@ -301,6 +303,8 @@ final class SheetsAgentSession {
 
     func chart(_ a: Args) throws -> Reply {
         let r = try range(a); try activate(a)
+        let depth = controller.undoDepth
+        defer { controller.coalesceUndo(since: depth) }
         let name = (try a.optionalString("type") ?? "column").lowercased()
         guard let type = Self.chartTypes[name] else { throw Failure("unknown chart type \"\(name)\"; one of: \(Self.chartTypes.keys.sorted().joined(separator: ", "))") }
         controller.select(range: r)

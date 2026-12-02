@@ -1195,7 +1195,7 @@ struct PptxReader {
             }
             let notes = ctx.notes()
             slides.append(SlideState(
-                id: id(), layout: Self._layoutKind(layoutType), hidden: slide["show"] == "0",
+                id: id(), layout: Self._layoutKind(layoutType, layout: layout), hidden: slide["show"] == "0",
                 hideMasterShapes: slide["showMasterSp"] == "0",
                 clrMapOvrXML: slide.first("p:clrMapOvr").map(PptxXML.serialize),
                 extLstXML: slide.first("p:extLst").map { PptxXML.serialize($0, declaringFrom: slide, except: ["p", "a", "r"]) },
@@ -1614,6 +1614,22 @@ struct PptxReader {
         return t
     }
 
+    /// The kind a layout is, by its `type`; a layout the deck's author made (type "tx", "obj" or none) is known by its name
+    /// ("Title Only"), else by the placeholders it holds, as the writer finds such a layout for a new slide.
+    static func _layoutKind(_ type: String?, layout: XNode?) -> SlideLayoutKind {
+        let known: Set<String> = ["title", "secHead", "twoObj", "twoTxTwoObj", "titleOnly", "blank"]
+        guard let layout, !(type.map(known.contains) ?? false) else { return _layoutKind(type) }
+        let names: [String: SlideLayoutKind] = ["titleslide": .titleSlide, "sectionheader": .sectionHeader, "twocontent": .twoContent,
+                                                "comparison": .comparison, "titleonly": .titleOnly, "blank": .blank]
+        let name = (layout.descendant("p:cSld")?["name"] ?? "").lowercased().filter { $0.isLetter }
+        if let kind = names[name] { return kind }
+        if name == "titleandcontent" { return .titleAndContent }
+        let phs = layout.descendants("p:ph").map { $0["type"] ?? "obj" }.filter { !["dt", "ftr", "sldNum"].contains($0) }
+        if phs.isEmpty { return .blank }
+        if phs == ["title"] { return .titleOnly }
+        return .titleAndContent
+    }
+
     static func _layoutKind(_ type: String?) -> SlideLayoutKind {
         switch type {
         case "title": return .titleSlide
@@ -1779,7 +1795,7 @@ struct SlideContext {
             if click.link != nil || hover.link != nil, s.readShape != nil { s.readShape = ReadShape(s) }
             // Hidden (`cNvPr hidden="1"`), itself or by its group: in the
             // file, and not drawn — lo-hidden_group_shape's red square.
-            if group?.hidden == true || el.descendant("p:cNvPr")?["hidden"] == "1" { s.invisible = true }
+            if group?.hiddenInChain == true || el.descendant("p:cNvPr")?["hidden"] == "1" { s.invisible = true }
             // A member filled by its group (`a:grpFill`): drawn in the
             // group's colour; still the shape that was read, so a save
             // keeps its element (and the group's fill with it). Not a picture: PowerPoint
@@ -1820,14 +1836,15 @@ struct SlideContext {
             out.append(s)
         }
         func groupOf(_ el: XNode) -> ShapeGroup? {
-            if let group { return group }
             let nv = el.first("p:nvGrpSpPr")?.first("p:cNvPr")
             let fill = el.first("p:grpSpPr")?.children.first {
                 ["a:solidFill", "a:gradFill", "a:blipFill", "a:pattFill", "a:grpFill"].contains($0.name)
             }
-            return ShapeGroup(fileId: nv?["id"].flatMap(Int.init), name: nv?["name"] ?? "Group", key: id(),
-                              hidden: nv?["hidden"] == "1", fillXML: fill.map(PptxXML.serialize),
-                              fillColor: ownFill(el))
+            var made = ShapeGroup(fileId: nv?["id"].flatMap(Int.init), name: nv?["name"] ?? "Group", key: id(),
+                                  hidden: nv?["hidden"] == "1", fillXML: fill.map(PptxXML.serialize),
+                                  fillColor: ownFill(el))
+            if let group { made.outer = group.chain }
+            return made
         }
         /// The colour a group's members take for `a:grpFill`: the group's
         /// own solid or gradient fill, or (saying `a:grpFill` itself, or

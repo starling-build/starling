@@ -111,6 +111,24 @@ final class AgentSheetsSlidesTests: XCTestCase {
         fails(go(["op": "selectSheet", "sheet": "Totals"]), "sheet")
     }
 
+    /// W-BUG-3: an op that is two edits inside (a sheet added then named, a chart inserted then titled) is still one undo step.
+    func testSheetsAddNamedSheetAndTitledChartUndoInOneStep() {
+        let (_, go) = sheets()
+        func count() -> Int { (go(["op": "info"])["sheets"] as? [Any])?.count ?? 0 }
+        let before = count()
+        ok(go(["op": "addSheet", "name": "Data"]))
+        XCTAssertEqual(count(), before + 1)
+        ok(go(["op": "undo"]))
+        XCTAssertEqual(count(), before, "one undo takes back the added, named sheet")
+        XCTAssertEqual(go(["op": "info"])["edited"] as? Bool, false)
+        ok(go(["op": "set", "cell": "A1", "values": [["", "v"], ["a", 1], ["b", 2]]]))
+        ok(go(["op": "chart", "range": "A1:B3", "title": "T"]))
+        func charts() -> Int { ((go(["op": "info"])["sheets"] as? [[String: Any]])?.first?["charts"] as? Int) ?? 0 }
+        XCTAssertEqual(charts(), 1)
+        ok(go(["op": "undo"]))
+        XCTAssertEqual(charts(), 0, "one undo takes back the chart and its title")
+    }
+
     func testSheetsChartFromRangeSavesAChart() throws {
         let (_, go) = sheets()
         ok(go(["op": "set", "cell": "A1", "values": [["", "Sales"], ["Q1", 3], ["Q2", 5]]]))
@@ -195,6 +213,23 @@ final class AgentSheetsSlidesTests: XCTestCase {
         XCTAssertFalse(shapes(go, 1).contains { ($0["id"] as? Int) == id })
     }
 
+    /// W-BUG-3: a shape that is filled, outlined and given text, a titled chart and a SmartArt each undo in one step.
+    func testSlidesCompoundInsertsUndoInOneStep() {
+        let go = slides()
+        ok(go(["op": "addSlide", "layout": "titleOnly", "title": "U"]))
+        let n0 = shapes(go, 2).count
+        ok(go(["op": "shape", "preset": "rect", "fill": "2E75B6", "line": "000000", "lineWidth": 2, "text": "Hi"]))
+        ok(go(["op": "undo"]))
+        XCTAssertEqual(shapes(go, 2).count, n0, "one undo takes back the whole shape")
+        ok(go(["op": "chart", "categories": ["Q1", "Q2"], "series": [["name": "S", "values": [3, 5]]], "title": "T", "xTitle": "x"]))
+        ok(go(["op": "undo"]))
+        XCTAssertEqual(shapes(go, 2).count, n0, "one undo takes back the whole chart")
+        ok(go(["op": "smartart", "layout": "stepProcess", "items": ["Plan", "Build"]]))
+        ok(go(["op": "undo"]))
+        XCTAssertEqual(shapes(go, 2).count, n0, "one undo takes back the whole SmartArt")
+        XCTAssertEqual(slideList(go).count, 2)
+    }
+
     func testSlidesChartAndSmartArtSurviveSave() throws {
         let go = slides()
         ok(go(["op": "addSlide", "layout": "titleOnly", "title": "C"]))
@@ -206,6 +241,82 @@ final class AgentSheetsSlidesTests: XCTestCase {
         let d = try Data(contentsOf: URL(fileURLWithPath: path))
         XCTAssertNotNil(d.range(of: Data("ppt/charts/".utf8)))
         XCTAssertNotNil(d.range(of: Data("ppt/diagrams/".utf8)))
+    }
+
+    /// W-BUG-3: in a deck whose layouts all say type "tx" (a designer's own), a new Title Only slide still takes the layout
+    /// named Title Only, not whichever came first.
+    func testSlidesNewSlideFindsTheLayoutByNameWhenTypesAreCustom() throws {
+        let first = slides()
+        let base = dir.appendingPathComponent("base.pptx").path
+        ok(first(["op": "save", "path": base]))
+        var entries = try Zip.read(try Data(contentsOf: URL(fileURLWithPath: base)))
+        for i in entries.indices where entries[i].name.hasPrefix("ppt/slideLayouts/slideLayout") && entries[i].name.hasSuffix(".xml") {
+            var x = String(decoding: entries[i].data, as: UTF8.self)
+            if let open = x.range(of: "<p:sldLayout"), let end = x[open.lowerBound...].firstIndex(of: ">"),
+               let r = x.range(of: #" type="[A-Za-z]+""#, options: .regularExpression, range: open.lowerBound..<end) { x.replaceSubrange(r, with: " type=\"tx\"") }
+            entries[i] = ZipEntry(name: entries[i].name, data: Data(x.utf8))
+        }
+        let custom = dir.appendingPathComponent("custom.pptx")
+        try Zip.write(entries).write(to: custom)
+        let go = slides()
+        ok(go(["op": "open", "path": custom.path]))
+        ok(go(["op": "addSlide", "layout": "titleOnly", "title": "T"]))
+        let out = dir.appendingPathComponent("out.pptx").path
+        ok(go(["op": "save", "path": out]))
+        let saved = try Zip.read(try Data(contentsOf: URL(fileURLWithPath: out)))
+        func text(_ n: String) -> String { saved.first { $0.name == n }.map { String(decoding: $0.data, as: UTF8.self) } ?? "" }
+        let rels = text("ppt/slides/_rels/slide2.xml.rels")
+        let target = rels.range(of: #"slideLayouts/slideLayout\d+\.xml"#, options: .regularExpression).map { String(rels[$0]) } ?? ""
+        XCTAssertTrue(text("ppt/" + target).contains("Title Only"), "the new slide points at \(target)")
+    }
+
+    /// W-BUG-3: reopening a deck whose layouts carry a designer's own type still labels a Title Only slide as Title Only.
+    func testSlidesReopenKnowsACustomTypedLayoutByName() throws {
+        let first = slides()
+        let base = dir.appendingPathComponent("base2.pptx").path
+        ok(first(["op": "addSlide", "layout": "titleOnly", "title": "T"]))
+        ok(first(["op": "save", "path": base]))
+        var entries = try Zip.read(try Data(contentsOf: URL(fileURLWithPath: base)))
+        for i in entries.indices where entries[i].name.hasPrefix("ppt/slideLayouts/slideLayout") && entries[i].name.hasSuffix(".xml") {
+            var x = String(decoding: entries[i].data, as: UTF8.self)
+            if let open = x.range(of: "<p:sldLayout"), let end = x[open.lowerBound...].firstIndex(of: ">"),
+               let r = x.range(of: #" type="[A-Za-z]+""#, options: .regularExpression, range: open.lowerBound..<end) { x.replaceSubrange(r, with: " type=\"tx\"") }
+            entries[i] = ZipEntry(name: entries[i].name, data: Data(x.utf8))
+        }
+        let custom = dir.appendingPathComponent("custom2.pptx")
+        try Zip.write(entries).write(to: custom)
+        let go = slides()
+        ok(go(["op": "open", "path": custom.path]))
+        XCTAssertEqual(slideList(go).last?["layout"] as? String, "titleOnly")
+    }
+
+    /// W-BUG-3: a group inside a group is still inside it after a save (it was flattened into the outer one).
+    func testSlidesSaveKeepsAGroupNestedInAGroup() throws {
+        let first = slides()
+        let base = dir.appendingPathComponent("nest0.pptx").path
+        ok(first(["op": "save", "path": base]))
+        var entries = try Zip.read(try Data(contentsOf: URL(fileURLWithPath: base)))
+        let i = try XCTUnwrap(entries.firstIndex { $0.name == "ppt/slides/slide1.xml" })
+        var x = String(decoding: entries[i].data, as: UTF8.self)
+        let tree = try XCTUnwrap(x.range(of: "</p:spTree>"))
+        x.insert(contentsOf: "<p:grpSp><p:nvGrpSpPr><p:cNvPr id=\"20\" name=\"G20\"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"9000000\" cy=\"5000000\"/><a:chOff x=\"0\" y=\"0\"/><a:chExt cx=\"9000000\" cy=\"5000000\"/></a:xfrm></p:grpSpPr><p:sp><p:nvSpPr><p:cNvPr id=\"21\" name=\"S21\"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x=\"100000\" y=\"1000000\"/><a:ext cx=\"500000\" cy=\"500000\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></p:spPr></p:sp><p:grpSp><p:nvGrpSpPr><p:cNvPr id=\"30\" name=\"G30\"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"9000000\" cy=\"5000000\"/><a:chOff x=\"0\" y=\"0\"/><a:chExt cx=\"9000000\" cy=\"5000000\"/></a:xfrm></p:grpSpPr><p:sp><p:nvSpPr><p:cNvPr id=\"31\" name=\"S31\"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x=\"2000000\" y=\"1000000\"/><a:ext cx=\"500000\" cy=\"500000\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></p:spPr></p:sp><p:sp><p:nvSpPr><p:cNvPr id=\"32\" name=\"S32\"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x=\"3000000\" y=\"1000000\"/><a:ext cx=\"500000\" cy=\"500000\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></p:spPr></p:sp></p:grpSp></p:grpSp>", at: tree.lowerBound)
+        entries[i] = ZipEntry(name: entries[i].name, data: Data(x.utf8))
+        let nested = dir.appendingPathComponent("nest1.pptx")
+        try Zip.write(entries).write(to: nested)
+        let go = slides()
+        ok(go(["op": "open", "path": nested.path]))
+        let out = dir.appendingPathComponent("nest2.pptx").path
+        ok(go(["op": "save", "path": out]))
+        let saved = try Zip.read(try Data(contentsOf: URL(fileURLWithPath: out)))
+        let xml = saved.first { $0.name == "ppt/slides/slide1.xml" }.map { String(decoding: $0.data, as: UTF8.self) } ?? ""
+        var depth = 0, deepest = 0, groups = 0
+        var rest = Substring(xml)
+        while let r = rest.range(of: "p:grpSp>") {
+            if rest[rest.index(before: r.lowerBound)] == "/" { depth -= 1 } else { depth += 1; groups += 1; deepest = max(deepest, depth) }
+            rest = rest[r.upperBound...]
+        }
+        XCTAssertEqual(groups, 2)
+        XCTAssertEqual(deepest, 2, "the inner group stays inside the outer one")
     }
 
     func testSlidesNotesDeleteMoveAndUndo() {

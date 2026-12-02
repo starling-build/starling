@@ -175,10 +175,21 @@ enum PptxWriter {
         // Layouts by type, for slides that never had one from this file.
         var layoutsByType: [String: String] = [:]
         var anyLayout: String? = nil
+        var layoutsByName: [String: String] = [:]
+        var layoutsBlank: String? = nil, layoutsTitleOnly: String? = nil
         for r in presRelsAll where r.kind == "slideMaster" {
             for lr in p.rels(r.target) where lr.kind == "slideLayout" {
                 anyLayout = anyLayout ?? lr.target
                 if let type = p.xml(lr.target)?["type"], layoutsByType[type] == nil { layoutsByType[type] = lr.target }
+                // A layout the deck's author made keeps type "tx" or none but is named for what it is ("Title Only"), and
+                // holds just the placeholders that name promises: that is how a new slide finds it.
+                if let x = p.xml(lr.target) {
+                    let name = (x.descendant("p:cSld")?["name"] ?? "").lowercased().filter { $0.isLetter }
+                    if !name.isEmpty, layoutsByName[name] == nil { layoutsByName[name] = lr.target }
+                    let phs = x.descendants("p:ph").map { $0["type"] ?? "obj" }.filter { !["dt", "ftr", "sldNum"].contains($0) }
+                    if phs.isEmpty, layoutsBlank == nil { layoutsBlank = lr.target }
+                    if phs == ["title"], layoutsTitleOnly == nil { layoutsTitleOnly = lr.target }
+                }
             }
         }
         func layoutFor(_ kind: SlideLayoutKind) -> String? {
@@ -192,7 +203,10 @@ enum PptxWriter {
             case .titleOnly: type = "titleOnly"
             case .blank: type = "blank"
             }
-            return layoutsByType[type] ?? anyLayout
+            let names: [SlideLayoutKind: String] = [.titleSlide: "titleslide", .titleAndContent: "titleandcontent", .sectionHeader: "sectionheader",
+                                                    .twoContent: "twocontent", .comparison: "comparison", .titleOnly: "titleonly", .blank: "blank"]
+            let byShape = kind == .blank ? layoutsBlank : kind == .titleOnly ? layoutsTitleOnly : nil
+            return layoutsByType[type] ?? names[kind].flatMap { layoutsByName[$0] } ?? byShape ?? anyLayout
         }
 
         // A notes master: the file's, or ours when it had none and notes exist.
@@ -317,21 +331,30 @@ enum PptxWriter {
         var body = ""
         // Members of a group read from the file, still side by side, are
         // grouped again under the group's own id.
-        var i = 0
         var written = Set<Int>()
-        while i < shapes.count {
-            guard var g = shapes[i].group else {
-                body += w.shape(shapes[i], media: &media, builder: &b)
-                i += 1
-                continue
+        // Groups nest: members side by side under the same outer group are written together, then again by the next one in.
+        func put(_ list: ArraySlice<ShapeState>, depth: Int) -> String {
+            var out = ""
+            var i = list.startIndex
+            while i < list.endIndex {
+                let chain = list[i].group?.chain ?? []
+                guard chain.count > depth else {
+                    out += w.shape(list[i], media: &media, builder: &b)
+                    i += 1
+                    continue
+                }
+                var g = chain[depth]
+                var j = i
+                while j < list.endIndex, let c = list[j].group?.chain, c.count > depth, c[depth].key == g.key { j += 1 }
+                // A group split by reordering is written as two groups: the second must not repeat the id.
+                if !written.insert(g.key).inserted { g.fileId = nil }
+                let inner = put(list[i ..< j], depth: depth + 1)
+                out += w.group(g, members: Array(list[i ..< j]), inner: inner, builder: &b)
+                i = j
             }
-            var j = i
-            while j < shapes.count, shapes[j].group?.key == g.key { j += 1 }
-            // A group split by reordering is written as two groups: the second must not repeat the id.
-            if !written.insert(g.key).inserted { g.fileId = nil }
-            body += w.group(g, members: Array(shapes[i ..< j]), media: &media, builder: &b)
-            i = j
+            return out
         }
+        body += put(shapes[...], depth: 0)
         var bg = ""
         if let xml = slide.backgroundXML, let src = slide.carryPart, let p = source {
             bg = w.kept(xml, sourcePart: src, package: p, builder: &b, patch: nil)
@@ -1368,11 +1391,8 @@ private struct SlideXML {
 
     /// A group around `members`, its child space the same as the slide's
     /// (the members carry their slide positions).
-    mutating func group(_ g: ShapeGroup, members: [ShapeState], media: inout MediaParts,
-                        builder: inout PackageBuilder) -> String {
+    mutating func group(_ g: ShapeGroup, members: [ShapeState], inner: String, builder: inout PackageBuilder) -> String {
         let id = _id(g.fileId)
-        var inner = ""
-        for m in members { inner += shape(m, media: &media, builder: &builder) }
         let fs = members.map(\.frame)
         let l = fs.map { min($0.left, $0.right) }.min() ?? 0, t = fs.map { min($0.top, $0.bottom) }.min() ?? 0
         let r = fs.map { max($0.left, $0.right) }.max() ?? 0, b = fs.map { max($0.top, $0.bottom) }.max() ?? 0
@@ -1392,7 +1412,7 @@ private struct SlideXML {
         defer { _current = nil }
         let name = PptxXML.escape(s.name, attribute: true)
         // Hidden by the user or the file; a shape a hidden group drew is hidden by the group's own attribute.
-        let hid = s.invisible && s.group?.hidden != true ? " hidden=\"1\"" : ""
+        let hid = s.invisible && s.group?.hiddenInChain != true ? " hidden=\"1\"" : ""
         switch s.kind {
         case .opaque(let o):
             // XML made here (ink kept from the show: no source part) names no other part, so it needs no source file.
@@ -1869,7 +1889,7 @@ private struct SlideXML {
     /// drawn from, and the frame that places it.
     private mutating func _chart(_ chart: Chart, _ s: ShapeState, name: String, media: inout MediaParts,
                                  builder: inout PackageBuilder) -> String {
-        let hid = s.invisible && s.group?.hidden != true ? " hidden=\"1\"" : ""
+        let hid = s.invisible && s.group?.hiddenInChain != true ? " hidden=\"1\"" : ""
         // A number no part of this save holds yet: a chart kept from the file keeps its part's name, which may be one
         // of ours from an earlier save.
         repeat { media.charts += 1 } while builder.parts["ppt/charts/slides_chart\(media.charts).xml"] != nil

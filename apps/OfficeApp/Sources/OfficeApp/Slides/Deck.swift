@@ -122,6 +122,12 @@ struct ShapeGroup: Equatable {
     var fillXML: String? = nil
     /// That fill, resolved, for the members this app draws.
     var fillColor: Color? = nil
+    /// The groups this one sits inside, outermost first (a group nested in a group): a save nests them again.
+    var outer: [ShapeGroup] = []
+    /// This group and those around it, outermost first.
+    var chain: [ShapeGroup] { outer + [self] }
+    /// Hidden itself or inside a hidden group: its members are not drawn.
+    var hiddenInChain: Bool { chain.contains { $0.hidden } }
 }
 
 /// A connector as read (`p:cxnSp`): the deck draws it as a straight line

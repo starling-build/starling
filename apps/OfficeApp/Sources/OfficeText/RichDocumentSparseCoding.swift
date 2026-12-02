@@ -84,6 +84,7 @@ extension RichParagraphStyle {
         case boxInsetRight
         case bulletAtEnd
         case cellBreakOpens
+        case cellBreaks
         case cellDescentShare
         case cellFontAlignDrop
         case cellFullFirstLine
@@ -181,6 +182,7 @@ extension RichParagraphStyle {
         blockParagraphs = c.contains(.blockParagraphs) ? try c.decode(type(of: d.blockParagraphs), forKey: .blockParagraphs) : d.blockParagraphs
         boxInsetRight = c.contains(.boxInsetRight) ? try c.decode(type(of: d.boxInsetRight), forKey: .boxInsetRight) : d.boxInsetRight
         bulletAtEnd = c.contains(.bulletAtEnd) ? try c.decode(type(of: d.bulletAtEnd), forKey: .bulletAtEnd) : d.bulletAtEnd
+        cellBreaks = c.contains(.cellBreaks) ? try c.decode([Int].self, forKey: .cellBreaks) : d.cellBreaks
         cellBreakOpens = c.contains(.cellBreakOpens) ? try c.decode(type(of: d.cellBreakOpens), forKey: .cellBreakOpens) : d.cellBreakOpens
         cellDescentShare = c.contains(.cellDescentShare) ? try c.decode(type(of: d.cellDescentShare), forKey: .cellDescentShare) : d.cellDescentShare
         cellFontAlignDrop = c.contains(.cellFontAlignDrop) ? try c.decode(type(of: d.cellFontAlignDrop), forKey: .cellFontAlignDrop) : d.cellFontAlignDrop
@@ -278,6 +280,7 @@ extension RichParagraphStyle {
         if blockParagraphs != d.blockParagraphs { try c.encode(blockParagraphs, forKey: .blockParagraphs) }
         if boxInsetRight != d.boxInsetRight { try c.encode(boxInsetRight, forKey: .boxInsetRight) }
         if bulletAtEnd != d.bulletAtEnd { try c.encode(bulletAtEnd, forKey: .bulletAtEnd) }
+        if cellBreaks != d.cellBreaks { try c.encode(cellBreaks, forKey: .cellBreaks) }
         if cellBreakOpens != d.cellBreakOpens { try c.encode(cellBreakOpens, forKey: .cellBreakOpens) }
         if cellDescentShare != d.cellDescentShare { try c.encode(cellDescentShare, forKey: .cellDescentShare) }
         if cellFontAlignDrop != d.cellFontAlignDrop { try c.encode(cellFontAlignDrop, forKey: .cellFontAlignDrop) }

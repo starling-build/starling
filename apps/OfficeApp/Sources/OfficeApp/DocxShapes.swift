@@ -365,6 +365,7 @@ extension DocxFormat {
         var positionalTabs: [Int: TabStop.Alignment] = [:]
         var inlineImages: [String: ImageAttachment] = [:]
         var leadingBreak = false   // the paragraph opens with a page break
+        var cellBreakOffsets: [Int] = []   // …and every one's place in the text, for the save
         var cellBreakOpens = false   // …in a table cell, where the break itself is dropped
         var leadingColumnBreak = false   // ... and that break is a column break
         var leadingBreakRPr: String? = nil   // ... in a run with these properties
@@ -1181,7 +1182,7 @@ extension DocxFormat {
                 // flowed over its picture; VariousPictures) — while the
                 // editor shows the picture in the line.
                 att.data = data
-                att.name = target.lastPathComponent
+                att.name = drawing.descendant("pic:cNvPr")?["name"].flatMap { $0.isEmpty ? nil : $0 } ?? target.lastPathComponent
                 att.crop = Self._pictureCrop(drawing)
                 att.sourceCrop = att.crop
                 att.altText = drawing.descendant("wp:docPr")?["descr"] ?? ""
@@ -1213,7 +1214,8 @@ extension DocxFormat {
                 inlineTurn = deg
             }
             if RichTextTheme.wordWindowsPages, h > 1 { h = (h * 20 + 1e-6).rounded(.down) / 20 }
-            var att = ImageAttachment(data: data, width: w, height: h, name: target.lastPathComponent)
+            var att = ImageAttachment(data: data, width: w, height: h,
+                                     name: drawing.descendant("pic:cNvPr")?["name"].flatMap { $0.isEmpty ? nil : $0 } ?? target.lastPathComponent)
             if inlineTurn != 0 { att.rotation = inlineTurn }
             att.sourceRotation = att.rotation
             att.crop = Self._pictureCrop(drawing)
@@ -1786,6 +1788,7 @@ extension DocxFormat {
                     // sets it on the cell's first line, under the page's
                     // empty paragraphs, where ours split an empty line off.
                     if text.isEmpty, inlineImages.isEmpty, built.isEmpty { cellBreakOpens = true }
+                    cellBreakOffsets.append(text.utf16.count)
                 case "w:br" where Self.wordOnWindows && revision?.kind == .deleted && !(revision?.moved ?? false) && (child["w:type"] == "page" || child["w:type"] == "column"):
                     // A page or column break inside a tracked deletion breaks
                     // nothing: Word's print of gv-ccf7f258bf holds the
@@ -2138,6 +2141,7 @@ extension DocxFormat {
             style.alignment = .center
         }
         if cellBreakOpens { style.cellBreakOpens = true }
+        if !cellBreakOffsets.isEmpty { style.cellBreaks = cellBreakOffsets }
         if leadingBreak {
             // (A break followed by floating objects alone is a break too:
             // the objects stand with the paragraph's start, on the page
