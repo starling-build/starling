@@ -110,6 +110,18 @@ final class WordDesignTests: XCTestCase {
         XCTAssertEqual(WordDesign.spacing(of: fresh).name, WordParagraphSpacing.presets[1].name)
     }
 
+    /// Open-time budget: a new document with a saved default design is built once
+    /// and reused. Uncached it took 20-70 ms per document (release build).
+    func testNewDocumentWithSavedDesignIsCachedAndWithinBudget() throws {
+        let d = try WordDesign.applying(.theme(WordThemePreset.presets[2]), to: made(), page: .letter)
+        let line = WordDesign.encodeDefault(of: d)
+        let first = WordDesign.blank(defaultLine: line)
+        let start = Date()
+        for _ in 0..<20 { XCTAssertEqual(WordDesign.blank(defaultLine: line).styles, first.styles) }
+        let each = Date().timeIntervalSince(start) / 20
+        XCTAssertLessThan(each, 0.005, "a repeat new document must cost under 5 ms, took \(each * 1000) ms")
+    }
+
     func testDesignTabThemesMenuChangesTheTheme() {
         let ui = WidgetTester(FluentApp(theme: OfficeAppearance.theme(.light), home: OfficeShell(initialPath: nil, startBlank: true), title: "Test"), size: Size(1600, 900))
         let state = ui.state(OfficeShellState.self)!
