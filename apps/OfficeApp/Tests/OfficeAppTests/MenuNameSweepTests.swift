@@ -9,6 +9,8 @@ import FlutterSwiftBridge
 /// U-shared screen-reader pass, the part AccessibleNameSweepTests does not reach: right-click menus (with their mini
 /// toolbar) and the File tab's pages. Every control a screen reader can press must say what it is.
 final class MenuNameSweepTests: XCTestCase {
+    override func setUp() { SweepWatchdog.arm(self) }
+    override func tearDown() { SweepWatchdog.disarm() }
     private func app(_ home: Widget) -> WidgetTester {
         WidgetTester(FluentApp(theme: OfficeAppearance.theme(.light), home: home, title: "Test"), size: Size(1440, 932))
     }

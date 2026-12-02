@@ -7,6 +7,8 @@ import OfficeText
 /// U-A11Y-1: every ribbon control has a name a screen reader can read: a tooltip, or text inside it.
 /// An icon-only button with neither is announced as just "button".
 final class AccessibleNameSweepTests: XCTestCase {
+    override func setUp() { SweepWatchdog.arm(self) }
+    override func tearDown() { SweepWatchdog.disarm() }
     private func app(_ home: Widget) -> WidgetTester {
         WidgetTester(FluentApp(theme: OfficeAppearance.theme(.light), home: home, title: "Test"), size: Size(1280, 800))
     }

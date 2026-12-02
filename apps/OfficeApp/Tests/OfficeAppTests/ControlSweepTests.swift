@@ -7,6 +7,8 @@ import FlutterSwiftBridge
 /// tap would otherwise swallow the next), and lists the ones that change neither the model, the view state nor
 /// what is on screen. Such a button is dead: wire it or hide it.
 final class ControlSweepTests: XCTestCase {
+    override func setUp() { SweepWatchdog.arm(self) }
+    override func tearDown() { SweepWatchdog.disarm() }
     private func app(_ home: Widget) -> WidgetTester {
         // 1500 wide: the Writer Home ribbon is 1377 pt on macOS (the UI font there is wider than on Linux), over the 1240 the
         // ribbon's viewport has at 1280, so its last control ("All styles") sat outside the viewport and a tap on it hit the page.
