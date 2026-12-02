@@ -278,8 +278,12 @@ extension RichLayout {
                     _cellMins[i] = nil; _cellFitMins[i] = nil
                 }
             case .inserted(let at, let n):
-                _mirrored.removeAll()
-                _cellMins.removeAll(); _cellFitMins.removeAll(); _spanCache.removeAll(); _detachedMemo.removeAll()
+                // (Paragraphs appended at the end move none: what is kept for a paragraph above stays right, which a long
+                // document opened a prefix at a time depends on, or every table above is measured again at every append and
+                // every paragraph set mirrored on a page is set again.)
+                if at < _painters.count { _mirrored.removeAll() }
+                if at < _painters.count { _cellMins.removeAll(); _cellFitMins.removeAll() }
+                _spanCache.removeAll(); _detachedMemo.removeAll()
                 let at = min(at, _painters.count)
                 // (Keyed by paragraph: the keys past the change move with their paragraphs.)
                 if !_turnedFull.isEmpty { _turnedFull = Dictionary(uniqueKeysWithValues: _turnedFull.map { ($0.key >= at ? $0.key + n : $0.key, $0.value) }) }
