@@ -265,6 +265,10 @@ final class ProgressivePaginationTests: XCTestCase {
 
     // MARK: Flow (a site post, a web layout): no pages, only the prefix's last paragraph can still change
 
+    /// The width the editor sets a flow's text in: its 360 pt box less the editor's 24 pt padding on each side (the test
+    /// once said 320, which broke the same lines only where the font's advances happened to leave them alone).
+    static let flowWidth = 360.0 - 2 * 24
+
     private func flowTheme() -> RichTextTheme {
         let t = theme()
         t.wordRules = false
@@ -275,7 +279,7 @@ final class ProgressivePaginationTests: XCTestCase {
         let doc = Self.document(paragraphs: 700)
         func flowWhole() -> RichLayout {
             let l = RichLayout(theme: flowTheme(), paragraphCount: doc.paragraphs.count)
-            l.width = 320
+            l.width = Self.flowWidth
             l.ensureLaidOut(doc)
             return l
         }
@@ -283,15 +287,17 @@ final class ProgressivePaginationTests: XCTestCase {
         let c = RichDocumentController(document: doc)
         c.readOnly = true
         var dump: String?
+        var usedWidth = 0.0
         let before = richEditablePartialFrames
         let ui = WidgetTester(FluentApp(theme: OfficeAppearance.theme(.light),
                                         home: SizedBox(width: 360, height: 600, child: RichEditable(
                                             controller: c, theme: flowTheme(), autofocus: false,
-                                            onLaidOut: { layout in dump = layout.lineDump(c.document) })),
+                                            onLaidOut: { layout in dump = layout.lineDump(c.document); usedWidth = layout.width })),
                                         title: "Test"), size: Size(360, 640))
         defer { ui.dispose() }
         settle(ui) { dump != nil }
         XCTAssertGreaterThan(richEditablePartialFrames - before, 0, "the flow was drawn before it was complete")
+        XCTAssertEqual(usedWidth, Self.flowWidth, "the editor set the text in the width the reference uses")
         let whole = flowWhole()
         XCTAssertEqual(dump, whole.lineDump(doc))
         // The layer: paragraphs before the prefix's last never move or change height as more is appended.
@@ -300,7 +306,7 @@ final class ProgressivePaginationTests: XCTestCase {
             var prefix = doc
             prefix.paragraphs = Array(doc.paragraphs[..<limit])
             let l = RichLayout(theme: flowTheme(), paragraphCount: limit)
-            l.width = 320
+            l.width = Self.flowWidth
             l.ensureLaidOut(prefix)
             var seen: [Int: String] = [:]
             while true {
