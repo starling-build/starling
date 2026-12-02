@@ -13,6 +13,7 @@
 
 import OfficeText
 import Flutter
+import FluentSystemIcons
 import FlutterSwiftBridge
 import Foundation
 #if os(WASI)
@@ -1039,18 +1040,19 @@ final class SiteShellState: State<StatefulWidget> {
         }
         if let m = _manifest, m.isBlog, !store.canEdit {
             // The front page is its own plain page: a full page load, in this tab.
-            items.append(Button(onPressed: { hostOpenURL?(m.base) }, child: Text(_compact ? "← Posts" : "← Back to all posts")))
+            items.append(Button(onPressed: { hostOpenURL?(m.base) }, child: Text("← All posts")))
             items.append(Chrome.gap(8))
         }
         if _compact {
-            items.append(Button(onPressed: { [weak self] in
+            // The one drawer button: a list icon (named for screen readers), or Close while the drawer is open.
+            items.append(Semantics(label: _navigationOpen ? "Close" : (_showsPosts ? "Posts list" : "Pages list"), button: true, child: Button(onPressed: { [weak self] in
                 guard let self else { return }
                 // The panel takes the reader's place on a phone: record where
                 // the reader is while it is still on screen, so Back from the
                 // page chosen next returns here.
                 if !self._navigationOpen { self._recordPlace() }
                 self.setState { self._navigationOpen.toggle() }
-            }, child: Text(_navigationOpen ? "Close" : (_showsPosts ? "Posts" : "Pages"))))
+            }, child: _navigationOpen ? Text("Close") : Icon(FluentSystemIcons.bulletList, size: 18, color: WikiAppearance.ink))))
         } else if let leave = (widget as! SiteShell).onLeave {
             items.append(Text("LOCAL COPY", style: WikiAppearance.text(13, bold: true, color: WikiAppearance.muted)))
             items.append(Chrome.gap(16))
@@ -1067,9 +1069,9 @@ final class SiteShellState: State<StatefulWidget> {
         var header: [Widget] = [
             Padding(padding: EdgeInsets(all: 12), child: DecoratedBox(
                 decoration: BoxDecoration(color: WikiAppearance.blue, borderRadius: BorderRadius.circular(9)),
-                child: Padding(padding: EdgeInsets(all: 12), child: Column(crossAxisAlignment: .start, children: [
-                    Text(_showsPosts ? "POSTS, NEWEST FIRST" : (store.canEdit ? "YOUR SITE / LOCAL" : "YOUR SITE"), style: WikiAppearance.text(11, bold: true, color: WikiAppearance.white)),
-                    Chrome.vgap(6), Text(_manifest?.title ?? "Site", style: WikiAppearance.text(18, bold: true, color: WikiAppearance.white), overflow: .ellipsis, maxLines: 2),
+                // (The site's name is in the header above: the box only says what the list is.)
+                child: Padding(padding: EdgeInsets(horizontal: 12, vertical: 9), child: Row(children: [
+                    Text(_showsPosts ? "POSTS, NEWEST FIRST" : (store.canEdit ? "YOUR SITE / LOCAL" : "PAGES"), style: WikiAppearance.text(11, bold: true, color: WikiAppearance.white)),
                 ])))),
         ]
         if store.canEdit {
@@ -1358,7 +1360,7 @@ final class SiteShellState: State<StatefulWidget> {
         let name = Expanded(child: Text(title, style: WikiAppearance.text(_compact ? 16 : 18, bold: true), softWrap: false, overflow: .ellipsis))
         var rows: [Widget] = []
         if _compact {
-            rows.append(Row(children: [toggle, Chrome.gap(10), name]))
+            rows.append(Row(children: [name]))   // (the header's list button opens the panel on a phone)
             rows.append(Chrome.vgap(6))
             rows.append(Wrap(spacing: 0, runSpacing: 6, children: [_zoomControl(), Chrome.gap(8)] + primary))
         } else {
@@ -1412,10 +1414,13 @@ final class SiteShellState: State<StatefulWidget> {
             zoom = SiteZoom.clamp(p)
         }
         _scale = zoom
-        return RichEditable(
+        // Page view: the pages are laid out once, at 100%, and magnified when drawn, so zoom never moves a line or
+        // page break. Only flow view re-lays out to the width.
+        let paperZoom = paged != nil ? zoom : 1.0   // (the magnification the box applies)
+        let editable = RichEditable(
             key: _editableKey, controller: _controller, theme: theme,
             padding: paged != nil ? EdgeInsets(all: 24) : EdgeInsets(left: _compact ? 20 : 40, top: 28, right: _compact ? 20 : 40, bottom: 120),
-            autofocus: false, backgroundColor: paged != nil ? WikiAppearance.paper : page, zoom: zoom,
+            autofocus: false, backgroundColor: paged != nil ? WikiAppearance.paper : page, zoom: SiteZoom.layoutScale(paged: paged != nil, zoom: zoom),
             pageSetup: paged, pageColor: page,
             onPageInfo: { [weak self] p, n in
                 guard let self, self._pageInfo != (p, n) else { return }
@@ -1431,6 +1436,7 @@ final class SiteShellState: State<StatefulWidget> {
                 guard let self else { return }
                 self.setState { self._zoomMode = .percent(SiteZoom.wheeled(from: self._scale, deltaY: dy)) }
             })
+        return paperZoom == 1.0 ? editable : SiteScaledBox(scale: paperZoom, child: editable)
     }
 
     /// The headings, with page numbers in page view; a click scrolls there.

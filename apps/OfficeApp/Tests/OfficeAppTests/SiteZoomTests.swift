@@ -1,5 +1,8 @@
 import XCTest
 @testable import OfficeApp
+@testable import OfficeText
+import Flutter
+import FlutterSwiftBridge
 
 final class SiteZoomTests: XCTestCase {
     func testStepsGoUpAndDownAndStopAtTheEnds() {
@@ -54,5 +57,51 @@ final class SiteZoomTests: XCTestCase {
         XCTAssertEqual(out.node("a")?.date, "2026-01-01")
         XCTAssertEqual(out.node("c")?.date, "2026-03-03")
         XCTAssertEqual(out.node("b")?.date, "2020-01-01")
+    }
+
+    /// Zoom never reflows page view: the page count, every paragraph's page and every paragraph's line count are
+    /// the same at 50, 100, 134 and 200 percent. (The reader lays page view out at 100% whatever the zoom; the next test
+    /// holds the box that magnifies it.)
+    func testPageViewLayoutIsTheSameAtEveryZoom() {
+        let words = "Security policy module boundary cryptographic services roles authentication operational environment "
+        let doc = RichDocument(plainText: (0..<80).map { i in String(repeating: words, count: 2 + i % 5) + "end\(i)" }.joined(separator: "\n"))
+        func shape(_ zoom: Double) -> [Int] {
+            let theme = RichTextTheme(fontFamily: OfficeFonts.serif)
+            theme.wordRules = true
+            let layout = RichLayout(theme: theme, paragraphCount: doc.paragraphs.count)
+            let scale = SiteZoom.layoutScale(paged: true, zoom: zoom)
+            layout.scale = scale
+            layout.pageSetup = .letter
+            layout.width = PageSetup.letter.contentWidth * theme.pixelsPerPoint * scale
+            layout.ensureLaidOut(doc)
+            var out = [layout.pageCount]
+            for i in doc.paragraphs.indices {
+                out.append(layout.pageNumber(ofParagraph: i) ?? 0)
+                out.append(layout.geometry(i).painter.computeLineMetrics().count)
+            }
+            return out
+        }
+        let base = shape(1.0)
+        XCTAssertGreaterThan(base[0], 1, "the sample spans pages")
+        for z in [0.5, 1.34, 2.0] { XCTAssertEqual(shape(z), base, "zoom \(z)") }
+    }
+
+    func testFlowViewStillLaysOutToTheZoom() {
+        XCTAssertEqual(SiteZoom.layoutScale(paged: false, zoom: 1.5), 1.5)
+        XCTAssertEqual(SiteZoom.layoutScale(paged: true, zoom: 1.5), 1.0)
+    }
+
+    /// The box lays its child out at 100% in the room divided by the zoom, takes the whole room itself, and
+    /// paints magnified; the child's size never depends on anything but the room and the zoom.
+    func testScaledBoxLaysTheChildOutInTheRoomOverTheZoom() {
+        for z in [0.5, 1.0, 1.34, 2.0] {
+            let probe = RenderConstrainedBox(additionalConstraints: BoxConstraints())
+            let box = RenderSiteScaledBox(scale: z)
+            box.child = probe
+            box.layout(BoxConstraints.tight(Size(800, 600)))
+            XCTAssertEqual(box.size, Size(800, 600))
+            XCTAssertEqual(probe.size.width, 800 / z, accuracy: 0.001, "zoom \(z)")
+            XCTAssertEqual(probe.size.height, 600 / z, accuracy: 0.001, "zoom \(z)")
+        }
     }
 }

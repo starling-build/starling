@@ -234,6 +234,9 @@ public final class RichEditableState: State<StatefulWidget> {
     /// How far a page wider than the view (zoomed in) is scrolled sideways; `_maxScrollX` is how far it can be, and
     /// `_originBaseX` where the pages' left edge sits at no scroll (both as last painted).
     private var _scrollX = 0.0
+    /// How far the page could pan sideways at the last layout: a page that BECOMES wider than the view (or was
+    /// sitting centred when the range changed) is shown centred, as a narrower one is.
+    private var _lastMaxScrollX = 0.0
     private var _maxScrollX = 0.0
     private var _originBaseX = 0.0
     private var _reportedScrollX = 0.0
@@ -2737,6 +2740,10 @@ public final class RichEditableState: State<StatefulWidget> {
         // A page wider than the view (zoomed in) pans sideways; pages that fit stay centred.
         _maxScrollX = _w.pageSetup == nil || !_w.scrolls
             ? 0 : PinchView.range(extent: canvasW + marginW, gutter: pad.left, viewport: size.width)
+        // (Only for a host that scales the page itself — the Sites reader, which passes onWheelZoom — so the other apps' sideways scroll is untouched.)
+        if _w.onWheelZoom != nil, _maxScrollX > 0, _anchor == nil,
+           _lastMaxScrollX == 0 || abs(_scrollX - _lastMaxScrollX / 2) < 1 { _scrollX = _maxScrollX / 2 }
+        _lastMaxScrollX = _maxScrollX
         if let a = _anchor {
             // The zoom changed under a pinch: scroll so the point that was between the fingers still is.
             _anchor = nil

@@ -26,6 +26,10 @@ enum SiteZoom: Equatable {
         }
     }
 
+    /// The scale the document is LAID OUT at. Page view always lays out at 100% and magnifies when drawn
+    /// (`SiteScaledBox`), so no zoom can move a line or a page break; only flow view lays out to the zoom.
+    static func layoutScale(paged: Bool, zoom: Double) -> Double { paged ? 1.0 : clamp(zoom) }
+
     static func clamp(_ s: Double) -> Double { min(highest, max(lowest, s)) }
 
     /// The next step above `current` (stays at the top step).
