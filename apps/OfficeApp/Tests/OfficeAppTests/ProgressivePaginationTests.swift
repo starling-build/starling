@@ -93,6 +93,7 @@ final class ProgressivePaginationTests: XCTestCase {
         let l = RichLayout(theme: theme, paragraphCount: limit)
         l.width = setup.columnWidth * l.theme.pixelsPerPoint
         l.pageSetup = setup
+        l.sectionDocument = doc
         l.ensureLaidOut(prefix)
         var final: [Int: String] = [:]
         var changed: [String] = []

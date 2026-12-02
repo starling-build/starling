@@ -686,6 +686,7 @@ public final class RichEditableState: State<StatefulWidget> {
     private func _syncLayoutProgressive(_ drained: [RichChange], starting: Bool) -> Bool {
         var limit = _openLimit!
         if starting {
+            _layout.sectionDocument = _controller.document
             _layout.apply([.all], paragraphCount: limit)
         } else if !drained.isEmpty {
             var keep: [RichChange] = []
@@ -701,6 +702,7 @@ public final class RichEditableState: State<StatefulWidget> {
             if abandon {
                 // An edit during the opening: back to the whole document, laid out in slices.
                 _layout.provisionalFrom = nil
+                _layout.sectionDocument = nil
                 _openLimit = nil
                 _openPrefix = nil
                 _layout.apply([.all], paragraphCount: _shownDocument.paragraphs.count)
@@ -723,6 +725,7 @@ public final class RichEditableState: State<StatefulWidget> {
                 _openPrefix = nil
                 _openLast = nil
                 _layout.provisionalFrom = nil
+                _layout.sectionDocument = nil
                 opening = false
                 _ensureCaretVisible()
                 return true
