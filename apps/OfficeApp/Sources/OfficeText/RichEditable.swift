@@ -232,8 +232,30 @@ public final class RichEditableState: State<StatefulWidget> {
     /// What the editor lays out and draws: the document, or in Show Markup > Original its old formatting (same text,
     /// same positions).
     private var _shownDocument: RichDocument {
-        _layoutStore?.theme.markup == .original ? _controller.originalDocument : _controller.document
+        // (Opening a long document: the first `_openLimit` paragraphs, the prefix the layout holds so far.)
+        if let limit = _openLimit {
+            if let c = _openPrefix, c.limit == limit, c.loads == _controller.loads { return c.doc }
+            var doc = _controller.document
+            doc.paragraphs = Array(doc.paragraphs[..<min(limit, doc.paragraphs.count)])
+            _openPrefix = (limit, _controller.loads, doc)
+            return doc
+        }
+        return _layoutStore?.theme.markup == .original ? _controller.originalDocument : _controller.document
     }
+
+    /// Progressive opening: a long document (paged, or a flow) is laid out and paginated a prefix at a time, each prefix the one
+    /// before and the paragraphs appended to it, so its first pages are on screen (and final) while the rest is still
+    /// being set. `_openLimit` is how many paragraphs the layout holds (nil: all of them, the ordinary way); the
+    /// prefix's end is a place the flow can be cut (`_openCut`). The last append makes the layout a whole document's,
+    /// the one a single pass makes.
+    private var _openLimit: Int? = nil
+    private var _openPrefix: (limit: Int, loads: Int, doc: RichDocument)? = nil
+    private var _openTried = false
+    private var _openFull = 0
+    /// Nanoseconds a paragraph took to set and place in the last chunk.
+    private var _openPace = 300_000.0
+    /// Fewer paragraphs than this open in one piece.
+    nonisolated(unsafe) static var progressiveMinimum = 240
 
     // Viewport state.
     private var _scrollY = 0.0
@@ -560,6 +582,7 @@ public final class RichEditableState: State<StatefulWidget> {
                 if wasAttached { _textInput?.attach() }
             }
             opening = true
+            _openTried = false
             _seenLoads = _controller.loads
         } else if old.theme !== _w.theme {
             _layout = RichLayout(theme: _w.theme, paragraphCount: _shownDocument.paragraphs.count)
@@ -596,7 +619,7 @@ public final class RichEditableState: State<StatefulWidget> {
 
     private func _onControllerChanged() {
         // (While opening, the next slice takes the change: a full pass here would undo the slicing.)
-        if _controller.loads != _seenLoads { _seenLoads = _controller.loads; opening = true }
+        if _controller.loads != _seenLoads { _seenLoads = _controller.loads; opening = true; _openTried = false; _openLimit = nil; _openPrefix = nil }
         if opening { _repaint.notifyListeners(); _textInput?.sync(); return }
         let t0 = Self._perf ? DispatchTime.now().uptimeNanoseconds : 0
         _interim += 1
@@ -663,6 +686,97 @@ public final class RichEditableState: State<StatefulWidget> {
         _dragTurn = nil
         _controller.setRotation(at: drag.index, degrees: turn)
         _repaint.notifyListeners()
+    }
+
+    /// One frame of a progressive opening: the prefix is laid out and paginated, and extended by what fits the frame's
+    /// time. True when there is something to show: the pages are final but the last (three pages at least, or the whole).
+    private func _syncLayoutProgressive(_ drained: [RichChange], starting: Bool) -> Bool {
+        var limit = _openLimit!
+        if starting {
+            _layout.sectionDocument = _controller.document
+            _layout.apply([.all], paragraphCount: limit)
+        } else if !drained.isEmpty {
+            var keep: [RichChange] = []
+            var abandon = false
+            for change in drained {
+                switch change {
+                case .changed(let i): if i < limit { keep.append(change) }
+                // (Paragraphs appended past the prefix are paragraphs it will reach.)
+                case .inserted(let at, _): if at < limit { abandon = true }
+                default: abandon = true
+                }
+            }
+            if abandon {
+                // An edit during the opening: back to the whole document, laid out in slices.
+                _layout.provisionalFrom = nil
+                _layout.sectionDocument = nil
+                _openLimit = nil
+                _openPrefix = nil
+                _layout.apply([.all], paragraphCount: _shownDocument.paragraphs.count)
+                return _syncLayoutSliced()
+            }
+            if !keep.isEmpty { _layout.apply(keep, paragraphCount: limit) }
+        }
+        let started = Self.openingNow()
+        let budget = _openingBudget()
+        while true {
+            let t0 = Self.openingNow()
+            let before = limit
+            _layout.ensureLaidOut(_shownDocument)
+            let full = _controller.document.paragraphs.count
+            let spent = Double(Self.openingNow() - t0)
+            if before > 0 { _openPace = max(20_000, 0.5 * _openPace + 0.5 * spent / Double(max(1, limit - (_openLast ?? 0)))) }
+            _openLast = limit
+            if limit >= full {
+                _openLimit = nil
+                _openPrefix = nil
+                _openLast = nil
+                _layout.provisionalFrom = nil
+                _layout.sectionDocument = nil
+                opening = false
+                _ensureCaretVisible()
+                return true
+            }
+            let used = Self.openingNow() - started
+            // (Pages are drawn when the first is final: the prefix's last paragraph begins on a page two on from it.)
+            // (A flow has no pages: it is drawn once the prefix is a screen and a half tall; only its last paragraph can
+            // still change, and it is painted as it stands.)
+            let ready = _layout.isPaged ? _layout.provisionalPage >= 1 : _layout.canvasSize.height >= max(_viewport.height, 700) * 1.5
+            if used >= budget, ready { break }
+            // The next chunk: what the rest of the frame's time sets, or the next screenful when the frame has none left.
+            let left = used >= budget ? 0.0 : Double(budget - used)
+            let count = max(16, min(max(48, limit), Int(left / _openPace)))
+            let next = Self._openCut(_controller.document, limit + count)
+            _openLimit = next
+            _layout.apply([.inserted(at: limit, count: next - limit), .changed(limit - 1)], paragraphCount: next)
+            limit = next
+        }
+        if _layout.isPaged { _layout.provisionalFrom = _layout.provisionalPage }
+        _openDrawn = true
+        richEditablePartialFrames += 1
+        DispatchQueue.main.async { [weak self] in self?._repaint.notifyListeners() }
+        return true
+    }
+    private var _openLast: Int? = nil
+    /// When the user last scrolled, tapped or typed (uptime ns): the opening gives frames back for a while after.
+    var _openInputAt: UInt64 = 0
+    /// What a frame of the opening may spend setting more paragraphs: short until the first screen is drawn (it comes
+    /// at once), long while nobody is touching the page (fewer repaints, so the whole opens sooner), short again the
+    /// moment someone is (the page stays under the finger).
+    /// The clock the opening's frame budget and input quiet period read (nanoseconds). A test replaces it, so what a
+    /// frame fits and whether the user is still touching the page do not depend on how fast the machine is.
+    nonisolated(unsafe) static var openingClock: () -> UInt64 = { DispatchTime.now().uptimeNanoseconds }
+    static func openingNow() -> UInt64 { openingClock() }
+    nonisolated(unsafe) static var openingFrame: UInt64 = 40_000_000
+    nonisolated(unsafe) static var openingFrameIdle: UInt64 = 100_000_000
+    nonisolated(unsafe) static var openingInputQuiet: UInt64 = 400_000_000
+    func _openingBudget(now: UInt64 = RichEditableState.openingNow()) -> UInt64 {
+        guard _openDrawn, now &- _openInputAt >= Self.openingInputQuiet || _openInputAt == 0 else { return Self.openingFrame }
+        return Self.openingFrameIdle
+    }
+    private var _openDrawn = false
+    private func _noteOpeningInput() {
+        if _openLimit != nil { _openInputAt = Self.openingNow() }
     }
 
     private func _syncLayout() {
@@ -773,6 +887,7 @@ public final class RichEditableState: State<StatefulWidget> {
     // MARK: Keyboard
 
     private func _handleKey(_ keyData: KeyData) -> Bool {
+        _noteOpeningInput()
         _caretHandleShown = false
         let shiftWas = _chords.shift
         // Ctrl pressed and let go alone while the Paste Options button shows opens its menu, as in Word.
@@ -1012,9 +1127,36 @@ public final class RichEditableState: State<StatefulWidget> {
     /// The first layout, in slices of about 40 ms, one a frame, so the window answers while a long document opens
     /// (bug65649's paragraphs took 15 s in one piece, and the iPad showed the previous document all that time).
     /// True once complete; until then the next frame is asked for here.
+    /// Where a prefix of `k` paragraphs may end: not inside a table or a frame, and not after a paragraph kept with the
+    /// next (the layout of what follows can move what is before them), so the pages the prefix holds are the pages the
+    /// whole document makes, bar its last.
+    static func _openCut(_ doc: RichDocument, _ k: Int) -> Int {
+        let ps = doc.paragraphs
+        var k = max(1, min(k, ps.count))
+        while k < ps.count {
+            let a = ps[k - 1], b = ps[k]
+            if a.cell != nil || a.style.keepNext || (a.style.frame != nil && b.style.frame != nil) { k += 1 } else { break }
+        }
+        return k
+    }
+
     private func _syncLayoutSliced() -> Bool {
         _layout.pageCountText = _controller.pageCountText
-        let changes = _controller.drainChanges()
+        var changes = _controller.drainChanges()
+        var starting = false
+        if _openLimit == nil, !_openTried, _layout.width > 0 {
+            _openTried = true
+            let doc = _controller.document
+            if doc.paragraphs.count >= Self.progressiveMinimum, _layout.theme.markup != .original,
+               changes.isEmpty || changes == [.all] {
+                _openFull = doc.paragraphs.count
+                _openLimit = Self._openCut(doc, 40)
+                _openDrawn = false
+                _openInputAt = 0
+                starting = true
+            }
+        }
+        if _openLimit != nil { return _syncLayoutProgressive(changes, starting: starting) }
         if !changes.isEmpty { _layout.apply(changes, paragraphCount: _shownDocument.paragraphs.count) }
         guard _layout.width > 0 else { return true }
         if _layout.ensureLaidOut(_shownDocument, until: DispatchTime.now().uptimeNanoseconds + 40_000_000) {
@@ -1882,6 +2024,7 @@ public final class RichEditableState: State<StatefulWidget> {
     }
 
     private func _pointerDown(_ event: PointerEvent) {
+        _noteOpeningInput()
         if let b = _pasteButtonRect(), b.contains(_canvasPoint(event.localPosition)) {
             _openPasteOptions()
             return
@@ -2161,6 +2304,7 @@ public final class RichEditableState: State<StatefulWidget> {
     }
 
     private func _pointerMove(_ event: PointerEvent) {
+        _noteOpeningInput()
         if _inkMove(event) { return }
         if _drawFrom != nil { return }
         if let m = _marquee {
@@ -2642,6 +2786,7 @@ public final class RichEditableState: State<StatefulWidget> {
     }
 
     private func _pointerSignal(_ event: PointerSignalEvent) {
+        _noteOpeningInput()
         guard let scroll = event as? PointerScrollEvent else { return }
         if let zoom = _w.onWheelZoom, _chords.control || _chords.meta {
             zoom(scroll.scrollDelta.dy)
@@ -2666,6 +2811,7 @@ public final class RichEditableState: State<StatefulWidget> {
     }
 
     private func _panZoomUpdate(_ event: PointerPanZoomUpdateEvent) {
+        _noteOpeningInput()
         let before = (_scrollX, _scrollY)
         _scrollY -= event.panDelta.dy
         _scrollX -= event.panDelta.dx
@@ -2735,13 +2881,16 @@ public final class RichEditableState: State<StatefulWidget> {
             return
         }
         if opening, !_syncLayoutSliced() {
-            _paintOpening(canvas, size, fraction: _layout.laidOutFraction)
+            _paintOpening(canvas, size, fraction: _openLimit.map { Double($0) / Double(max(1, _openFull)) } ?? _layout.laidOutFraction)
             return
         }
-        _setDeferPage()
-        _syncLayout()
+        // (Opening a long document a prefix at a time, the pages are drawn from what is laid out so far.)
+        if _openLimit == nil {
+            _setDeferPage()
+            _syncLayout()
+        }
         // The finished layout, once for each load and each paging of it (a site's contents take their page numbers).
-        if let done = _w.onLaidOut, !_layout.isDeferred, _laidOutReported?.loads != _controller.loads || _laidOutReported?.paged != _layout.isPaged {
+        if let done = _w.onLaidOut, !opening, !_layout.isDeferred, _laidOutReported?.loads != _controller.loads || _laidOutReported?.paged != _layout.isPaged {
             _laidOutReported = (_controller.loads, _layout.isPaged)
             let layout: RichLayout = _layout
             DispatchQueue.main.async { done(layout) }
@@ -2789,7 +2938,7 @@ public final class RichEditableState: State<StatefulWidget> {
         canvas.translate(_originX, pad.top - _scrollY)
         let visible = Rect.fromLTWH(-_originX, _scrollY - pad.top, size.width, size.height)
         let focused = _focus.hasFocus
-        let caretRect = _layout.count > 0 ? _layout.canvasCaretRect(_controller.caret, _shownDocument) : nil
+        let caretRect = _layout.count > _controller.caret.paragraph ? _layout.canvasCaretRect(_controller.caret, _shownDocument) : nil
         let pageColor = _w.pageColor
         let pageBackground: (Int, Rect) -> Void = { _, rect in
             let shadow = Paint()
@@ -3141,7 +3290,7 @@ public final class RichEditableState: State<StatefulWidget> {
             // Editing, the caret's page, as Word's status bar; reading, the
             // page at the top of the view, which is what scrolling changes.
             // (While cells settle, the last settled count: never an interim one.)
-            let now = (_controller.readOnly ? visiblePage : caretPage, _layoutStore.pageCountPending ? 0 : _layoutStore.settledPageCount)   // (0: still counting)
+            let now = (_controller.readOnly ? visiblePage : caretPage, _layoutStore.pageCountPending || _openLimit != nil ? 0 : _layoutStore.settledPageCount)   // (0: still counting)
             if now != _lastPageInfo {
                 _lastPageInfo = now
                 DispatchQueue.main.async { info(now.0, now.1) }
@@ -3213,3 +3362,6 @@ private final class _RichEditablePainter: CustomPainter {
         return true
     }
 }
+
+/// Frames drawn from a prefix while a document was still opening (a test's proof that the opening was progressive).
+nonisolated(unsafe) var richEditablePartialFrames = 0

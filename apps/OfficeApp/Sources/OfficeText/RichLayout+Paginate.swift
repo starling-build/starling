@@ -3041,6 +3041,14 @@ extension RichLayout {
         guard let piece = pieces.first(where: { $0.part != .rules && !$0.repeated }) ?? pieces.first else { return nil }
         return piece.page / _columns + 1
     }
+    /// The first page more paragraphs appended after the last could change: pagination takes up again on the page
+    /// that paragraph begins on, or the one before it (a paragraph that opens a page counts its space before against
+    /// the page above's last).
+    public var provisionalPage: Int {
+        guard isPaged, count > 0, let p = _pageOfParagraph(count - 1) else { return 0 }
+        return max(0, p - 1)
+    }
+
     /// `_pages` holds one entry per column slot; a page has `columns` of them.
     public var pageCount: Int { isPaged ? max(1, (_pages.count + _columns - 1) / _columns) : 1 }
     /// Per column slot (page × columns + column), in flow order.

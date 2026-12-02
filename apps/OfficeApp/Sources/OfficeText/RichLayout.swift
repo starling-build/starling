@@ -1837,6 +1837,13 @@ public final class RichLayout {
     /// A sliced pass (`ensureLaidOut(_:until:)`) stops laying out paragraphs at this uptime (ns), and says so.
     var _sliceUntil: UInt64? = nil
     var _sliceStopped = false
+
+    /// While a document is still being appended to (a progressive opening): the first page, from 0, that more
+    /// paragraphs could still change, and so the first not drawn; nil once the layout is whole.
+    public var provisionalFrom: Int? = nil
+    /// The whole document, while `ensureLaidOut` is given a prefix of it: the sections are read from this one.
+    public var sectionDocument: RichDocument? = nil
+
     /// The paragraphs a stopped pass left, whose signatures it already took: a pass that resumes with exactly these
     /// (nothing changed in between) skips that step (0.3 s over bug65649's paragraphs, each slice).
     var _sliceLeft: [Int]? = nil

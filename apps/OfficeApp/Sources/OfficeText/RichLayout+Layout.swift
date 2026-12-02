@@ -278,8 +278,12 @@ extension RichLayout {
                     _cellMins[i] = nil; _cellFitMins[i] = nil
                 }
             case .inserted(let at, let n):
-                _mirrored.removeAll()
-                _cellMins.removeAll(); _cellFitMins.removeAll(); _spanCache.removeAll(); _detachedMemo.removeAll()
+                // (Paragraphs appended at the end move none: what is kept for a paragraph above stays right, which a long
+                // document opened a prefix at a time depends on, or every table above is measured again at every append and
+                // every paragraph set mirrored on a page is set again.)
+                if at < _painters.count { _mirrored.removeAll() }
+                if at < _painters.count { _cellMins.removeAll(); _cellFitMins.removeAll() }
+                _spanCache.removeAll(); _detachedMemo.removeAll()
                 let at = min(at, _painters.count)
                 // (Keyed by paragraph: the keys past the change move with their paragraphs.)
                 if !_turnedFull.isEmpty { _turnedFull = Dictionary(uniqueKeysWithValues: _turnedFull.map { ($0.key >= at ? $0.key + n : $0.key, $0.value) }) }
@@ -488,29 +492,32 @@ extension RichLayout {
         _imageParagraphs = nil
         // (A pass with nothing invalidated, as every scroll frame asks for,
         // reads the same sections: 80 ms a pass in a 14,000-paragraph file.)
-        let sectionsKey = _SectionsKey(setup: pageSetup, margins: document.marginSettingsXML,
-                                       columns: document.columnsXML, count: document.paragraphs.count)
+        // (A document still being appended to has its sections read from the whole of it: a section's properties are on
+        // its last paragraph, so a prefix does not know its own page size, margins or columns until the break comes.)
+        let whole = sectionDocument ?? document
+        let sectionsKey = _SectionsKey(setup: pageSetup, margins: whole.marginSettingsXML,
+                                       columns: whole.columnsXML, count: whole.paragraphs.count)
         // (Nor does a pass whose changed paragraphs neither carry a section break nor did: typing in body text.)
         // (Nor a slice that resumes where the last one stopped: what is left is not a change.)
         let resumed = _sliceLeft != nil && _dirty == _sliceLeft && _sectionsKey == sectionsKey
         var sectionsStale = _dirty == nil || _sectionsKey != sectionsKey
         if resumed { sectionsStale = false }
-        else if !sectionsStale, let dirty = _dirty, _sectionBreaksFor == document.paragraphs.count {
-            let n = document.paragraphs.count
+        else if !sectionsStale, let dirty = _dirty, _sectionBreaksFor == whole.paragraphs.count {
+            let n = whole.paragraphs.count
             sectionsStale = dirty.contains { $0 >= n - 1 || _sectionAt.contains($0) || document.paragraphs[$0].style.sectionPage != nil }
         } else { sectionsStale = true }
         _sectionsKey = sectionsKey
         if sectionsStale {
             _sectionAt = []
             _sectionBreaks = []
-            let n = document.paragraphs.count
-            for i in 0 ..< n where document.paragraphs[i].style.sectionPage != nil {
+            let n = whole.paragraphs.count
+            for i in 0 ..< n where whole.paragraphs[i].style.sectionPage != nil {
                 _sectionAt.insert(i)
-                if i < n - 1, document.paragraphs[i].cell == nil { _sectionBreaks.append(i) }
+                if i < n - 1, whole.paragraphs[i].cell == nil { _sectionBreaks.append(i) }
             }
             _sectionBreaksFor = n
         }
-        if sectionsStale, _resolveSections(document) {
+        if sectionsStale, _resolveSections(whole) {
             // A section's page changed, or which paragraphs are in it:
             // everything wraps and paginates again.
             invalidateAll()
