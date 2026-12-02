@@ -15,6 +15,8 @@
 //   chord ctrl|meta KEY  the key with Control or Meta held (chord ctrl s)
 //   setfile PATH         hand an ABSOLUTE path to the page's <input
 //                        id=starling-file>, as if picked (Office's Open)
+//   clicklabel LABEL [N]  click the Nth a11y node (?a11y=1) named LABEL: no coordinates
+//   touchdraglabel LABEL DX DY  finger down on that node, dragged by DX,DY
 //   downloads DIR        let downloads land in DIR (Office's Save)
 //   eval JS              print the expression's value as JSON, `eval: …`
 //   settle NAME          wait for the opened Office document and quiet fonts
@@ -179,6 +181,27 @@ const until = async (ms, test) => {
   }
   return null;
 };
+// The centre of the a11y node (?a11y=1) labelled args[0] (args[1]: which one), waiting for it to exist.
+const findLabel = async (args) => {
+  const label = args.shift();
+  const nth = /^\d+$/.test(args[0] ?? '') ? +args.shift() : 0;
+  let r = null;
+  await until(+(process.env.LABEL_MS || 10000), async () => {
+    r = await evaluate(`(() => {
+      const want = ${JSON.stringify(label)}.toLowerCase();
+      const nodes = [...document.querySelectorAll('#starling-a11y [id^=starling-a11y-]')].map(e => {
+        const b = e.getBoundingClientRect();
+        const t = (e.getAttribute('aria-label') || e.textContent || '').trim().toLowerCase();
+        return { t, x: b.x + b.width / 2, y: b.y + b.height / 2, w: b.width, h: b.height };
+      }).filter(n => n.w > 0 && n.h > 0 && n.t.includes(want));
+      const exact = nodes.filter(n => n.t === want);
+      return (exact.length ? exact : nodes)[${nth}] || null;
+    })()`);
+    return !!r;
+  });
+  if (!r) { console.log('FAIL label: no node labelled', JSON.stringify(label)); process.exitCode = 1; }
+  return r;
+};
 let failed = false;
 try {
   while (args.length) {
@@ -264,6 +287,28 @@ try {
       await send('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code, modifiers: modKey.modifiers });
       await send('Input.dispatchKeyEvent', { type: 'keyUp', key: modKey.key, code: modKey.code });
       await sleep(200);
+    } else if (op === 'clicklabel') {
+      // clicklabel <label> [index]: click the centre of the accessible node (?a11y=1) whose
+      // aria-label or text contains <label> (case-insensitive); an exact match wins.
+      const r = await findLabel(args);
+      if (r) {
+        await mouse('mouseMoved', r.x, r.y); await sleep(50);
+        await mouse('mousePressed', r.x, r.y); await sleep(80);
+        await mouse('mouseReleased', r.x, r.y); await sleep(300);
+      }
+    } else if (op === 'touchdraglabel') {
+      // touchdraglabel <label> DX DY [index]: a finger down on the labelled node, dragged by DX,DY.
+      const label = args.shift(), dx = +args.shift(), dy = +args.shift();
+      const r = await findLabel([label, ...(/^\d+$/.test(args[0] ?? '') ? [args.shift()] : [])]);
+      if (r) {
+        await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: r.x, y: r.y }] });
+        for (let i = 1; i <= 8; i++) {
+          await send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: r.x + dx * i / 8, y: r.y + dy * i / 8 }] });
+          await sleep(16);
+        }
+        await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        await sleep(400);
+      }
     } else if (op === 'eval') {
       console.log('eval:', JSON.stringify(await evaluate(args.shift())));
     } else if (op === 'opened') {

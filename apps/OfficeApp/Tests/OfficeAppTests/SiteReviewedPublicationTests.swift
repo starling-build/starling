@@ -132,6 +132,32 @@ final class SiteReviewedPublicationTests: XCTestCase {
         }
     }
 
+    /// The loader asks for the .br and .gz copies of the app, skwasm and the fonts; a publication that
+    /// leaves one out sends Chrome (no brotli stream) to the raw 61 MB module.
+    func testThePublishedSetEqualsTheBuildOutputIncludingCompressedCopies() throws {
+        try fixture { f in
+            let fm = FileManager.default
+            let extra = ["app.wasm.br", "app.wasm.gz", "skwasm/skwasm.wasm", "skwasm/skwasm.wasm.br", "skwasm/skwasm.wasm.gz",
+                         "fonts/Face-Regular.ttf", "fonts/Face-Regular.ttf.br", "fonts/Face-Regular.ttf.gz"]
+            for name in extra {
+                let url = URL(fileURLWithPath: f.web + "/" + name)
+                try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try Data(name.utf8).write(to: url)
+            }
+            XCTAssertNil(try f.publish(f.review()).issue)
+            let pushed = Set(LocalSiteStore.git(["ls-tree", "-r", "--name-only", "main"], in: f.remote).output
+                .split(separator: "\n").map(String.init).filter { $0.hasPrefix("docs/") }.map { String($0.dropFirst(5)) })
+            var built = Set<String>()
+            let root = f.repo + "/docs"
+            for case let rel as String in fm.enumerator(atPath: root)! {
+                var isDir: ObjCBool = false
+                if fm.fileExists(atPath: root + "/" + rel, isDirectory: &isDir), !isDir.boolValue { built.insert(rel) }
+            }
+            for name in extra { XCTAssertTrue(built.contains(name), "the build copies \(name)"); XCTAssertTrue(pushed.contains(name), "the publication carries \(name)") }
+            XCTAssertEqual(pushed, built)
+        }
+    }
+
     func testStaleReviewStopsBeforeBuildAndFreshReviewPublishes() throws {
         try fixture { f in
             XCTAssertNil(try f.publish(f.review()).issue)
