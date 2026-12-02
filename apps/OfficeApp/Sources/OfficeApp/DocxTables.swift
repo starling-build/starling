@@ -1840,7 +1840,7 @@ extension DocxFormat {
             var markRPr = ""
             if let rev = p.style.markRevision {
                 _ = nextRevisionID()
-                let tag = rev.kind == .inserted ? "w:ins" : "w:del"
+                let tag = rev.moved ? (rev.kind == .inserted ? "w:moveTo" : "w:moveFrom") : rev.kind == .inserted ? "w:ins" : "w:del"
                 markRPr += "<\(tag) w:id=\"\(revisionCount)\" w:author=\"\(_esc(rev.author.isEmpty ? "Author" : rev.author))\"\(rev.date.isEmpty ? "" : " w:date=\"\(_esc(rev.date))\"")/>"
             }
             let anchorOnly = p.image?.sourceXML?.containsSubstring("<wp:anchor") ?? false
@@ -1979,7 +1979,7 @@ extension DocxFormat {
             // (Runs of the same target that follow each other share one w:hyperlink, as Word writes an entry.)
             var linkOpen = "", linkClosedAt = -1
             // The last tracked insertion or deletion written (its kind, author and date) and where it closed.
-            var revisionKey = "", revisionClosedAt = -1
+            var revisionKey = "", revisionClosedAt = -1, revisionCloseSuffix = "", moveEnd = "", moveRangeID = 0
             var dropCapPrefix = ""
             // (A page break in a table cell is drawn as nothing, and written back where the file had it.)
             let cellCuts = p.cell != nil ? p.style.cellBreaks.sorted() : []
@@ -2169,7 +2169,7 @@ extension DocxFormat {
                 }
                 var joinsRevision = false, revisionInner = ""
                 if let rev = s.revision {
-                    let tag = rev.kind == .inserted ? "w:ins" : "w:del"
+                    let tag = rev.moved ? (rev.kind == .inserted ? "w:moveTo" : "w:moveFrom") : rev.kind == .inserted ? "w:ins" : "w:del"
                     let who = " w:author=\"\(_esc(rev.author.isEmpty ? "Author" : rev.author))\"\(rev.date.isEmpty ? "" : " w:date=\"\(_esc(rev.date))\"")"
                     // Runs one deletion (or insertion) covered stay in one when nothing sits between them: Word counts
                     // each w:del as a revision of its own, so a deletion split per run counted 88 where the file had 19
@@ -2178,6 +2178,20 @@ extension DocxFormat {
                     revisionInner = runXML + "</\(tag)>"
                     _ = nextRevisionID()
                     runXML = "<\(tag) w:id=\"\(revisionCount)\"\(who)>\(runXML)</\(tag)>"
+                    // A move's two ends are paired by name: the range marks around each (an end with no name goes unmarked).
+                    moveEnd = ""
+                    if rev.moved, !rev.moveName.isEmpty {
+                        let kind = tag == "w:moveTo" ? "moveTo" : "moveFrom"
+                        if joinsRevision { moveEnd = "<w:\(kind)RangeEnd w:id=\"\(moveRangeID)\"/>" }
+                        else {
+                            moveRangeID = nextRevisionID()
+                            runXML = "<w:\(kind)RangeStart w:id=\"\(moveRangeID)\" w:name=\"\(_esc(rev.moveName))\"\(who)/>" + runXML
+                            moveEnd = "<w:\(kind)RangeEnd w:id=\"\(moveRangeID)\"/>"
+                        }
+                    }
+                    revisionInner += moveEnd
+                    if !joinsRevision { runXML += moveEnd }
+                    revisionCloseSuffix = "</\(tag)>" + moveEnd
                     revisionKey = tag + who
                 } else {
                     revisionKey = ""
@@ -2220,7 +2234,7 @@ extension DocxFormat {
                     linkOpen = open; linkClosedAt = body.utf8.count
                 } else {
                     if joinsRevision, body.utf8.count == revisionClosedAt {
-                        body.removeLast(revisionKey.hasPrefix("w:ins") ? "</w:ins>".count : "</w:del>".count)
+                        body.removeLast(revisionCloseSuffix.count)
                         body += revisionInner
                     } else {
                         body += runXML
