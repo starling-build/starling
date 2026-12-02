@@ -55,13 +55,13 @@ rm -rf "$CHROME_PROFILE"
 # The tree is in the sidebar: Welcome, Getting started, Publishing, About,
 # 27px a row from y≈285; the search field sits above it at y≈233, and
 # its hits take the tree's place.
-URL="$URL/publishing/" "${DRIVE[@]}" wait 9000 shot "$OUT/1-publishing.png" \
+URL="$URL/publishing/?a11y=1" "${DRIVE[@]}" wait 9000 shot "$OUT/1-publishing.png" \
     eval "document.title" eval "starling.debug('slug')" eval "starling.debug('text').slice(0, 40)" \
-    click 100 366 wait 1500 shot "$OUT/2-about.png" \
+    clicklabel About wait 1500 shot "$OUT/2-about.png" \
     eval "location.pathname" eval "starling.debug('slug')" \
     eval "document.querySelector('#starling-text h1')?.textContent" \
-    click 140 233 wait 300 type "slug" wait 1200 shot "$OUT/3-search.png" \
-    click 100 295 wait 1500 eval "starling.debug('slug')" eval "location.pathname" \
+    clicklabel "Search pages" wait 300 type "slug" wait 1200 shot "$OUT/3-search.png" \
+    clicklabel "Getting started" wait 1500 eval "starling.debug('slug')" eval "location.pathname" \
     > "$OUT/drive.log" 2>&1
 tail -3 "$OUT/drive.log" | sed 's/^/        /'
 R=(); while IFS= read -r l; do R+=("$l"); done < <(evals "$OUT/drive.log")
@@ -91,9 +91,11 @@ check "a heading's entry names its page" "$(printf '%s' "${P[3]:-}" | grep -c '^
 check "the route's #p= opened at that paragraph" "${P[4]:-}" '"1403114754"'
 check "scrolled to its page" "${P[5]:-}" '"8"'
 # An external link in a page opens outside (window.open, stubbed); this
-# paragraph, revealed at the top, has its link on its second line.
-URL="$URL/sample-paper/#p=70426741" "${DRIVE[@]}" wait 12000 eval "window.open = (u) => { window.__opened = u; return null; }; 'stubbed'" \
-    click 680 301 wait 800 eval "window.__opened" > "$OUT/drive9.log" 2>&1
+# paragraph, revealed at the top, has its link on its second line (the page
+# is drawn on a canvas with no per-word nodes, so this one point is a
+# coordinate: the link's first line, just under the toolbar).
+URL="$URL/sample-paper/?a11y=1#p=70426741" "${DRIVE[@]}" wait 12000 eval "window.open = (u) => { window.__opened = u; return null; }; 'stubbed'" \
+    click 600 167 wait 800 eval "window.__opened" > "$OUT/drive9.log" 2>&1
 check "a link in the page opens outside" "$(evals "$OUT/drive9.log" | tail -1)" '"https://csrc.nist.gov/groups/STM/cmvp/index.html"'
 W=800 H=900 URL="$URL/sample-paper/" "${DRIVE[@]}" wait 12000 eval "starling.debug('view')" > "$OUT/drive4.log" 2>&1
 check "the same page is flow on a narrow screen" "$(evals "$OUT/drive4.log" | head -1)" '"flow"'
@@ -107,20 +109,20 @@ T=(); while IFS= read -r l; do T+=("$l"); done < <(evals "$OUT/drive6.log")
 check "a page opens at its first page" "${T[0]:-}" '"1"'
 check "a finger drag scrolls the document" "${T[1]:-}" true
 # On a phone the tree is behind the brand header's Pages button
-# (x≈336), its rows from y≈285, 27px apart. A finger dragged over a row
+# ("Pages list"). A finger dragged over a row
 # scrolls the list and must not open the row (the press is dropped once
 # the finger moves past the tap slop); a tap on the row still opens it.
-W=390 H=844 URL="$URL/" "${DRIVE[@]}" wait 9000 click 336 36 wait 1000 shot "$OUT/6-phone-pages.png" \
-    touchdrag 100 312 0 -150 wait 1000 eval "starling.debug('slug')" \
-    click 100 312 wait 1500 eval "starling.debug('slug')" > "$OUT/drive6b.log" 2>&1
+W=390 H=844 URL="$URL/?a11y=1" "${DRIVE[@]}" wait 9000 clicklabel "Pages list" wait 1000 shot "$OUT/6-phone-pages.png" \
+    touchdraglabel "Getting started" 0 -150 wait 1000 eval "starling.debug('slug')" \
+    clicklabel "Getting started" wait 1500 eval "starling.debug('slug')" > "$OUT/drive6b.log" 2>&1
 M=(); while IFS= read -r l; do M+=("$l"); done < <(evals "$OUT/drive6b.log")
 check "a finger dragged over the phone's page list opens nothing" "${M[0]:-}" '"index"'
 check "a tap on a row still opens it" "${M[1]:-}" '"getting-started"'
 # On a phone the Contents panel takes the reader's place (header button
-# at x≈56, entries from y≈279, 27px apart): a tap on an entry closes the
+# ("Contents", its entries are found by their text): a tap on an entry closes the
 # panel and moves the caret to that heading.
-W=390 H=844 URL="$URL/sample-paper/" "${DRIVE[@]}" wait 12000 eval "starling.debug('caret')" click 56 192 wait 1000 \
-    shot "$OUT/7-phone-contents.png" click 100 414 wait 1500 eval "starling.debug('caret')" \
+W=390 H=844 URL="$URL/sample-paper/?a11y=1" "${DRIVE[@]}" wait 12000 eval "starling.debug('caret')" clicklabel Contents wait 1000 \
+    shot "$OUT/7-phone-contents.png" clicklabel "Date: March 19, 2021" wait 1500 eval "starling.debug('caret')" \
     eval "starling.debug('toc').split('\n')[5].split('\t')[2]" shot "$OUT/8-phone-jumped.png" \
     eval "location.hash" eval "history.back(); 'back'" wait 1200 eval "location.hash" eval "starling.debug('top')" > "$OUT/drive6c.log" 2>&1
 N=(); while IFS= read -r l; do N+=("$l"); done < <(evals "$OUT/drive6c.log")
@@ -139,24 +141,25 @@ check "and Back returns to the page's start" "$([ "${N[5]:-}" = '""' ] && [ "${N
 # the tools in that order, so the positions below hold once it is clicked.
 STUB="navigator.clipboard.writeText = (t) => { window.__copied = t; return Promise.resolve(); }; window.open = (u) => { window.__opened = u; return null; }; 'stubbed'"
 rm -rf "$OUT/downloads2"; mkdir -p "$OUT/downloads2"
-URL="$URL/sample-paper/" "${DRIVE[@]}" downloads "$OUT/downloads2" wait 12000 eval "$STUB" click 605 220 wait 400 \
+URL="$URL/sample-paper/?a11y=1" "${DRIVE[@]}" downloads "$OUT/downloads2" wait 12000 eval "$STUB" clicklabel More wait 400 \
     dblclick 843 597 wait 500 eval "starling.debug('selection')" chord ctrl c wait 500 eval "window.__copied" \
-    click 893 220 wait 500 eval "window.__opened" \
-    click 814 220 wait 500 eval "window.__opened" \
-    click 749 220 wait 500 eval "window.__opened" \
-    click 969 220 wait 500 type "Cryptographic Boundary" wait 800 eval "starling.debug('selection')" \
+    clicklabel History wait 500 eval "window.__opened" \
+    clicklabel Find wait 500 type "Cryptographic Boundary" wait 800 eval "starling.debug('selection')" \
+    clicklabel Word wait 1500 clicklabel PDF wait 1500 eval "location.pathname" \
     > "$OUT/drive7.log" 2>&1
 F=(); while IFS= read -r l; do F+=("$l"); done < <(evals "$OUT/drive7.log")
 check "a double-click selects a word" "${F[1]:-}" '"BoringCrypto"'
 check "Ctrl+C puts the selection on the clipboard" "${F[2]:-}" '"BoringCrypto"'
 check "History opens the page's commits on GitHub" "${F[3]:-}" '"https://github.com/example/site/commits/main/pages/sample-paper.json"'
-check "Word opens the page's static .docx" "${F[4]:-}" '"/sample-paper/sample-paper.docx"'
-check "PDF opens the page's static PDF" "${F[5]:-}" '"/sample-paper/sample-paper.pdf"'
-check "find selects the first match of what is typed, case aside" "${F[6]:-}" '"cryptographic boundary"'
+check "find selects the first match of what is typed, case aside" "${F[4]:-}" '"cryptographic boundary"'
+# Word and PDF are links to the build's static files on this origin, so the
+# browser downloads them (a same-origin link is not a window.open).
+check "Word downloads the page's static .docx" "$(ls "$OUT/downloads2" | grep -c '^sample-paper\.docx$')" 1
+check "PDF opens the page's static PDF (shown or downloaded)" "$({ ls "$OUT/downloads2"; echo "${F[5]:-}"; } | grep -Ec 'sample-paper\.pdf')" 1
 # Link to paragraph: a click into the page, then the button; the address
 # bar gets #p=<id> and the clipboard the whole address.
-URL="$URL/sample-paper/" "${DRIVE[@]}" wait 12000 eval "$STUB" click 605 220 wait 400 click 843 597 wait 300 \
-    click 643 220 wait 500 eval "location.hash" eval "window.__copied === location.href && /#p=\d+$/.test(window.__copied)" \
+URL="$URL/sample-paper/?a11y=1" "${DRIVE[@]}" wait 12000 eval "$STUB" clicklabel More wait 400 click 843 597 wait 300 \
+    clicklabel "Link to paragraph" wait 500 eval "location.hash" eval "window.__copied === location.href && /#p=\d+$/.test(window.__copied)" \
     > "$OUT/drive8.log" 2>&1
 L=(); while IFS= read -r l; do L+=("$l"); done < <(evals "$OUT/drive8.log")
 check "Link to paragraph puts #p=<id> in the address bar" "$(printf '%s' "${L[1]:-}" | grep -Ec '^"#p=[0-9]+"$')" 1
@@ -167,8 +170,8 @@ check "and the whole address on the clipboard" "${L[2]:-}" true
 # without reloading it, Forward to the heading again. (The PDF and Word
 # buttons open the build's static files, checked above; the static PDF is
 # served too.)
-URL="$URL/sample-paper/" "${DRIVE[@]}" wait 12000 \
-    click 520 220 wait 1500 click 1200 586 wait 1500 eval "starling.debug('caret')" shot "$OUT/6-contents.png" \
+URL="$URL/sample-paper/?a11y=1" "${DRIVE[@]}" wait 12000 \
+    clicklabel Contents wait 1500 clicklabel Introduction 1 wait 1500 eval "starling.debug('caret')" shot "$OUT/6-contents.png" \
     eval "location.hash" eval "starling.debug('top') === starling.debug('caret')" \
     eval "window.__stayed = 'yes'; history.back(); 'back'" wait 1200 \
     eval "location.hash" eval "starling.debug('top')" eval "window.__stayed" \
@@ -187,8 +190,8 @@ check "and scrolls back to it" "${C[9]:-}" true
 check "the page's static PDF is served" "$(curl -s -o /dev/null -w '%{http_code}' "$URL/sample-paper/sample-paper.pdf")" 200
 
 echo "── the same site under /demo/"
-URL="$URL/demo/about/" "${DRIVE[@]}" wait 9000 shot "$OUT/4-demo.png" \
-    eval "starling.debug('slug')" click 100 339 wait 1500 eval "location.pathname" eval "starling.debug('slug')" \
+URL="$URL/demo/about/?a11y=1" "${DRIVE[@]}" wait 9000 shot "$OUT/4-demo.png" \
+    eval "starling.debug('slug')" clicklabel Publishing wait 1500 eval "location.pathname" eval "starling.debug('slug')" \
     > "$OUT/drive2.log" 2>&1
 D=(); while IFS= read -r l; do D+=("$l"); done < <(evals "$OUT/drive2.log")
 check "a project site opens the page under its base" "${D[0]:-}" '"about"'
