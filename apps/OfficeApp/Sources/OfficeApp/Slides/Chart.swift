@@ -934,6 +934,8 @@ struct Chart: Equatable {
     var scatterXGrid = true
     /// A column or line chart's gridlines between its categories (`c:majorGridlines` on its category axis).
     var categoryGrid = false
+    /// `c:tickMarkSkip`: a mark (and a sheet's category gridline) at every so many categories.
+    var categoryTickSkip = 1
     /// An axis the file deletes (`c:delete`): no labels, no room for them.
     var valueAxisDeleted = false
     /// The axes' tick marks stand outside them (`c:majorTickMark` "out" or
@@ -1991,6 +1993,7 @@ enum ChartXML {
                                               period: t.first("c:period")?["val"].flatMap(Int.init)) {
                 let ln = t.first("c:spPr")?.first("a:ln")
                 s.trendline = ChartTrendline(kind: kind, color: ln?.first("a:solidFill").flatMap { color($0) }, width: ln?["w"].flatMap(Double.init).map { $0 / 12700 } ?? 2.25,
+                                             dash: PptxReader.dash(ln),
                                              name: t.first("c:name")?.text.trimmingWhitespace())
             }
             // (A line hidden, and its marks: chartex's stock chart sets its
@@ -2831,6 +2834,7 @@ enum ChartXML {
         }
         if type == .scatter, let categoryAxis { c.scatterXGrid = categoryAxis.first("c:majorGridlines") != nil }
         if type != .scatter, let categoryAxis { c.categoryGrid = categoryAxis.first("c:majorGridlines") != nil }
+        if let skip = categoryAxis?.first("c:tickMarkSkip")?["val"].flatMap(Int.init), skip > 1 { c.categoryTickSkip = skip }
         if let run = categoryAxis?.first("c:txPr")?.descendant("a:defRPr") {
             // (A file that says 12 pt outright keeps it where the chart's plain default is 10: espt-174ab0c2's category names.)
             if let sz = run["sz"].flatMap(Double.init), sz > 0, (sz != 1200 && sz != 1197) || c.baseTextSize != 12 { c.categoryLabelSize = sz / 100 } else if let sz = run["sz"].flatMap(Double.init), sz > 0 { c.categoryLabelStated12 = true }
@@ -3331,7 +3335,7 @@ enum ChartXML {
             let named = t.name.map { "<c:name>\(_esc($0))</c:name>" } ?? ""
             if case .polynomial(let k) = t.kind { kind += "<c:order val=\"\(k)\"/>" }
             if case .movingAverage(let p) = t.kind { kind += "<c:period val=\"\(p)\"/>" }
-            return "<c:trendline>\(named)<c:spPr><a:ln w=\"\(Int((t.width * 12700).rounded()))\" cap=\"rnd\">\(look)<a:round/></a:ln></c:spPr>\(kind)<c:dispRSqr val=\"0\"/><c:dispEq val=\"0\"/></c:trendline>"
+            return "<c:trendline>\(named)<c:spPr><a:ln w=\"\(Int((t.width * 12700).rounded()))\" cap=\"rnd\">\(look)\(t.dash.map { "<a:prstDash val=\"\($0)\"/>" } ?? "")<a:round/></a:ln></c:spPr>\(kind)<c:dispRSqr val=\"0\"/><c:dispEq val=\"0\"/></c:trendline>"
         }
         for (i, s) in seriesList.enumerated() {
             let col = column(i + 1)
@@ -7448,13 +7452,15 @@ enum ChartPainter {
         // (A slide's (and a sheet's) category gridlines stand at every category boundary, the plot's two edges included, under the value
         // gridlines' look: chart-fonts slide 2 in PowerPoint's print, five lines for a bar chart's four categories. A line or area
         // chart whose points stand on the axis' marks has them through the points.)
-        if c.onSlide || c.onSheet, c.categoryGrid, [.column, .bar, .line, .area].contains(c.type), box == .zero, c.categories.count > 0 {
+        // (A sheet's file chart on a date axis has them at the axis' major unit, not at every date: tdf137917's months, in Excel's print.)
+        if c.onSlide || (c.onSheet && !c.dateAxis), c.categoryGrid, [.column, .bar, .line, .area].contains(c.type), box == .zero, c.categories.count > 0 {
             RuleTrace.hit("slide-category-gridlines-at-every-category-boundary")
             let m = c.categories.count
             let onPoints = c.onEdges
             let steps = onPoints ? m - 1 : m
             if steps > 0 {
-                for i in 0 ... steps {
+                let every = c.onSheet ? max(1, c.categoryTickSkip) : 1
+                for i in 0 ... steps where i % every == 0 {
                     let f = Double(i) / Double(steps)
                     if horizontal { let y = plot.top + plot.height * f; canvas.drawLine(Offset(plot.left, y), Offset(plot.right, y), gridPaint) }
                     else { let x = plot.left + plot.width * f; canvas.drawLine(Offset(x, plot.top), Offset(x, plot.bottom), gridPaint) }
@@ -7946,7 +7952,7 @@ enum ChartPainter {
                     let px = plot.left + u * plot.width, py = vp(q.y)
                     if m == 0 { path.moveTo(px, py) } else { path.lineTo(px, py) }
                 }
-                canvas.drawPath(path, tp)
+                canvas.drawPath(SlidePainter.dashed(path, t.dash, width: tp.strokeWidth, capped: true), tp)
             }
         }
 
@@ -8505,7 +8511,7 @@ enum ChartPainter {
                             let px = plot.left + (xt(q.x) - xs.lo) / (xs.hi - xs.lo) * plot.width, py = vpj(q.y)
                             if m == 0 { path.moveTo(px, py) } else { path.lineTo(px, py) }
                         }
-                        canvas.drawPath(path, tp)
+                        canvas.drawPath(SlidePainter.dashed(path, t.dash, width: tp.strokeWidth, capped: true), tp)
                     }
                 }
                 for i in 0 ..< n {

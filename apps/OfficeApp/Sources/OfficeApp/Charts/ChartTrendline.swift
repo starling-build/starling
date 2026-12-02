@@ -42,11 +42,13 @@ struct ChartTrendline: Equatable {
     var kind: Kind = .linear
     var color: Color? = nil
     var width: Double = 2.25
+    /// The file's dash (`a:prstDash`), drawn as it names it; nil is a solid line.
+    var dash: String? = nil
     /// The name the file gives it (`c:name`); nil is Excel's own, "Linear (Sales)".
     var name: String? = nil
 
-    init(kind: Kind = .linear, color: Color? = nil, width: Double = 2.25, name: String? = nil) {
-        self.kind = kind; self.color = color; self.width = width; self.name = name
+    init(kind: Kind = .linear, color: Color? = nil, width: Double = 2.25, dash: String? = nil, name: String? = nil) {
+        self.kind = kind; self.color = color; self.width = width; self.dash = dash; self.name = name
     }
 
     /// Its legend entry: the file's name for it, else Excel's — the kind's short name, then the series' in brackets ("Expon. (Sales)",
