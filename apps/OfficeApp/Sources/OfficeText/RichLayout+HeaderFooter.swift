@@ -2165,7 +2165,7 @@ extension RichLayout {
         }
         let setup = pageSetup(forPage: p)
         let shown = _chapterPrefix(p, document) + _pageNumber(number, document, format: _pageNumberFormat(p, document))
-        let count = String(pageCount ?? self.pageCount)
+        let count = pageCountText ?? String(pageCount ?? self.pageCount)
         let key = "\(kind.rawValue)|\(type)|\(section.index)|\(shown)|\(number % 2)|\(p % 2)|\(count)|\(setup.contentWidth)|\(setup.vertical)|\(setup.lineGridPitch ?? 0)|\(scale)"
         if let hit = _headerFooterCache[key] { return hit }
         // The paragraphs with this page's number and the count in their

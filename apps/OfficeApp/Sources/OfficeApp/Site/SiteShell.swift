@@ -90,6 +90,10 @@ final class SiteShellState: State<StatefulWidget> {
     /// the paragraph so it reads as "here" (a link followed) or only scroll
     /// to it (a step back through the browser's history).
     private var _pendingFragment: (fragment: String, select: Bool)?
+    /// The later parts of a page published in parts are still arriving (R-WEB-6): the page count is not final.
+    private var _streaming = false
+    /// Which page's parts are being fetched; a new load makes the old stream stop.
+    private var _streamGeneration = 0
     private let _editableKey = GlobalKey<State<StatefulWidget>>()
     private var _editable: RichEditableState? { _editableKey.currentState as? RichEditableState }
 
@@ -267,6 +271,9 @@ final class SiteShellState: State<StatefulWidget> {
                     self._pageInfo = (1, 1)
                     if self._compact { self._navigationOpen = false }
                 }
+                self._streamGeneration += 1
+                self._streaming = !page.chunks.isEmpty
+                self._controller.pageCountText = page.chunks.isEmpty ? nil : "…"
                 self._controller.load(page.document)
                 #if !os(WASI)
                 if let local = self.store as? LocalSiteStore {
@@ -274,7 +281,7 @@ final class SiteShellState: State<StatefulWidget> {
                 }
                 #endif
                 self._controller.readOnly = true
-                self._computeContents()
+                if page.chunks.isEmpty { self._computeContents() } else { self._updateOutline() }
                 self._refreshPublicationStatus()
                 // The tab's (window's) title follows the page, as the shell
                 // page's did before the app started.
@@ -291,17 +298,92 @@ final class SiteShellState: State<StatefulWidget> {
                     WebAccessibility.setDocumentText(SiteTextLayer.lines(of: page.document), downloads: downloads)
                 }
                 #endif
-                if let pending = self._pendingFragment {
-                    self._pendingFragment = nil
-                    if let i = self._paragraphIndex(ofFragment: pending.fragment) { self._reveal(index: i, select: pending.select) }
-                    else { self.setState { self._status = "This link names a place that is not in the page." } }
-                }
+                if page.chunks.isEmpty { self._revealPending(final: true) }
+                else { self._revealPending(final: false); self._stream(page.chunks, slug: slug, title: title, manifest: m) }
                 if self._editOnNextLoad {
                     self._editOnNextLoad = false
                     self._beginEdit()
                 }
             case .failure(let e):
                 self.setState { self._loading = false; self._status = "\(e)" }
+            }
+        }
+    }
+
+    /// A link to a place in the page: scroll there when it is loaded; while parts are still arriving, wait for them
+    /// (`final` false); when nothing more is coming and it is not there, say so.
+    private func _revealPending(final: Bool) {
+        guard let pending = _pendingFragment else { return }
+        if let i = _paragraphIndex(ofFragment: pending.fragment) {
+            _pendingFragment = nil
+            _reveal(index: i, select: pending.select)
+        } else if final {
+            _pendingFragment = nil
+            setState { _status = "This link names a place that is not in the page." }
+        }
+    }
+
+    /// The contents list without page numbers: no layout, so it can follow each part as it arrives.
+    private func _updateOutline() {
+        let outline = NavigationPane.outline(_controller.document)
+        let known = Dictionary(_toc.compactMap { t in t.page.map { (t.index, $0) } }, uniquingKeysWith: { a, _ in a })
+        setState { _toc = outline.map { (index: $0.index, level: $0.level, text: $0.text, page: known[$0.index]) } }
+    }
+
+    /// Fetch the later parts of a page all at once and add them in order. The layout is made again only when
+    /// the loaded paragraphs have doubled (and at the end), so the many small parts cost a few layouts, not one
+    /// each; the end state is the page laid out whole.
+    private func _stream(_ chunks: [StoredChunk], slug: String, title: String, manifest m: SiteManifest) {
+        let generation = _streamGeneration
+        var arrived: [Int: [RichParagraph]] = [:]
+        var next = 0
+        var held: [RichParagraph] = []
+        var failed = false
+        func finish(_ shell: SiteShellState) {
+            shell._controller.pageCountText = nil
+            shell.setState { shell._streaming = false }
+            #if os(WASI)
+            let downloads = m.exports == true ? m.exportPaths(slug) : nil
+            let page = shell._controller.document
+            if let content = SiteReaderText(document: page, title: title, route: m.base + slug + "/", downloads: downloads,
+                                            history: m.historyURL(slug)).json() {
+                WebAccessibility.setDocumentContent(content)
+            } else {
+                WebAccessibility.setDocumentText(SiteTextLayer.lines(of: page), downloads: downloads)
+            }
+            #endif
+            shell._revealPending(final: true)
+        }
+        func flush(_ shell: SiteShellState, last: Bool) {
+            if !held.isEmpty { shell._controller.extend(with: held); held = [] }
+            shell._updateOutline()
+            if last { finish(shell) } else { shell._revealPending(final: false) }
+        }
+        func drain(_ shell: SiteShellState) {
+            guard shell._streamGeneration == generation else { return }
+            while let part = arrived[next] {
+                arrived[next] = nil
+                held += part
+                next += 1
+                let last = next == chunks.count
+                if last || held.count >= shell._controller.document.paragraphs.count { flush(shell, last: last) }
+            }
+        }
+        for (i, chunk) in chunks.enumerated() {
+            store.chunk(chunk.file) { [weak self] r in
+                guard let self, self._streamGeneration == generation, !failed else { return }
+                switch r {
+                case .success(let paragraphs):
+                    arrived[i] = paragraphs
+                    drain(self)
+                case .failure:
+                    failed = true
+                    // What arrived stays; the rest is said to be missing rather than left loading forever.
+                    if !held.isEmpty { self._controller.extend(with: held); held = [] }
+                    self._controller.pageCountText = nil
+                    self.setState { self._streaming = false; self._status = "Part of this page could not be loaded." }
+                    self._revealPending(final: true)
+                }
             }
         }
     }
@@ -1361,7 +1443,7 @@ final class SiteShellState: State<StatefulWidget> {
 
     private func _statusBar(_ fluent: FluentThemeData) -> Widget {
         var parts: [String] = []
-        if showPages { parts.append("Page \(_pageInfo.page) of \(_pageInfo.count == 0 ? "…" : String(_pageInfo.count))") }
+        if showPages { parts.append("Page \(_pageInfo.page) of \(_pageInfo.count == 0 || _streaming ? "…" : String(_pageInfo.count))") }
         if let s = _status { parts.append(s) }
         else if store.canEdit { parts.append("Local draft preview — edit and review here, then publish when ready.") }
         return DecoratedBox(
