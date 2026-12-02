@@ -124,10 +124,13 @@ enum NumberFormat {
         }
         var section = sections[0]
         var value = n
-        if sections.count >= 2, n < 0 { section = sections[1]; value = -n }
+        // A second section of only `@` (as in `m/d/yy;@`) is the text section, not the negative one: a negative number
+        // keeps the first, and its sign.
+        let textOnly = sections.count == 2 && _stripColor(sections[1]).0 == "@"
+        if sections.count >= 2, n < 0, !textOnly { section = sections[1]; value = -n }
         else if sections.count >= 3, n == 0 { section = sections[2] }
         // A single section shows the sign itself.
-        return _section(section, value, signed: sections.count == 1, width: width, date: n, inText: inText)
+        return _section(section, value, signed: sections.count == 1 || textOnly, width: width, date: n, inText: inText)
     }
 
     private static func _section(_ section: String, _ value: Double, signed: Bool, width: Int, date: Double? = nil, inText: Bool = false) -> (String, UInt32?) {
