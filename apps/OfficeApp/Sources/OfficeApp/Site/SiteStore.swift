@@ -47,6 +47,9 @@ protocol SiteStore: AnyObject {
     /// Move a page one place among its siblings (`by` -1 up, +1 down).
     func move(_ slug: String, by: Int, _ done: @escaping (String?) -> Void)
     func setHome(_ slug: String, replacing expected: String, _ done: @escaping (String?) -> Void)
+    /// The page's own abstract, cover picture (a file under pages/) and date
+    /// for the blog front page. An empty value goes back to the automatic rule.
+    func setPostOptions(_ slug: String, summary: String, cover: String, date: String, _ done: @escaping (String?) -> Void)
 }
 
 extension SiteStore {
@@ -60,6 +63,7 @@ extension SiteStore {
     func delete(_ slug: String, _ done: @escaping (String?) -> Void) { done("This site is read-only here.") }
     func move(_ slug: String, by: Int, _ done: @escaping (String?) -> Void) { done("This site is read-only here.") }
     func setHome(_ slug: String, replacing expected: String, _ done: @escaping (String?) -> Void) { done("This site is read-only here.") }
+    func setPostOptions(_ slug: String, summary: String, cover: String, date: String, _ done: @escaping (String?) -> Void) { done("This site is read-only here.") }
 }
 
 /// The built site, by URL: `base` + manifest.json, pages/<slug>.json,
@@ -265,6 +269,35 @@ final class LocalSiteStore: SiteStore {
             func visit(_ nodes: inout [SiteNode]) -> Bool {
                 for i in nodes.indices {
                     if nodes[i].slug == slug { nodes[i].title = title; return true }
+                    var kids = nodes[i].children ?? []
+                    if visit(&kids) { nodes[i].children = kids; return true }
+                }
+                return false
+            }
+            guard visit(&config.pages) else { done("No page \(slug)."); return }
+            try SiteBuilder.writeConfig(config, to: repo)
+            done(nil)
+        } catch { done("\(error)") }
+    }
+
+    func setPostOptions(_ slug: String, summary: String, cover: String, date: String, _ done: @escaping (String?) -> Void) {
+        do {
+            let day = date.trimmingWhitespace()
+            if !day.isEmpty && SiteBlog.isoDay(day) == nil { done("The date must look like 2026-12-02."); return }
+            let picture = cover.trimmingWhitespace()
+            if !picture.isEmpty && (!picture.hasPrefix("pages/") || picture.containsSubstring("..")) {
+                done("The cover must be a picture file inside the pages folder, for example pages/covers/post.jpg."); return
+            }
+            var config = try SiteBuilder.readConfig(repo)
+            func visit(_ nodes: inout [SiteNode]) -> Bool {
+                for i in nodes.indices {
+                    if nodes[i].slug == slug {
+                        let text = summary.trimmingWhitespace()
+                        nodes[i].summary = text.isEmpty ? nil : text
+                        nodes[i].cover = picture.isEmpty ? nil : picture
+                        nodes[i].date = day.isEmpty ? nil : day
+                        return true
+                    }
                     var kids = nodes[i].children ?? []
                     if visit(&kids) { nodes[i].children = kids; return true }
                 }

@@ -13,6 +13,7 @@
 
 import OfficeText
 import Flutter
+import FluentSystemIcons
 import FlutterSwiftBridge
 import Foundation
 #if os(WASI)
@@ -115,6 +116,10 @@ final class SiteShellState: State<StatefulWidget> {
     private var _aboutPublication = false
     private var _renameOpen = false
     private let _renameField = TextEditingController()
+    private var _postOpen = false
+    private let _postSummary = TextEditingController()
+    private let _postCover = TextEditingController()
+    private let _postDate = TextEditingController()
     private var _confirmDelete = false
     private var _confirmHome: (slug: String, previous: String)?
 
@@ -135,6 +140,16 @@ final class SiteShellState: State<StatefulWidget> {
     // Layout.
     private var _compact = false
     private var _navigationOpen = false
+    /// Desktop: the left panel folded away, so the page has the full width.
+    private var _sidebarCollapsed = false
+    /// The reader's zoom; nil until the reader picks one (fit width on a
+    /// desktop, 100% on a phone). Kept across pages and while scrolling.
+    private var _zoomMode: SiteZoom?
+    /// The scale the page is drawn at now, for pinch and wheel to build on.
+    private var _scale = 1.0
+    private var _viewHeight = 900.0
+    private var zoomMode: SiteZoom { _zoomMode ?? (_compact ? .percent(1.0) : .fitWidth) }
+    private var _showsPosts: Bool { _manifest?.isBlog == true && !store.canEdit }
     private var _previousMetrics: (() -> Void)?
 
     // MARK: Lifecycle
@@ -247,6 +262,7 @@ final class SiteShellState: State<StatefulWidget> {
         _confirmHome = nil
         _confirmDelete = false
         _renameOpen = false
+        _postOpen = false
         guard let m = _manifest else { return }
         if _editing { _cancelEdit(reload: false) }
         guard m.node(slug) != nil else {
@@ -726,6 +742,16 @@ final class SiteShellState: State<StatefulWidget> {
         }
     }
 
+    private func _savePostOptions() {
+        guard let slug = _slug else { return }
+        store.setPostOptions(slug, summary: _postSummary.text, cover: _postCover.text, date: _postDate.text) { [weak self] message in
+            guard let self else { return }
+            if let message { self.setState { self._status = message }; return }
+            self.setState { self._postOpen = false; self._status = "Post options saved locally. Publish to show them on the front page." }
+            self._refreshManifest { }
+        }
+    }
+
     private func _movePage(by: Int) {
         guard let slug = _slug else { return }
         store.move(slug, by: by) { [weak self] message in
@@ -887,6 +913,7 @@ final class SiteShellState: State<StatefulWidget> {
         if let view = View.maybeOf(context) ?? PlatformDispatcher.instance.implicitView {
             viewWidth = view.physicalSize.width / view.devicePixelRatio
             _compact = viewWidth < 900
+            _viewHeight = view.physicalSize.height / view.devicePixelRatio
         }
         // Editing: the whole Writer, nothing of the site's chrome around it.
         if _editing, let writer = _writer { return writer }
@@ -966,7 +993,7 @@ final class SiteShellState: State<StatefulWidget> {
         #endif
         var body: [Widget] = [Expanded(child: _reader(viewWidth: viewWidth))]
         if _tocOpen, !_compact { body.append(_contents(fluent)) }
-        let main = Padding(padding: EdgeInsets(all: _compact ? 12 : 24), child: DecoratedBox(
+        let main = Padding(padding: EdgeInsets(all: _compact ? 8 : (store.canEdit ? 24 : 10)), child: DecoratedBox(
             decoration: BoxDecoration(color: WikiAppearance.white, border: Border.all(color: WikiAppearance.line),
                                       borderRadius: BorderRadius.circular(10)),
             child: Column(crossAxisAlignment: .stretch, children: [
@@ -975,10 +1002,18 @@ final class SiteShellState: State<StatefulWidget> {
                 _statusBar(fluent),
             ])))
         let content: Widget
-        if _compact && _navigationOpen { content = _sidebar(fluent) }
-        else {
+        if _compact && _navigationOpen {
+            // A drawer over the reader, behind a scrim that closes it.
+            content = Stack(children: [
+                main,
+                Positioned(left: 0, top: 0, right: 0, bottom: 0, child: GestureDetector(
+                    onTap: { [weak self] in self?.setState { self?._navigationOpen = false } },
+                    child: ColoredBox(color: Color(0x66000000), child: SizedBox(width: nil, height: nil, child: nil)))),
+                Positioned(left: 0, top: 0, bottom: 0, child: SizedBox(width: min(300, viewWidth - 48), child: _sidebar(fluent))),
+            ])
+        } else {
             var row: [Widget] = []
-            if !_compact { row.append(_sidebar(fluent)) }
+            if !_compact, !_sidebarCollapsed { row.append(_sidebar(fluent)) }
             row.append(Expanded(child: main))
             content = Row(crossAxisAlignment: .stretch, children: row)
         }
@@ -992,18 +1027,32 @@ final class SiteShellState: State<StatefulWidget> {
             SizedBox(width: 30, height: 30, child: DecoratedBox(
                 decoration: BoxDecoration(color: WikiAppearance.blue, borderRadius: BorderRadius.circular(7)),
                 child: Center(child: SizedBox(width: 13, height: 18, child: ColoredBox(color: WikiAppearance.white))))),
-            Chrome.gap(10), Text(_manifest?.title ?? "Site", style: WikiAppearance.text(23, bold: true)),
-            Expanded(child: SizedBox(width: 0, height: 0, child: nil)),
+            Chrome.gap(10),
         ]
+        // On a phone the title gives way (one line, ellipsis) so the buttons
+        // always fit; wider, it keeps its size and a spacer pushes them right.
         if _compact {
-            items.append(Button(onPressed: { [weak self] in
+            items.append(Expanded(child: Text(_manifest?.title ?? "Site", style: WikiAppearance.text(18, bold: true), softWrap: false, overflow: .ellipsis)))
+            items.append(Chrome.gap(8))
+        } else {
+            items.append(Text(_manifest?.title ?? "Site", style: WikiAppearance.text(23, bold: true)))
+            items.append(Expanded(child: SizedBox(width: 0, height: 0, child: nil)))
+        }
+        if let m = _manifest, m.isBlog, !store.canEdit {
+            // The front page is its own plain page: a full page load, in this tab.
+            items.append(Button(onPressed: { hostOpenURL?(m.base) }, child: Text("← All posts")))
+            items.append(Chrome.gap(8))
+        }
+        if _compact {
+            // The one drawer button: a list icon (named for screen readers), or Close while the drawer is open.
+            items.append(Semantics(label: _navigationOpen ? "Close" : (_showsPosts ? "Posts list" : "Pages list"), button: true, child: Button(onPressed: { [weak self] in
                 guard let self else { return }
                 // The panel takes the reader's place on a phone: record where
                 // the reader is while it is still on screen, so Back from the
                 // page chosen next returns here.
                 if !self._navigationOpen { self._recordPlace() }
                 self.setState { self._navigationOpen.toggle() }
-            }, child: Text(_navigationOpen ? "Close" : "Pages")))
+            }, child: _navigationOpen ? Text("Close") : Icon(FluentSystemIcons.bulletList, size: 18, color: WikiAppearance.ink))))
         } else if let leave = (widget as! SiteShell).onLeave {
             items.append(Text("LOCAL COPY", style: WikiAppearance.text(13, bold: true, color: WikiAppearance.muted)))
             items.append(Chrome.gap(16))
@@ -1011,22 +1060,22 @@ final class SiteShellState: State<StatefulWidget> {
         } else {
             items.append(Text(store.canEdit ? "LOCAL COPY" : "PUBLISHED", style: WikiAppearance.text(13, bold: true, color: WikiAppearance.muted)))
         }
-        return SizedBox(height: 72, child: ColoredBox(color: WikiAppearance.white, child:
+        return SizedBox(height: store.canEdit ? 72 : 52, child: ColoredBox(color: WikiAppearance.white, child:
             Padding(padding: EdgeInsets(horizontal: _compact ? 20 : 32), child: Row(children: items))))
     }
 
     private func _sidebar(_ fluent: FluentThemeData) -> Widget {
         let ink = WikiAppearance.ink
         var header: [Widget] = [
-            Padding(padding: EdgeInsets(all: 20), child: DecoratedBox(
+            Padding(padding: EdgeInsets(all: 12), child: DecoratedBox(
                 decoration: BoxDecoration(color: WikiAppearance.blue, borderRadius: BorderRadius.circular(9)),
-                child: Padding(padding: EdgeInsets(all: 20), child: Column(crossAxisAlignment: .start, children: [
-                    Text(store.canEdit ? "YOUR SITE / LOCAL" : "YOUR SITE", style: WikiAppearance.text(12, bold: true, color: WikiAppearance.white)),
-                    Chrome.vgap(12), Text(_manifest?.title ?? "Site", style: WikiAppearance.text(25, bold: true, color: WikiAppearance.white)),
+                // (The site's name is in the header above: the box only says what the list is.)
+                child: Padding(padding: EdgeInsets(horizontal: 12, vertical: 9), child: Row(children: [
+                    Text(_showsPosts ? "POSTS, NEWEST FIRST" : (store.canEdit ? "YOUR SITE / LOCAL" : "PAGES"), style: WikiAppearance.text(11, bold: true, color: WikiAppearance.white)),
                 ])))),
         ]
         if store.canEdit {
-            header.append(Padding(padding: EdgeInsets(horizontal: 20), child: FilledButton(
+            header.append(Padding(padding: EdgeInsets(horizontal: 12), child: FilledButton(
                 onPressed: _publishing ? nil : { [weak self] in self?.setState { self?._newTitleOpen.toggle() } }, child: Text("New draft +"))))
             header.append(Chrome.vgap(16))
             if _newTitleOpen {
@@ -1042,7 +1091,7 @@ final class SiteShellState: State<StatefulWidget> {
                     ])))
             }
         }
-        header.append(Padding(padding: EdgeInsets(left: 20, top: 0, right: 20, bottom: 16), child:
+        header.append(Padding(padding: EdgeInsets(left: 12, top: 0, right: 12, bottom: 10), child:
             WikiAppearance.field(_searchField, placeholder: "Search pages", onChanged: { [weak self] t in self?._search(t) },
                                  onSubmitted: { [weak self] t in self?._search(t) })))
         let current = _slug
@@ -1061,6 +1110,19 @@ final class SiteShellState: State<StatefulWidget> {
                         margin: EdgeInsets(left: 0, top: 0, right: 0, bottom: 1),
                         selected: hit.entry.slug == current))
                 }
+        } else if _showsPosts, let manifest = _manifest {
+            let posts = manifest.postsNewestFirst()
+            list = ListView(key: ValueKey("posts-\(posts.count)-\(current ?? "")"), itemCount: posts.count) { [weak self] _, i in
+                let post = posts[i]
+                return Padding(padding: EdgeInsets(left: 6, top: 0, right: 6, bottom: 0), child: FlyoutListTile(
+                    onPressed: { self?._load(post.slug, push: true) },
+                    text: Column(mainAxisSize: .min, crossAxisAlignment: .start, children: [
+                        Text(post.title, style: (post.slug == current ? fluent.typography.bodyStrong : fluent.typography.body), overflow: .ellipsis, maxLines: 2),
+                        Text(post.date ?? "", style: fluent.typography.caption?.copyWith(color: WikiAppearance.muted), softWrap: false),
+                    ]),
+                    margin: EdgeInsets(left: 0, top: 0, right: 0, bottom: 1),
+                    selected: post.slug == current))
+            }
         } else {
             let rows = _manifest?.flattened() ?? []
             list = ListView(key: ValueKey("tree-\(rows.count)-\(current ?? "")-\(rows.map(\.node.title).joined())"), itemCount: rows.count) { [weak self] _, i in
@@ -1072,7 +1134,7 @@ final class SiteShellState: State<StatefulWidget> {
                     selected: node.slug == current))
             }
         }
-        return SizedBox(width: _compact ? nil : 288, height: nil, child: DecoratedBox(
+        return SizedBox(width: _compact ? nil : 240, height: nil, child: DecoratedBox(
             decoration: BoxDecoration(color: WikiAppearance.white,
                                       border: Border(right: BorderSide(color: WikiAppearance.line, width: 1))),
             child: Column(crossAxisAlignment: .stretch, children: header + [Expanded(child: list)])))
@@ -1106,6 +1168,7 @@ final class SiteShellState: State<StatefulWidget> {
                 items.append(Chrome.gap(8))
             }
         }
+        let primaryCount = items.count
         if _slug != nil, store.canEdit || _moreOpen {
             items.append(Button(onPressed: { [weak self] in self?._linkToParagraph() }, child: Text("Link to paragraph")))
             items.append(Chrome.gap(8))
@@ -1164,6 +1227,19 @@ final class SiteShellState: State<StatefulWidget> {
                 items.append(Button(onPressed: { [weak self] in self?.setState { self?._confirmDelete = false } }, child: Text("Keep")))
                 items.append(Chrome.gap(8))
                 items.append(FilledButton(onPressed: { [weak self] in self?._deletePage() }, child: Text("Delete")))
+            } else if _postOpen {
+                items.append(SizedBox(width: _compact ? 220 : 300, height: 46, child:
+                    WikiAppearance.field(_postSummary, placeholder: "Abstract (empty: automatic)", autofocus: true, onSubmitted: { [weak self] _ in self?._savePostOptions() })))
+                items.append(Chrome.gap(8))
+                items.append(SizedBox(width: _compact ? 220 : 240, height: 46, child:
+                    WikiAppearance.field(_postCover, placeholder: "Cover: pages/…", onSubmitted: { [weak self] _ in self?._savePostOptions() })))
+                items.append(Chrome.gap(8))
+                items.append(SizedBox(width: 150, height: 46, child:
+                    WikiAppearance.field(_postDate, placeholder: "Date 2026-12-02", onSubmitted: { [weak self] _ in self?._savePostOptions() })))
+                items.append(Chrome.gap(8))
+                items.append(Button(onPressed: { [weak self] in self?.setState { self?._postOpen = false } }, child: Text("Cancel")))
+                items.append(Chrome.gap(8))
+                items.append(FilledButton(onPressed: { [weak self] in self?._savePostOptions() }, child: Text("Save post options")))
             } else if _renameOpen {
                 items.append(SizedBox(width: _compact ? 220 : 320, height: 46, child:
                     WikiAppearance.field(_renameField, placeholder: "Title", autofocus: true, onSubmitted: { [weak self] _ in self?._rename() })))
@@ -1212,6 +1288,14 @@ final class SiteShellState: State<StatefulWidget> {
                         self.setState { self._renameOpen = true }
                     }, child: Text("Rename")))
                     items.append(Chrome.gap(8))
+                    items.append(Button(onPressed: { [weak self] in
+                        guard let self, let node = self._slug.flatMap({ self._manifest?.node($0) }) else { return }
+                        self._postSummary.text = node.summary ?? ""
+                        self._postCover.text = node.cover ?? ""
+                        self._postDate.text = node.date ?? ""
+                        self.setState { self._postOpen = true }
+                    }, child: Text("Post options…")))
+                    items.append(Chrome.gap(8))
                     items.append(Button(onPressed: { [weak self] in self?.setState { self?._confirmDelete = true } }, child: Text("Delete")))
                     items.append(Chrome.gap(8))
                     items.append(Button(onPressed: { [weak self] in self?._movePage(by: -1) }, child: Text("Move up")))
@@ -1229,6 +1313,10 @@ final class SiteShellState: State<StatefulWidget> {
                 items.append(FilledButton(onPressed: { [weak self] in self?._beginEdit() }, child: Text("Edit document")))
             }
         }
+        if !store.canEdit, _slug != nil, !_publishOpen {
+            return _toolbar(fluent, title: title, primary: Array(items[..<primaryCount]), more: Array(items[primaryCount...]))
+        }
+        if _slug != nil { items.insert(contentsOf: [_zoomControl(), Chrome.gap(8)], at: 0) }
         var heading: [Widget] = [
             Text(_manifest?.title ?? "Site", style: WikiAppearance.text(13, bold: true, color: WikiAppearance.blue)),
             Chrome.vgap(8), Text(title, style: WikiAppearance.text(_compact ? 25 : 32, bold: true)),
@@ -1257,6 +1345,58 @@ final class SiteShellState: State<StatefulWidget> {
                 Column(crossAxisAlignment: .stretch, children: heading)))
     }
 
+    /// The reader's one compact row: the panel toggle, the title, the zoom
+    /// and the buttons; what More opens goes on a second row.
+    private func _toolbar(_ fluent: FluentThemeData, title: String, primary: [Widget], more: [Widget]) -> Widget {
+        let toggle = Button(onPressed: { [weak self] in
+            guard let self else { return }
+            if self._compact {
+                if !self._navigationOpen { self._recordPlace() }
+                self.setState { self._navigationOpen.toggle() }
+            } else {
+                self.setState { self._sidebarCollapsed.toggle() }
+            }
+        }, child: Text(_compact ? (_showsPosts ? "Posts" : "Pages") : (_sidebarCollapsed ? "Show \(_showsPosts ? "posts" : "pages")" : "Hide panel")))
+        let name = Expanded(child: Text(title, style: WikiAppearance.text(_compact ? 16 : 18, bold: true), softWrap: false, overflow: .ellipsis))
+        var rows: [Widget] = []
+        if _compact {
+            rows.append(Row(children: [name]))   // (the header's list button opens the panel on a phone)
+            rows.append(Chrome.vgap(6))
+            rows.append(Wrap(spacing: 0, runSpacing: 6, children: [_zoomControl(), Chrome.gap(8)] + primary))
+        } else {
+            rows.append(Row(children: [toggle, Chrome.gap(12), name, Chrome.gap(12), _zoomControl(), Chrome.gap(12)] + primary))
+        }
+        if !more.isEmpty { rows += [Chrome.vgap(6), Wrap(spacing: 0, runSpacing: 6, children: more)] }
+        return DecoratedBox(
+            decoration: BoxDecoration(border: Border(bottom: BorderSide(color: WikiAppearance.line, width: 1))),
+            child: Padding(padding: EdgeInsets(horizontal: _compact ? 10 : 14, vertical: 8), child:
+                Column(mainAxisSize: .min, crossAxisAlignment: .stretch, children: rows)))
+    }
+
+    /// Minus, the percentage, plus, Fit width, Fit page.
+    private func _zoomControl() -> Widget {
+        func set(_ mode: SiteZoom) { setState { _zoomMode = mode } }
+        let fit = zoomMode
+        var items: [Widget] = [
+            Button(onPressed: { [weak self] in guard let self else { return }; set(.percent(SiteZoom.zoomedOut(from: self._scale))) }, child: Text("−")),
+            Chrome.gap(4),
+            SizedBox(width: 48, height: nil, child: Center(child: Text(SiteZoom.label(_scale), style: WikiAppearance.text(14, bold: true)))),
+            Chrome.gap(4),
+            Button(onPressed: { [weak self] in guard let self else { return }; set(.percent(SiteZoom.zoomedIn(from: self._scale))) }, child: Text("+")),
+        ]
+        if _slug != nil, showPages {
+            items += [Chrome.gap(6),
+                      fit == .fitWidth ? FilledButton(onPressed: { set(.fitWidth) }, child: Text(_compact ? "Fit" : "Fit width"))
+                                       : Button(onPressed: { set(.fitWidth) }, child: Text(_compact ? "Fit" : "Fit width"))]
+            if !_compact {
+                items += [Chrome.gap(4),
+                          fit == .fitPage ? FilledButton(onPressed: { set(.fitPage) }, child: Text("Fit page"))
+                                          : Button(onPressed: { set(.fitPage) }, child: Text("Fit page"))]
+            }
+        }
+        return Row(mainAxisSize: .min, children: items)
+    }
+
     private func _reader(viewWidth: Double) -> Widget {
         let page = Color(0xFFFFFFFF)
         let theme = _theme
@@ -1267,21 +1407,36 @@ final class SiteShellState: State<StatefulWidget> {
         // A page wider than the room it has is shown smaller, whole.
         var zoom = 1.0
         if let setup = paged {
-            let room = viewWidth - (_compact ? 24 : 288 + 48) - (_tocOpen && !_compact ? 260 : 0) - 48
-            let pageWidth = setup.width * theme.pixelsPerPoint
-            if pageWidth > room, room > 200 { zoom = max(0.4, room / pageWidth) }
+            let side = _compact ? 16.0 : (_sidebarCollapsed ? 0.0 : 240.0) + (store.canEdit ? 48.0 : 20.0)
+            let room = (width: viewWidth - side - (_tocOpen && !_compact ? 260 : 0) - 48, height: _viewHeight - (store.canEdit ? 330 : 190))
+            zoom = zoomMode.scale(room: room, page: (width: setup.width * theme.pixelsPerPoint, height: setup.height * theme.pixelsPerPoint))
+        } else if case .percent(let p) = zoomMode {
+            zoom = SiteZoom.clamp(p)
         }
-        return RichEditable(
+        _scale = zoom
+        // Page view: the pages are laid out once, at 100%, and magnified when drawn, so zoom never moves a line or
+        // page break. Only flow view re-lays out to the width.
+        let paperZoom = paged != nil ? zoom : 1.0   // (the magnification the box applies)
+        let editable = RichEditable(
             key: _editableKey, controller: _controller, theme: theme,
             padding: paged != nil ? EdgeInsets(all: 24) : EdgeInsets(left: _compact ? 20 : 40, top: 28, right: _compact ? 20 : 40, bottom: 120),
-            autofocus: false, backgroundColor: paged != nil ? WikiAppearance.paper : page, zoom: zoom,
+            autofocus: false, backgroundColor: paged != nil ? WikiAppearance.paper : page, zoom: SiteZoom.layoutScale(paged: paged != nil, zoom: zoom),
             pageSetup: paged, pageColor: page,
             onPageInfo: { [weak self] p, n in
                 guard let self, self._pageInfo != (p, n) else { return }
                 self.setState { self._pageInfo = (p, n) }
             },
             onShortcut: { [weak self] key, mods in self?._shortcut(key, mods) ?? false },
-            onLinkActivate: { [weak self] link in self?._followLink(link) })
+            onLinkActivate: { [weak self] link in self?._followLink(link) },
+            onPinch: { [weak self] factor in
+                guard let self else { return }
+                self.setState { self._zoomMode = .percent(SiteZoom.pinched(from: self._scale, by: factor)) }
+            },
+            onWheelZoom: { [weak self] dy in
+                guard let self else { return }
+                self.setState { self._zoomMode = .percent(SiteZoom.wheeled(from: self._scale, deltaY: dy)) }
+            })
+        return paperZoom == 1.0 ? editable : SiteScaledBox(scale: paperZoom, child: editable)
     }
 
     /// The headings, with page numbers in page view; a click scrolls there.

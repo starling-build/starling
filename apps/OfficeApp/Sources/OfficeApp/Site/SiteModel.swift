@@ -20,6 +20,12 @@ struct SiteNode: Codable, Equatable {
     var slug: String
     var title: String
     var children: [SiteNode]? = nil
+    /// Blog layout, each overriding what the build works out (docs/plans/site.md,
+    /// "A blog"): the abstract on the front page, the cover picture (a file
+    /// under pages/) and the date ("2026-12-02").
+    var summary: String? = nil
+    var cover: String? = nil
+    var date: String? = nil
 }
 
 /// `site.json`.
@@ -57,6 +63,10 @@ struct SiteManifest: Codable {
     var exports: Bool? = nil
     var details: SitePublicationDetails? = nil
 
+    /// A blog's home is the front page of posts, so every page, the former
+    /// home too, has its own route.
+    var isBlog: Bool { details?.isBlog == true }
+
     /// The tree, depth first, with each node's depth.
     func flattened() -> [(node: SiteNode, depth: Int)] {
         var out: [(SiteNode, Int)] = []
@@ -76,7 +86,7 @@ struct SiteManifest: Codable {
 
     /// The route of a page under the base: the home page is the base itself.
     func route(_ slug: String) -> String {
-        slug == home ? base : base + slug + "/"
+        slug == home && !isBlog ? base : base + slug + "/"
     }
 
     /// Every page has a slug alias, even the home page. Shared passage links
@@ -324,7 +334,7 @@ enum SiteBuilder {
         let staging = parent.appendingPathComponent(".starling-build-" + UUID().uuidString)
         let backup = parent.appendingPathComponent(".starling-backup-" + UUID().uuidString)
         defer { try? fm.removeItem(at: staging) }
-        let summary = try buildContents(input: input, out: staging.path, web: web, base: base)
+        let summary = try buildContents(input: input, out: staging.path, web: web, base: base, repo: repo)
         // A public identifier for this exact built version, installed with its files.
         try JSONEncoder().encode(SiteLivePublication.Marker(version: 1, build: UUID().uuidString))
             .write(to: staging.appendingPathComponent(SiteLivePublication.markerFile), options: .atomic)
@@ -372,7 +382,7 @@ enum SiteBuilder {
     }
     #endif
 
-    private static func buildContents(input: SitePublicationSnapshot, out: String, web: String?, base: String?) throws -> Summary {
+    static func buildContents(input: SitePublicationSnapshot, out: String, web: String?, base: String?, repo: String? = nil) throws -> Summary {
         let fm = FileManager.default
         let config = input.config
         var manifest = manifest(from: config, base: base)
@@ -415,6 +425,7 @@ enum SiteBuilder {
         }
 
         var entries: [SiteSearchEntry] = []
+        var posts: [SiteBlog.Post] = []
         var count = 0
         var hasCJK = false
         for (node, _) in manifest.flattened() {
@@ -434,20 +445,39 @@ enum SiteBuilder {
             let text = SiteFiles.plainText(doc)
             if !hasCJK, text.unicodeScalars.contains(where: { $0.value >= 0x2E80 }) { hasCJK = true }
             entries.append(SiteSearchEntry(slug: node.slug, title: node.title, text: text))
+            var description = node.slug == manifest.home ? (config.details?.summary ?? SiteFiles.summary(doc)) : SiteFiles.summary(doc)
+            if manifest.isBlog {
+                let abstract = SiteBlog.abstract(node: node, doc: doc)
+                description = abstract
+                var coverName: String?
+                if let cover = SiteBlog.cover(node: node, doc: doc, files: input.files) {
+                    coverName = "cover." + cover.ext
+                    try cover.data.write(to: URL(fileURLWithPath: out + "/" + node.slug + "/" + coverName!), options: .atomic)
+                }
+                posts.append(SiteBlog.Post(slug: node.slug, title: node.title,
+                                           date: SiteBlog.date(node: node, doc: doc, firstCommit: repo.flatMap { Self.firstCommitDay(repo: $0, slug: node.slug) }),
+                                           abstract: abstract, cover: coverName))
+            }
             let html = SiteShellPage.render(template: template, base: manifest.base, route: manifest.route(node.slug),
                                             title: node.title, siteTitle: manifest.title,
-                                            description: node.slug == manifest.home ? (config.details?.summary ?? SiteFiles.summary(doc)) : SiteFiles.summary(doc), text: text,
+                                            description: description, text: text,
                                             lines: SiteShellPage.lines(of: doc),
                                             nav: manifest.flattened().map { (title: $0.node.title, route: manifest.route($0.node.slug), depth: $0.depth) },
                                             downloads: manifest.exportPaths(node.slug), details: config.details,
                                             canonical: SitePublicAddress.url(website: config.url, route: manifest.route(node.slug)),
                                             readerText: SiteReaderText(document: doc, route: manifest.base + node.slug + "/"),
-                                            history: manifest.historyURL(node.slug))
-            if node.slug == manifest.home {
+                                            history: manifest.historyURL(node.slug),
+                                            allPosts: manifest.isBlog ? manifest.base : nil)
+            if node.slug == manifest.home && !manifest.isBlog {
                 try html.write(toFile: out + "/index.html", atomically: true, encoding: .utf8)
             }
             try html.write(toFile: out + "/" + node.slug + "/index.html", atomically: true, encoding: .utf8)
             count += 1
+        }
+        if manifest.isBlog {
+            try SiteBlog.frontPage(base: manifest.base, title: manifest.title, details: config.details, posts: posts,
+                                   canonical: SitePublicAddress.url(website: config.url, route: manifest.base))
+                .write(toFile: out + "/index.html", atomically: true, encoding: .utf8)
         }
         // Unknown routes remain navigable even when the app cannot load.
         try SiteShellPage.render(template: template, base: manifest.base, route: manifest.base, title: manifest.title,
@@ -457,13 +487,18 @@ enum SiteBuilder {
             .write(toFile: out + "/404.html", atomically: true, encoding: .utf8)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
-        try encoder.encode(manifest).write(to: URL(fileURLWithPath: out + "/" + SiteFiles.manifest), options: .atomic)
+        // A blog's reader lists posts by date: the worked-out dates go in.
+        let published = manifest.isBlog
+            ? manifest.withDates(Dictionary(posts.compactMap { p in p.date.map { (p.slug, $0) } }, uniquingKeysWith: { a, _ in a }))
+            : manifest
+        try encoder.encode(published).write(to: URL(fileURLWithPath: out + "/" + SiteFiles.manifest), options: .atomic)
         try encoder.encode(entries).write(to: URL(fileURLWithPath: out + "/" + SiteFiles.search), options: .atomic)
         // Pages would otherwise run the folder through Jekyll.
         fm.createFile(atPath: out + "/.nojekyll", contents: Data())
         // A sitemap and a robots.txt for crawlers, when the site knows its address.
         if let sitemapURL = SitePublicAddress.url(website: config.url, route: manifest.base + "sitemap.xml") {
-            let locs = manifest.flattened().compactMap { entry -> String? in
+            var locs = manifest.isBlog ? ["  <url><loc>\(SiteShellPage.escape(sitemapURL.absoluteString.replacingAll("sitemap.xml", with: "")))</loc></url>"] : []
+            locs += manifest.flattened().compactMap { entry -> String? in
                 guard let url = SitePublicAddress.url(website: config.url, route: manifest.route(entry.node.slug)) else { return nil }
                 return "  <url><loc>\(SiteShellPage.escape(url.absoluteString))</loc></url>"
             }
@@ -476,6 +511,14 @@ enum SiteBuilder {
         // manifest entry.
         if !hasCJK { try pruneFonts(in: out, matching: "NotoSansSC") }
         return Summary(pages: count, out: out, base: manifest.base)
+    }
+
+    /// The date of the commit that first added a page's file, "2026-12-02"; nil when the site has no history.
+    static func firstCommitDay(repo: String, slug: String) -> String? {
+        guard FileManager.default.fileExists(atPath: repo + "/.git") else { return nil }
+        let r = LocalSiteStore.git(["log", "--diff-filter=A", "--format=%aI", "--", SiteFiles.pagePath(slug)], in: repo)
+        guard r.status == 0 else { return nil }
+        return r.output.split(separator: "\n").last.flatMap { SiteBlog.isoDay(String($0)) }
     }
 
     /// Drop the font files whose name contains `needle` from the build and
@@ -521,7 +564,7 @@ enum SiteShellPage {
                        nav: [(title: String, route: String, depth: Int)] = [],
                        downloads: (pdf: String, docx: String)? = nil, details: SitePublicationDetails? = nil,
                        canonical: URL? = nil, indexable: Bool = true, readerText: SiteReaderText? = nil,
-                       history: String? = nil) -> String {
+                       history: String? = nil, allPosts: String? = nil) -> String {
         let desc = String(description.replacingAll("\n", with: " ").prefix(300))
         let full = title == siteTitle ? title : "\(title) — \(siteTitle)"
         var meta = """
@@ -583,9 +626,10 @@ enum SiteShellPage {
                 if let h = history { parts.append("<a href=\"" + escape(h) + "\">History</a>") }
                 downloadsHTML = "<p class=\"starling-downloads\">" + parts.joined(separator: " · ") + "</p>\n"
             }
+            let backHTML = allPosts.map { "<p class=\"starling-allposts\"><a href=\"" + escape($0) + "\">← Back to all posts</a></p>\n" } ?? ""
             let detailFields = [details?.byline, details?.summary, details?.edition, details?.rights].compactMap { $0 }
             let detailsHTML = detailFields.isEmpty ? "" : "<aside aria-label=\"About this publication\">" + detailFields.map { "<p>" + escape($0) + "</p>" }.joined() + "</aside>\n"
-            html.replaceSubrange(r, with: "<body class=\"starling-publication\">\n" + SiteReaderFallback.markup + "<main id=\"starling-text\" class=\"starling-sr\" aria-label=\"" + escape(siteTitle) + "\">\n" + navHTML
+            html.replaceSubrange(r, with: "<body class=\"starling-publication\">\n" + SiteReaderFallback.markup + "<main id=\"starling-text\" class=\"starling-sr\" aria-label=\"" + escape(siteTitle) + "\">\n" + backHTML + navHTML
                 + detailsHTML + "<article id=\"starling-article\" aria-label=\"" + escape(title) + "\">\n" + downloadsHTML + elements + "\n</article>\n</main>")
         }
         return html

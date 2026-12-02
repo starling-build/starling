@@ -1470,3 +1470,37 @@ Mac's.
 Not done: a page already made does not follow a later change to the
 template (each page holds its own copy of the design); a "re-dress this
 page" action would be the next step. Gate: test/site-build.sh "template".
+
+## A blog (R-SITE-2)
+
+Turn on **Blog front page** in Publication details (or put `"layout": "blog"` in
+`site.json` under `details`). The home address then becomes a plain HTML page
+with no wasm: the site title, its short description, and one card per page,
+newest first. A card links to the page's own route, which opens the Word reader
+with a "Back to all posts" button. The page that was the home page keeps its own
+route (`/<slug>/`). Pages, passage links and the sitemap are unchanged.
+
+Per card, each overridable in **Page options → Post options…** (`summary`,
+`cover`, `date` on the page's entry in `site.json`):
+
+- Abstract: the page's summary, else the document's description or subject,
+  else the first body paragraphs cut at a sentence end near 40 to 60 words.
+- Cover: the chosen file under `pages/`, else the first picture in the document
+  (not tiny, not a banner strip, at most 600 KB; no resizing yet), else none.
+- Date: the page's date, else the document's created date, else the first commit.
+
+Code: `Site/SiteBlog.swift`; tests: `SiteBlogTests`.
+
+### The blog reader's panel, toolbar and zoom (R-SITE-2)
+
+On a blog the reader's left panel lists the posts, newest first, each with its
+title and date; the open one is highlighted. The build writes each post's
+worked-out date into `manifest.json` so the reader can sort without opening
+pages. The panel is 240 px and folds away on a desktop ("Hide panel"); on a
+phone it is a drawer behind the "Posts" button. The big header card is one
+compact toolbar row: panel button, title, zoom, Contents, More.
+
+Zoom is a layout scale, so text stays sharp at every size (`SiteZoom`):
+steps 50, 75, 100, 125, 150, 200, 300 %; Fit width (default on a desktop) and
+Fit page; Ctrl/Cmd + wheel (10 % a notch) and a pinch. The choice is kept
+while scrolling and when moving between posts. Tests: `SiteZoomTests`.
