@@ -69,13 +69,22 @@ extension RichLayout {
            case let p0 = _allPieces[_pieceStart[pgs.start]].page,
            // (Columns flowed by the paginator restart on their physical page's first column: the floor
            // a section's columns start at, and the balanced blocks, belong to the page, not to the column.)
-           case let p = RichTextTheme.sectionColumnsFlow && _columns > 1 ? p0 - p0 % _columns : p0, p > 0, p < _pages.count,
+           case let step = RichTextTheme.sectionColumnsFlow && _columns > 1 ? _columns : 1, case let p1 = p0 - p0 % step,
+           // (Not on a page the changed paragraph opens: where its piece began counts its own space before, against
+           // the page above's last, so a heading style undone at a page's head left the page set 16 px low. The page
+           // above is set again.)
+           case let p = p1 < _pages.count && (_pages[p1].first(where: { !$0.repeated })?.paragraph ?? 0) >= pgs.start ? p1 - step : p1,
+           p > 0, p < _pages.count,
            let first = _pages[p].first(where: { !$0.repeated }), first.part == .all,
            // (… and that piece opens its paragraph: zh-344a8d08's paragraph 8, beside a float, is set whole in a piece
            // at page 4's foot and another at page 5's head; restarted at the second, its footnotes, set at page 4's
            // foot, were set again at page 5's, and two lines went over.)
            first.paragraph + 1 < _pieceStart.count, _pieceStart[first.paragraph] < _allPieces.count,
-           _allPieces[_pieceStart[first.paragraph]].page >= p {
+           _allPieces[_pieceStart[first.paragraph]].page >= p,
+           // (… and, in a table, its row opens on this page with no cell merged down into it from a row above: a row
+           // is set whole from its first cell, and a cell merged down from above parts with the rows it spans, so
+           // zh-160a5e81's cell over six rows, parted at page 0's foot, went whole to page 1.)
+           _rowOpensPage(first.paragraph, p) {
             pgs.page = p
             pgs.i = first.paragraph
             pgs.resumeCursor = first.flowTop
@@ -3849,5 +3858,21 @@ extension RichLayout {
         if let image = p.image, !p.text.contains(where: { $0 != " " && $0 != "\u{FFFC}" }) { return image.width }
         guard _inlinePictureOnly(i, document) else { return nil }
         return p.inlineImages.values.reduce(0) { $0 + $1.width }
+    }
+}
+
+extension RichLayout {
+    /// Whether pagination may restart at paragraph `k` on page `p`: not a table cell, or one whose row's first cell
+    /// is first set on page `p` or later, with no cell of a row above merged down into that row.
+    func _rowOpensPage(_ k: Int, _ p: Int) -> Bool {
+        guard k < _cells.count, let c = _cells[k] else { return true }
+        var m = k
+        while m > 0, let d = _cells[m - 1], d.table == c.table, d.row == c.row { m -= 1 }
+        guard m + 1 < _pieceStart.count, _pieceStart[m] < _allPieces.count, _allPieces[_pieceStart[m]].page >= p else { return false }
+        while m > 0, let d = _cells[m - 1] {
+            if d.table == c.table, d.row + d.rowSpan > c.row { return false }
+            m -= 1
+        }
+        return true
     }
 }

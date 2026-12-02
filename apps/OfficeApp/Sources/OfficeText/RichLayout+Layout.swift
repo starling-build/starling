@@ -322,6 +322,7 @@ extension RichLayout {
                 _dirty = nil
                 _firstDirty = min(_firstDirty ?? at, at)
                 _lastDirty = Int.max
+                _dropAbove(at, below: at + n)
             case .removed(let at, let n):
                 _mirrored.removeAll()
                 _cellMins.removeAll(); _cellFitMins.removeAll(); _spanCache.removeAll(); _detachedMemo.removeAll()
@@ -368,6 +369,7 @@ extension RichLayout {
                 _firstDirty = min(_firstDirty ?? at, at)
                 _lastDirty = Int.max
                 _listValid = false
+                _dropAbove(at, below: at)
             }
             _topsValid = false
             _pagesValid = false
@@ -4645,5 +4647,19 @@ extension RichLayout {
             first.marginTop = second.marginBottom; first.marginBottom = second.marginTop
         }
         return (first, second)
+    }
+}
+
+extension RichLayout {
+    /// (The paragraphs either side of a place where paragraphs went in or came out: the one above gives its space
+    /// after, and the one below takes its space before and its list's numbers, from the new neighbour, so their
+    /// painters and heights are set again.)
+    func _dropAbove(_ at: Int, below: Int) {
+        for k in [at - 1, below] where k >= 0 && k < _painters.count {
+            _painters[k]?.dispose()
+            _painters[k] = nil
+            _firstDirty = min(_firstDirty ?? k, k)
+            _cellMins[k] = nil; _cellFitMins[k] = nil
+        }
     }
 }

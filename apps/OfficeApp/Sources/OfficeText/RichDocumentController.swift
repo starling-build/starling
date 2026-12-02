@@ -174,7 +174,9 @@ public indirect enum EditOp: Equatable, Sendable {
             let before = doc.paragraphs[pos.paragraph]
             doc.paragraphs[pos.paragraph].insert(text, at: pos.offset, runs: runs)
             changes.append(.changed(pos.paragraph))
-            if before.hasMarkers { return .restoreParagraphs(pos.paragraph, count: 1, [before]) }
+            // (An empty paragraph's one run, of no length, holds its style; emptied again by a delete it would keep
+            // the inserted text's, a tracked insertion's revision with it, so it is put back as it was.)
+            if before.hasMarkers || before.length == 0 { return .restoreParagraphs(pos.paragraph, count: 1, [before]) }
             return .deleteText(pos, text, runs)
         case .deleteText(let pos, let text, let runs):
             let before = doc.paragraphs[pos.paragraph]
@@ -202,21 +204,19 @@ public indirect enum EditOp: Equatable, Sendable {
             changes.append(.changed(pos.paragraph))
             changes.append(.inserted(at: pos.paragraph + 1, count: 1))
             _ = removedStyle
-            if before.hasMarkers { return .restoreParagraphs(pos.paragraph, count: 2, [before]) }
-            return .mergeParagraph(pos.paragraph, removedStyle: tailStyle)
+            // Undone by putting the paragraph back as it was (a join would keep the head's id but not its markers),
+            // and that undo, redone, puts back these two, the tail with the id it was given here.
+            return .restoreParagraphs(pos.paragraph, count: 2, [before])
         case .mergeParagraph(let index, let removedStyle):
             let head = doc.paragraphs[index]
-            let headLength = doc.paragraphs[index].length
             let tail = doc.paragraphs.remove(at: index + 1)
             doc.paragraphs[index].append(tail)
             changes.append(.changed(index))
             changes.append(.removed(at: index + 1, count: 1))
             _ = removedStyle
-            if head.hasMarkers || tail.hasMarkers {
-                return .restoreParagraphs(index, count: 1, [head, tail])
-            }
-            return .splitParagraph(RichPosition(paragraph: index, offset: headLength),
-                                   tailStyle: tail.style)
+            // Undone by putting both paragraphs back as they were: a split would give the tail a fresh id (its
+            // w14:paraId, which comments hang off) and lose its markers.
+            return .restoreParagraphs(index, count: 1, [head, tail])
         case .setRuns(let index, let old, let new):
             doc.paragraphs[index].runs = new
             doc.paragraphs[index].normalize()
@@ -225,6 +225,12 @@ public indirect enum EditOp: Equatable, Sendable {
         case .setParagraphStyle(let index, let old, let new):
             doc.paragraphs[index].style = new
             changes.append(.changed(index))
+            // (The paragraph above gives up its space after to a neighbour of its own style, or keeps it: a style
+            // that moves, its list or its spacing set again changes what that paragraph's lines stand over.)
+            if index > 0, old.named != new.named || old.heading != new.heading || old.list != new.list
+                || old.listId != new.listId || old.listLevel != new.listLevel || old.spaceBefore != new.spaceBefore {
+                changes.append(.changed(index - 1))
+            }
             return .setParagraphStyle(index, old: new, new: old)
         case .insertParagraphs(let at, let paras):
             doc.paragraphs.insert(contentsOf: paras, at: at)
