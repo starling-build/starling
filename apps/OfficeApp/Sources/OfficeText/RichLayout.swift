@@ -2412,6 +2412,8 @@ public final class RichLayout {
     /// controller's, so the next edit copied all of them, 14% of a key in bug65649.)
     var _tableScanCells: [CellRef?]?
     var _tableScanEdits: Set<Int>? = []
+    /// Paragraphs put in or taken out since the scan (nil: some other change came, or a cell's text changed).
+    var _tableScanShifts: [(at: Int, n: Int)]? = []
     var _tableScanColumns: [String: Int] = [:]
 
     /// Column widths (points) shown instead of the document's while a

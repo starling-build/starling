@@ -297,4 +297,32 @@ final class EditReplayTests: XCTestCase {
             }, { $0.paste(text: text) }),
         ])
     }
+
+    func testAParagraphPutInOrTakenOutKeepsTheLinesOfTheOnesBelowAcrossSections() {
+        // (Paragraphs put in or taken out moved the ones below them along the sections' list only by a full walk, which
+        // found the list changed and set every paragraph again: bug65649, 14,000 paragraphs, 13 s an Enter.)
+        let was = RichTextTheme.wordWindowsPages
+        RichTextTheme.wordWindowsPages = true
+        defer { RichTextTheme.wordWindowsPages = was }
+        var ps = (0 ..< 80).map { RichParagraph(text: "\($0) " + Self.filler) }
+        var short = PageSetup.letter
+        short.height = 500
+        for b in [20, 50] { ps[b].style.sectionPage = short; ps[b].style.sectionBreaksPage = true }
+        var doc = RichDocument(paragraphs: ps)
+        let t = theme()
+        let l = layout(doc, t)
+        let far = ObjectIdentifier(l._painters[70]!), near = ObjectIdentifier(l._painters[40]!)
+        doc.paragraphs.insert(RichParagraph(text: "new"), at: 30)
+        l.apply([.inserted(at: 30, count: 1)], paragraphCount: doc.paragraphs.count)
+        XCTAssertNotNil(l._painters[71], "an inserted paragraph keeps the painters below it")
+        l.ensureLaidOut(doc)
+        XCTAssertEqual(l._painters[71].map(ObjectIdentifier.init), far, "paragraph 70 kept its lines past an insert in another section")
+        XCTAssertEqual(l._painters[41].map(ObjectIdentifier.init), near)
+        matchesFresh(l, doc, t, "a paragraph put in", file: #filePath, line: #line)
+        doc.paragraphs.remove(at: 30)
+        l.apply([.removed(at: 30, count: 1)], paragraphCount: doc.paragraphs.count)
+        l.ensureLaidOut(doc)
+        XCTAssertEqual(l._painters[70].map(ObjectIdentifier.init), far, "and past a delete")
+        matchesFresh(l, doc, t, "a paragraph taken out", file: #filePath, line: #line)
+    }
 }
