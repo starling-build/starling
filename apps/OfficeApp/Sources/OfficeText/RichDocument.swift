@@ -1419,6 +1419,12 @@ public struct ImageAttachment: Hashable, Codable, Sendable {
     /// (`inlineImages.inOrder`).
     public private(set) var seq: Int
     public var data: Data
+    /// A published page keeps the picture's bytes in a file next to it, named here (content-addressed), and
+    /// leaves `data` empty; the reader fetches it when the picture is about to be drawn. nil for a picture
+    /// whose bytes are in `data`.
+    public var dataFile: String? = nil
+    /// The picture's bytes are in `data` or in the file `dataFile` names (an attachment with neither is a kept object).
+    public var hasPicture: Bool { !data.isEmpty || dataFile != nil }
     public var width: Double
     public var height: Double
     /// A file name for formats that store media as parts ("image1.png").

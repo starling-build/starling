@@ -421,7 +421,9 @@ enum SiteBuilder {
             guard let data = input.files[SiteFiles.pagePath(node.slug)],
                   let page = SiteFiles.decodePage(data) else { throw Failure("\(node.slug): missing or invalid captured page") }
             let doc = page.document
-            try data.write(to: URL(fileURLWithPath: out + "/" + SiteFiles.pagePath(node.slug)), options: .atomic)
+            // The pictures go out as files beside the page (the reader fetches them as they are drawn); the
+            // PDF, Word file and text below still come from the stored page.
+            try SitePictureFiles.externalize(data, into: out).write(to: URL(fileURLWithPath: out + "/" + SiteFiles.pagePath(node.slug)), options: .atomic)
             // The page as a PDF and as Word, static, beside its shell: a
             // download for any reader, a link for crawlers and screen
             // readers, and instant for the reader's buttons.

@@ -2858,7 +2858,7 @@ extension _ParaFrame {
             if w > textWidth, !theme.wordRules { h *= textWidth / w; w = textWidth }
             // (Or laid out again to the line's width, where it can be:
             // `objectFitter` — a display equation broken over lines.)
-            if theme.wordRules, image.float == nil, image.data.isEmpty, w > textWidth + 0.5, textWidth > 0,
+            if theme.wordRules, image.float == nil, !image.hasPicture, w > textWidth + 0.5, textWidth > 0,
                let fit = RichLayout.objectFitter?(image, textWidth / (theme.pixelsPerPoint * scale)) {
                 w = _px(fit.width); h = _px(fit.height)
             }

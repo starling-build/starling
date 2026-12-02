@@ -186,7 +186,7 @@ extension _ParaFrame {
             for image in p.inlineImages.inOrder {
                 guard let float = image.float, float.takesRoom || float.bandsPage, !float.wraps, float.verticalAlign == nil,
                       float.verticalFrom == "paragraph", float.y.magnitude < 0.01 || (float.y > 0 && headerTopOnPage == nil) || (float.y < 0 && float.y + image.height + float.effectBottom > 0), float.horizontalFrom != "page",
-                      image.height > 0, float.wrapSide == nil, !image.data.isEmpty || RichLayout.drawsObject?(image) == true else { continue }
+                      image.height > 0, float.wrapSide == nil, image.hasPicture || RichLayout.drawsObject?(image) == true else { continue }
                 // (A hair of it above the paragraph, 24pt up in sa2 86737b97: Word does not lift it to the margin, it stands
                 // 24pt above the paragraph and the first line is set at its foot, 36.25pt down.)
                 // (A paragraph-relative offset counts from the first line's top, after the space before: sa1 c4f2b4bd's closing line, 6pt

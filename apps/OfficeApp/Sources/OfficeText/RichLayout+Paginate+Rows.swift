@@ -298,7 +298,7 @@ extension RichLayout {
             if k < _inline.count { images += _inline[k] }
             for image in images {
                 if let float = image.float, float.wraps, !float.takesRoom, float.verticalFrom == "paragraph", float.verticalAlign == nil,
-                   !image.data.isEmpty {
+                   image.hasPicture {
                     let hang = _tops[k] + _px(float.y) + _px(image.height) + _px(float.effectBottom)
                     if hang > end + 0.01 { RuleTrace.hit("word-cell-line-with-a-square-picture-parts-after-the-picture"); end = hang }
                 }

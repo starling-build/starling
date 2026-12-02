@@ -77,6 +77,11 @@ final class StaticSiteStore: SiteStore {
         #else
         transport = NativeTransport()
         #endif
+        // A picture of a built page is a file beside it (`dataFile`): fetched when the layout is about to draw it.
+        let t = transport, b = self.base
+        RichLayout.pictureFetcher = { file, done in
+            t.request("GET", b + SiteFiles.pagesDir + "/" + file, body: nil, contentType: nil) { r in done(r.ok ? r.body : nil) }
+        }
     }
 
     private func fetch(_ file: String, _ done: @escaping (Result<Data, SiteError>) -> Void) {

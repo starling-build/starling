@@ -124,7 +124,7 @@ extension _ParaFrame {
                 // at the top of the paragraph, have the row 245 - 147 = 98pt tall in Word's print and the line
                 // at 226, 7pt under the lower picture; ours ended the row at the picture's foot.)
                 if let float = image.float, float.takesRoom || float.bandsPage, !float.wraps, float.verticalFrom == "paragraph",
-                   float.wrapSide == nil, !image.data.isEmpty || RichLayout.drawsObject?(image) == true {
+                   float.wrapSide == nil, image.hasPicture || RichLayout.drawsObject?(image) == true {
                     let y = float.verticalAlign == nil ? _px(float.y) : 0
                     // (One that starts below the paragraph's own line leaves the line where it is: the lines after it meet the picture,
                     // `_cellBandPush`. dx2 9d7e8c61's three small pictures 13 to 58pt under an empty 11pt line.)
