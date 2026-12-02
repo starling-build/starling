@@ -95,6 +95,10 @@ final class NativeFilePanelsTests: XCTestCase {
     }
 
     func testSheetsSaveAsAsCsvWritesCsvAndFollows() throws {
+        #if !os(macOS)
+        // (Only the Mac's panel names the real place and the editor follows it; the iPad's host moves a temporary copy itself.)
+        throw XCTSkip("Save As follows a host panel's path on macOS only")
+        #endif
         chooseInDirectory(as: "Chosen.csv")
         let ui = WidgetTester(FluentApp(theme: OfficeAppearance.theme(.light),
                                         home: SheetsShell(initialPath: nil, onSwitch: { _, _ in }), title: "Test"),
