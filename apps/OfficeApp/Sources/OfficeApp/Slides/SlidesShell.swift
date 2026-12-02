@@ -440,7 +440,13 @@ final class SlidesShellState: State<StatefulWidget> {
                     ?? self.session.title.deletingPathExtension + ".pptx"
                 ask(name, { [weak self] path, finished in
                     guard let self else { finished(false); return }
+                    #if os(macOS)
+                    // The Mac's panel names the real place: save there as the in-app Save As does.
+                    self._saveTo(path)
+                    finished(self.session.path.map { FileManager.default.fileExists(atPath: $0) } ?? false)
+                    #else
                     finished((try? Pptx.write(self.deck).write(to: URL(fileURLWithPath: path))) != nil)
+                    #endif
                 }, true) { _ in }
                 return
             }

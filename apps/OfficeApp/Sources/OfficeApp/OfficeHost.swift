@@ -41,6 +41,17 @@ final class OfficeScene {
         if let open = openPath { open(path) } else { pendingOpen = path }
     }
 
+    /// A file the host's own Open panel chose: shown in `scene`'s window the way a Finder double-click shows it (the
+    /// editor of its kind takes over after what the current document has not saved is written), or, when it is already
+    /// on screen or in another window, that window is brought forward instead of a second copy being read.
+    static func openChosen(_ path: String, in scene: OfficeScene) {
+        if scene.documentPath == canonical(path) { scene.focusWindow(); return }
+        if let held = holding(path, besides: scene) { held.focusWindow(); return }
+        flushAll()
+        scene.requestOpen(path)
+        scene.focusWindow()
+    }
+
     /// `flushPendingSaves` in every window.
     static func flushAll() {
         for w in live { w.scene?.flushPendingSaves() }
@@ -91,6 +102,11 @@ final class OfficeScene {
     /// The user asked for Open (or Close). Returns true if the host took it
     /// over, so the editor does not show its own file panel.
     var openRequested: (() -> Bool)?
+
+    /// The host's own file or folder picker, for the panels an editor draws itself beside Open and Save As (the site
+    /// wizard's source document and location): `folder` picks a folder, else one file of `extensions`; `start` is the
+    /// folder to show first. `done` gets the path, nil if the user cancelled. Nil where the in-app panel stays.
+    var pickRequested: ((_ folder: Bool, _ extensions: [String], _ start: String?, _ done: @escaping (String?) -> Void) -> Void)?
 
     /// Opens a Recent entry of `OfficeHost.hostRecent` in this window (the host's own way, not as a bare path).
     var openRecent: ((String) -> Void)?
