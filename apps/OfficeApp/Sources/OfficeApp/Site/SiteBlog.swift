@@ -35,13 +35,36 @@ enum SiteBlog {
 
     /// The body text a reader sees first: not the title, headings, tables or pictures.
     static func bodyText(_ doc: RichDocument) -> String {
-        var parts: [String] = []
+        var texts: [String] = []
         for p in doc.paragraphs where p.cell == nil && p.image == nil && p.style.named != "Title" && p.style.named != "Subtitle" && p.style.heading == nil {
             let t = p.text.replacingAll("\u{FFFC}", with: "").trimmingWhitespace()
-            if !t.isEmpty { parts.append(t) }
-            if parts.count >= 12 { break }
+            if !t.isEmpty { texts.append(t) }
+            if texts.count >= 13 { break }
         }
-        return parts.joined(separator: " ")
+        // A short opening line that only stamps the document (a date, a
+        // version, a commit) is not its abstract when real prose follows.
+        var start = 0
+        while start < texts.count - 1, isStamp(texts[start]), wordCount(texts[start + 1]) >= 12 || isStamp(texts[start + 1]) { start += 1 }
+        return texts[start...].prefix(12).joined(separator: " ")
+    }
+
+    private static func wordCount(_ t: String) -> Int { t.split(separator: " ").count }
+
+    /// A line of at most 20 words that carries an ISO date, a commit-like hex
+    /// token, or opens with Version / Revision / Draft / Date / Updated / Published.
+    static func isStamp(_ line: String) -> Bool {
+        let words = line.split(separator: " ").map(String.init)
+        guard !words.isEmpty, words.count <= 20 else { return false }
+        let lead = words[0].lowercased().filter { $0.isLetter }
+        if ["version", "revision", "draft", "date", "updated", "published", "released"].contains(lead) { return true }
+        for w in words {
+            let token = w.filter { $0.isLetter || $0.isNumber || $0 == "-" }
+            let chars = Array(token)
+            if chars.count == 10, chars[4] == "-", chars[7] == "-",
+               chars.enumerated().allSatisfy({ [4, 7].contains($0.offset) || $0.element.isNumber }) { return true }
+            if chars.count >= 7, chars.count <= 40, chars.allSatisfy({ $0.isHexDigit }), chars.contains(where: { $0.isNumber }), chars.contains(where: { $0.isLetter }) { return true }
+        }
+        return false
     }
 
     static func excerpt(_ doc: RichDocument, minWords: Double = 40, maxWords: Double = 60) -> String {
@@ -136,21 +159,47 @@ enum SiteBlog {
         return nil
     }
 
-    static let largestAutoCover = 600_000
-    static let largestChosenCover = 4_000_000
+    static let largestChosenCover = 20_000_000
+    static let largestUnreadableCover = 600_000
+    static let coverMaxWidth = 1200
+    static let coverMaxBytes = 150_000
 
-    /// The first picture in the document that is big enough to be a picture (not an icon or a rule) and small enough to send.
+    /// A cover as a card wants it: at most 1200 px wide and about 150 KB, as a JPEG. A picture that is already
+    /// small stays as it is; one this build cannot read stays only if it is not big.
+    static func shrunk(_ data: Data, ext: String) -> (data: Data, ext: String)? {
+        guard let px = SiteImage.decode(data) else {
+            return data.count <= largestUnreadableCover ? (data, ext) : nil
+        }
+        if px.width <= coverMaxWidth, data.count <= coverMaxBytes { return (data, ext) }
+        // The card crops to a fixed shape, so only the size matters. Transparent areas go to white.
+        var rgba = px.rgba
+        for i in stride(from: 0, to: rgba.count, by: 4) where rgba[i + 3] < 255 {
+            let a = Int(rgba[i + 3])
+            for c in 0 ..< 3 { rgba[i + c] = UInt8((Int(rgba[i + c]) * a + 255 * (255 - a)) / 255) }
+        }
+        var width = min(px.width, coverMaxWidth)
+        var best: Data?
+        for _ in 0 ..< 6 {
+            let height = max(1, px.height * width / px.width)
+            let plan = PictureCompress.Plan(source: (0, 0, px.width, px.height), width: width, height: height, crop: nil)
+            let small = width == px.width ? rgba : PictureCompress.resample(rgba, width: px.width, plan: plan)
+            for quality in [80, 65, 50] {
+                let out = JpegEncoder.encode(small, width: width, height: height, quality: quality)
+                if best == nil || out.count < best!.count { best = out }
+                if out.count <= coverMaxBytes { return (out, "jpg") }
+            }
+            width = max(200, width * 3 / 4)
+        }
+        return best.map { ($0, "jpg") }
+    }
+
+    /// The first picture in the document that is big enough to be a picture (not an icon).
     static func firstPicture(_ doc: RichDocument) -> (data: Data, ext: String)? {
         for p in doc.paragraphs {
             for image in ([p.image].compactMap { $0 }) + p.inlineImages.inOrder {
-                guard image.data.count <= largestAutoCover, let ext = imageExtension(image.data) else { continue }
-                if let size = ImageAttachment.headerPixelSize(image.data) {
-                    if size.width < 64 || size.height < 64 { continue }
-                    // A banner strip or a tall sliver is a logo or a rule, not a picture for a card.
-                    let ratio = Double(size.width) / Double(size.height)
-                    if ratio > 3 || ratio < 0.6 { continue }
-                }
-                return (image.data, ext)
+                guard let ext = imageExtension(image.data) else { continue }
+                if let size = ImageAttachment.headerPixelSize(image.data), size.width < 64 || size.height < 64 { continue }
+                if let r = shrunk(image.data, ext: ext) { return r }
             }
         }
         return nil
@@ -161,7 +210,7 @@ enum SiteBlog {
         if let path = node.cover?.trimmingWhitespace(), !path.isEmpty {
             guard path.hasPrefix(SiteFiles.pagesDir + "/"), !path.containsSubstring(".."), let data = files[path],
                   data.count <= largestChosenCover, let ext = imageExtension(data) else { return nil }
-            return (data, ext)
+            return shrunk(data, ext: ext)
         }
         return firstPicture(doc)
     }
@@ -247,3 +296,31 @@ enum SiteBlog {
     """
 }
 #endif
+
+extension SiteManifest {
+    /// The same manifest with each page's worked-out date written in, where
+    /// the page has no date of its own, so the reader can list posts by date.
+    func withDates(_ dates: [String: String]) -> SiteManifest {
+        func fill(_ nodes: [SiteNode]) -> [SiteNode] {
+            nodes.map { node in
+                var n = node
+                if n.date == nil { n.date = dates[n.slug] }
+                n.children = node.children.map(fill)
+                return n
+            }
+        }
+        var copy = self
+        copy.pages = fill(pages)
+        return copy
+    }
+
+    /// The posts the reader's left panel lists: every page, newest first;
+    /// pages with the same date, or none, keep the site's order.
+    func postsNewestFirst() -> [SiteNode] {
+        let nodes = flattened().map(\.node)
+        return nodes.enumerated().sorted { a, b in
+            let x = a.element.date ?? "", y = b.element.date ?? ""
+            return x != y ? x > y : a.offset < b.offset
+        }.map(\.element)
+    }
+}

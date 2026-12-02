@@ -47,6 +47,18 @@ final class SiteBlogTests: XCTestCase {
         XCTAssertFalse(out.contains("Big title") || out.contains("heading") || out.contains("cell text"))
     }
 
+    func testExcerptSkipsAnOpeningDateOrVersionLineWhenProseFollows() {
+        let prose = "Starling Office is the documents suite of the project: Writer, Sheets and Slides, one program that runs natively and in a browser tab."
+        let stamped = RichDocument(paragraphs: [RichParagraph(text: "Written 2026-12-01, the day 0.5.0 was published, at main 5de862884."), RichParagraph(text: prose)])
+        XCTAssertEqual(SiteBlog.excerpt(stamped), prose)
+        let versioned = RichDocument(paragraphs: [RichParagraph(text: "Version 1.6, April 9, 2026"), RichParagraph(text: prose)])
+        XCTAssertEqual(SiteBlog.excerpt(versioned), prose)
+        // Alone, or followed by nothing better, the line stays.
+        XCTAssertEqual(SiteBlog.excerpt(RichDocument(paragraphs: [RichParagraph(text: "Version 2")])), "Version 2")
+        // An ordinary short opening is not a stamp.
+        XCTAssertFalse(SiteBlog.isStamp("Welcome to our garden, built together."))
+    }
+
     func testExcerptWithOnlyLongSentencesIsCutAtAWordWithAnEllipsisAndShortTextIsWhole() {
         let long = words(120)
         let out = SiteBlog.excerpt(RichDocument(paragraphs: [RichParagraph(text: long)]))
@@ -93,7 +105,9 @@ final class SiteBlogTests: XCTestCase {
         let banner = ImageAttachment.inserted(data: pngHeader(width: 1400, height: 260), name: "b.png", pixelWidth: 1400, pixelHeight: 260, maxWidth: 400)
         let doc = RichDocument(paragraphs: [RichParagraph(text: "t"), RichParagraph(image: tiny), RichParagraph(image: banner), RichParagraph(image: real)])
         let node = SiteNode(slug: "a", title: "A")
-        XCTAssertEqual(SiteBlog.cover(node: node, doc: doc, files: [:])?.data, real.data)
+        // The tiny icon is skipped; a banner is fine, the card crops it.
+        XCTAssertEqual(SiteBlog.cover(node: node, doc: doc, files: [:])?.data, banner.data)
+        XCTAssertNotEqual(real.data, banner.data)
         XCTAssertNil(SiteBlog.cover(node: node, doc: RichDocument(paragraphs: [RichParagraph(text: "t")]), files: [:]))
         let jpeg = Data([0xFF, 0xD8, 0xFF, 0xE0, 0, 0])
         var chosen = node
@@ -105,6 +119,30 @@ final class SiteBlogTests: XCTestCase {
         XCTAssertNil(SiteBlog.cover(node: chosen, doc: doc, files: ["pages/../site.json": jpeg]))
         chosen.cover = "pages/notes.txt"
         XCTAssertNil(SiteBlog.cover(node: chosen, doc: doc, files: ["pages/notes.txt": Data("hello".utf8)]))
+    }
+
+    func testABigCoverIsShrunkToAJpegUnder150KBAndAPngRoundTripsThroughTheDecoder() throws {
+        var px = [UInt8](repeating: 255, count: 2400 * 900 * 4)
+        var seed: UInt32 = 7
+        for i in 0 ..< 2400 * 900 {
+            seed = seed &* 1664525 &+ 1013904223
+            px[i * 4] = UInt8(truncatingIfNeeded: (i % 2400) / 10 + Int(seed >> 28))
+            px[i * 4 + 1] = UInt8(truncatingIfNeeded: (i / 2400) / 4)
+            px[i * 4 + 2] = UInt8(truncatingIfNeeded: seed >> 24)
+        }
+        let png = MediaPoster.encode(px, width: 2400, height: 900)
+        let back = try XCTUnwrap(SiteImage.decode(png))
+        XCTAssertEqual(back.width, 2400)
+        XCTAssertEqual(back.rgba, px)
+        let small = try XCTUnwrap(SiteBlog.shrunk(png, ext: "png"))
+        XCTAssertEqual(small.ext, "jpg")
+        XCTAssertLessThanOrEqual(small.data.count, SiteBlog.coverMaxBytes)
+        let jpeg = try XCTUnwrap(SiteImage.decode(small.data))
+        XCTAssertLessThanOrEqual(jpeg.width, 1200)
+        XCTAssertEqual(jpeg.width * 900, jpeg.height * 2400, accuracy: jpeg.width + 2400)
+        // A picture that is already small is not touched.
+        let tiny = MediaPoster.encode([UInt8](repeating: 200, count: 100 * 80 * 4), width: 100, height: 80)
+        XCTAssertEqual(SiteBlog.shrunk(tiny, ext: "png")?.data, tiny)
     }
 
     // MARK: the JSON option
