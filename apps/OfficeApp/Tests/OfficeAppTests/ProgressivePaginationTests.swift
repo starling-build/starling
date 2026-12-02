@@ -11,6 +11,22 @@ import FlutterSwiftBridge
 /// being laid out. The finished layout is the one a single pass over the whole document makes: same page breaks, same
 /// lines, same heights.
 final class ProgressivePaginationTests: XCTestCase {
+    /// The opening's frame budget runs on a clock that ticks 5 ms at every read, whatever the machine: how much of the
+    /// document fits a frame, and so how many frames are drawn from a prefix, is then the same on every one (a fast
+    /// machine used to finish before the first partial frame, a loaded one let the input quiet period run out).
+    private var savedClock: (() -> UInt64)?
+    private var fakeNow: UInt64 = 1_000_000_000
+    override func setUp() {
+        super.setUp()
+        savedClock = RichEditableState.openingClock
+        fakeNow = 1_000_000_000
+        RichEditableState.openingClock = { [unowned self] in self.fakeNow += 5_000_000; return self.fakeNow }
+    }
+    override func tearDown() {
+        if let c = savedClock { RichEditableState.openingClock = c }
+        super.tearDown()
+    }
+
     private func settle(_ ui: WidgetTester, _ until: () -> Bool = { false }) {
         for _ in 0 ..< 400 where !until() { ui.pump(); RunLoop.main.run(until: Date().addingTimeInterval(0.005)) }
     }
@@ -172,6 +188,7 @@ final class ProgressivePaginationTests: XCTestCase {
     /// PROGRESSIVE_TIMES=1; debug build, so only the ratio means anything).
     func testOpenTimesOfLargeDocx() throws {
         guard ProcessInfo.processInfo.environment["PROGRESSIVE_TIMES"] != nil else { throw XCTSkip("a measurement: PROGRESSIVE_TIMES=1") }
+        if let c = savedClock { RichEditableState.openingClock = c }
         _ = TestText.icuLoaded
         _ = OfficeFonts.register()
         let env = ProcessInfo.processInfo.environment
@@ -303,6 +320,7 @@ final class ProgressivePaginationTests: XCTestCase {
     /// After the first screen is drawn the opening spends long frames while nobody touches the page, and short ones
     /// from the moment someone scrolls (and for a while after): the page stays under the finger.
     func testTheOpeningGivesFramesBackWhileTheUserScrolls() throws {
+        let before = richEditablePartialFrames
         let doc = Self.document(paragraphs: 700)
         let c = RichDocumentController(document: doc)
         c.readOnly = true
@@ -313,15 +331,15 @@ final class ProgressivePaginationTests: XCTestCase {
         defer { ui.dispose() }
         let editor = try XCTUnwrap(ui.elements().first { ($0.widget as? RichEditable)?.controller === c })
         let st = try XCTUnwrap((editor as? StatefulElement)?.state as? RichEditableState)
-        let before = richEditablePartialFrames
         for _ in 0 ..< 400 where richEditablePartialFrames == before { ui.pump(); RunLoop.main.run(until: Date().addingTimeInterval(0.002)) }
         XCTAssertGreaterThan(richEditablePartialFrames, before, "the first screen was drawn")
         XCTAssertTrue(st.opening, "still opening")
 
-        let now = DispatchTime.now().uptimeNanoseconds
-        XCTAssertEqual(st._openingBudget(now: now), RichEditableState.openingFrameIdle, "long frames while nobody touches the page")
+        XCTAssertEqual(st._openInputAt, 0, "nobody has touched the page")
+        XCTAssertEqual(st._openingBudget(now: RichEditableState.openingNow()), RichEditableState.openingFrameIdle, "long frames while nobody touches the page")
         ui.scroll(at: Offset(100, 200), delta: Offset(0, 40))
-        let touched = DispatchTime.now().uptimeNanoseconds
+        let touched = st._openInputAt
+        XCTAssertNotEqual(touched, 0, "the scroll was noted")
         XCTAssertEqual(st._openingBudget(now: touched), RichEditableState.openingFrame, "short frames the moment the user scrolls")
         XCTAssertEqual(st._openingBudget(now: touched + RichEditableState.openingInputQuiet / 2), RichEditableState.openingFrame)
         XCTAssertEqual(st._openingBudget(now: touched + RichEditableState.openingInputQuiet + 1_000_000), RichEditableState.openingFrameIdle, "long again once the page is left alone")

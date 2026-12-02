@@ -710,14 +710,14 @@ public final class RichEditableState: State<StatefulWidget> {
             }
             if !keep.isEmpty { _layout.apply(keep, paragraphCount: limit) }
         }
-        let started = DispatchTime.now().uptimeNanoseconds
+        let started = Self.openingNow()
         let budget = _openingBudget()
         while true {
-            let t0 = DispatchTime.now().uptimeNanoseconds
+            let t0 = Self.openingNow()
             let before = limit
             _layout.ensureLaidOut(_shownDocument)
             let full = _controller.document.paragraphs.count
-            let spent = Double(DispatchTime.now().uptimeNanoseconds - t0)
+            let spent = Double(Self.openingNow() - t0)
             if before > 0 { _openPace = max(20_000, 0.5 * _openPace + 0.5 * spent / Double(max(1, limit - (_openLast ?? 0)))) }
             _openLast = limit
             if limit >= full {
@@ -730,7 +730,7 @@ public final class RichEditableState: State<StatefulWidget> {
                 _ensureCaretVisible()
                 return true
             }
-            let used = DispatchTime.now().uptimeNanoseconds - started
+            let used = Self.openingNow() - started
             // (Pages are drawn when the first is final: the prefix's last paragraph begins on a page two on from it.)
             // (A flow has no pages: it is drawn once the prefix is a screen and a half tall; only its last paragraph can
             // still change, and it is painted as it stands.)
@@ -752,20 +752,24 @@ public final class RichEditableState: State<StatefulWidget> {
     }
     private var _openLast: Int? = nil
     /// When the user last scrolled, tapped or typed (uptime ns): the opening gives frames back for a while after.
-    private var _openInputAt: UInt64 = 0
+    var _openInputAt: UInt64 = 0
     /// What a frame of the opening may spend setting more paragraphs: short until the first screen is drawn (it comes
     /// at once), long while nobody is touching the page (fewer repaints, so the whole opens sooner), short again the
     /// moment someone is (the page stays under the finger).
+    /// The clock the opening's frame budget and input quiet period read (nanoseconds). A test replaces it, so what a
+    /// frame fits and whether the user is still touching the page do not depend on how fast the machine is.
+    nonisolated(unsafe) static var openingClock: () -> UInt64 = { DispatchTime.now().uptimeNanoseconds }
+    static func openingNow() -> UInt64 { openingClock() }
     nonisolated(unsafe) static var openingFrame: UInt64 = 40_000_000
     nonisolated(unsafe) static var openingFrameIdle: UInt64 = 100_000_000
     nonisolated(unsafe) static var openingInputQuiet: UInt64 = 400_000_000
-    func _openingBudget(now: UInt64 = DispatchTime.now().uptimeNanoseconds) -> UInt64 {
+    func _openingBudget(now: UInt64 = RichEditableState.openingNow()) -> UInt64 {
         guard _openDrawn, now &- _openInputAt >= Self.openingInputQuiet || _openInputAt == 0 else { return Self.openingFrame }
         return Self.openingFrameIdle
     }
     private var _openDrawn = false
     private func _noteOpeningInput() {
-        if _openLimit != nil { _openInputAt = DispatchTime.now().uptimeNanoseconds }
+        if _openLimit != nil { _openInputAt = Self.openingNow() }
     }
 
     private func _syncLayout() {
