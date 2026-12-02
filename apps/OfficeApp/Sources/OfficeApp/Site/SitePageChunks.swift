@@ -33,9 +33,28 @@ enum SitePageChunks {
             stored.append(["file": name, "count": j - i])
             i = j
         }
+        // Every section of the whole page, so the reader knows them all before the parts that hold their ends arrive.
+        var sections: [[String: Any]] = []
+        for (i, p) in paragraphs.enumerated() {
+            guard let paragraph = p as? [String: Any], let d = paragraph["style"] as? [String: Any] else { continue }
+            guard d["sectionXML"] != nil || d["sectionPage"] != nil else { continue }
+            var entry: [String: Any] = ["endsAtParagraph": i,
+                                        "breaksPage": (d["sectionBreaksPage"] as? Bool) ?? false,
+                                        "endsInTableCell": d["cell"] != nil]
+            if let v = d["sectionPage"] { entry["setup"] = v }
+            if let v = d["sectionXML"] { entry["sectionXML"] = v }
+            if let rels = d["sectionRels"] as? [Any], !rels.isEmpty { entry["sectionRels"] = rels }
+            sections.append(entry)
+        }
+        // The last entry is the document's final page setup (the page's own), which ends at its last paragraph.
+        var lastEntry: [String: Any] = ["endsAtParagraph": paragraphs.count - 1, "breaksPage": false,
+                                        "endsInTableCell": ((paragraphs.last as? [String: Any])?["style"] as? [String: Any])?["cell"] != nil]
+        if let setup = root["pageSetup"] { lastEntry["setup"] = setup }
+        if (sections.last?["endsAtParagraph"] as? Int) != paragraphs.count - 1 { sections.append(lastEntry) }
         document["paragraphs"] = Array(paragraphs[0..<head])
         root["document"] = document
         root["chunks"] = stored
+        if !sections.isEmpty { root["sections"] = sections }
         return try JSONSerialization.data(withJSONObject: root, options: [.sortedKeys])
     }
 }

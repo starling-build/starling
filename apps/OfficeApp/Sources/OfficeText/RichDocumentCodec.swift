@@ -96,6 +96,26 @@ public struct StoredChunk: Codable, Sendable, Equatable {
     public init(file: String, count: Int) { self.file = file; self.count = count }
 }
 
+/// One section of a page published in parts, known from the head before any later part arrives. Word keeps a
+/// section's properties on its LAST paragraph, so a prefix of the page alone would lay its open section out with the
+/// wrong page setup; the table lists every section of the whole page, in document order.
+public struct StoredSection: Codable, Sendable, Equatable {
+    /// The paragraph that ends the section (it carries the properties). A section starts after the previous entry's.
+    public var endsAtParagraph: Int
+    /// The section's page setup (size, margins, columns, header and footer refs, title page, page-number start and
+    /// format, line numbers, section type). The LAST entry is the document's final page setup.
+    public var setup: PageSetup?
+    public var breaksPage: Bool
+    public var endsInTableCell: Bool
+    /// The raw section properties and their relationships, as the paragraph holds them.
+    public var sectionXML: String? = nil
+    public var sectionRels: [KeptRel]? = nil
+    public init(endsAtParagraph: Int, setup: PageSetup?, breaksPage: Bool, endsInTableCell: Bool) {
+        self.endsAtParagraph = endsAtParagraph; self.setup = setup
+        self.breaksPage = breaksPage; self.endsInTableCell = endsInTableCell
+    }
+}
+
 public struct RichDocumentEnvelope: Codable, Sendable {
     public static let currentSchema = 1
 
@@ -108,6 +128,8 @@ public struct RichDocumentEnvelope: Codable, Sendable {
     /// A page published in parts: `document` holds the first paragraphs and the rest follow in these files, in order
     /// (`StoredChunk`), each a JSON array of paragraphs. nil is a whole document.
     public var chunks: [StoredChunk]? = nil
+    /// With `chunks`: every section of the whole page (`StoredSection`), in order.
+    public var sections: [StoredSection]? = nil
 
     public init(document: RichDocument, pageSetup: PageSetup? = nil) {
         self.schema = RichDocumentEnvelope.currentSchema

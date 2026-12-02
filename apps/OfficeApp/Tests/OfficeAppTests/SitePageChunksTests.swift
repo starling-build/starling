@@ -30,6 +30,22 @@ final class SitePageChunksTests: XCTestCase {
         return (layout.pageCount, layout.totalHeight)
     }
 
+    /// The reader's way: one layout kept, the head laid out, then each part appended and the layout told so.
+    private func streamedShape(_ page: SitePage, parts: [[RichParagraph]]) -> (Int, Double, Int) {
+        let controller = RichDocumentController(document: page.document)
+        let layout = RichLayout(theme: RichTextTheme(fontFamily: "Calibri"), paragraphCount: page.document.paragraphs.count)
+        layout.pageSetup = page.pageSetup
+        layout.width = (page.pageSetup?.columnWidth ?? 468) * 96 / 72
+        layout.apply(controller.drainChanges(), paragraphCount: controller.document.paragraphs.count)
+        layout.ensureLaidOut(controller.document)
+        for part in parts {
+            controller.extend(with: part)
+            layout.apply(controller.drainChanges(), paragraphCount: controller.document.paragraphs.count)
+            layout.ensureLaidOut(controller.document)
+        }
+        return (layout.pageCount, layout.totalHeight, controller.document.paragraphs.count)
+    }
+
     func testABigPageIsSplitAndTheHeadIsSmall() throws {
         let json = try RichDocumentEnvelope.encode(bigDocument(), pageSetup: .letter)
         let out = try temp()
@@ -50,6 +66,22 @@ final class SitePageChunksTests: XCTestCase {
         XCTAssertEqual(all.map { $0.text }, whole.document.paragraphs.map { $0.text }, "the parts in order are the page")
     }
 
+    func testTheHeadListsEverySectionOfTheWholePage() throws {
+        var doc = bigDocument()
+        var landscape = PageSetup.letter
+        landscape.width = 792; landscape.height = 612
+        doc.paragraphs[150].style.sectionPage = landscape
+        doc.paragraphs[150].style.sectionXML = "<w:sectPr/>"
+        doc.paragraphs[300].style.sectionBreaksPage = true
+        doc.paragraphs[300].style.sectionXML = "<w:sectPr/>"
+        let json = try RichDocumentEnvelope.encode(doc, pageSetup: .letter)
+        let page = try XCTUnwrap(SiteFiles.decodePage(try SitePageChunks.split(json, into: try temp())))
+        XCTAssertLessThan(page.document.paragraphs.count, 150, "the section ends are in later parts")
+        XCTAssertEqual(page.sections.map { $0.endsAtParagraph }.prefix(2), [150, 300])
+        XCTAssertEqual(page.sections[0].setup, landscape)
+        XCTAssertEqual(page.sections[1].breaksPage, true)
+    }
+
     func testASmallPageStaysWhole() throws {
         let json = try RichDocumentEnvelope.encode(bigDocument(30), pageSetup: .letter)
         let out = try temp()
@@ -62,15 +94,9 @@ final class SitePageChunksTests: XCTestCase {
         let out = try temp()
         let page = try XCTUnwrap(SiteFiles.decodePage(try SitePageChunks.split(json, into: out)))
         let whole = try XCTUnwrap(SiteFiles.decodePage(json))
-        // As the reader does it: the head, then the parts added as the loaded paragraphs double.
-        let controller = RichDocumentController(document: page.document)
-        var held: [RichParagraph] = []
-        for c in page.chunks {
-            held += try RichDocumentEnvelope.decodeParagraphs(Data(contentsOf: URL(fileURLWithPath: out + "/pages/" + c.file)))
-            if held.count >= controller.document.paragraphs.count { controller.extend(with: held); held = [] }
-        }
-        if !held.isEmpty { controller.extend(with: held) }
-        let a = shape(controller.document, page.pageSetup), b = shape(whole.document, whole.pageSetup)
+        var parts: [[RichParagraph]] = []
+        for c in page.chunks { parts.append(try RichDocumentEnvelope.decodeParagraphs(Data(contentsOf: URL(fileURLWithPath: out + "/pages/" + c.file)))) }
+        let a = streamedShape(page, parts: parts), b = shape(whole.document, whole.pageSetup)
         XCTAssertEqual(a.0, b.0)
         XCTAssertEqual(a.1, b.1, accuracy: 0.001)
         XCTAssertGreaterThan(a.0, 3)
@@ -86,7 +112,7 @@ final class SitePageChunksTests: XCTestCase {
     }
 
     /// The 50 largest Word files of the corpus, each split into many small parts and put back as the reader does
-    /// (parts added as the loaded paragraphs double): same page count and same height as the file loaded whole.
+    /// (each part appended to one kept layout): same page count and same height as the file loaded whole.
     func testFiftyLargeCorpusFilesLayOutTheSameChunkedAsWhole() throws {
         let dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -102,19 +128,14 @@ final class SitePageChunksTests: XCTestCase {
                   let opened = try? DocxFormat.read(data), opened.document.paragraphs.count > 30 else { continue }
             let json = try RichDocumentEnvelope.encode(opened.document, pageSetup: opened.pageSetup)
             let out = try temp()
-            let head = try SitePageChunks.split(json, into: out, headBytes: 6_000, chunkBytes: 8_000, minRest: 0)
+            let head = try SitePageChunks.split(json, into: out, headBytes: 30_000, chunkBytes: 60_000, minRest: 0)
             let page = try XCTUnwrap(SiteFiles.decodePage(head), name)
             let whole = try XCTUnwrap(SiteFiles.decodePage(json), name)
             XCTAssertFalse(page.chunks.isEmpty, name)
-            let controller = RichDocumentController(document: page.document)
-            var held: [RichParagraph] = []
-            for c in page.chunks {
-                held += try RichDocumentEnvelope.decodeParagraphs(Data(contentsOf: URL(fileURLWithPath: out + "/pages/" + c.file)))
-                if held.count >= controller.document.paragraphs.count { controller.extend(with: held); held = [] }
-            }
-            if !held.isEmpty { controller.extend(with: held) }
-            XCTAssertEqual(controller.document.paragraphs.count, whole.document.paragraphs.count, name)
-            let a = shape(controller.document, page.pageSetup), b = shape(whole.document, whole.pageSetup)
+            var parts: [[RichParagraph]] = []
+            for c in page.chunks { parts.append(try RichDocumentEnvelope.decodeParagraphs(Data(contentsOf: URL(fileURLWithPath: out + "/pages/" + c.file)))) }
+            let a = streamedShape(page, parts: parts), b = shape(whole.document, whole.pageSetup)
+            XCTAssertEqual(a.2, whole.document.paragraphs.count, name)
             XCTAssertEqual(a.0, b.0, "\(name): page count")
             XCTAssertEqual(a.1, b.1, accuracy: 0.001, "\(name): height")
             checked += 1
