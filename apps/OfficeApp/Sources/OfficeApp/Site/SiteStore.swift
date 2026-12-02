@@ -31,6 +31,8 @@ protocol SiteStore: AnyObject {
     func manifest(_ done: @escaping (Result<SiteManifest, SiteError>) -> Void)
     func page(_ slug: String, _ done: @escaping (Result<SitePage, SiteError>) -> Void)
     func search(_ done: @escaping (Result<[SiteSearchEntry], SiteError>) -> Void)
+    /// One further part of a page published in parts: its paragraphs.
+    func chunk(_ file: String, _ done: @escaping (Result<[RichParagraph], SiteError>) -> Void)
     /// Store the page; answers with nil, or the message to show.
     func save(_ slug: String, _ page: SitePage, _ done: @escaping (String?) -> Void)
     /// A new page under `parent` (nil: top level); answers with its slug.
@@ -53,6 +55,7 @@ protocol SiteStore: AnyObject {
 }
 
 extension SiteStore {
+    func chunk(_ file: String, _ done: @escaping (Result<[RichParagraph], SiteError>) -> Void) { done(.failure(SiteError("This site has no parts."))) }
     func previewUpdate(_ slug: String, page: SitePage, _ done: @escaping (Result<SiteRevision, SiteError>) -> Void) { done(.failure(SiteError("This site is read-only here."))) }
     func applyUpdate(_ revision: SiteRevision, _ done: @escaping (String?) -> Void) { done("This site is read-only here.") }
     func save(_ slug: String, _ page: SitePage, _ done: @escaping (String?) -> Void) { done("This site is read-only here.") }
@@ -81,6 +84,22 @@ final class StaticSiteStore: SiteStore {
         #else
         transport = NativeTransport()
         #endif
+        // A picture of a built page is a file beside it (`dataFile`): fetched when the layout is about to draw it.
+        let t = transport, b = self.base
+        RichLayout.pictureFetcher = { file, done in
+            t.request("GET", b + SiteFiles.pagesDir + "/" + file, body: nil, contentType: nil) { r in done(r.ok ? r.body : nil) }
+        }
+    }
+
+    func chunk(_ file: String, _ done: @escaping (Result<[RichParagraph], SiteError>) -> Void) {
+        fetch(SiteFiles.pagesDir + "/" + file) { r in
+            switch r {
+            case .failure(let e): done(.failure(e))
+            case .success(let data):
+                if let p = try? RichDocumentEnvelope.decodeParagraphs(data) { done(.success(p)) }
+                else { done(.failure(SiteError("A part of this page cannot be read."))) }
+            }
+        }
     }
 
     private func fetch(_ file: String, _ done: @escaping (Result<Data, SiteError>) -> Void) {

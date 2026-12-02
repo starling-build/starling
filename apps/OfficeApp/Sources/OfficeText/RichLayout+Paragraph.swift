@@ -92,7 +92,7 @@ extension RichLayout {
         // Opaque objects keep text-tab metrics: the legacy VML arrows
         // in zh-7773163d need that descent before the following boxes.
         !p.inlineImages.isEmpty && p.text.utf16.contains(0x09)
-            && p.inlineImages.values.allSatisfy { !$0.data.isEmpty && $0.float == nil && $0.baseline == nil }
+            && p.inlineImages.values.allSatisfy { $0.hasPicture && $0.float == nil && $0.baseline == nil }
             && p.text.utf16.allSatisfy { $0 == 0xFFFC || $0 == 0x09 }
     }
 

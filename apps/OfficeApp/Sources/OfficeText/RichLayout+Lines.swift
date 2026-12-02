@@ -1149,7 +1149,7 @@ extension RichLayout {
                 RuleTrace.hit("word-text-beside-square-float-clamped-to-page-top")
             }
             // (A box that is the paragraph's own image, a framed text box placed from the page: it wraps the lines after it as one in the runs does.)
-            if p.cell == nil, theme.wordRules, RichTextTheme.wordWindowsPages, let image = q.image, image.textBox != nil, image.data.isEmpty,
+            if p.cell == nil, theme.wordRules, RichTextTheme.wordWindowsPages, let image = q.image, image.textBox != nil, !image.hasPicture,
                let f = image.float, f.wraps, f.horizontalFrom == "page", !candidates.contains(where: { $0.image.id == image.id }) {
                 candidates.append((image, k < _imageSize.count ? _imageSize[k] : nil))
             }
@@ -1208,7 +1208,7 @@ extension RichLayout {
                 // header line of spaces and a right-hand heading stands whole beside it in Word's print, and lab tbhdrwrap. A square one from
                 // the column does narrow the lines: lo-9181670262a2714c.)
                 if document.isPageHeaderPart, let f = image.float, f.wraps, !f.takesRoom, f.horizontalFrom == "margin" || (f.wrapsTight && f.horizontalFrom == "column"),
-                   !image.data.isEmpty {
+                   image.hasPicture {
                     RuleTrace.hit("word-header-margin-square-picture-leaves-header-lines-whole")
                     continue
                 }

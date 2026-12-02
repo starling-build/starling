@@ -666,6 +666,7 @@ public final class RichEditableState: State<StatefulWidget> {
     }
 
     private func _syncLayout() {
+        _layout.pageCountText = _controller.pageCountText
         let changes = _controller.drainChanges()
         if !changes.isEmpty {
             _layout.apply(changes, paragraphCount: _shownDocument.paragraphs.count)
@@ -1012,6 +1013,7 @@ public final class RichEditableState: State<StatefulWidget> {
     /// (bug65649's paragraphs took 15 s in one piece, and the iPad showed the previous document all that time).
     /// True once complete; until then the next frame is asked for here.
     private func _syncLayoutSliced() -> Bool {
+        _layout.pageCountText = _controller.pageCountText
         let changes = _controller.drainChanges()
         if !changes.isEmpty { _layout.apply(changes, paragraphCount: _shownDocument.paragraphs.count) }
         guard _layout.width > 0 else { return true }

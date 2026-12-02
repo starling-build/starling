@@ -113,6 +113,8 @@ struct SiteManifest: Codable {
 struct SitePage {
     var document: RichDocument
     var pageSetup: PageSetup?
+    /// A page published in parts (R-WEB-6): `document` holds the first paragraphs, these files hold the rest, in order.
+    var chunks: [StoredChunk] = []
 }
 
 /// One line of `search.json`.
@@ -194,7 +196,7 @@ enum SiteFiles {
         guard let envelope = try? RichDocumentEnvelope.decodeEnvelope(data) else { return nil }
         // (Its drawing groups and charts drawn as the .docx reader would: the stored form keeps their markup and parts.)
         DocxFormat.registerKeptObjects(in: envelope.document)
-        return SitePage(document: envelope.document, pageSetup: envelope.pageSetup)
+        return SitePage(document: envelope.document, pageSetup: envelope.pageSetup, chunks: envelope.chunks ?? [])
     }
 }
 
@@ -432,7 +434,9 @@ enum SiteBuilder {
             guard let data = input.files[SiteFiles.pagePath(node.slug)],
                   let page = SiteFiles.decodePage(data) else { throw Failure("\(node.slug): missing or invalid captured page") }
             let doc = page.document
-            try data.write(to: URL(fileURLWithPath: out + "/" + SiteFiles.pagePath(node.slug)), options: .atomic)
+            // The pictures go out as files beside the page (the reader fetches them as they are drawn); the
+            // PDF, Word file and text below still come from the stored page.
+            try SitePageChunks.split(SitePictureFiles.externalize(data, into: out), into: out).write(to: URL(fileURLWithPath: out + "/" + SiteFiles.pagePath(node.slug)), options: .atomic)
             // The page as a PDF and as Word, static, beside its shell: a
             // download for any reader, a link for crawlers and screen
             // readers, and instant for the reader's buttons.

@@ -1837,7 +1837,7 @@ extension RichLayout {
                 // sets it; shrunk to the column when wider.
                 var w = _px(image.width), h = _px(image.height)
                 // (An equation of a slide is laid out again to the line's width, as Word's, before any shrinking.)
-                let drawn = !theme.wordRules && image.data.isEmpty && Self.drawsObject?(image) == true
+                let drawn = !theme.wordRules && !image.hasPicture && Self.drawsObject?(image) == true
                 var fittedBaseline: Double? = nil
                 if drawn, w > textWidth + 0.5, textWidth > 0,
                    let fit = Self.objectFitter?(image, textWidth.pinned / (theme.pixelsPerPoint * scale)) {
@@ -1846,7 +1846,7 @@ extension RichLayout {
                 if w > textWidth, !theme.wordRules { h *= textWidth.pinned / w; w = textWidth.pinned }
                 // (Or laid out again to the line's width, where it can be:
                 // `objectFitter`.)
-                if theme.wordRules, image.float == nil, image.data.isEmpty, w > textWidth + 0.5, textWidth > 0,
+                if theme.wordRules, image.float == nil, !image.hasPicture, w > textWidth + 0.5, textWidth > 0,
                    let fit = Self.objectFitter?(image, textWidth.pinned / (theme.pixelsPerPoint * scale)) {
                     w = _px(fit.width); h = _px(fit.height); fittedBaseline = fit.baseline
                 }

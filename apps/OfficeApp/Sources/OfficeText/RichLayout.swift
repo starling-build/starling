@@ -1881,6 +1881,9 @@ public final class RichLayout {
     var _tileSource: (ImageAttachment, Double, Double)? = nil
     var _decoding: Set<String> = []
     let _decodeMailbox = DecodeMailbox()
+    /// What a header or footer shows for the page count (`{NUMPAGES}`) while the document is still arriving
+    /// ("…"); nil shows the count. The reader sets it through the controller while the rest of a page streams in.
+    public var pageCountText: String? = nil
     var _imageSize: [Size?] = []
     /// How far a picture paragraph's picture stands in from its text's
     /// left, as the paragraph aligns it (pixels).

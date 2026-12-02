@@ -1880,7 +1880,7 @@ extension RichLayout {
                   ["paragraph", "line"].contains(float.verticalFrom),
                   // (A picture placed from the page that is as wide as the column or wider leaves no room at either side: Word's
                   // print of dx2 f15415f0's cover, a 619pt picture 1102pt tall wrapped square, sets the body from page 2.)
-                  float.horizontalFrom != "page" || (RichTextTheme.wordWindowsPages && float.wrapSide == nil && (!image.data.isEmpty || image.textBox != nil || image.sourceXML?.containsSubstring("txbxContent") == true) && _px(image.width) >= _flowWidth(i)),
+                  float.horizontalFrom != "page" || (RichTextTheme.wordWindowsPages && float.wrapSide == nil && (image.hasPicture || image.textBox != nil || image.sourceXML?.containsSubstring("txbxContent") == true) && _px(image.width) >= _flowWidth(i)),
                   // (A text box too: dx2 4b53bd2f's 543pt title box from the page, wrapped square both sides, has the body from 210 pt in Word's print; ours ran the text through it.)
                   // (A chart, drawn or not, takes its room like a picture:
                   // zh-37b6536f's caption stands under its 145pt chart; so
@@ -1890,7 +1890,7 @@ extension RichLayout {
                   // it at the page's foot and the calendar from page 2.)
                   // (An empty one too: dx2 38cfc3bd's 462pt box, wrapped square, no text, wider than the column, sends the
                   // empty line that meets it under it in Word's print, and the lines after it 46.5pt lower; 11 pages, not 10.)
-                  !image.data.isEmpty || Self.drawsObject?(image) == true || image.textBox != nil
+                  image.hasPicture || Self.drawsObject?(image) == true || image.textBox != nil
                     || (RichTextTheme.wordWindowsPages && image.sourceXML?.containsSubstring("txbxContent") == true)
                     || (image.textBox == nil && image.sourceXML?.containsSubstring("drawingml/2006/chart") == true) else { continue }
             // (Text on one side only: the other is kept clear to the
@@ -2165,7 +2165,7 @@ extension RichLayout {
         }
         let setup = pageSetup(forPage: p)
         let shown = _chapterPrefix(p, document) + _pageNumber(number, document, format: _pageNumberFormat(p, document))
-        let count = String(pageCount ?? self.pageCount)
+        let count = pageCountText ?? String(pageCount ?? self.pageCount)
         let key = "\(kind.rawValue)|\(type)|\(section.index)|\(shown)|\(number % 2)|\(p % 2)|\(count)|\(setup.contentWidth)|\(setup.vertical)|\(setup.lineGridPitch ?? 0)|\(scale)"
         if let hit = _headerFooterCache[key] { return hit }
         // The paragraphs with this page's number and the count in their
