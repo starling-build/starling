@@ -160,7 +160,7 @@ final class PdfMarkupTests: XCTestCase {
         let body = try XCTUnwrap(xml.range(of: "<w:body>")), sect = try XCTUnwrap(xml.range(of: "<w:sectPr"))
         xml.replaceSubrange(body.upperBound ..< sect.lowerBound, with:
             "<w:p><w:r><w:t xml:space=\"preserve\">Here </w:t></w:r><w:moveTo w:id=\"1\" w:author=\"Author\"><w:r><w:t>moved</w:t></w:r></w:moveTo></w:p>"
-            + "<w:p><w:r><w:t xml:space=\"preserve\">There </w:t></w:r><w:moveFrom w:id=\"2\" w:author=\"Author\"><w:r><w:t>moved</w:t></w:r></w:moveFrom></w:p>")
+            + "<w:p><w:r><w:t xml:space=\"preserve\">There </w:t></w:r><w:moveFrom w:id=\"2\" w:author=\"Author\"><w:r><w:t>moved</w:delText></w:r></w:moveFrom></w:p>")
         entries[di] = ZipEntry(name: "word/document.xml", data: Data(xml.utf8))
         let doc = try DocxFormat.read(try Zip.write(entries)).document
         XCTAssertEqual(doc.paragraphs.map(\.text), ["Here moved", "There moved"])
@@ -168,7 +168,7 @@ final class PdfMarkupTests: XCTestCase {
         XCTAssertEqual(doc.paragraphs[1].runs.last?.style.revision, RevisionMark(kind: .deleted, author: "Author", moved: true))
         let saved = String(decoding: try XCTUnwrap(try Zip.read(try DocxFormat.write(doc, pageSetup: .letter)).first { $0.name == "word/document.xml" }).data,
                            as: UTF8.self)
-        XCTAssertTrue(saved.contains("moved</w:t></w:r></w:ins>") && saved.contains("moved</w:delText></w:r></w:del>"), saved)
+        XCTAssertTrue(saved.contains("moved</w:t></w:r></w:moveTo>") && saved.contains("moved</w:delText></w:r></w:moveFrom>"), saved)
         let print = PdfMarkup(doc)
         XCTAssertEqual(print.document.paragraphs.map(\.text), ["Here moved", "There "])
         XCTAssertEqual(print.notes.map(\.label), ["Moved (insertion) [1]", "Moved up [1]:"])
