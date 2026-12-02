@@ -245,4 +245,58 @@ final class ProgressivePaginationTests: XCTestCase {
             FileHandle.standardError.write(Data("why: \(name.prefix(8)) \(ps.count)p violations=\(r.changedAfterFinal.count) sections=\(sections) cols=\(cols) notes=\(notes) floats=\(floats) frames=\(frames) tables=\(tables) first=\(r.changedAfterFinal.first ?? "-")\n".utf8))
         }
     }
+
+    // MARK: Flow (a site post, a web layout): no pages, only the prefix's last paragraph can still change
+
+    private func flowTheme() -> RichTextTheme {
+        let t = theme()
+        t.wordRules = false
+        return t
+    }
+
+    func testAFlowOpensAPrefixAtATimeAndFinishesAsTheWholeDoes() throws {
+        let doc = Self.document(paragraphs: 700)
+        func flowWhole() -> RichLayout {
+            let l = RichLayout(theme: flowTheme(), paragraphCount: doc.paragraphs.count)
+            l.width = 320
+            l.ensureLaidOut(doc)
+            return l
+        }
+        // The editor: frames drawn from a prefix, and the finished layout.
+        let c = RichDocumentController(document: doc)
+        c.readOnly = true
+        var dump: String?
+        let before = richEditablePartialFrames
+        let ui = WidgetTester(FluentApp(theme: OfficeAppearance.theme(.light),
+                                        home: SizedBox(width: 360, height: 600, child: RichEditable(
+                                            controller: c, theme: flowTheme(), autofocus: false,
+                                            onLaidOut: { layout in dump = layout.lineDump(c.document) })),
+                                        title: "Test"), size: Size(360, 640))
+        defer { ui.dispose() }
+        settle(ui) { dump != nil }
+        XCTAssertGreaterThan(richEditablePartialFrames - before, 0, "the flow was drawn before it was complete")
+        let whole = flowWhole()
+        XCTAssertEqual(dump, whole.lineDump(doc))
+        // The layer: paragraphs before the prefix's last never move or change height as more is appended.
+        for step in [17, 60, 200] {
+            var limit = RichEditableState._openCut(doc, 40)
+            var prefix = doc
+            prefix.paragraphs = Array(doc.paragraphs[..<limit])
+            let l = RichLayout(theme: flowTheme(), paragraphCount: limit)
+            l.width = 320
+            l.ensureLaidOut(prefix)
+            var seen: [Int: String] = [:]
+            while true {
+                for (i, g) in seen where "\(l.geometry(i).top):\(l.geometry(i).height)" != g { XCTFail("paragraph \(i) changed after \(limit) were laid out (step \(step))") }
+                for i in 0 ..< max(0, limit - 1) where seen[i] == nil { seen[i] = "\(l.geometry(i).top):\(l.geometry(i).height)" }
+                if limit >= doc.paragraphs.count { break }
+                let next = RichEditableState._openCut(doc, limit + step)
+                prefix.paragraphs = Array(doc.paragraphs[..<next])
+                l.apply([.inserted(at: limit, count: next - limit), .changed(limit - 1)], paragraphCount: next)
+                l.ensureLaidOut(prefix)
+                limit = next
+            }
+            XCTAssertEqual(l.lineDump(doc), flowWhole().lineDump(doc), "step \(step)")
+        }
+    }
 }

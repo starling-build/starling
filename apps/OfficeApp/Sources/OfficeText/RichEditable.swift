@@ -239,7 +239,7 @@ public final class RichEditableState: State<StatefulWidget> {
         return _layoutStore?.theme.markup == .original ? _controller.originalDocument : _controller.document
     }
 
-    /// Progressive opening: a long paged document is laid out and paginated a prefix at a time, each prefix the one
+    /// Progressive opening: a long document (paged, or a flow) is laid out and paginated a prefix at a time, each prefix the one
     /// before and the paragraphs appended to it, so its first pages are on screen (and final) while the rest is still
     /// being set. `_openLimit` is how many paragraphs the layout holds (nil: all of them, the ordinary way); the
     /// prefix's end is a place the flow can be cut (`_openCut`). The last append makes the layout a whole document's,
@@ -732,7 +732,10 @@ public final class RichEditableState: State<StatefulWidget> {
             }
             let used = DispatchTime.now().uptimeNanoseconds - started
             // (Pages are drawn when the first is final: the prefix's last paragraph begins on a page two on from it.)
-            if used >= budget, _layout.provisionalPage >= 1 { break }
+            // (A flow has no pages: it is drawn once the prefix is a screen and a half tall; only its last paragraph can
+            // still change, and it is painted as it stands.)
+            let ready = _layout.isPaged ? _layout.provisionalPage >= 1 : _layout.canvasSize.height >= max(_viewport.height, 700) * 1.5
+            if used >= budget, ready { break }
             // The next chunk: what the rest of the frame's time sets, or the next screenful when the frame has none left.
             let left = used >= budget ? 0.0 : Double(budget - used)
             let count = max(16, min(max(48, limit), Int(left / _openPace)))
@@ -741,7 +744,7 @@ public final class RichEditableState: State<StatefulWidget> {
             _layout.apply([.inserted(at: limit, count: next - limit), .changed(limit - 1)], paragraphCount: next)
             limit = next
         }
-        _layout.provisionalFrom = _layout.provisionalPage
+        if _layout.isPaged { _layout.provisionalFrom = _layout.provisionalPage }
         richEditablePartialFrames += 1
         DispatchQueue.main.async { [weak self] in self?._repaint.notifyListeners() }
         return true
@@ -1113,7 +1116,7 @@ public final class RichEditableState: State<StatefulWidget> {
         if _openLimit == nil, !_openTried, _layout.width > 0 {
             _openTried = true
             let doc = _controller.document
-            if _w.pageSetup != nil, doc.paragraphs.count >= Self.progressiveMinimum, _layout.theme.markup != .original,
+            if doc.paragraphs.count >= Self.progressiveMinimum, _layout.theme.markup != .original,
                changes.isEmpty || changes == [.all] {
                 _openFull = doc.paragraphs.count
                 _openLimit = Self._openCut(doc, 40)
