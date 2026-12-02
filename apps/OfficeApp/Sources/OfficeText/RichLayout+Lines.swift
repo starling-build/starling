@@ -21,7 +21,24 @@ extension RichLayout {
         return nil
     }
 
+    /// The most answers `_strut` keeps: a few per paragraph laid out, then it starts over.
+    var _strutMemoCap: Int { 4096 + 4 * _painters.count }
+
+    /// The strut a span's lines are held at, nil where none is (`_strutFresh`). The answer depends on the span and
+    /// the flags alone, so a cell laid out again at a new width, whose styled span is kept (`_spanCache`), asks once:
+    /// 28% of a key that moved a column in zh-9ef811c8 (W-PERF-21).
     func _strut(_ span: TextSpan, tallest: Bool = false, near nearCounts: Bool = false, wide: Bool = false, joiners: Bool = true) -> StrutStyle? {
+        let key = UInt8(tallest ? 1 : 0) | (nearCounts ? 2 : 0) | (wide ? 4 : 0) | (joiners ? 8 : 0)
+            | (theme.wordRules ? 16 : 0) | (RichTextTheme.wordWindowsPages ? 32 : 0)
+        let id = ObjectIdentifier(span)
+        if let had = _strutMemo[id], had.span === span, let answer = had.answers[key] { return answer }
+        let answer = _strutFresh(span, tallest: tallest, near: nearCounts, wide: wide, joiners: joiners)
+        if _strutMemo.count >= _strutMemoCap { _strutMemo.removeAll(keepingCapacity: true) }
+        _strutMemo[id, default: (span, [:])].answers[key] = .some(answer)
+        return answer
+    }
+
+    func _strutFresh(_ span: TextSpan, tallest: Bool = false, near nearCounts: Bool = false, wide: Bool = false, joiners: Bool = true) -> StrutStyle? {
         guard theme.wordRules else { return nil }
         var first: TextStyle? = nil
         var uniform = true

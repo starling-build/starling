@@ -281,6 +281,8 @@ extension RichLayout {
                 _mirrored.removeAll()
                 _cellMins.removeAll(); _cellFitMins.removeAll(); _spanCache.removeAll(); _detachedMemo.removeAll()
                 let at = min(at, _painters.count)
+                // (Keyed by paragraph: the keys past the change move with their paragraphs.)
+                if !_turnedFull.isEmpty { _turnedFull = Dictionary(uniqueKeysWithValues: _turnedFull.map { ($0.key >= at ? $0.key + n : $0.key, $0.value) }) }
                 _painters.insert(contentsOf: Array(repeating: nil, count: n), at: at)
                 _imageSize.insert(contentsOf: Array(repeating: nil, count: n), at: at)
                 _imageShift.insert(contentsOf: Array(repeating: 0, count: n), at: at)
@@ -320,11 +322,13 @@ extension RichLayout {
                 _dirty = nil
                 _firstDirty = min(_firstDirty ?? at, at)
                 _lastDirty = Int.max
+                _dropAbove(at, below: at + n)
             case .removed(let at, let n):
                 _mirrored.removeAll()
                 _cellMins.removeAll(); _cellFitMins.removeAll(); _spanCache.removeAll(); _detachedMemo.removeAll()
                 let at = min(at, _painters.count)
                 let end = min(at + n, _painters.count)
+                if !_turnedFull.isEmpty { _turnedFull = Dictionary(uniqueKeysWithValues: _turnedFull.compactMap { $0.key < at ? ($0.key, $0.value) : $0.key >= end ? ($0.key - (end - at), $0.value) : nil }) }
                 for i in at ..< end { _painters[i]?.dispose() }
                 _painters.removeSubrange(at ..< end)
                 _imageSize.removeSubrange(at ..< end)
@@ -365,6 +369,7 @@ extension RichLayout {
                 _firstDirty = min(_firstDirty ?? at, at)
                 _lastDirty = Int.max
                 _listValid = false
+                _dropAbove(at, below: at)
             }
             _topsValid = false
             _pagesValid = false
@@ -572,6 +577,7 @@ extension RichLayout {
         }
         mark("place")
         if pageSetup != nil && !_pagesValid { _paginate(document, from: from, settled: settled) }
+        _tailShift = nil
         _firstDirty = nil
         _lastDirty = 0
         mark("paginate")
@@ -985,12 +991,19 @@ extension RichLayout {
             defer { _capPassing = false }
             for _ in 0 ..< 3 {
                 var changes: [RichChange] = []
-                for (k, q) in document.paragraphs.enumerated() where q.cell == nil && !q.text.isEmpty && k < _pieceStart.count && _pieceStart[k] < _allPieces.count && k < _tops.count {
+                for k in document.paragraphs.indices {
+                    // (Only a paragraph holding a box the text wraps can want a cap, and one with none
+                    // and no cap has nothing to clear: passed over before its pieces are gathered. Each
+                    // key went through all 7,000 of bug65649's paragraphs, 30 ms, for none.)
+                    let wraps = k < _inline.count && _inline[k].contains(where: { $0.float.map { $0.wraps && !$0.takesRoom } ?? false })
+                    if !wraps, _bandCap[k] == nil { continue }
+                    let q = document.paragraphs[k]
+                    guard q.cell == nil, !q.text.isEmpty, k < _pieceStart.count, _pieceStart[k] < _allPieces.count, k < _tops.count else { continue }
                     let end = k + 1 < _pieceStart.count ? _pieceStart[k + 1] : _allPieces.count
                     let mine = _allPieces[_pieceStart[k] ..< min(end, _allPieces.count)].filter { !$0.repeated }
                     var want: Double? = nil
                     if let first = mine.first, let last = mine.last, first.page != last.page, _bandCap[k] != nil || _besideLead[k] == 0,
-                       k < _inline.count, _inline[k].contains(where: { $0.float.map { $0.wraps && !$0.takesRoom } ?? false }),
+                       wraps,
                        let own = _besideOwn(k, q, document), own.leftRoom == nil {
                         let cap = first.flowBottom - _tops[k]
                         if own.band.bottom > cap + 0.5, own.band.top < cap { want = cap }
@@ -1798,30 +1811,55 @@ extension RichLayout {
     }
 
     /// A cell whose column's width changed keeps its lines where they cannot depend on the width: an empty paragraph,
-    /// or one line set from the left that fits the new width whole. Its text edge, width and painter's box follow the
+    /// or one line that fits the new width whole, set from the left, centred or to the right (it moves across with the box);
+    /// or several lines set from the left, centred or to the right that break at the same characters at the new width (W-PERF-23). Its text edge, width and painter's box follow the
     /// column. (Typing in one column of an autofit table moves every column's width at each key: zh-12f87285 set 776
     /// cells again a key, 300 of them empty.)
     func _keepAtWidth(_ i: Int, _ document: RichDocument, _ had: _CellGeo, colLeft: Double, colWidth: Double) -> Bool {
         let p = document.paragraphs[i]
         guard p.image == nil, p.inlineImages.isEmpty, had.direction == .horizontal, i < _textWidth.count, let painter = _painters[i],
-              p.style.alignment == .left, !p.style.rightToLeft, p.style.list == nil,
+              p.style.alignment == .left || p.style.alignment == .center || p.style.alignment == .right, !p.style.rightToLeft, p.style.list == nil,
               _hyphenPoints[i] == nil, _hyphenShown[i] == nil,
               let k = had.textLeftParts, k.list == nil, had.colLeft + k.pad + k.own == _textLeft[i],
               !p.text.utf16.contains(where: { $0 == 0x09 || $0 == 0xAD || $0 == 0xFFFC }) else { return false }
         let lines = painter.computeLineMetrics()
-        guard lines.count <= 1, let right = had.textRight, let wasSlack = had.boxSlack, let tie = had.tie, let span = had.keepSpan?.entry,
+        guard let right = had.textRight, let wasSlack = had.boxSlack, let tie = had.tie, let span = had.keepSpan?.entry,
               painter.text === span.result.0,
               max(1, had.colWidth - k.pad - had.pad.right - k.own - right) == _textWidth[i], painter.width == _textWidth[i] + wasSlack
         else { return false }
+        if lines.count > 1 {
+            // (Several lines: kept only where nothing past the engine's breaking weighs a line against the width — no
+            // first line set in, nothing beside it or paired, no ruby widening, no underlined spaces held, no Korean
+            // or Thai pass. The East Asian line-end fit is asked again below, at the new width.)
+            guard theme.wordRules, painter.lineIndents.allSatisfy({ $0.left == 0 && $0.right == 0 }),
+                  RichLayout._pairedLines[ObjectIdentifier(painter)] == nil, i < _besideLead.count, _besideLead[i] == 0, !_besideRightSide[i],
+                  _besideRightAt[i] == nil, _boxFirstLineShift[i] == 0, firstLineIndent(p, at: i, document) == 0,
+                  _rubyWiden[i]?.isEmpty ?? true,
+                  !(document.underlinesTrailingSpaces && p.text.utf16.contains(0x20) && p.runs.contains { $0.style.underline }),
+                  !p.text.utf16.contains(where: { $0 >= 0xAC00 && $0 <= 0xD7A3 || $0 >= 0x0E00 && $0 <= 0x0E7F })
+            else { return false }
+        }
         let textWidth = max(1, colWidth - k.pad - had.pad.right - k.own - right)
-        guard textWidth > 1, painter.maxIntrinsicWidth <= textWidth, span.holds(at: textWidth, in: document) else { return false }
+        let starts = lines.count > 1 ? _lineStarts(painter, _map(i), count: p.text.utf16.count) : []
+        guard textWidth > 1, lines.count > 1 || painter.maxIntrinsicWidth <= textWidth, span.holds(at: textWidth, in: document) else { return false }
         // (The slack as `_q3` decides it at the new room, in twips as it takes it.)
         let tw = { (px: Double) -> Int in Int((px / self._px(1) * 20).rounded()) }
         let slack = theme.wordRules ? _px(tie.slack(w: tw(textWidth + k.own + right))) : 0
         // (The same line in the new box, or it is laid out again: the caller disposes of the painter.)
-        painter.layout(minWidth: textWidth + slack, maxWidth: textWidth + slack)
+        if p.style.alignment == .left {
+            painter.layout(minWidth: textWidth + slack, maxWidth: textWidth + slack)
+        } else {
+            // (Laid out again by the engine, not moved: see `layoutAfresh`.)
+            painter.layoutAfresh(minWidth: textWidth + slack, maxWidth: textWidth + slack)
+        }
         let now = painter.computeLineMetrics()
-        guard now.count == lines.count, zip(now, lines).allSatisfy({ $0.left == $1.left && $0.width == $1.width && $0.baseline == $1.baseline && $0.height == $1.height }) else { return false }
+        // (Centred or set right, the line moves across with the box's new width, as the painter sets it: half the
+        // change or all of it. Its own width and height stay: zh-505b9619's figures, 671 of the 1,335 cells a key.)
+        let moved = (textWidth + slack) - (_textWidth[i] + wasSlack)
+        let shift = p.style.alignment == .center ? moved / 2 : p.style.alignment == .right ? moved : 0
+        guard now.count == lines.count, lines.count <= 1 || _lineStarts(painter, _map(i), count: p.text.utf16.count) == starts, zip(now, lines).allSatisfy({ abs($0.left - ($1.left + shift)) < 0.01 && $0.width == $1.width && $0.baseline == $1.baseline && $0.height == $1.height }) else { return false }
+        // (The same lines at the new width, and the line-end fit still finds nothing to hang or squeeze there.)
+        if lines.count > 1, !_fitEastAsianLines(p, at: i, document, textWidth: textWidth, first: painter, leadWidth: 0).isEmpty { return false }
         _textLeft[i] = colLeft + k.pad + k.own
         _textWidth[i] = textWidth
         _cells[i]!.colLeft = colLeft
@@ -2816,15 +2854,27 @@ extension RichLayout {
         var need = Array(repeating: 0.0, count: widths.count), narrowest = need
         // (This table's own paragraphs only, from the scan `_updateTables` made just before: walking every paragraph of
         // the document for every table was 5% of a key in bug65649, W-PERF-19.)
-        for i in _tableParagraphs[table] ?? [] {
-            let p = document.paragraphs[i]
-            guard let c = p.cell, c.table == table, c.span == 1, c.column < widths.count, c.textDirection == .horizontal else { continue }
-            let sides = max(c.padding.map { _px($0.left) } ?? ins.left, line(c, "left") / 2)
+        // (What the nested tables need first, and the narrowest the others can go only when one needs more than its
+        // column has: measuring every cell's words and reading its rules was 12% of each key in bug65649, W-PERF-21,
+        // whose tables nest none.)
+        func sides(_ c: CellRef) -> Double {
+            max(c.padding.map { _px($0.left) } ?? ins.left, line(c, "left") / 2)
                 + max(c.padding.map { _px($0.right) } ?? ins.right, line(c, "right") / 2)
-            narrowest[c.column] = max(narrowest[c.column], sides + _minContent(i, p, document))
-            if let image = p.image, image.float == nil, let box = image.textBox, box.growsToFit, let inside = _textBox(image, document) {
-                need[c.column] = max(need[c.column], sides + inside.layout._setTables(inside.document))
+        }
+        let mine = (_tableParagraphs[table] ?? []).filter { i in
+            guard let c = document.paragraphs[i].cell else { return false }
+            return c.table == table && c.span == 1 && c.column < widths.count && c.textDirection == .horizontal
+        }
+        for i in mine {
+            let p = document.paragraphs[i]
+            if let c = p.cell, let image = p.image, image.float == nil, let box = image.textBox, box.growsToFit, let inside = _textBox(image, document) {
+                need[c.column] = max(need[c.column], sides(c) + inside.layout._setTables(inside.document))
             }
+        }
+        guard widths.indices.contains(where: { need[$0] > widths[$0] + _px(0.05) }) else { return widths }
+        for i in mine {
+            let p = document.paragraphs[i]
+            if let c = p.cell { narrowest[c.column] = max(narrowest[c.column], sides(c) + _minContent(i, p, document)) }
         }
         var out = widths
         for k in out.indices where need[k] > out[k] + _px(0.05) {
@@ -3201,6 +3251,7 @@ extension RichLayout {
     func _placeBlocks(_ document: RichDocument, from start: Int = 0, settled: Int = Int.max, edited: Int? = nil) {
         let n = _heights.count
         _placedCells = 0
+        _tailShift = nil
         // The cells merged down from their row (rowSpan > 1), in order, and where
         // each paragraph's run of one table's cells begins: a row asks which cells
         // above it reach into it, and walking back over every paragraph of a
@@ -3278,6 +3329,16 @@ extension RichLayout {
             }
         }
         var stops = true
+        // (W-PERF-22: past the change, a block that begins clean but out by the change's height may move every block
+        // below by it, once a pass; `_tailShifts` says where it may.)
+        let placedFrom = i
+        var shiftAt = -1, stopDelta = 0.0
+        func tryShift(_ k: Int, _ top: Double) -> Bool {
+            shiftAt = n
+            guard _tailShifts(from: k, by: top - _rowTops[k], n, document) else { return false }
+            stopDelta = top - _rowTops[k]
+            return true
+        }
         while i < n {
             // Past the last change, a block whose top is unchanged means
             // every block below is too (heights above it are the same).
@@ -3292,6 +3353,10 @@ extension RichLayout {
                 }
                 let top = y - _sharedSpace(i, document)
                 if i > settled, _rowTops[i] == top { return }
+                if i > settled, shiftAt < i, rowsOnly {
+                    if _tailShifts(from: i, by: top - _rowTops[i], n, document) { _shiftTail(from: i, by: top - _rowTops[i], n, placedFrom: placedFrom); return }
+                    shiftAt = n
+                }
                 _tops[i] = top
                 _rowTops[i] = top
                 y = top + _heights[i]
@@ -3299,6 +3364,10 @@ extension RichLayout {
                 continue
             }
             if i > settled, _rowTops[i] == y { return }
+            if i > settled, shiftAt < i, rowsOnly {
+                if _tailShifts(from: i, by: y - _rowTops[i], n, document) { _shiftTail(from: i, by: y - _rowTops[i], n, placedFrom: placedFrom); return }
+                shiftAt = n
+            }
             // The table: every row of it, placed in turn; a cell spanning
             // rows takes its height from the rows it covers, and stretches
             // the last of them when its own content is taller.
@@ -3319,7 +3388,7 @@ extension RichLayout {
                 sharedMemo[k] = v
                 return v
             }
-            if theme.wordRules, let down = ts?.floatOffsetY { y += _px(down) }
+            if theme.wordRules, let down = ts?.floatOffsetY { y += Self._q(_px(down)) }
             // (A table floating over the text of a header or footer, raised by a negative
             // `w:tblpY`, stands that far above the line it hangs from — off the page's head
             // too: LibreOffice's tdf105688 header table, tblpY -1554 twips, has its
@@ -3362,7 +3431,8 @@ extension RichLayout {
             var stopped = false
             var k0 = i
             while k0 < n, let d = _cells[k0], d.table == table {
-                if mayStop, k0 > settled, k0 > i, _cells[k0]!.plainTop, _rowTops[k0] == y, clean(k0, table, d.row) {
+                if mayStop, k0 > settled, k0 > i, _cells[k0]!.plainTop, _rowTops[k0] == y || shiftAt < k0, clean(k0, table, d.row),
+                   _rowTops[k0] == y || tryShift(k0, y) {
                     stopped = true
                     break
                 }
@@ -3373,7 +3443,7 @@ extension RichLayout {
                 // measured against the row after them, never stretched
                 // its own, and ran into the text below.)
                 while rows.count < d.row {
-                    let h = _px(document.tableStyles[table]?.rowHeights[rows.count] ?? 0) + spanFoot(rows.count, k0)
+                    let h = Self._q(_px(document.tableStyles[table]?.rowHeights[rows.count] ?? 0) + spanFoot(rows.count, k0))
                     rows.append((k0, k0, y, h))
                     rules.append((0, 0))
                     y += h
@@ -3407,7 +3477,7 @@ extension RichLayout {
                               k + 1 == j || _cells[k + 1]!.column != cell.column,
                               (cell.row ... min(rows.count + 1000, cell.row + cell.rowSpan - 1)).allSatisfy({ ts?.rowsExactHeight.contains($0) ?? false }) else { continue }
                         let q = document.paragraphs[k]
-                        if q.text.isEmpty, q.image == nil, q.inlineImages.isEmpty { _heights[k] = 0.01 }
+                        if q.text.isEmpty, q.image == nil, q.inlineImages.isEmpty { _heights[k] = Self._q(0.01) }
                     }
                 }
                 var stack: [Int: Double] = [:]
@@ -3443,10 +3513,10 @@ extension RichLayout {
                         while steps < 20, let b = bands.first(where: { $0.top < top + line - 0.01 && $0.bottom > top + 0.01 }) { push += b.bottom - top; top = b.bottom; steps += 1 }
                         if push > 0.01 {
                             RuleTrace.hit("word-cell-empty-line-meeting-a-picture-band-stands-at-its-foot")
-                            _spaceBefore[k] += push; _heights[k] += push
+                            push = Self._q(push); _spaceBefore[k] += push; _heights[k] += push
                         }
                     }
-                    _tops[k] = y + ruleAbove + cell.pad.top + offset
+                    _tops[k] = y + Self._q(ruleAbove + cell.pad.top + offset)
                     if RichTextTheme.wordWindowsPages, let image = document.paragraphs[k].image, image.float == nil, image.textBox?.growsToFit == true {
                         _blockPush[k] = _textBox(image, document).map { $0.layout._avoidPush }.flatMap { $0 > 0.01 ? $0 : nil }
                     }
@@ -3682,6 +3752,7 @@ extension RichLayout {
                     }
                 }
                 rowHeight += ruleAbove + ruleBelow
+                rowHeight = Self._q(rowHeight)
                 rules.append((ruleAbove, ruleBelow))
                 for k in k0 ..< j {
                     _cells[k]!.rowTop = y
@@ -3695,7 +3766,7 @@ extension RichLayout {
             }
             // (… and so are such rows after the last that has one.)
             while theme.wordRules, !stopped, !rows.isEmpty, rows.count <= _tableRows[table] ?? 0 {
-                let h = _px(document.tableStyles[table]?.rowHeights[rows.count] ?? 0) + spanFoot(rows.count, k0)
+                let h = Self._q(_px(document.tableStyles[table]?.rowHeights[rows.count] ?? 0) + spanFoot(rows.count, k0))
                 rows.append((k0, k0, y, h))
                 rules.append((0, 0))
                 y += h
@@ -3825,7 +3896,7 @@ extension RichLayout {
                 let exact = theme.wordRules && (cell.first ... cell.last).allSatisfy { ts?.rowsExactHeight.contains($0) ?? false }
                     || (theme.wordRules && RichTextTheme.wordWindowsPages && ts?.rowsExactHeight.contains(cell.last) == true)
                 if cell.need > have + 0.01, !exact {
-                    let extra = cell.need - have
+                    let extra = Self._q(cell.need - have)
                     rows[cell.last].height += extra
                     stretched[cell.last] += extra
                     for (rr, later) in rows.enumerated() where rr > cell.last { rows[rr].top = later.top + extra; added[rr] = true }
@@ -3852,7 +3923,10 @@ extension RichLayout {
                         let inset = cell.pad.top + cell.pad.bottom + _px(style.indentLeft) + _px(style.indentRight)
                         guard let painter = _painters[m] else { continue }
                         var length = max(1, spanned - inset)
-                        painter.layout(minWidth: length, maxWidth: length)
+                        // (Laid out afresh, here and in `_wrapTurned`: moved from an earlier width its centred line
+                        // stood a float's rounding off one set at this one, as a new painter's is — zh-b4d36718's
+                        // turned cell, 12.599994 after a page's part against 12.601562 fresh.)
+                        painter.layoutAfresh(minWidth: length, maxWidth: length)
                         // No shorter than its longest word: the paragraph
                         // engine breaks the word instead, where PowerPoint
                         // makes the row taller. (The engine knows the word
@@ -3865,14 +3939,19 @@ extension RichLayout {
                         let keepsRow = theme.wordRules && RichTextTheme.wordWindowsPages
                         if word > length + 0.01, !keepsRow {
                             length = word
-                            painter.layout(minWidth: length, maxWidth: length)
+                            painter.layoutAfresh(minWidth: length, maxWidth: length)
                         }
                         _textWidth[m] = length
+                        // (The whole merge's length as it now stands, for a page that parts the merge to wrap it back
+                        // to: kept from an earlier placement it is the length before a key made a row it spans taller,
+                        // and the cell was wrapped back to that, its lines unlike a fresh layout's — zh-0cd7bbaf's
+                        // turned cell over six rows, 109 px set where the rows now give 126.)
+                        _turnedFull[m] = length
                         _heights[m] = (_spaceBefore[m] + painter.height + _px(style.spaceAfter)).rounded(.up)
                         need = max(need, painter.longestLine + inset)
                     }
                     if need > spanned + 0.01 {
-                        let extra = need - spanned
+                        let extra = Self._q(need - spanned)
                         rows[last].height += extra
                         for (rr, later) in rows.enumerated() where rr > last { rows[rr].top = later.top + extra; added[rr] = true }
                         pushed = true
@@ -4012,19 +4091,19 @@ extension RichLayout {
                         _tops[k] = row.top
                         _cells[k]!.across = cell.acrossStart + offset + shift
                     } else {
-                        _tops[k] = row.top + rules[r].above + roomTop + offset + shift
+                        _tops[k] = row.top + Self._q(rules[r].above + roomTop + offset + shift)
                     }
                     _rowTops[k] = row.top
                     stack[cell.column] = offset + _heights[k]
                     _cells[k]!.rowTop = row.top
                     _cells[k]!.plainTop = !added[r]
                     _placedCells += 1
-                    _cells[k]!.ownRowHeight = row.height + ghosts
+                    _cells[k]!.ownRowHeight = Self._q(row.height + ghosts)
                     _cells[k]!.ghostRows = ghostCount
                     _cells[k]!.ghostBounds = bounds
                     _cells[k]!.stretched = given
                     if cell.rowSpan > 1 {
-                        _cells[k]!.rowHeight = spanned
+                        _cells[k]!.rowHeight = Self._q(spanned)
                     } else {
                         _cells[k]!.rowHeight = row.height
                     }
@@ -4033,7 +4112,11 @@ extension RichLayout {
             if stopped {
                 // (Stopped above a row that came out where it was: everything below stands, unless a pass moved a
                 // row of this part or pushed the rows below it, when the row it stopped at may not. This part is placed again then, to the table's end.)
-                if !added.contains(true), !pushed { return }
+                if !added.contains(true), !pushed {
+                    if stopDelta != 0 { _shiftTail(from: k0, by: stopDelta, n, placedFrom: placedFrom) }
+                    return
+                }
+                stopDelta = 0
                 stops = false
                 i = partFrom
                 y = partY
@@ -4064,9 +4147,10 @@ extension RichLayout {
             _turnedFull[m] = full
             var length = turned.map { max(1, $0 - inset) } ?? full
             if abs(length - _textWidth[m]) < 0.01 { continue }
-            painter.layout(minWidth: length, maxWidth: length)
+            painter.layoutAfresh(minWidth: length, maxWidth: length)
             let word = painter.minIntrinsicWidth.rounded(.up)
-            if word > length + 0.01 { length = word; painter.layout(minWidth: length, maxWidth: length) }
+            // (Back at the whole length, as placement set it: placement does not widen to a word in Word's pages.)
+            if turned != nil, word > length + 0.01 { length = word; painter.layoutAfresh(minWidth: length, maxWidth: length) }
             _textWidth[m] = length
             _heights[m] = (_spaceBefore[m] + painter.height + _px(style.spaceAfter)).rounded(.up)
             changed = true
@@ -4384,8 +4468,8 @@ extension RichLayout {
 
     static func _lineBottoms(_ painter: TextPainter) -> [Double] {
         let raw = _rawLineBottoms(painter)
-        guard let pair = _paired(painter), pair.shifts.count == raw.count else { return raw }
-        return zip(raw, pair.shifts).map { $0 + $1 }
+        guard let pair = _paired(painter), pair.shifts.count == raw.count else { return raw.map(_q) }
+        return zip(raw, pair.shifts).map { _q($0 + $1) }
     }
 
     static func _rawLineBottoms(_ painter: TextPainter) -> [Double] {
@@ -4563,5 +4647,19 @@ extension RichLayout {
             first.marginTop = second.marginBottom; first.marginBottom = second.marginTop
         }
         return (first, second)
+    }
+}
+
+extension RichLayout {
+    /// (The paragraphs either side of a place where paragraphs went in or came out: the one above gives its space
+    /// after, and the one below takes its space before and its list's numbers, from the new neighbour, so their
+    /// painters and heights are set again.)
+    func _dropAbove(_ at: Int, below: Int) {
+        for k in [at - 1, below] where k >= 0 && k < _painters.count {
+            _painters[k]?.dispose()
+            _painters[k] = nil
+            _firstDirty = min(_firstDirty ?? k, k)
+            _cellMins[k] = nil; _cellFitMins[k] = nil
+        }
     }
 }

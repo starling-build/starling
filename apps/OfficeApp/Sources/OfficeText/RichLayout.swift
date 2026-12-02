@@ -2061,6 +2061,10 @@ public final class RichLayout {
     /// How far a table floating in the cell reaches from its top (px): the content a centred cell has.
     var _floatReach: [Double] = []
     var _flowHeight = 0.0
+    /// W-PERF-22: the blocks the last placement moved by a height's change rather than placed (`_shiftTail`).
+    var _tailShift: _TailShift? = nil
+    /// W-PERF-22: how many placements moved a tail, and how many paginations took the old pages back moved (for tests).
+    var _shiftCounts = (placed: 0, paginated: 0)
     var _columnWidths: [String: [Double]] = [:]   // px, per table
     var _nestedInFixedTable = false
     /// A table nested in a cell, set as a block: Word's nested table is not set out by its cell margin, as a body's is.
@@ -2113,6 +2117,9 @@ public final class RichLayout {
     /// A turned merged cell's length before it was wrapped to a page's part.
     var _turnedFull: [Int: Double] = [:]
     var _yuEndKern: [Int: [Int: Double]] = [:]
+    /// `_strut`'s answers by span, per flag set (the flags `_strut` packs into its key). A span is immutable, and the entry holds it, so its
+    /// identity cannot pass to another span while the answer is kept. Cleared when it outgrows `_strutMemoCap`.
+    var _strutMemo: [ObjectIdentifier: (span: TextSpan, answers: [UInt8: StrutStyle?])] = [:]
     /// Each paragraph's last few styled spans, latest first (`RichLayout+SpanCache`).
     var _spanCache: [Int: [_SpanCacheEntry]] = [:]
     /// The document every `_spanCache` entry was styled in, with its paragraphs left out: holding them would share the

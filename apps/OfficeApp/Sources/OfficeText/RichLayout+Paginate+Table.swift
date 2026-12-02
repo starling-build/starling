@@ -710,6 +710,23 @@ extension RichLayout {
         while j < count, let d = _cells[j], d.table == c.table, d.row == c.row { j += 1 }
         let rowBottom = c.rowTop + c.ownRowHeight
         pgs.resumeCursor = nil   // a row restarts whole
+        // (A turned cell merged down from this row stands at the whole merge's length until this row's page parts it
+        // again below: wrapped to an earlier pagination's part, it kept that part's lines where the rows now go over
+        // whole, as a fresh layout does not — zh-b4d36718's cell over two rows, wrapped to the 54 px of them a page
+        // held before a key above moved the table down.)
+        if theme.wordRules, RichTextTheme.wordWindowsPages {
+            var k = pgs.i
+            while k < j {
+                let d = _cells[k]!
+                var e = k
+                while e + 1 < j, _cells[e + 1]!.column == d.column { e += 1 }
+                if d.rowSpan > 1, d.vertical, (k ... e).contains(where: { m in _cells[m]!.turnedPart != nil || _turnedFull[m].map { $0 != _textWidth[m] } ?? false }) {
+                    for m in k ... e { _cells[m]!.turnedPart = nil }
+                    _wrapTurned(k, e, d, nil, document)
+                }
+                k = e + 1
+            }
+        }
         // (A table that opens a section, after a section of columns whose breaks made its columns:
         // it stands under the longest of them, on the page they are on, as a paragraph would —
         // dx2 c96f6a72's balance sheet, under the report's two-column heading block, not in the
@@ -1247,7 +1264,7 @@ extension RichLayout {
                    return (xml.containsSubstring("<w:top w:val=\"nil\"") || xml.containsSubstring("<w:top w:val=\"none\"")) && d.edges?.top != true } ?? false
            }) {
             RuleTrace.hit("word-row-opening-a-page-under-nil-tops-has-no-line-over-it")
-            headDrop = c.rules
+            headDrop = Self._q(c.rules)
             shown -= headDrop
         }
         if abs(shown - c.ownRowHeight) > 0.01 {
@@ -1259,7 +1276,7 @@ extension RichLayout {
             let edge = min(_px(2), c.ownRowHeight / 4)
             for k in pgs.i ..< j {
                 let d = _cells[k]!
-                let down = d.rowSpan > 1 ? headDrop : headDrop + (d.verticalAlign == "center" ? (spare - headDrop) / 2 : d.verticalAlign == "bottom" ? spare - headDrop : 0)
+                let down = Self._q(d.rowSpan > 1 ? headDrop : headDrop + (d.verticalAlign == "center" ? (spare - headDrop) / 2 : d.verticalAlign == "bottom" ? spare - headDrop : 0))
                 var text = PagePiece(paragraph: k, flowTop: c.rowTop + down,
                                      flowBottom: d.rowSpan > 1 ? c.rowTop + d.rowHeight : c.rowTop + down + shown, page: pgs.page, pageY: pgs.y)
                 text.part = .text
@@ -1486,7 +1503,7 @@ extension RichLayout {
                         FileHandle.standardError.write(Data("centred-part cell \(g.first): part \(part / _px(1)) free \(free / _px(1)) text \(text / _px(1)) room \(room / _px(1)) shown \(shown / _px(1)) cuts \((g.first ... g.last).map { k in _pg_cellCuts(&pgs, document, k).map { ($0 - _tops[g.first]) / _px(1) } })\n".utf8))
                     }
                 }
-                for k in g.first ... g.last { lift[k] = up }
+                for k in g.first ... g.last { lift[k] = Self._q(up) }
             }
         }
         for k in pgs.i ..< j {

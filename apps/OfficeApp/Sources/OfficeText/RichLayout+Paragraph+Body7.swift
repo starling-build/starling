@@ -256,6 +256,10 @@ extension _ParaFrame {
                 }
             }
         }
+        // (W-PERF-22: on the flow grid, so every top is an exact sum; see `_q`.)
+        _heights[i] = RichLayout._q(_heights[i])
+        _spaceBefore[i] = RichLayout._q(_spaceBefore[i])
+        if i < _firstLineLift.count { _firstLineLift[i] = RichLayout._q(_firstLineLift[i]) }
         _topsValid = false
     }
 }

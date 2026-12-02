@@ -62,14 +62,29 @@ extension RichLayout {
         pgs.oldPieces = _allPieces
         pgs.oldPages = _pages
         pgs.oldStart = _pieceStart
+        if !pgs.pinPass { pgs.shift = _tailShift }
         // Restart on the page where the first changed paragraph begins,
         // from that page's first piece; the pages before it are kept.
         if pgs.start > 0, pgs.start < count, _pieceStart.count == count + 1, _pieceStart[pgs.start] < _allPieces.count,
            case let p0 = _allPieces[_pieceStart[pgs.start]].page,
            // (Columns flowed by the paginator restart on their physical page's first column: the floor
            // a section's columns start at, and the balanced blocks, belong to the page, not to the column.)
-           case let p = RichTextTheme.sectionColumnsFlow && _columns > 1 ? p0 - p0 % _columns : p0, p > 0, p < _pages.count,
-           let first = _pages[p].first(where: { !$0.repeated }), first.part == .all {
+           case let step = RichTextTheme.sectionColumnsFlow && _columns > 1 ? _columns : 1, case let p1 = p0 - p0 % step,
+           // (Not on a page the changed paragraph opens: where its piece began counts its own space before, against
+           // the page above's last, so a heading style undone at a page's head left the page set 16 px low. The page
+           // above is set again.)
+           case let p = p1 < _pages.count && (_pages[p1].first(where: { !$0.repeated })?.paragraph ?? 0) >= pgs.start ? p1 - step : p1,
+           p > 0, p < _pages.count,
+           let first = _pages[p].first(where: { !$0.repeated }), first.part == .all,
+           // (… and that piece opens its paragraph: zh-344a8d08's paragraph 8, beside a float, is set whole in a piece
+           // at page 4's foot and another at page 5's head; restarted at the second, its footnotes, set at page 4's
+           // foot, were set again at page 5's, and two lines went over.)
+           first.paragraph + 1 < _pieceStart.count, _pieceStart[first.paragraph] < _allPieces.count,
+           _allPieces[_pieceStart[first.paragraph]].page >= p,
+           // (… and, in a table, its row opens on this page with no cell merged down into it from a row above: a row
+           // is set whole from its first cell, and a cell merged down from above parts with the rows it spans, so
+           // zh-160a5e81's cell over six rows, parted at page 0's foot, went whole to page 1.)
+           _rowOpensPage(first.paragraph, p) {
             pgs.page = p
             pgs.i = first.paragraph
             pgs.resumeCursor = first.flowTop
@@ -424,11 +439,20 @@ extension RichLayout {
             // and pages from here on are still right.
             if pgs.restarted, !(RichTextTheme.sectionColumnsFlow && _columns > 1), !pgs.reordered, pgs.i > pgs.settled, pgs.resumeCursor == nil, pgs.oldStart.count == count + 1,
                pgs.oldStart[pgs.i] < pgs.oldPieces.count, case let old = pgs.oldPieces[pgs.oldStart[pgs.i]],
-               old.page == pgs.page, abs(old.pageY - pgs.y) < 0.01, abs(old.flowTop - _tops[pgs.i]) < 0.01,
-               pgs.page < pgs.oldPages.count {
-                _allPieces.append(contentsOf: pgs.oldPieces[pgs.oldStart[pgs.i]...])
-                _pages[pgs.page].append(contentsOf: pgs.oldPages[pgs.page].filter { $0.paragraph >= pgs.i })
-                if pgs.page + 1 < pgs.oldPages.count { _pages.append(contentsOf: pgs.oldPages[(pgs.page + 1)...]) }
+               old.page == pgs.page, pgs.page < pgs.oldPages.count, _pg_converges(&pgs, old), _pg_notesAgree(&pgs, document) {
+                if let shift = pgs.shift {
+                    // (The blocks below moved by the change: their old pieces, moved by it too.)
+                    _shiftCounts.paginated += 1
+                    let d = shift.delta, from = shift.from
+                    func move(_ p: PagePiece) -> PagePiece { p.paragraph >= from ? p.moved(by: d) : p }
+                    _allPieces.append(contentsOf: pgs.oldPieces[pgs.oldStart[pgs.i]...].lazy.map(move))
+                    _pages[pgs.page].append(contentsOf: pgs.oldPages[pgs.page].lazy.filter { $0.paragraph >= pgs.i }.map(move))
+                    if pgs.page + 1 < pgs.oldPages.count { _pages.append(contentsOf: pgs.oldPages[(pgs.page + 1)...].lazy.map { $0.map(move) }) }
+                } else {
+                    _allPieces.append(contentsOf: pgs.oldPieces[pgs.oldStart[pgs.i]...])
+                    _pages[pgs.page].append(contentsOf: pgs.oldPages[pgs.page].filter { $0.paragraph >= pgs.i })
+                    if pgs.page + 1 < pgs.oldPages.count { _pages.append(contentsOf: pgs.oldPages[(pgs.page + 1)...]) }
+                }
                 // (The pages taken back keep their pinned floats.)
                 for (id, kept) in pgs.shelvedPins where kept.pin.page >= pgs.page && _pinnedFloats[id] == nil {
                     _pinnedFloats[id] = kept.pin
@@ -3498,7 +3522,8 @@ extension RichLayout {
     /// after the body paragraph above it: the smaller of the two, so the
     /// larger alone separates them. None across a border, a page break
     /// or a table's edge.
-    func _sharedSpace(_ i: Int, _ document: RichDocument) -> Double {
+    func _sharedSpace(_ i: Int, _ document: RichDocument) -> Double { Self._q(_sharedSpaceRaw(i, document)) }
+    func _sharedSpaceRaw(_ i: Int, _ document: RichDocument) -> Double {
         guard theme.collapsesParagraphSpacing, !document.addsParagraphSpacing,
               i > 0, i < document.paragraphs.count, _cells[i] == nil else { return 0 }
         // (With the paragraph above that shows: one Word hides whole
@@ -3833,5 +3858,21 @@ extension RichLayout {
         if let image = p.image, !p.text.contains(where: { $0 != " " && $0 != "\u{FFFC}" }) { return image.width }
         guard _inlinePictureOnly(i, document) else { return nil }
         return p.inlineImages.values.reduce(0) { $0 + $1.width }
+    }
+}
+
+extension RichLayout {
+    /// Whether pagination may restart at paragraph `k` on page `p`: not a table cell, or one whose row's first cell
+    /// is first set on page `p` or later, with no cell of a row above merged down into that row.
+    func _rowOpensPage(_ k: Int, _ p: Int) -> Bool {
+        guard k < _cells.count, let c = _cells[k] else { return true }
+        var m = k
+        while m > 0, let d = _cells[m - 1], d.table == c.table, d.row == c.row { m -= 1 }
+        guard m + 1 < _pieceStart.count, _pieceStart[m] < _allPieces.count, _allPieces[_pieceStart[m]].page >= p else { return false }
+        while m > 0, let d = _cells[m - 1] {
+            if d.table == c.table, d.row + d.rowSpan > c.row { return false }
+            m -= 1
+        }
+        return true
     }
 }
