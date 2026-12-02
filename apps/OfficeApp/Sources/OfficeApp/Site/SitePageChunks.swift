@@ -12,7 +12,7 @@ enum SitePageChunks {
     /// Under this much paragraph JSON beyond the head, a page stays whole: the extra requests cost more than they save.
     static let minRest = 100_000
 
-    static func split(_ pageJSON: Data, into out: String) throws -> Data {
+    static func split(_ pageJSON: Data, into out: String, headBytes: Int = headBytes, chunkBytes: Int = chunkBytes, minRest: Int = minRest) throws -> Data {
         guard var root = try JSONSerialization.jsonObject(with: pageJSON) as? [String: Any],
               var document = root["document"] as? [String: Any],
               let paragraphs = document["paragraphs"] as? [Any], paragraphs.count > headMinParagraphs else { return pageJSON }
