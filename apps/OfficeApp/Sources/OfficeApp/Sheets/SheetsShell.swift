@@ -54,6 +54,8 @@ final class SheetsShellState: State<StatefulWidget> {
         _settingFormula = false
     }
     private var _tab = RibbonTab.home
+    /// The chart that was selected at the last build: a chart newly picked opens Chart Design, as in Slides.
+    private var _hadChart: Int? = nil
     private var _ribbonCollapsed = false
     private var _backstage: BackstagePage? = nil
     private var _status: String? = nil
@@ -1411,6 +1413,8 @@ final class SheetsShellState: State<StatefulWidget> {
 
     override func build(_ context: any BuildContext) -> Widget {
         let fluent = FluentTheme.of(context)
+        if let ci = wb.selectedChartIndex, ci != _hadChart { _tab = .chartDesign }
+        _hadChart = wb.selectedChartIndex
         let title = "\(session.title)\(session.dirty ? " •" : "") — Sheets"
         if title != _windowTitle {
             _windowTitle = title
@@ -1426,7 +1430,8 @@ final class SheetsShellState: State<StatefulWidget> {
             Ribbon(session: session, tab: (_tab == .slicer && wb.selectedSlicer == nil) || (_tab == .pivotAnalyze && wb.pivotIndex(at: wb.active) == nil)
                 || (_tab == .pivotDesign && wb.activePivot == nil)
                 || (_tab == .sparkline && wb.sparklineAt(wb.active) == nil)
-                || (_tab == .shapeFormat && !wb.shapeFormatSelected) ? .home : _tab, collapsed: _ribbonCollapsed,
+                || (_tab == .shapeFormat && !wb.shapeFormatSelected)
+                || (_tab == .chartDesign && wb.selectedChartIndex == nil) ? .home : _tab, collapsed: _ribbonCollapsed,
                    onTab: { [weak self] t in
                        if t != .draw, let wb = self?.wb, wb.inkTool != nil { wb.inkTool = nil }
                        self?.setState { self?._tab = t }

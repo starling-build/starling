@@ -145,7 +145,9 @@ final class ChartTests: XCTestCase {
         let fixed = try chart("<c:errBars><c:errBarType val=\"both\"/><c:errValType val=\"fixedVal\"/><c:val val=\"4\"/></c:errBars>")
         XCTAssertEqual(fixed.series[0].errBars?.minus, [4, 4, 4])
         let sd = try chart("<c:errBars><c:errBarType val=\"both\"/><c:errValType val=\"stdDev\"/><c:val val=\"1\"/></c:errBars>")
-        XCTAssertEqual(try XCTUnwrap(sd.series[0].errBars?.plus[0]), 10, accuracy: 1e-9)
+        // (Excel's print: a standard deviation's bars are one span, the series' mean (20) less and plus one deviation (10), on every point.)
+        XCTAssertEqual(try XCTUnwrap(sd.series[0].errBars?.spans.first ?? nil).lo, 10, accuracy: 1e-9)
+        XCTAssertEqual(try XCTUnwrap(sd.series[0].errBars?.spans.last ?? nil).hi, 30, accuracy: 1e-9)
         XCTAssertNil(try chart("").series[0].errBars)
     }
 

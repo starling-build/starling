@@ -90,6 +90,7 @@ extension Ribbon {
         case .sparkline: return _sparklineGroups(wb, fluent)
         case .pivotDesign: return _pivotDesignGroups(wb, fluent)
         case .shapeFormat: return _shapeFormatGroups(wb, fluent)
+        case .chartDesign: return _chartDesignGroups(wb, fluent)
         default: return nil
         }
     }
@@ -439,33 +440,72 @@ extension Ribbon {
                          form(ChartType.scatter.icon, "Bubble", .bubble)]),
             Chrome.rows([form(ChartType.line.icon, "Open-High-Low-Close", .stock(ohlc: true))]),
         ]
-        // Chart Design, with a chart selected: its title and legend.
-        if let i = wb.selectedDrawing, wb.sheet.drawings.indices.contains(i), case .chart(let sc) = wb.sheet.drawings[i].kind {
-            let c = sc.chart
-            parts.append(Chrome.rows([
-                Chrome.textToggle("Chart Title", c.title != nil, fluent, style: fluent.typography.caption) {
-                    wb.setChartTitle(i, c.title == nil ? "Chart Title" : nil)
-                },
-                Chrome.textToggle("Select Data", false, fluent, style: fluent.typography.caption) { wb.onCommand?(.chartSeries(i)) },
-                Chrome.textToggle("Series Colours", false, fluent, style: fluent.typography.caption) { wb.onCommand?(.chartColors(i)) },
-                Chrome.textToggle("Axis Options", c.valueMin != nil || c.valueMax != nil || c.valueStep != nil || c.valueFormat != nil, fluent, style: fluent.typography.caption) { wb.onCommand?(.chartAxis(i)) },
-                Chrome.textToggle("Data Labels", c.dataLabels || c.pieLabels != nil, fluent, style: fluent.typography.caption) { wb.onCommand?(.chartLabels(i)) },
-                Chrome.textToggle("Edit Titles", false, fluent, style: fluent.typography.caption) { wb.onCommand?(.chartTitles(i)) },
-                Chrome.textToggle("Axis Titles", c.categoryAxisTitle != nil || c.valueAxisTitle != nil, fluent, style: fluent.typography.caption) {
+        return Chrome.group("Charts", fluent, parts)
+    }
+
+    /// The Chart Design tab, while a chart is selected: its elements (titles, legend, labels, axis, gridlines), its data and its colours.
+    /// (These stood in Insert > Charts, eight to a column with their labels over one another.)
+    func _chartDesignGroups(_ wb: WorkbookController, _ fluent: FluentThemeData) -> [Widget] {
+        guard let i = wb.selectedChartIndex, case .chart(let sc) = wb.sheet.drawings[i].kind else { return [] }
+        let c = sc.chart
+        let cap = fluent.typography.caption
+        let axisSet = c.valueMin != nil || c.valueMax != nil || c.valueStep != nil || c.valueFormat != nil
+        var elements: [Widget] = [
+            Chrome.rows([
+                Chrome.textToggle("Chart Title", c.title != nil, fluent, style: cap) { wb.setChartTitle(i, c.title == nil ? "Chart Title" : nil) },
+                Chrome.textToggle("Axis Titles", c.categoryAxisTitle != nil || c.valueAxisTitle != nil, fluent, style: cap) {
                     let on = c.categoryAxisTitle != nil || c.valueAxisTitle != nil
                     wb.setChartAxisTitles(i, category: on ? nil : "Axis Title", value: on ? nil : "Axis Title")
                 },
-                Chrome.textToggle("Legend", c.legend, fluent, style: fluent.typography.caption) {
+                Chrome.textToggle("Edit Titles", false, fluent, style: cap) { wb.onCommand?(.chartTitles(i)) },
+            ]),
+            Chrome.rows([
+                Chrome.textToggle("Legend", c.legend, fluent, style: cap) {
                     wb.setChartLegend(i, position: c.legend ? nil : (c.legendPosition.isEmpty ? "b" : c.legendPosition))
                 },
+                Chrome.textToggle("Data Labels", c.dataLabels || c.pieLabels != nil, fluent, style: cap) { wb.onCommand?(.chartLabels(i)) },
+                Chrome.textToggle("Axis Options", axisSet, fluent, style: cap) { wb.onCommand?(.chartAxis(i)) },
+            ]),
+        ]
+        if let g = wb.chartGridlines(i) {
+            elements.append(Chrome.rows([
+                Chrome.textToggle("Horizontal Gridlines", g.horizontal, fluent, style: cap) {
+                    wb.setChartGridlines(i, horizontal: !g.horizontal, vertical: g.vertical)
+                },
+                Chrome.textToggle("Vertical Gridlines", g.vertical, fluent, style: cap) {
+                    wb.setChartGridlines(i, horizontal: g.horizontal, vertical: !g.vertical)
+                },
             ]))
-            parts.append(Chrome.rows(["b": "Legend Bottom", "r": "Legend Right", "t": "Legend Top"].sorted { $0.value < $1.value }.map { side in
-                Chrome.textToggle(side.value, c.legend && c.legendPosition == side.key, fluent, style: fluent.typography.caption) {
-                    wb.setChartLegend(i, position: side.key)
-                }
-            }))
         }
-        return Chrome.group("Charts", fluent, parts)
+        var dataRows: [Widget] = [
+            Chrome.textToggle("Select Data", false, fluent, style: cap) { wb.onCommand?(.chartSeries(i)) },
+            Chrome.textToggle("Series Colours", false, fluent, style: cap) { wb.onCommand?(.chartColors(i)) },
+        ]
+        // (Only where the series are one block of cells that can be turned.)
+        if wb.switchedChartSeries(i) != nil { dataRows.append(Chrome.textToggle("Switch Row/Column", false, fluent, style: cap) { wb.switchChartRowColumn(i) }) }
+        // Trendline: one kind on every series (where the chart can have one).
+        if let current = wb.chartTrendline(i) {
+            let kinds: [ChartTrendline.Kind] = [.linear, .exponential, .logarithmic, .polynomial(2), .power, .movingAverage(2)]
+            var items: [MenuFlyoutItemBase] = [MenuFlyoutItem(text: Text((current == nil ? "✓ " : "    ") + "None"), onPressed: { wb.setChartTrendline(i, nil) })]
+            for k in kinds { items.append(MenuFlyoutItem(text: Text((current == k ? "✓ " : "    ") + k.title), onPressed: { wb.setChartTrendline(i, k) })) }
+            elements.append(Chrome.rows([Chrome.menuButton(nil, "Trendline", "Add a trendline to the series", fluent, items: items)]))
+        }
+        // Error Bars: one rule on every series (where the chart can have them).
+        if let current = wb.chartErrorBars(i) {
+            var items: [MenuFlyoutItemBase] = [MenuFlyoutItem(text: Text((current == nil ? "✓ " : "    ") + "None"), onPressed: { wb.setChartErrorBars(i, nil) })]
+            for k in [ChartErrSpec.Kind.stdErr, .percentage, .stdDev, .fixedVal] {
+                items.append(MenuFlyoutItem(text: Text((current?.kind == k ? "✓ " : "    ") + k.title), onPressed: { wb.setChartErrorBars(i, ChartErrSpec(kind: k)) }))
+            }
+            elements.append(Chrome.rows([Chrome.menuButton(nil, "Error Bars", "Add error bars to the series", fluent, items: items)]))
+        }
+        let sides = ["b": "Legend Bottom", "r": "Legend Right", "t": "Legend Top"].sorted { $0.value < $1.value }
+        return [
+            Chrome.group("Chart Elements", fluent, elements),
+            Chrome.group("Legend", fluent, [Chrome.rows(sides.map { side in
+                Chrome.textToggle(side.value, c.legend && c.legendPosition == side.key, fluent, style: cap) { wb.setChartLegend(i, position: side.key) }
+            })]),
+            Chrome.group("Data", fluent, [Chrome.rows(dataRows)]),
+        ]
     }
 
     /// Insert → Pictures; Alt Text once a picture is selected.

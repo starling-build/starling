@@ -63,6 +63,10 @@ struct SheetChart: Equatable {
     var labelEdit: ChartLabelEdit? = nil
     /// Axis options set on the file's own chart; the save patches its value axis.
     var axisEdit: ChartAxisEdit? = nil
+    /// Major gridlines set in Chart Design on the file's own chart; the save patches its axes.
+    var gridEdit: ChartGridEdit? = nil
+    var trendEdit: ChartTrendEdit? = nil
+    var errEdit: ChartErrEdit? = nil
     /// Every `<c:f>` in that part (series, titles, labels…): as read → as
     /// it reads now, after rows, columns or sheets moved. A save rewrites
     /// the part's references through it and keeps everything else.
@@ -84,7 +88,7 @@ struct SheetChart: Equatable {
     var pivotSeries: [String] = []
 
     static func == (a: SheetChart, b: SheetChart) -> Bool {
-        a.chart == b.chart && a.path == b.path && a.titleEdit == b.titleEdit && a.colorEdit == b.colorEdit && a.labelEdit == b.labelEdit && a.axisEdit == b.axisEdit && a.legendEdit == b.legendEdit && a.catTitleEdit == b.catTitleEdit && a.valTitleEdit == b.valTitleEdit && a.seriesEdit == b.seriesEdit && a.formulas == b.formulas && a.refs.count == b.refs.count
+        a.chart == b.chart && a.path == b.path && a.titleEdit == b.titleEdit && a.colorEdit == b.colorEdit && a.labelEdit == b.labelEdit && a.axisEdit == b.axisEdit && a.gridEdit == b.gridEdit && a.trendEdit == b.trendEdit && a.errEdit == b.errEdit && a.legendEdit == b.legendEdit && a.catTitleEdit == b.catTitleEdit && a.valTitleEdit == b.valTitleEdit && a.seriesEdit == b.seriesEdit && a.formulas == b.formulas && a.refs.count == b.refs.count
             && zip(a.refs, b.refs).allSatisfy { $0.name == $1.name && $0.cat == $1.cat && $0.val == $1.val }
     }
 }
@@ -593,6 +597,12 @@ extension SheetChart {
             if let f = ref.name, let cells = shownCells(f), let first = cells.first { c.series[i].name = first }
             if i == 0, let f = ref.cat, let cells = shownCells(f, own: categoryFormat, monthStarts: c.monthBaseDates) { c.categories = cells }
         }
+        // A date axis' gridlines go by the dates in the cells (the file's cache may stop short of them).
+        if c.dateGridUnit != nil, c.type != .scatter, let f = refs.first?.cat, let (si, range) = resolve(f) {
+            // (Its dates, down to the first cell with none: the rows after them hold no points.)
+            let dates = engine.values(si, range, includeEmpty: true).map { $0.number }.prefix { $0 != nil }.map { $0! }
+            if dates.count > 1 { c.dateSerials = dates }
+        }
         // A date axis on a month base unit has a slot for each month from the first date to the last, and each point
         // stands in its own date's month: Excel's print of chart-tdf134118 (dates 10 May to 16 Aug over 14 rows, the
         // last 10 blank) has 4 slots, May to Aug, each named at its first day; we had a slot for each row. A row with
@@ -628,6 +638,7 @@ extension SheetChart {
         for i in c.series.indices where c.series[i].values.count < n {
             c.series[i].values += Array(repeating: nil, count: n - c.series[i].values.count)
         }
+        c.refreshErrorBars()
         return c
     }
 }
@@ -694,7 +705,7 @@ extension SheetDrawingsXML {
         var shapeId = 2
         for d in ws.drawings {
             shapeId += 1
-            if case .chart(let sc) = d.kind, let path = sc.path, sc.formulasChanged || sc.retype != nil || sc.variant != nil || sc.titleEdit != nil || sc.legendEdit != nil || sc.catTitleEdit != nil || sc.valTitleEdit != nil || sc.seriesEdit != nil || !sc.colorEdit.isEmpty || sc.labelEdit != nil || sc.axisEdit != nil, let bytes = original[path] {
+            if case .chart(let sc) = d.kind, let path = sc.path, sc.formulasChanged || sc.retype != nil || sc.variant != nil || sc.titleEdit != nil || sc.legendEdit != nil || sc.catTitleEdit != nil || sc.valTitleEdit != nil || sc.seriesEdit != nil || sc.trendEdit != nil || sc.errEdit != nil || !sc.colorEdit.isEmpty || sc.labelEdit != nil || sc.axisEdit != nil || sc.gridEdit != nil, let bytes = original[path] {
                 // The file's own chart, its references moved with the cells.
                 var xml = String(decoding: bytes, as: UTF8.self)
                 if sc.formulasChanged { xml = _rewriteFormulas(xml, sc.formulas) }
@@ -702,6 +713,9 @@ extension SheetDrawingsXML {
                 if let e = sc.seriesEdit { xml = ChartPartPatch.series(xml, e) }
                 if let e = sc.labelEdit { xml = ChartPartPatch.labels(xml, e) }
                 if let e = sc.axisEdit { xml = ChartPartPatch.valueAxis(xml, e) }
+                if let e = sc.gridEdit { xml = ChartPartPatch.gridlines(xml, e) }
+                if let e = sc.trendEdit { xml = ChartPartPatch.trendlines(xml, e) }
+                if let e = sc.errEdit { xml = ChartPartPatch.errorBars(xml, e) }
                 if sc.retype != nil { xml = ChartPartType.retype(xml, to: sc.chart) ?? xml }
                 if let v = sc.variant { xml = ChartPartType.apply(xml, v, type: sc.chart.type) ?? xml }
                 if let e = sc.titleEdit { xml = ChartPartPatch.title(xml, e) }
@@ -1235,7 +1249,7 @@ extension WorkbookController {
                 sc.path = nil
                 sc.retype = nil; sc.variant = nil
                 sc.titleEdit = nil; sc.legendEdit = nil; sc.catTitleEdit = nil; sc.valTitleEdit = nil
-                sc.seriesEdit = nil; sc.colorEdit = []; sc.labelEdit = nil; sc.axisEdit = nil
+                sc.seriesEdit = nil; sc.colorEdit = []; sc.labelEdit = nil; sc.axisEdit = nil; sc.gridEdit = nil; sc.trendEdit = nil; sc.errEdit = nil
                 d.kind = .chart(sc)
             default: break
             }
@@ -1271,6 +1285,15 @@ extension WorkbookController {
             if chart.valueAxisTitle != sc.chart.valueAxisTitle { sc.valTitleEdit = chart.valueAxisTitle.map { .set($0) } ?? .remove }
             if chart.legend != sc.chart.legend || chart.legendPosition != sc.chart.legendPosition {
                 sc.legendEdit = chart.legend ? .set(chart.legendPosition) : .remove
+            }
+            if chart.valueGrid != sc.chart.valueGrid || chart.categoryGrid != sc.chart.categoryGrid || chart.scatterXGrid != sc.chart.scatterXGrid {
+                sc.gridEdit = ChartGridEdit(value: chart.valueGrid, category: chart.type == .scatter ? chart.scatterXGrid : chart.categoryGrid)
+            }
+            if chart.series.map(\.trendline) != sc.chart.series.map(\.trendline) {
+                sc.trendEdit = ChartTrendEdit(kind: chart.series.first?.trendline?.kind)
+            }
+            if chart.series.map(\.errBars?.spec) != sc.chart.series.map(\.errBars?.spec) {
+                sc.errEdit = ChartErrEdit(spec: chart.errorBarSpec, scatter: chart.type == .scatter)
             }
         }
         sc.chart = chart
@@ -1339,6 +1362,76 @@ extension WorkbookController {
         }
         selectedDrawing = index
         return true
+    }
+
+    private func _chartRefParts(_ text: String?) -> (sheet: String, range: CellRange)? {
+        guard let text, let expr = try? Formula.parse("=" + text), case .ref(let r) = expr, let n = r.sheet else { return nil }
+        return (n, r.range)
+    }
+    private func _absChartRef(_ sheet: String, _ r: CellRange) -> String {
+        func cell(_ a: CellAddress) -> String { "$" + CellAddress.columnName(a.col) + "$" + String(a.row + 1) }
+        // (Quoted only where Excel quotes: a name that is not plain letters, digits and underscores, or starts with a digit.)
+        let plain = !sheet.isEmpty && !(sheet.first?.isNumber ?? true) && sheet.allSatisfy { $0.isLetter || $0.isNumber || $0 == "_" }
+        let q = plain ? sheet : "'" + sheet.replacingAll("'", with: "''") + "'"
+        return q + "!" + (r.isSingle ? cell(r.topLeft) : cell(r.topLeft) + ":" + cell(r.bottomRight))
+    }
+
+    /// Chart Design → Switch Row/Column: the series as they would read with rows and columns exchanged, nil where the chart's series
+    /// are not one block of cells (a column of values per series, side by side, or a row of values per series, one under another, each
+    /// named by the cell above or beside it and sharing one run of category labels). The names become the labels and the labels the names.
+    func switchedChartSeries(_ index: Int) -> [ChartSeriesRef]? {
+        guard let list = chartSeries(index), !list.isEmpty else { return nil }
+        var vals: [(sheet: String, range: CellRange)] = []
+        for r in list { guard let v = _chartRefParts(r.val) else { return nil }; vals.append(v) }
+        let sheetName = vals[0].sheet, first = vals[0].range
+        guard vals.allSatisfy({ $0.sheet == sheetName }) else { return nil }
+        let byColumns: Bool
+        if first.left == first.right, first.bottom > first.top { byColumns = true }
+        else if first.top == first.bottom, first.right > first.left { byColumns = false }
+        else { return nil }
+        // Series stand along one axis (columns for byColumns), their points along the other.
+        func s(_ a: CellAddress) -> Int { byColumns ? a.col : a.row }
+        func p(_ a: CellAddress) -> Int { byColumns ? a.row : a.col }
+        let p0 = p(first.topLeft), p1 = p(first.bottomRight), s0 = s(first.topLeft)
+        for (i, v) in vals.enumerated() {
+            guard s(v.range.topLeft) == s0 + i, s(v.range.bottomRight) == s0 + i, p(v.range.topLeft) == p0, p(v.range.bottomRight) == p1 else { return nil }
+        }
+        let sN = s0 + list.count - 1
+        // Names: all or none, each a cell on the head line of its series.
+        var nameAt: Int? = nil
+        if list.contains(where: { $0.name != nil }) {
+            for (i, r) in list.enumerated() {
+                guard let n = _chartRefParts(r.name), n.sheet == sheetName, n.range.isSingle, s(n.range.topLeft) == s0 + i else { return nil }
+                if let at = nameAt, at != p(n.range.topLeft) { return nil }
+                nameAt = p(n.range.topLeft)
+            }
+        }
+        // Labels: all or none, one run along the points.
+        var catAt: Int? = nil
+        if list.contains(where: { $0.cat != nil }) {
+            guard let c0 = list[0].cat, list.allSatisfy({ $0.cat == c0 }), let c = _chartRefParts(c0), c.sheet == sheetName,
+                  s(c.range.topLeft) == s(c.range.bottomRight), p(c.range.topLeft) == p0, p(c.range.bottomRight) == p1 else { return nil }
+            catAt = s(c.range.topLeft)
+        }
+        func cell(_ sv: Int, _ pv: Int) -> CellRange { let a = byColumns ? CellAddress(row: pv, col: sv) : CellAddress(row: sv, col: pv); return CellRange(top: a.row, left: a.col, bottom: a.row, right: a.col) }
+        // The new series: one per old point, along the other axis.
+        func line(_ pv: Int, _ lo: Int, _ hi: Int) -> CellRange {
+            byColumns ? CellRange(top: pv, left: lo, bottom: pv, right: hi) : CellRange(top: lo, left: pv, bottom: hi, right: pv)
+        }
+        let labels = nameAt.map { _absChartRef(sheetName, line($0, s0, sN)) }
+        return (p0 ... p1).enumerated().map { j, pv in
+            ChartSeriesRef(source: j < list.count ? j : nil,
+                           name: catAt.map { _absChartRef(sheetName, cell($0, pv)) },
+                           cat: labels,
+                           val: _absChartRef(sheetName, line(pv, s0, sN)))
+        }
+    }
+
+    /// Switch Row/Column: one undo step; false where the series are not a block that can be turned.
+    @discardableResult
+    func switchChartRowColumn(_ index: Int) -> Bool {
+        guard let list = switchedChartSeries(index) else { return false }
+        return setChartSeries(index, list)
     }
 
     /// Format Data Series: what can be coloured on a chart, each with the colour it has now (nil follows the theme or its number).
@@ -1524,6 +1617,54 @@ extension WorkbookController {
             $0.title = title; $0.autoTitle = false
             if $0.type.hasAxes { $0.categoryAxisTitle = category; $0.valueAxisTitle = value; $0.sizeNewAxisTitles() }
         }
+    }
+    /// The selected drawing, when it is a chart (the Chart Design tab is for it).
+    var selectedChartIndex: Int? {
+        guard let i = selectedDrawing, sheet.drawings.indices.contains(i), case .chart = sheet.drawings[i].kind else { return nil }
+        return i
+    }
+    /// Chart Design → Add Chart Element → Trendline: the trendline kind on the chart's series now (the first series', where they differ);
+    /// nil for none, or where the chart cannot have one (a stacked, percent, pie, radar or sideways bar chart).
+    func chartTrendline(_ index: Int) -> ChartTrendline.Kind?? {
+        guard sheet.drawings.indices.contains(index), case .chart(let sc) = sheet.drawings[index].kind, sc.chart.supportsTrendlines else { return nil }
+        return .some(sc.chart.series.first?.trendline?.kind)
+    }
+    /// Puts `kind` on every series of chart `index` (nil takes them off), one undo step.
+    func setChartTrendline(_ index: Int, _ kind: ChartTrendline.Kind?) {
+        guard chartTrendline(index) != nil else { return }
+        editChart(index) { c in
+            for j in c.series.indices { c.series[j].trendline = kind.map { ChartTrendline(kind: $0, width: 1.5) } }
+        }
+    }
+
+    /// The error-bar rule on chart `index`: nil for none; the outer nil where the chart cannot have bars (stacked, percent, pie, radar...).
+    func chartErrorBars(_ index: Int) -> ChartErrSpec?? {
+        guard sheet.drawings.indices.contains(index), case .chart(let sc) = sheet.drawings[index].kind, sc.chart.supportsErrorBars else { return nil }
+        return .some(sc.chart.errorBarSpec)
+    }
+    /// Puts the rule `spec` on every series of chart `index` (nil takes the bars off), one undo step.
+    func setChartErrorBars(_ index: Int, _ spec: ChartErrSpec?) {
+        guard chartErrorBars(index) != nil else { return }
+        editChart(index) { $0.setErrorBars(spec); $0.refreshErrorBars() }
+    }
+
+    /// Chart Design → Add Chart Element → Gridlines: the lines that run across the plot, `horizontal` and `vertical` as they are drawn (a bar
+    /// chart's value axis stands along the bottom, so its gridlines are the vertical ones). One undo step; nothing on a chart without axes.
+    func setChartGridlines(_ index: Int, horizontal: Bool, vertical: Bool) {
+        editChart(index) {
+            guard $0.type.hasGridlineToggles else { return }
+            let valueIsHorizontalLines = $0.type != .bar
+            $0.valueGrid = valueIsHorizontalLines ? horizontal : vertical
+            let other = valueIsHorizontalLines ? vertical : horizontal
+            if $0.type == .scatter { $0.scatterXGrid = other } else { $0.categoryGrid = other }
+        }
+    }
+    /// The gridlines a chart draws, as `setChartGridlines` takes them; nil where it has no axes.
+    func chartGridlines(_ index: Int) -> (horizontal: Bool, vertical: Bool)? {
+        guard sheet.drawings.indices.contains(index), case .chart(let sc) = sheet.drawings[index].kind, sc.chart.type.hasGridlineToggles else { return nil }
+        let c = sc.chart
+        let other = c.type == .scatter ? c.scatterXGrid : c.categoryGrid
+        return c.type == .bar ? (horizontal: other, vertical: c.valueGrid) : (horizontal: c.valueGrid, vertical: other)
     }
     func setChartLegend(_ index: Int, position: String?) {
         editChart(index) {

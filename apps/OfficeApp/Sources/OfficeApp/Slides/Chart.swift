@@ -32,6 +32,8 @@ enum ChartType: String, CaseIterable {
     }
 
     var hasAxes: Bool { !isPie }
+    /// Horizontal and vertical gridlines to switch on and off: a chart with two axes (a radar's web is one set of lines).
+    var hasGridlineToggles: Bool { hasAxes && self != .radar }
     /// Wedges of one series: a pie, or a doughnut (a pie with a hole).
     var isPie: Bool { self == .pie || self == .doughnut }
 
@@ -55,7 +57,6 @@ struct PatternInk: Equatable {
     var background: Color
 }
 
-struct ChartTrendline: Equatable { var color: Color?; var width: Double }
 
 /// A series' error bars (`c:errBars`), by point: how far each reaches above (plus) and below (minus) its value, in the
 /// value's own units; nil or 0 draws none. The line is the file's (`c:spPr/a:ln`), the cap its `c:noEndCap`.
@@ -65,18 +66,36 @@ struct ChartErrBars: Equatable {
     var noCap = false
     var color: Color? = nil
     var width = 0.75
+    /// The rule the bars follow (set in Chart Design, or read from the file), so they are worked out again when the cells change; nil for a file's own lists.
+    var spec: ChartErrSpec? = nil
+    /// Where a point's bar runs when it is not an offset from the point: Excel draws a standard deviation's bars the same on every
+    /// point, from the series' mean less one deviation to the mean plus one, whatever each point's own value. Empty for the others.
+    var spans: [ChartErrSpan?] = []
+
+    /// A point's bar as value-space segments: each from the point's value out to an end, or one span with a cap at both ends.
+    func segments(_ i: Int, value v: Double) -> [(from: Double, to: Double, capFrom: Bool)] {
+        if !spans.isEmpty { return (spans[safe: i] ?? nil).map { [($0.lo, $0.hi, true)] } ?? [] }
+        var out: [(from: Double, to: Double, capFrom: Bool)] = []
+        if let a = plus[safe: i] ?? nil, a != 0 { out.append((v, v + abs(a), false)) }
+        if let a = minus[safe: i] ?? nil, a != 0 { out.append((v, v - abs(a), false)) }
+        return out
+    }
 }
 
+struct ChartErrSpan: Equatable { var lo: Double; var hi: Double }
+
 /// One error bar's stroke from `from` to `end` across `at` (vertical along y, else along x), with PowerPoint's 5 pt caps.
-func chartErrBarPath(_ eb: ChartErrBars, k: Double, vertical: Bool, at: Double, from: Double, end: Double) -> Path {
+func chartErrBarPath(_ eb: ChartErrBars, k: Double, vertical: Bool, at: Double, from: Double, end: Double, capFrom: Bool = false) -> Path {
     let cap = (eb.noCap ? 0 : 2.5) * k
     let q = Path()
     if vertical {
         q.moveTo(at, from); q.lineTo(at, end)
         if cap > 0 { q.moveTo(at - cap, end); q.lineTo(at + cap, end) }
+        if cap > 0, capFrom { q.moveTo(at - cap, from); q.lineTo(at + cap, from) }
     } else {
         q.moveTo(from, at); q.lineTo(end, at)
         if cap > 0 { q.moveTo(end, at - cap); q.lineTo(end, at + cap) }
+        if cap > 0, capFrom { q.moveTo(from, at - cap); q.lineTo(from, at + cap) }
     }
     return q
 }
@@ -146,7 +165,7 @@ struct ChartSeries: Equatable {
     /// A line's own segments (`c:dPt` with a dashed `a:ln`): the segment that ends at the point, its dash and width in points.
     var segmentDash: [Int: SegmentDash] = [:]
     struct SegmentDash: Equatable { var dash: String; var width: Double? }
-    /// A linear trendline (`c:trendline`): its colour (nil follows the series') and width in points.
+    /// A trendline (`c:trendline`): its kind, colour (nil follows the series') and width in points.
     var trendline: ChartTrendline? = nil
     var errBars: ChartErrBars? = nil
     /// A scatter series' error bars along x (`c:errDir x`), by point.
@@ -915,6 +934,14 @@ struct Chart: Equatable {
     var scatterXGrid = true
     /// A column or line chart's gridlines between its categories (`c:majorGridlines` on its category axis).
     var categoryGrid = false
+    /// `c:tickMarkSkip`: a mark (and a sheet's category gridline) at every so many categories.
+    var categoryTickSkip = 1
+    /// A date axis' major gridlines (`c:majorGridlines` with a `c:majorUnit` of `c:majorTimeUnit`): the unit ("days", "months", "years") and
+    /// its count, nil where the axis has none or states no unit; and the categories' dates (day numbers), from the file's cache or, in a
+    /// sheet, the cells (the file's cache may be cut short).
+    var dateGridUnit: String? = nil
+    var dateGridStep = 1
+    var dateSerials: [Double] = []
     /// An axis the file deletes (`c:delete`): no labels, no room for them.
     var valueAxisDeleted = false
     /// The axes' tick marks stand outside them (`c:majorTickMark` "out" or
@@ -1967,9 +1994,13 @@ enum ChartXML {
                     if !series.isEmpty, !pts.isEmpty, pts.allSatisfy({ $0 != nil }), pts != shared { s.xValues = pts.map { $0! } }
                 }
             }
-            if type == .scatter, let t = ser.first("c:trendline"), (t.first("c:trendlineType")?["val"] ?? "linear") == "linear" {
+            if [.scatter, .line, .column, .area].contains(type), let t = ser.first("c:trendline"),
+               let kind = ChartTrendline.kind(type: t.first("c:trendlineType")?["val"] ?? "linear", order: t.first("c:order")?["val"].flatMap(Int.init),
+                                              period: t.first("c:period")?["val"].flatMap(Int.init)) {
                 let ln = t.first("c:spPr")?.first("a:ln")
-                s.trendline = ChartTrendline(color: ln?.first("a:solidFill").flatMap { color($0) }, width: ln?["w"].flatMap(Double.init).map { $0 / 12700 } ?? 2.25)
+                s.trendline = ChartTrendline(kind: kind, color: ln?.first("a:solidFill").flatMap { color($0) }, width: ln?["w"].flatMap(Double.init).map { $0 / 12700 } ?? 2.25,
+                                             dash: PptxReader.dash(ln),
+                                             name: t.first("c:name")?.text.trimmingWhitespace())
             }
             // (A line hidden, and its marks: chartex's stock chart sets its
             // three series' lines to none, Close marked by 3pt dots.)
@@ -2721,6 +2752,17 @@ enum ChartXML {
             if let t = hx.first("c:title") { let text = _titleTexts(t).joined(); if !text.isEmpty { c.categoryAxisTitle = text } }
         }
         c.dateAxis = axes.contains { $0.name == "c:dateAx" }
+        if let da = axes.first(where: { $0.name == "c:dateAx" }), da.first("c:majorGridlines") != nil, !yearsAxis,
+           let step = da.first("c:majorUnit")?["val"].flatMap(Int.init), step > 0,
+           let unit = da.first("c:majorTimeUnit")?["val"], ["days", "months", "years"].contains(unit) {
+            c.dateGridUnit = unit
+            c.dateGridStep = step
+            if let cache = plot.descendant("c:ser")?.first("c:cat"), cache.descendant("c:numCache") != nil {
+                let serials = _points(cache).map { $0.flatMap { Double($0.trimmingWhitespace()) } }
+                let dates = serials.prefix { $0 != nil }.map { $0! }
+                if dates.count > 1 { c.dateSerials = dates }
+            }
+        }
         c.monthBaseDates = axes.contains { $0.name == "c:dateAx" && $0.first("c:baseTimeUnit")?["val"] == "months" && $0.first("c:majorTimeUnit") == nil }
         c.monthNamesSparse = axes.contains { $0.name == "c:dateAx" && $0.first("c:majorTimeUnit")?["val"] == "months" && $0.first("c:auto")?["val"] == "0" }
         // A date axis with its own major unit (`majorUnit` of `majorTimeUnit`: 3 months) names the dates a step apart from the
@@ -2809,6 +2851,7 @@ enum ChartXML {
         }
         if type == .scatter, let categoryAxis { c.scatterXGrid = categoryAxis.first("c:majorGridlines") != nil }
         if type != .scatter, let categoryAxis { c.categoryGrid = categoryAxis.first("c:majorGridlines") != nil }
+        if let skip = categoryAxis?.first("c:tickMarkSkip")?["val"].flatMap(Int.init), skip > 1 { c.categoryTickSkip = skip }
         if let run = categoryAxis?.first("c:txPr")?.descendant("a:defRPr") {
             // (A file that says 12 pt outright keeps it where the chart's plain default is 10: espt-174ab0c2's category names.)
             if let sz = run["sz"].flatMap(Double.init), sz > 0, (sz != 1200 && sz != 1197) || c.baseTextSize != 12 { c.categoryLabelSize = sz / 100 } else if let sz = run["sz"].flatMap(Double.init), sz > 0 { c.categoryLabelStated12 = true }
@@ -3118,6 +3161,14 @@ enum ChartXML {
         let ln = eb.first("c:spPr")?.first("a:ln")
         out.color = ln?.first("a:solidFill").flatMap { color($0) }
         out.width = ln?["w"].flatMap(Double.init).map { $0 / 12700 } ?? 0.75
+        if let k = ChartErrSpec.Kind(rawValue: kind) {
+            out.spec = ChartErrSpec(kind: k, amount: amount, type: type)
+            // A standard deviation's bars are one span about the series' mean, not an offset from each point.
+            if k == .stdDev, var centred = Optional(ChartErrBars.make(out.spec!, values: values)), !centred.spans.isEmpty {
+                centred.noCap = out.noCap; centred.color = out.color; centred.width = out.width
+                return centred
+            }
+        }
         return out
     }
 
@@ -3287,6 +3338,22 @@ enum ChartXML {
         func ownPoints(_ extra: String) -> String {
             c.pointColors.sorted { $0.key < $1.key }.map { "<c:dPt><c:idx val=\"\($0.key)\"/>\(extra)<c:spPr><a:solidFill>\(c.pointColorXML[$0.key] ?? "<a:srgbClr val=\"\(PptxText.hex($0.value))\"/>")</a:solidFill></c:spPr></c:dPt>" }.joined()
         }
+        // A series' trendline, where it has one (after the points' own parts, before its values).
+        func trend(_ i: Int) -> String { trendline(i) + errorBars(i) }
+        // A series' error bars from Chart Design's rule (after its trendline, before its values; a scatter's have an x pair and a y pair).
+        func errorBars(_ i: Int) -> String {
+            guard let spec = c.series[i].errBars?.spec, c.supportsErrorBars else { return "" }
+            return c.type == .scatter ? spec.xml(dir: "x") + spec.xml(dir: "y") : spec.xml(dir: nil)
+        }
+        func trendline(_ i: Int) -> String {
+            guard let t = c.series[i].trendline, [.column, .area, .line, .scatter].contains(c.type) else { return "" }
+            let look = t.color.map { "<a:solidFill><a:srgbClr val=\"\(PptxText.hex($0))\"/></a:solidFill>" } ?? _solid(c, i)
+            var kind = "<c:trendlineType val=\"\(t.kind.typeName)\"/>"
+            let named = t.name.map { "<c:name>\(_esc($0))</c:name>" } ?? ""
+            if case .polynomial(let k) = t.kind { kind += "<c:order val=\"\(k)\"/>" }
+            if case .movingAverage(let p) = t.kind { kind += "<c:period val=\"\(p)\"/>" }
+            return "<c:trendline>\(named)<c:spPr><a:ln w=\"\(Int((t.width * 12700).rounded()))\" cap=\"rnd\">\(look)\(t.dash.map { "<a:prstDash val=\"\($0)\"/>" } ?? "")<a:round/></a:ln></c:spPr>\(kind)<c:dispRSqr val=\"0\"/><c:dispEq val=\"0\"/></c:trendline>"
+        }
         for (i, s) in seriesList.enumerated() {
             let col = column(i + 1)
             let tx = "<c:tx><c:strRef><c:f>Sheet1!$\(col)$1</c:f><c:strCache><c:ptCount val=\"1\"/><c:pt idx=\"0\"><c:v>\(_esc(s.name))</c:v></c:pt></c:strCache></c:strRef></c:tx>"
@@ -3295,14 +3362,14 @@ enum ChartXML {
             let head = "<c:idx val=\"\(s.autoIndex ?? i)\"/><c:order val=\"\(i)\"/>\(tx)"
             switch c.type {
             case .column, .bar:
-                sers += "<c:ser>\(head)<c:spPr>\(_solid(c, i))\(_border(c, i))</c:spPr><c:invertIfNegative val=\"0\"/>\(i == 0 ? ownPoints("<c:invertIfNegative val=\"0\"/>") : "")<c:cat>\(catCache)</c:cat><c:val>\(val)</c:val></c:ser>"
+                sers += "<c:ser>\(head)<c:spPr>\(_solid(c, i))\(_border(c, i))</c:spPr><c:invertIfNegative val=\"0\"/>\(i == 0 ? ownPoints("<c:invertIfNegative val=\"0\"/>") : "")\(trend(i))<c:cat>\(catCache)</c:cat><c:val>\(val)</c:val></c:ser>"
             case .area:
-                sers += "<c:ser>\(head)<c:spPr>\(_solid(c, i))\(_border(c, i))</c:spPr>\(i == 0 ? ownPoints("") : "")<c:cat>\(catCache)</c:cat><c:val>\(val)</c:val></c:ser>"
+                sers += "<c:ser>\(head)<c:spPr>\(_solid(c, i))\(_border(c, i))</c:spPr>\(i == 0 ? ownPoints("") : "")\(trend(i))<c:cat>\(catCache)</c:cat><c:val>\(val)</c:val></c:ser>"
             case .line:
-                sers += "<c:ser>\(head)<c:spPr><a:ln w=\"28575\" cap=\"rnd\">\(_solid(c, i))<a:round/></a:ln></c:spPr><c:marker><c:symbol val=\"none\"/></c:marker><c:cat>\(catCache)</c:cat><c:val>\(val)</c:val><c:smooth val=\"0\"/></c:ser>"
+                sers += "<c:ser>\(head)<c:spPr><a:ln w=\"28575\" cap=\"rnd\">\(_solid(c, i))<a:round/></a:ln></c:spPr><c:marker><c:symbol val=\"none\"/></c:marker>\(trend(i))<c:cat>\(catCache)</c:cat><c:val>\(val)</c:val><c:smooth val=\"0\"/></c:ser>"
             case .scatter:
                 let join = c.series[i].joined ? _solid(c, i) : "<a:noFill/>"
-                sers += "<c:ser>\(head)<c:spPr><a:ln w=\"\(c.series[i].joined ? 19050 : 25400)\" cap=\"rnd\">\(join)<a:round/></a:ln></c:spPr><c:marker><c:symbol val=\"circle\"/><c:size val=\"5\"/><c:spPr>\(_solid(c, i))<a:ln w=\"9525\">\(_solid(c, i))</a:ln></c:spPr></c:marker><c:xVal>\(catCache)</c:xVal><c:yVal>\(val)</c:yVal><c:smooth val=\"0\"/></c:ser>"
+                sers += "<c:ser>\(head)<c:spPr><a:ln w=\"\(c.series[i].joined ? 19050 : 25400)\" cap=\"rnd\">\(join)<a:round/></a:ln></c:spPr><c:marker><c:symbol val=\"circle\"/><c:size val=\"5\"/><c:spPr>\(_solid(c, i))<a:ln w=\"9525\">\(_solid(c, i))</a:ln></c:spPr></c:marker>\(trend(i))<c:xVal>\(catCache)</c:xVal><c:yVal>\(val)</c:yVal><c:smooth val=\"0\"/></c:ser>"
             case .radar:
                 let look = c.radarFilled ? "\(_solid(c, i))<a:ln><a:noFill/></a:ln>" : "<a:ln w=\"28575\" cap=\"rnd\">\(_solid(c, i))<a:round/></a:ln>"
                 sers += "<c:ser>\(head)<c:spPr>\(look)</c:spPr><c:marker><c:symbol val=\"none\"/></c:marker><c:cat>\(catCache)</c:cat><c:val>\(val)</c:val></c:ser>"
@@ -3811,9 +3878,15 @@ enum ChartPainter {
             // (A waterfall's: its rises, falls and totals.)
             let waterfall = c.waterfallTotals.map { ["Increase", "Decrease"] + ($0.isEmpty && !c.waterfallLegendTotal ? [] : ["Total"]) }
             let byPoint = (pie || c.variedPoints || waterfall != nil) && !c.surface
+            // (A sheet chart's trendlines have entries of their own after the series': Excel's "Expon. (Sales)" with a line key; its key
+            // wider than a column's or a scatter's marker, so each entry has its own key width.)
+            let trendFirst = c.series.count + c.lineSeries.count
+            let trendEntries = byPoint || waterfall != nil || c.surface ? [] : c.trendLegendEntries
+            let lineKeyW = 21.2 * (c.onSheet ? 1.0 : k)
+            let trendNames: [String] = trendEntries.map { $0.name }
             // (A surface's legend is its value bands: "0-4", "4-8"…)
             let names = c.surface ? Self._surfaceBands(c).map { "\(label($0.lo, percent: false))-\(label($0.hi, percent: false))" }
-                : waterfall ?? (byPoint ? c.categories : c.series.map(\.name) + c.lineSeries.map(\.name))
+                : waterfall ?? (byPoint ? c.categories : c.series.map(\.name) + c.lineSeries.map(\.name) + trendNames)
             // In the legend's own size, its keys and gaps in proportion.
             let size = c.legendSize ?? c.baseTextSize, m = size / 12
             var entries = names.enumerated().filter { !c.hiddenLegendEntries.contains($0.offset) }
@@ -3889,6 +3962,10 @@ enum ChartPainter {
             // lineChart legend in Excel's print, keys 19.2 long 67.6 apart, names 2.1 after them, three to a row of the 202.5 pt box.)
             let lead = lineKeys && c.onSheet && box != nil && !beside ? 21.2
                 : lineKeys && !beside ? 24.8 * lk : lineKeys && c.onSheet && box == nil ? 21.2 : key + gap
+            // (A trendline's entry has a key of Excel's 19.2 pt line, wider than a column's or a scatter's marker: its own room before the
+            // name, where the series' entries keep theirs.)
+            let trendExtra = trendEntries.isEmpty ? 0 : max(0, lineKeyW - lead)
+            func leadOf(_ e: (i: Int, tp: TextPainter)) -> Double { lead + (e.i >= trendFirst ? trendExtra : 0) }
             // (A sheet's row of line keys under the plot: 33.5 pt from one name's end to the next name at 9 pt, the key's 24.8 and
             // 8.7 between the entries: lab xl-legb's one-row legends in Excel's print, "Sales" ending 98.0, "North region" at 131.5.)
             if sheetRow, lineKeys, box == nil { spacing = 11.6 * k * m }
@@ -3957,19 +4034,19 @@ enum ChartPainter {
                 // (The key and the room left of it take 1.29 of the text's size before the name: lab pieleg, "Excelente" wraps in a box 51.75 wide and fits in 53.04, "Muy bueno" wraps in 56.9 and fits in 59.5.)
                 let inset = max(0, 1.29 * size * k - lead)
                 entries = entries.map { e in
-                    guard lead + inset + e.tp.width > box.width + 0.01 else { return e }
+                    guard leadOf(e) + inset + e.tp.width > box.width + 0.01 else { return e }
                     RuleTrace.hit("word-pie-box-legend-name-wraps-inside-the-box")
                     e.tp.dispose()
-                    return (i: e.i, tp: styled(names[e.i], size, max(size * k, box.width - lead - inset), bold: c.legendBold, color: c.legendColor, part: "legend", align: .left, windowsLines: true))
+                    return (i: e.i, tp: styled(names[e.i], size, max(size * k, box.width - leadOf(e) - inset), bold: c.legendBold, color: c.legendColor, part: "legend", align: .left, windowsLines: true))
                 }
             } else if let box {
                 entries = entries.map { e in
-                    guard lead + e.tp.width > box.width + 0.01 else { return e }
+                    guard leadOf(e) + e.tp.width > box.width + 0.01 else { return e }
                     e.tp.dispose()
                     // (Word's box holds the lines its height allows, the last ending in an
                     // ellipsis: lo long_legendentry's name, in a box two lines tall, is
                     // "Data series" over "with a…".)
-                    let wrapped = styled(names[e.i], size, max(size * k, box.width - lead), bold: c.legendBold, color: c.legendColor, part: "legend", align: .left, windowsLines: true)
+                    let wrapped = styled(names[e.i], size, max(size * k, box.width - leadOf(e)), bold: c.legendBold, color: c.legendColor, part: "legend", align: .left, windowsLines: true)
                     let each = wrapped.height / Double(max(1, wrapped.computeLineMetrics().count))
                     let room = Int((box.height / each).rounded(.down))
                     guard !c.onSlide, !c.onSheet, room >= 1 else { return (i: e.i, tp: wrapped) }
@@ -3978,13 +4055,13 @@ enum ChartPainter {
                     // "Data series with" fits the box and not the room after that inset, so
                     // the name is three lines in two, "Data series" over "with a…".)
                     let inset = 0.65 * size * k
-                    let narrowed = styled(names[e.i], size, max(size * k, box.width - lead - inset), bold: c.legendBold, color: c.legendColor, part: "legend", align: .left, windowsLines: true)
+                    let narrowed = styled(names[e.i], size, max(size * k, box.width - leadOf(e) - inset), bold: c.legendBold, color: c.legendColor, part: "legend", align: .left, windowsLines: true)
                     let overfull = narrowed.computeLineMetrics().count > room
                     narrowed.dispose()
                     guard overfull else { return (i: e.i, tp: wrapped) }
                     wrapped.dispose()
                     RuleTrace.hit("word-legend-name-ends-in-an-ellipsis-where-its-box-is-full")
-                    return (i: e.i, tp: styled(names[e.i], size, max(size * k, box.width - lead - inset), bold: c.legendBold, color: c.legendColor, part: "legend", align: .left, maxLines: room, windowsLines: true))
+                    return (i: e.i, tp: styled(names[e.i], size, max(size * k, box.width - leadOf(e) - inset), bold: c.legendBold, color: c.legendColor, part: "legend", align: .left, maxLines: room, windowsLines: true))
                 }
             }
             // A column beside stacked columns (or areas) reads as the stack
@@ -4004,18 +4081,18 @@ enum ChartPainter {
             if sheetFoot, !entries.isEmpty {
                 let limit = 0.9 * r.width
                 entries = entries.map { e in
-                    guard lead + e.tp.width > limit + 0.01 else { return e }
+                    guard leadOf(e) + e.tp.width > limit + 0.01 else { return e }
                     RuleTrace.hit("sheet-foot-legend-name-wraps-within-the-frame")
                     e.tp.dispose()
-                    return (i: e.i, tp: styled(names[e.i], size, max(size * k, limit - lead), bold: c.legendBold, color: c.legendColor, part: "legend", align: .left, windowsLines: true))
+                    return (i: e.i, tp: styled(names[e.i], size, max(size * k, limit - leadOf(e)), bold: c.legendBold, color: c.legendColor, part: "legend", align: .left, windowsLines: true))
                 }
                 // (A wrapped name takes the room of its longest line, not of the box it wrapped in: "Operating income before tax and"
                 // 121.5 pt, its column centred at 41.8 in a 180 frame, not 33.6.)
                 let shownW: (TextPainter) -> Double = { tp in tp.computeLineMetrics().map { $0.width }.max() ?? tp.width }
-                let keysAndNames = entries.reduce(0.0) { $0 + lead + shownW($1.tp) }
+                let keysAndNames = entries.reduce(0.0) { $0 + leadOf($1) + shownW($1.tp) }
                 if keysAndNames > limit + 0.01 {
                     RuleTrace.hit("sheet-foot-legend-too-wide-for-a-row-stands-as-a-grid")
-                    let colW = lead + (entries.map { shownW($0.tp) }.max() ?? 0)
+                    let colW = entries.map { leadOf($0) + shownW($0.tp) }.max() ?? 0
                     let fit = max(1, min(entries.count, Int((limit + 0.01) / max(1, colW))))
                     let rows = (entries.count + fit - 1) / fit
                     sheetGridCols = (entries.count + rows - 1) / rows
@@ -4039,7 +4116,7 @@ enum ChartPainter {
             }()
             let wordSpread = box != nil && !c.onSlide && !c.onSheet && c.type != .pie && !beside && !boxColumn
             for e in entries {
-                let w = lead + e.tp.width
+                let w = leadOf(e) + e.tp.width
                 // (A pie's legend in a Word document sets an entry whose name is wider than 0.41 of the frame (names of 140 pt in a 360 frame stand two to a row, of 155 alone) on a row of its own: lab piesize3, two
                 // 40-character names (163 pt, 0.45) stand on two rows in a 360pt frame, as five of them stand on five, where
                 // five 14-character ones and three 24-character ones (0.28) share rows.)
@@ -4060,7 +4137,7 @@ enum ChartPainter {
             // 21.7 pt apart in a 197 pt box and 32.5 pt in a 230 pt one, three entries 2.2 pt
             // apart in the 197 pt box where ours wrapped them.)
             if wordSpread, lines.count == 1, let only = lines.first, !only.isEmpty, let bw = box?.width {
-                let widths: [Double] = only.map { lead + $0.tp.width }
+                let widths: [Double] = only.map { leadOf($0) + $0.tp.width }
                 if let spread = Self.wordLegendSpread(entryWidths: widths, boxWidth: bw) { spacing = spread; RuleTrace.hit("word-legend-entries-spread-across-its-box") }
             }
             // (A row wrapped is balanced: Word sets a legend of eight entries, too long for
@@ -4080,7 +4157,7 @@ enum ChartPainter {
             var slideGridW: Double? = nil
             var slideGridPad = 0.0
             if !beside, lines.count > 1, c.onSlide {
-                let colW = entries.map { lead + $0.tp.width }.max() ?? 0
+                let colW = entries.map { leadOf($0) + $0.tp.width }.max() ?? 0
                 let cols = max(1, min(entries.count, Int(((box?.width ?? area.width) - 2 * lead) / max(1, colW))))
                 if colW > 0, cols > 1 {
                     slideGridW = colW
@@ -4095,7 +4172,7 @@ enum ChartPainter {
             // "Độ hấp thụ quang/than" in Word's print, each row centred alone in ours.)
             var wordGridPitch: Double? = nil
             if !beside, lines.count > 1, !c.onSlide, !c.onSheet, !boxColumn, c.type != .pie, slideGridW == nil {
-                let colW = entries.map { lead + $0.tp.width }.max() ?? 0
+                let colW = entries.map { leadOf($0) + $0.tp.width }.max() ?? 0
                 if colW > 0, lines.map(\.count).max() ?? 0 > 1 { wordGridPitch = colW + spacing; RuleTrace.hit("word-legend-wrapped-rows-stand-as-a-grid-of-equal-columns") }
             }
             // (An entry to a line: PowerPoint's 9 pt entries are 16.9 pt apart.)
@@ -4405,16 +4482,16 @@ enum ChartPainter {
             // the box's middle and 0.19 of the size to its right: 5864 slide 16's five 16 pt entries in PowerPoint's print, all
             // text at 282.6 pt where ours centred each entry on its own.)
             let slideColumnW: Double? = box != nil && c.onSlide && !pie && lines.count > 1 && lines.allSatisfy { $0.count == 1 }
-                ? lines.map { $0.reduce(0.0) { $0 + lead + $1.tp.width } }.max() : nil
+                ? lines.map { $0.reduce(0.0) { $0 + leadOf($1) + $1.tp.width } }.max() : nil
             // (One row of entries in a box of the legend's own on a slide: the room left over by the entries is shared in
             // n + 1 equal gaps, before the first, between and after the last, the row 0.19 of the size right of that:
             // lab legbox in PowerPoint's print, five box widths and three sizes, pitch within 1 pt, 5864 slide 11's two 12 pt
             // entries 95.6 apart in a 250 pt box where ours stood 45 apart.)
             let wordColumnW: Double? = box != nil && wordBoxPie && lines.allSatisfy { $0.count == 1 }
-                ? lines.map { $0.reduce(0.0) { $0 + lead + ($1.tp.computeLineMetrics().map { $0.width }.max() ?? $1.tp.width) } }.max() : nil
+                ? lines.map { $0.reduce(0.0) { $0 + leadOf($1) + ($1.tp.computeLineMetrics().map { $0.width }.max() ?? $1.tp.width) } }.max() : nil
             var slideRowStart: Double? = nil
             if let b = box, c.onSlide, !pie, lines.count == 1, let only = lines.first, only.count > 1 {
-                let room = b.width - only.reduce(0.0) { $0 + lead + $1.tp.width }
+                let room = b.width - only.reduce(0.0) { $0 + leadOf($1) + $1.tp.width }
                 if room > 0 {
                     spacing = room / Double(only.count + 1)
                     slideRowStart = b.left + spacing + 0.19 * (c.legendSize ?? c.baseTextSize) * k
@@ -4424,7 +4501,7 @@ enum ChartPainter {
             // the widest line (a wrapped name's widest) centred 2.8 pt right of the box's middle, as one block. ja-7d50affe6a's three
             // placed legends in Excel's print, 8 and 9 pt, keys 1.55 to 1.65 pdf (0.569 a point) right of centred, each line its own. Line keys only: xls-25b85219f5's bar legend in Excel's print stands as ours did before.)
             let sheetBoxColumnW: Double? = c.onSheet && box != nil && !pie && lineKeys && lines.count > 1 && lines.allSatisfy { $0.count == 1 }
-                ? lines.map { $0.reduce(0.0) { $0 + lead + ($1.tp.computeLineMetrics().map { $0.width }.max() ?? $1.tp.width) } }.max() : nil
+                ? lines.map { $0.reduce(0.0) { $0 + leadOf($1) + ($1.tp.computeLineMetrics().map { $0.width }.max() ?? $1.tp.width) } }.max() : nil
             let sheetKeyLead = lineKeys ? 21.2 * lk : lead
             func startX(_ w: Double) -> Double {
                 if let x = slideRowStart { return x }
@@ -4442,7 +4519,7 @@ enum ChartPainter {
             if c.onSheet, c.legendFill != nil || c.legendLine != nil, !lines.isEmpty {
                 var l = Double.infinity, rr = -Double.infinity, yy = y
                 for (n, line) in lines.enumerated() {
-                    let w = line.reduce(0.0) { $0 + lead + $1.tp.width } + spacing * Double(max(0, line.count - 1))
+                    let w = line.reduce(0.0) { $0 + leadOf($1) + $1.tp.width } + spacing * Double(max(0, line.count - 1))
                     let x0 = startX(w)
                     l = min(l, x0); rr = max(rr, x0 + w)
                     yy += lineHs[n]
@@ -4485,7 +4562,7 @@ enum ChartPainter {
                     w = g * maxPerRow
                 } else {
                     var entriesW: Double = 0
-                    for e in line { entriesW += lead + e.tp.width }
+                    for e in line { entriesW += leadOf(e) + e.tp.width }
                     w = entriesW + spacing * Double(max(0, line.count - 1))
                 }
                 // (A row on a slide stands 0.19 of its size right of the
@@ -4503,6 +4580,19 @@ enum ChartPainter {
                     // (Excel's key by a wrapped side name stands at its first line's middle: lab xl-legw, every legend.)
                     let keyY = sheetBoxColumnW != nil || sheetGridSlot != nil ? y + firstH / 2
                         : sheetSide ? y + (lineH - e.tp.height) / 2 + e.tp.height / Double(max(1, e.tp.computeLineMetrics().count)) / 2 : y + lineH / 2
+                    if !trendEntries.isEmpty, e.i >= trendFirst, let t = c.series[safe: trendEntries[e.i - trendFirst].series]?.trendline {
+                        // A trendline's entry: its line (the series' colour unless it has its own) 19.2 pt long ending 2 before the name.
+                        RuleTrace.hit("sheet-trendline-legend-entry")
+                        p.style = .stroke
+                        p.strokeWidth = max(1, t.width * lk)
+                        p.strokeCap = .round
+                        p.color = t.color ?? c.lineColor(series: trendEntries[e.i - trendFirst].series, accents: theme.accents)
+                        let nameX = x + leadOf(e)
+                        canvas.drawLine(Offset(nameX - 21.2 * lk, keyY), Offset(nameX - 2 * lk, keyY), p)
+                        e.tp.paint(canvas, Offset(nameX, sheetGridSlot != nil ? y : y + (lineH - e.tp.height) / 2))
+                        x += sheetGridW ?? wordGridPitch ?? (leadOf(e) + e.tp.width + spacing)
+                        continue
+                    }
                     if !byPoint, e.i >= c.series.count {
                         // A combination's line: its mark, on its line unless
                         // that is hidden.
@@ -5840,6 +5930,7 @@ enum ChartPainter {
                 for (i, v) in ser.values.enumerated() {
                     guard let v else { continue }
                     all.append(v + ((eb.plus[safe: i] ?? nil) ?? 0)); all.append(v - ((eb.minus[safe: i] ?? nil) ?? 0))
+                    if let sp = eb.spans[safe: i] ?? nil { all.append(sp.lo); all.append(sp.hi) }
                 }
             }
             lo = all.min() ?? 0; hi = all.max() ?? 1
@@ -7375,16 +7466,26 @@ enum ChartPainter {
             wp.color = wf
             canvas.drawRect(Rect.fromLTRB(plot.left + box.dx, plot.top - box.dy, plot.right + box.dx, vpos(max(sc.lo, min(sc.hi, 0))) - box.dy), wp)
         }
-        // (A slide's category gridlines stand at every category boundary, the plot's two edges included, under the value
+        // (A slide's (and a sheet's) category gridlines stand at every category boundary, the plot's two edges included, under the value
         // gridlines' look: chart-fonts slide 2 in PowerPoint's print, five lines for a bar chart's four categories. A line or area
         // chart whose points stand on the axis' marks has them through the points.)
-        if c.onSlide, c.categoryGrid, [.column, .bar, .line, .area].contains(c.type), box == .zero, c.categories.count > 0 {
+        // (A sheet's file chart on a date axis has them at the axis' major unit, not at every date: tdf137917's months, in Excel's print.)
+        if c.onSheet, c.dateAxis, c.categoryGrid, !horizontal, [.line, .area, .column].contains(c.type), box == .zero, c.categories.count > 1 {
+            // A date axis' gridlines stand at its major unit (a month), the dates between the categories placed by their day.
+            let m = Double(c.categories.count)
+            for g in c.dateGridIndexes() {
+                let x = plot.left + plot.width * (c.onEdges ? g / (m - 1) : (g + 0.5) / m)
+                canvas.drawLine(Offset(x, plot.top), Offset(x, plot.bottom), gridPaint)
+            }
+        }
+        if c.onSlide || (c.onSheet && !c.dateAxis), c.categoryGrid, [.column, .bar, .line, .area].contains(c.type), box == .zero, c.categories.count > 0 {
             RuleTrace.hit("slide-category-gridlines-at-every-category-boundary")
             let m = c.categories.count
             let onPoints = c.onEdges
             let steps = onPoints ? m - 1 : m
             if steps > 0 {
-                for i in 0 ... steps {
+                let every = c.onSheet ? max(1, c.categoryTickSkip) : 1
+                for i in 0 ... steps where i % every == 0 {
                     let f = Double(i) / Double(steps)
                     if horizontal { let y = plot.top + plot.height * f; canvas.drawLine(Offset(plot.left, y), Offset(plot.right, y), gridPaint) }
                     else { let x = plot.left + plot.width * f; canvas.drawLine(Offset(x, plot.top), Offset(x, plot.bottom), gridPaint) }
@@ -7854,6 +7955,32 @@ enum ChartPainter {
                 }
             }
         }
+        // A series' trendline across a category chart: fitted on the points' numbers (1, 2, 3, ...) and drawn through the categories'
+        // centres (an area's points stand on the edges). Not on a stacked, percent or sideways chart.
+        func paintTrendlines(onEdges: Bool) {
+            guard !horizontal, !c.stacked, !c.percent, n >= 2 else { return }
+            for j in 0 ..< s {
+                guard let t = c.series[j].trendline else { continue }
+                let pts = (0 ..< n).compactMap { i in (c.series[j].values[safe: i] ?? nil).map { (x: Double(i + 1), y: $0) } }
+                guard let line = t.curve(pts), line.count >= 2 else { continue }
+                let tp = Paint()
+                tp.style = .stroke
+                tp.isAntiAlias = true
+                tp.strokeWidth = max(1, t.width * k)
+                tp.strokeCap = .round
+                tp.strokeJoin = .round
+                tp.color = t.color ?? c.lineColor(series: j, accents: theme.accents)
+                let vp = c.series[j].onSecondAxis ? vpos2 : vpos
+                let path = Path()
+                for (m, q) in line.enumerated() {
+                    let u = onEdges ? (q.x - 1) / Double(n - 1) : (q.x - 0.5) / Double(n)
+                    let px = plot.left + u * plot.width, py = vp(q.y)
+                    if m == 0 { path.moveTo(px, py) } else { path.lineTo(px, py) }
+                }
+                canvas.drawPath(SlidePainter.dashed(path, t.dash, width: tp.strokeWidth, capped: true), tp)
+            }
+        }
+
         switch c.type {
         case .column where c.boxes != nil:
             Self._boxes(c, canvas, plot, k: k, theme: theme, vpos: vpos)
@@ -8202,12 +8329,19 @@ enum ChartPainter {
                             canvas.drawPath(q, ln)
                         }
                         // (A negative value's "plus" runs up the page all the same: the file's plus is on the value axis' positive side.)
-                        errLine(eb.plus[safe: i] ?? nil, 1); errLine(eb.minus[safe: i] ?? nil, -1)
+                        if let sp = eb.spans[safe: i] ?? nil {
+                            let x = rect.center.dx, y = rect.center.dy
+                            canvas.drawPath(horizontal ? chartErrBarPath(eb, k: k, vertical: false, at: y, from: vpos(sp.lo), end: vpos(sp.hi), capFrom: true)
+                                                       : chartErrBarPath(eb, k: k, vertical: true, at: x, from: vpos(sp.lo), end: vpos(sp.hi), capFrom: true), ln)
+                        } else {
+                            errLine(eb.plus[safe: i] ?? nil, 1); errLine(eb.minus[safe: i] ?? nil, -1)
+                        }
                     }
                     // (A point's own label, written out, takes the place of the cell-range text drawn inside the bar.)
                     if c.series[j].labelParts[i] == nil, let t = c.series[j].cellLabels[i] { cellLabels.append((t, rect, c.series[j])) }
                 }
             }
+            paintTrendlines(onEdges: false)
             if !horizontal { paintOverlayLines() }
         case .line, .area:
             // An area's points sit on the category edges, a line's mid-slot.
@@ -8347,7 +8481,7 @@ enum ChartPainter {
                     }
                 }
             }
-            if c.type == .line {
+            if c.type == .line || c.type == .area {
                 for j in 0 ..< s {
                     guard let eb = c.series[j].errBars else { continue }
                     let ln = Paint()
@@ -8356,13 +8490,13 @@ enum ChartPainter {
                     ln.color = eb.color ?? Color(0xFF595959)
                     for i in 0 ..< n {
                         guard let v = tops[j][i], c.series[j].values[safe: i] ?? nil != nil else { continue }
-                        for (amount, sign) in [(eb.plus[safe: i] ?? nil, 1.0), (eb.minus[safe: i] ?? nil, -1.0)] {
-                            guard let amount, amount != 0 else { continue }
-                            canvas.drawPath(chartErrBarPath(eb, k: k, vertical: true, at: xAt(i), from: vpos(v), end: vpos(v + sign * abs(amount))), ln)
+                        for g in eb.segments(i, value: v) {
+                            canvas.drawPath(chartErrBarPath(eb, k: k, vertical: true, at: xAt(i), from: vpos(g.from), end: vpos(g.to), capFrom: g.capFrom), ln)
                         }
                     }
                 }
             }
+            paintTrendlines(onEdges: onEdges)
             if c.type == .line || (c.type == .area && !c.lineSeries.isEmpty), !horizontal { paintOverlayLines() }
         case .scatter:
             for j in 0 ..< s {
@@ -8386,28 +8520,23 @@ enum ChartPainter {
                     }
                     canvas.drawPath(path, p)
                 }
-                // The series' linear trendline (least squares over its points), under its marks, across the x range of the points.
+                // The series' trendline (least squares over its points), under its marks, across the x range of the points.
                 if let t = c.series[j].trendline {
-                    let pts = (0 ..< n).compactMap { i in (c.series[j].values[safe: i] ?? nil).map { (c.x(j, i), $0) } }
-                    if pts.count >= 2 {
-                        let mx = pts.map(\.0).reduce(0, +) / Double(pts.count), my = pts.map(\.1).reduce(0, +) / Double(pts.count)
-                        let sxx = pts.map { ($0.0 - mx) * ($0.0 - mx) }.reduce(0, +)
-                        if sxx > 0 {
-                            let b1 = pts.map { ($0.0 - mx) * ($0.1 - my) }.reduce(0, +) / sxx, b0 = my - b1 * mx
-                            let x0 = pts.map(\.0).min()!, x1 = pts.map(\.0).max()!
-                            let tp = Paint()
-                            tp.style = .stroke
-                            tp.isAntiAlias = true
-                            tp.strokeWidth = max(1, t.width * k)
-                            tp.strokeCap = .round
-                            tp.color = t.color ?? fill.color
-                            let path = Path()
-                            for (m, xv) in [x0, x1].enumerated() {
-                                let px = plot.left + (xt(xv) - xs.lo) / (xs.hi - xs.lo) * plot.width, py = vpj(b0 + b1 * xv)
-                                if m == 0 { path.moveTo(px, py) } else { path.lineTo(px, py) }
-                            }
-                            canvas.drawPath(path, tp)
+                    let pts = (0 ..< n).compactMap { i in (c.series[j].values[safe: i] ?? nil).map { (x: c.x(j, i), y: $0) } }
+                    if let line = t.curve(pts), line.count >= 2 {
+                        let tp = Paint()
+                        tp.style = .stroke
+                        tp.isAntiAlias = true
+                        tp.strokeWidth = max(1, t.width * k)
+                        tp.strokeCap = .round
+                        tp.strokeJoin = .round
+                        tp.color = t.color ?? fill.color
+                        let path = Path()
+                        for (m, q) in line.enumerated() {
+                            let px = plot.left + (xt(q.x) - xs.lo) / (xs.hi - xs.lo) * plot.width, py = vpj(q.y)
+                            if m == 0 { path.moveTo(px, py) } else { path.lineTo(px, py) }
                         }
+                        canvas.drawPath(SlidePainter.dashed(path, t.dash, width: tp.strokeWidth, capped: true), tp)
                     }
                 }
                 for i in 0 ..< n {
@@ -8419,13 +8548,12 @@ enum ChartPainter {
                         ln.style = .stroke
                         ln.strokeWidth = max(0.25, eb.width * k)
                         ln.color = eb.color ?? Color(0xFF595959)
-                        for (amount, sign) in [(eb.plus[safe: i] ?? nil, 1.0), (eb.minus[safe: i] ?? nil, -1.0)] {
-                            guard let amount, amount != 0 else { continue }
+                        for g in eb.segments(i, value: vertical ? v : c.x(j, i)) {
                             if vertical {
-                                canvas.drawPath(chartErrBarPath(eb, k: k, vertical: true, at: x, from: vpj(v), end: vpj(v + sign * abs(amount))), ln)
+                                canvas.drawPath(chartErrBarPath(eb, k: k, vertical: true, at: x, from: vpj(g.from), end: vpj(g.to), capFrom: g.capFrom), ln)
                             } else {
-                                let ex = plot.left + (xt(c.x(j, i) + sign * abs(amount)) - xs.lo) / (xs.hi - xs.lo) * plot.width
-                                canvas.drawPath(chartErrBarPath(eb, k: k, vertical: false, at: vpj(v), from: x, end: ex), ln)
+                                func px(_ xv: Double) -> Double { plot.left + (xt(xv) - xs.lo) / (xs.hi - xs.lo) * plot.width }
+                                canvas.drawPath(chartErrBarPath(eb, k: k, vertical: false, at: vpj(v), from: px(g.from), end: px(g.to), capFrom: g.capFrom), ln)
                             }
                         }
                     }
