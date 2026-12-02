@@ -24,13 +24,20 @@ final class ControlSweepTests: XCTestCase {
         let tabs = Self.tabs.filter { probe.has(text: $0) }
         for tab in tabs {
             probe.tap(text: tab)
+            // The shell is reused while taps change nothing (a dead control leaves it as it was); a tap that changed
+            // something gets a fresh shell for the next control.
+            var live: (WidgetTester, () -> String)?
             for tip in Array(Set(probe.tips())).sorted() {
-                let (ui, state) = make()
-                ui.tap(text: tab)
+                if live == nil { let l = make(); l.0.tap(text: tab); live = l }
+                let (ui, state) = live!
                 let before = (state(), ui.texts().sorted(), ui.tips().sorted())
                 guard ui.tap(tip: tip) else { continue }
                 let after = (state(), ui.texts().sorted(), ui.tips().sorted())
-                if before == after { dead.append("\(name)/\(tab)/\(tip)") }
+                if before == after { dead.append("\(name)/\(tab)/\(tip)") } else {
+                    // A menu or dialog it opened closes on Escape; if that leaves the shell as it was, the shell is reusable.
+                    for _ in 0..<3 where (state(), ui.texts().sorted(), ui.tips().sorted()) != before { ui.press(.escape); ui.pump() }
+                    if (state(), ui.texts().sorted(), ui.tips().sorted()) != before { live = nil }
+                }
             }
         }
         return dead

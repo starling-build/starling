@@ -56,6 +56,36 @@ enum UIShot {
         }
     }
 
+    /// `--open-bench <writer|sheets|slides> [file] [runs]`: how long a window takes to open (T-OPEN-1). Mounts the shell in a
+    /// headless window, pumps frames until the document has finished opening, and prints the first (cold) run and the
+    /// median of the rest (warm), in milliseconds: `mount` is the shell's first frames, `open` is the rest until settled.
+    static func openBench(_ app: String, file: String?, runs: Int) -> String {
+        func once() -> (mount: Double, open: Double) {
+            func now() -> UInt64 { DispatchTime.now().uptimeNanoseconds }
+            let t0 = now()
+            let theme = OfficeAppearance.theme(.light)
+            let home: Widget
+            switch app {
+            case "sheets": home = SheetsShell(initialPath: file, onSwitch: { _, _ in })
+            case "slides": home = SlidesShell(initialPath: file, startBlank: file == nil, onSwitch: { _, _ in })
+            default: home = OfficeShell(initialPath: file, startBlank: file == nil)
+            }
+            let ui = WidgetTester(FluentApp(theme: theme, home: home, title: "Starling Office"), size: Size(1280, 800))
+            ui.pump()
+            let t1 = now()
+            settle(ui)
+            let t2 = now()
+            ui.dispose()
+            return (Double(t1 - t0) / 1e6, Double(t2 - t1) / 1e6)
+        }
+        let cold = once()
+        var warm: [(mount: Double, open: Double)] = []
+        for _ in 0 ..< max(runs - 1, 0) { warm.append(once()) }
+        func median(_ v: [Double]) -> Double { v.isEmpty ? 0 : v.sorted()[v.count / 2] }
+        func f(_ x: Double) -> String { String(Int(x.rounded())) }
+        return "open-bench \(app) \(file ?? "blank"): cold mount \(f(cold.mount)) ms, open \(f(cold.open)) ms; warm (median of \(warm.count)) mount \(f(median(warm.map(\.mount)))) ms, open \(f(median(warm.map(\.open)))) ms"
+    }
+
     /// The PNG the spec describes.
     /// `inspect` sees the settled window just before it is painted (tests).
     static func shoot(_ spec: [String: Any], inspect: ((WidgetTester) -> Void)? = nil) throws -> Data {

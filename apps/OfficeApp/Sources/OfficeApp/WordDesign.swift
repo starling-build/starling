@@ -267,9 +267,22 @@ public enum WordDesign {
         blank.styles = OfficeStyles.sheet
         // What its save writes into settings.xml, so the page lays it out before the save as after it (Word 2013 on).
         blank.compatibilityMode = 15
-        guard let change = decodeDefault(line), let d = try? applying(change, to: blank, page: .letter) else { return blank }
+        guard let line, let change = decodeDefault(line) else { return blank }
+        // Making the design writes the document out and reads it back (20-70 ms), and the result depends only on
+        // the saved line: the last one is kept, so each further new document is a copy of it.
+        _blankLock.lock(); defer { _blankLock.unlock() }
+        if let c = _blankCache, c.line == line { return c.doc }
+        guard let d = try? applying(change, to: blank, page: .letter) else { return blank }
+        _blankCache = (line, d)
         return d
     }
+    nonisolated(unsafe) private static var _blankCache: (line: String, doc: RichDocument)? = nil
+    #if os(WASI)
+    private struct _NoLock { func lock() {}; func unlock() {} }   // one thread in the browser, and no NSLock there
+    private static let _blankLock = _NoLock()
+    #else
+    private static let _blankLock = NSLock()
+    #endif
 
     public static func themeName(of doc: RichDocument) -> String {
         let xml = themeXML(doc)

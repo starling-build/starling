@@ -865,6 +865,18 @@ func headlessWordTheme() -> RichTextTheme {
 
 // `--agent [file]`: an agent writes a Writer document, one JSON request per stdin line, one reply per stdout line
 // (AgentSession; docs/plans/writer-agent-api.md). `--agent --help` lists the ops.
+// `--open-bench <writer|sheets|slides> [file] [runs]`: time to open a window, cold and warm (UIShot.openBench).
+if let i = CommandLine.arguments.firstIndex(of: "--open-bench"), i + 1 < CommandLine.arguments.count {
+    let t0 = DispatchTime.now().uptimeNanoseconds
+    initializeHeadlessText()
+    print("open-bench: startup (fonts, ICU, document faces) \(Int((DispatchTime.now().uptimeNanoseconds - t0) / 1_000_000)) ms")
+    let rest = Array(CommandLine.arguments[(i + 1)...])
+    let file = rest.count > 1 && !rest[1].allSatisfy(\.isNumber) ? rest[1] : nil
+    let runs = rest.compactMap { Int($0) }.last ?? 5
+    print(UIShot.openBench(rest[0], file: file, runs: runs))
+    exit(0)
+}
+
 // `--ui-shot <spec.json> <out.png>`: a screenshot of the app's own UI with no window (UIShot: the shell, steps, crop).
 if let i = CommandLine.arguments.firstIndex(of: "--ui-shot"), i + 2 < CommandLine.arguments.count {
     initializeHeadlessText()

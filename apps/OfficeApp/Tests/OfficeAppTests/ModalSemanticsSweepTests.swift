@@ -51,23 +51,35 @@ final class ModalSemanticsSweepTests: XCTestCase {
             ui.tap(text: tab); ui.pump()
             let labels = chrome(ui)
             let bare = covers(ui)
-            for (i, label) in labels.enumerated() {
-                // Each press starts from a fresh window on this tab, so one control's state cannot hide another's.
-                if i > 0 { ui = app(make); ui.tap(text: tab); ui.pump() }
-                guard let n = ui.semantics().first(where: { $0.label == label && $0.canTap }) else { continue }
+            // One window per tab; a fresh one only when the last press left something behind (a pane, a changed ribbon, a
+            // modal Escape does not close). A menu or dialog that Escape closes leaves nothing for the next press to hide.
+            var clean = true
+            func settle() {
+                if modal(ui) != nil { for _ in 0..<3 where modal(ui) != nil { ui.press(.escape); ui.pump() } }
+                clean = modal(ui) == nil && chrome(ui) == labels && covers(ui) == bare && ui.has(text: "Home")
+            }
+            func press(_ label: String) -> Bool {
+                if !clean { ui = app(make); ui.tap(text: tab); ui.pump() }
+                clean = false
+                guard let n = ui.semantics().first(where: { $0.label == label && $0.canTap }) else { return false }
                 n.tap?(); ui.pump(); ui.pump()
+                return true
+            }
+            for label in labels {
+                guard press(label) else { continue }
                 bad += check(name, "\(tab)/\(label)", ui, bare)
                 // A menu's "…" items open dialogs: press each from a fresh menu.
-                guard let menu = modal(ui) else { continue }
+                guard let menu = modal(ui) else { settle(); continue }
                 let more = SemanticsSnapshot.build(from: menu).filter { $0.canTap && ($0.label.containsSubstring("…") || $0.label.containsSubstring("...")) }.map(\.label)
+                settle()
                 for item in more {
-                    ui = app(make); ui.tap(text: tab); ui.pump()
-                    guard let n = ui.semantics().first(where: { $0.label == label && $0.canTap }) else { break }
-                    n.tap?(); ui.pump(); ui.pump()
-                    guard let m = modal(ui), let it = SemanticsSnapshot.build(from: m).first(where: { $0.label == item && $0.canTap }) else { continue }
+                    guard press(label) else { break }
+                    guard let m = modal(ui), let it = SemanticsSnapshot.build(from: m).first(where: { $0.label == item && $0.canTap }) else { settle(); continue }
                     it.tap?(); ui.pump(); ui.pump()
                     bad += check(name, "\(tab)/\(label)/\(item)", ui, bare)
+                    settle()
                 }
+                if more.isEmpty { settle() }
             }
         }
         return bad
