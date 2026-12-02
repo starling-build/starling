@@ -84,4 +84,41 @@ final class SitePageChunksTests: XCTestCase {
         XCTAssertEqual(controller.document.paragraphs.count, 6)
         XCTAssertEqual(controller.pageCountText, "…")
     }
+
+    /// The 50 largest Word files of the corpus, each split into many small parts and put back as the reader does
+    /// (parts added as the loaded paragraphs double): same page count and same height as the file loaded whole.
+    func testFiftyLargeCorpusFilesLayOutTheSameChunkedAsWhole() throws {
+        let dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("test/corpus/docx/docs")
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: dir.path) else { throw XCTSkip("the corpus is not checked out") }
+        let files = names.filter { $0.hasSuffix(".docx") }.compactMap { n -> (String, Int)? in
+            let size = (try? FileManager.default.attributesOfItem(atPath: dir.appendingPathComponent(n).path)[.size] as? Int) ?? 0
+            return size < 3_000_000 ? (n, size) : nil
+        }.sorted { $0.1 > $1.1 }.prefix(50)
+        var checked = 0
+        for (name, _) in files {
+            guard let data = try? Data(contentsOf: dir.appendingPathComponent(name)),
+                  let opened = try? DocxFormat.read(data), opened.document.paragraphs.count > 30 else { continue }
+            let json = try RichDocumentEnvelope.encode(opened.document, pageSetup: opened.pageSetup)
+            let out = try temp()
+            let head = try SitePageChunks.split(json, into: out, headBytes: 6_000, chunkBytes: 8_000, minRest: 0)
+            let page = try XCTUnwrap(SiteFiles.decodePage(head), name)
+            let whole = try XCTUnwrap(SiteFiles.decodePage(json), name)
+            XCTAssertFalse(page.chunks.isEmpty, name)
+            let controller = RichDocumentController(document: page.document)
+            var held: [RichParagraph] = []
+            for c in page.chunks {
+                held += try RichDocumentEnvelope.decodeParagraphs(Data(contentsOf: URL(fileURLWithPath: out + "/pages/" + c.file)))
+                if held.count >= controller.document.paragraphs.count { controller.extend(with: held); held = [] }
+            }
+            if !held.isEmpty { controller.extend(with: held) }
+            XCTAssertEqual(controller.document.paragraphs.count, whole.document.paragraphs.count, name)
+            let a = shape(controller.document, page.pageSetup), b = shape(whole.document, whole.pageSetup)
+            XCTAssertEqual(a.0, b.0, "\(name): page count")
+            XCTAssertEqual(a.1, b.1, accuracy: 0.001, "\(name): height")
+            checked += 1
+        }
+        XCTAssertGreaterThan(checked, 20)
+    }
 }
