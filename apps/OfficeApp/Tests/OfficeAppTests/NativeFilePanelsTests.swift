@@ -58,6 +58,10 @@ final class NativeFilePanelsTests: XCTestCase {
     }
 
     func testWriterSaveAsLandsInTheChosenPlaceAndTheEditorFollows() throws {
+        #if !os(macOS)
+        // (Only the Mac's panel names the real place and the editor follows it; the iPad's host moves a temporary copy itself.)
+        throw XCTSkip("Save As follows a host panel's path on macOS only")
+        #endif
         chooseInDirectory(as: "Chosen.docx")
         let ui = WidgetTester(FluentApp(theme: OfficeAppearance.theme(.light),
                                         home: OfficeShell(initialPath: nil, startBlank: true), title: "Test"),
@@ -73,6 +77,10 @@ final class NativeFilePanelsTests: XCTestCase {
     }
 
     func testSlidesSaveAsLandsInTheChosenPlaceAndTheEditorFollows() throws {
+        #if !os(macOS)
+        // (Only the Mac's panel names the real place and the editor follows it; the iPad's host moves a temporary copy itself.)
+        throw XCTSkip("Save As follows a host panel's path on macOS only")
+        #endif
         chooseInDirectory(as: "Chosen.pptx")
         let ui = WidgetTester(FluentApp(theme: OfficeAppearance.theme(.light),
                                         home: SlidesShell(initialPath: nil, startBlank: true, onSwitch: { _, _ in }), title: "Test"),
