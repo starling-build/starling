@@ -81,6 +81,8 @@ public struct RevisionMark: Hashable, Codable, Sendable {
     /// place (the place still printed "Moved (insertion)"), or moved-away
     /// text that was itself an insertion (gone from a print, unremarked).
     public var nested = false
+    /// The name of the move this text is one end of (`w:moveFromRangeStart`'s `w:name`), so a save pairs the two ends again.
+    public var moveName = ""
     /// Which stretch of a paragraph a deletion is in, the stretches parted by comment references.
     public var segment = 0
     public init(kind: Kind, author: String = "", date: String = "", moved: Bool = false, nested: Bool = false, segment: Int = 0) {
@@ -850,6 +852,8 @@ public struct RichParagraphStyle: Hashable, Codable, Sendable {
     /// Items of one id number on across other paragraphs; nil items number
     /// as a run, restarting after an interruption.
     public var listId: String? = nil
+    /// The paragraph says "no numbering" (numPr numId 0) over a style that numbers: kept so a save says it again.
+    public var numberingOff = false
     /// A list paragraph's OWN left indent, in points, when it states one:
     /// direct formatting that overrides its level's (`ListLevelFormat.
     /// indentLeft`). nil is the level's. bug65649's appendix says left 0
