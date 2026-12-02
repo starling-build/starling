@@ -51,6 +51,8 @@ final class ControlSweepTests: XCTestCase {
         "Direction of the text in the shape", "Top, middle or bottom of the shape", "Columns in the shape", "Text Options",
         // Nothing to select on a fresh blank slide (an icon-only button of the Editing group once that group gives way).
         "Select All",
+        // Greyed, as PowerPoint's: the Font dialog acts on text being edited or a selected shape, and a blank slide has neither.
+        "Font… (⌘T)",
         // Already the paragraph's state in the fixture (left, no indent, no formatting): idempotent.
         "Align Left", "Decrease Indent", "Clear All Formatting", "Left-to-Right Text Direction",
     ].map(\.keys))
