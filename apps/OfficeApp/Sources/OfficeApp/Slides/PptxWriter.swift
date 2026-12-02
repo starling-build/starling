@@ -1588,6 +1588,28 @@ private struct SlideXML {
             let id = _id(s.fileId)
             let f = s.frame
             let box = Rect.fromLTRB(min(f.left, f.right), min(f.top, f.bottom), max(f.left, f.right), max(f.top, f.bottom))
+            // A connector re-routed (a shape it joins moved, so its frame, flips and bends changed) with its line,
+            // ends and joins as read: the original element with the new geometry, so it keeps its p:style, colour
+            // references and ids instead of being rewritten with an explicit colour and no style.
+            if let xml = s.sourceXML, let k = s.keptLine, k.outline == s.outline,
+               k.width == s.outlineWidth, k.dash == s.outlineDash, k.head == s.headEnd, k.tail == s.tailEnd,
+               let p = source, let part = s.sourcePart {
+                let adjusts = s.adjusts
+                return kept(xml, sourcePart: part, package: p, builder: &builder, patch: box, fileId: s.fileId, alt: _altChange(s),
+                            rotation: s.rotation, flips: (s.flipH != (f.right < f.left), s.flipV != (f.bottom < f.top)),
+                            edit: { n in
+                    if k.connStart != s.connStart || k.connEnd != s.connEnd, let c = n.first("p:cNvCxnSpPr") {
+                        c.children.removeAll { $0.name == "a:stCxn" || $0.name == "a:endCxn" }
+                        if let x = s.connStart { c.children.append(XNode(name: "a:stCxn", attrs: ["id": "@@CXN\(x.shape)@@", "idx": "\(x.site)"])) }
+                        if let x = s.connEnd { c.children.append(XNode(name: "a:endCxn", attrs: ["id": "@@CXN\(x.shape)@@", "idx": "\(x.site)"])) }
+                    }
+                    guard let g = n.first("p:spPr")?.first("a:prstGeom") else { return }
+                    g.attrs["prst"] = preset.rawValue
+                    let av = XNode(name: "a:avLst", attrs: [:])
+                    av.children = adjusts.keys.sorted().map { XNode(name: "a:gd", attrs: ["name": $0, "fmla": "val \(Int((adjusts[$0] ?? 0).rounded()))"]) }
+                    g.children = [av]
+                })
+            }
             var line = s.outline.map { "<a:ln w=\"\(Self._emu(s.outlineWidth))\">\(Self._fill($0, scheme: s.outlineScheme))\(Self._dashXML(s.outlineDash))\(Self._endsXML(s))</a:ln>" } ?? "<a:ln><a:noFill/></a:ln>"
             // A line style still showing: its colour and width left to the refs, as PowerPoint saves it; arrowheads are the line's own.
             if s.quickStyle?.kind == .lines, let given = s.quickStyleLook, given.strokeShown(by: s) {

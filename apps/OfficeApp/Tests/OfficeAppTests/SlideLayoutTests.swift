@@ -72,6 +72,20 @@ final class SlideLayoutTests: XCTestCase {
         let again = try roundTrip(d)
         XCTAssertTrue(types(again).contains("ftr") && types(again).contains("sldNum"))
     }
+    func testRoutedConnectorsKeepTheirStyleWhenAShapeTheyAttachToMoves() throws {
+        let d = try load(try corpus("lo-connectors.pptx"))
+        let count = { (data: Data) throws -> Int in
+            let part = try Zip.read(data).first { $0.name == "ppt/slides/slide1.xml" }
+            return String(decoding: part?.data ?? Data(), as: UTF8.self).components(separatedBy: "<p:style>").count - 1
+        }
+        let before = try count(try Pptx.write(d))
+        let targets = Set(d.slides[0].shapes.flatMap { [$0.connStart?.shape, $0.connEnd?.shape] }.compactMap { $0 })
+        let moved = d.slides[0].shapes.filter { targets.contains($0.id) }
+        XCTAssertFalse(moved.isEmpty)
+        for s in moved { let f = s.frame; s.frame = Rect.fromLTWH(f.left + 30, f.top + 20, f.width, f.height) }
+        d._changed()
+        XCTAssertEqual(try count(try Pptx.write(d)), before)
+    }
 }
 
 /// The Layout menu in the headless Slides shell.
