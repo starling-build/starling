@@ -89,6 +89,13 @@ extension RichDocument {
 /// The stored form: a schema number and the document. The number goes up
 /// when a reader of the old form could misread the new one; adding a
 /// field with a default does not count, since the decoder fills it.
+/// One part of a page published in parts: the file (relative to the pages folder) and how many paragraphs it holds.
+public struct StoredChunk: Codable, Sendable, Equatable {
+    public var file: String
+    public var count: Int
+    public init(file: String, count: Int) { self.file = file; self.count = count }
+}
+
 public struct RichDocumentEnvelope: Codable, Sendable {
     public static let currentSchema = 1
 
@@ -98,6 +105,9 @@ public struct RichDocumentEnvelope: Codable, Sendable {
     /// that had one; nil is "flow only" (an older envelope, or a page made
     /// from text). A paged reader uses it; the decoder fills nil.
     public var pageSetup: PageSetup? = nil
+    /// A page published in parts: `document` holds the first paragraphs and the rest follow in these files, in order
+    /// (`StoredChunk`), each a JSON array of paragraphs. nil is a whole document.
+    public var chunks: [StoredChunk]? = nil
 
     public init(document: RichDocument, pageSetup: PageSetup? = nil) {
         self.schema = RichDocumentEnvelope.currentSchema
@@ -136,9 +146,17 @@ public struct RichDocumentEnvelope: Codable, Sendable {
     /// `T` from JSON with every missing field of a `StoredWithDefaults` type read as its default.
     static func decodeFilling<T: Decodable>(_ type: T.Type, from data: Data) throws -> T {
         let decoder = JSONDecoder()
-        _configure(decoder)
+        decoder.nonConformingFloatDecodingStrategy = .convertFromString(positiveInfinity: "inf", negativeInfinity: "-inf", nan: "nan")
         decoder.userInfo[_FillingRoot<T>.info] = StoredDefaults(encoder: _encoder(), configure: _configure)
         return try decoder.decode(_FillingRoot<T>.self, from: data).value
+    }
+
+    /// The paragraphs of one part of a page published in parts.
+    public static func decodeParagraphs(_ data: Data) throws -> [RichParagraph] {
+        let decoder = JSONDecoder()
+        decoder.nonConformingFloatDecodingStrategy = .convertFromString(positiveInfinity: "inf", negativeInfinity: "-inf", nan: "nan")
+        do { return try decoder.decode([RichParagraph].self, from: data) }
+        catch DecodingError.keyNotFound { return try decodeFilling([RichParagraph].self, from: data) }
     }
 
     public static func decode(_ data: Data) throws -> RichDocument {

@@ -746,6 +746,7 @@ public final class RichEditableState: State<StatefulWidget> {
     private var _openLast: Int? = nil
 
     private func _syncLayout() {
+        _layout.pageCountText = _controller.pageCountText
         let changes = _controller.drainChanges()
         if !changes.isEmpty {
             _layout.apply(changes, paragraphCount: _shownDocument.paragraphs.count)
@@ -1105,6 +1106,7 @@ public final class RichEditableState: State<StatefulWidget> {
     }
 
     private func _syncLayoutSliced() -> Bool {
+        _layout.pageCountText = _controller.pageCountText
         var changes = _controller.drainChanges()
         var starting = false
         if _openLimit == nil, !_openTried, _layout.width > 0 {
