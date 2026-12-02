@@ -99,4 +99,15 @@ final class DocxSaveLossTests: XCTestCase {
         let again = try resaved(Zip.write(Zip.read(DocxFormat.write(DocxFormat.read(package(body: "<w:tbl><w:tr>\(cell)</w:tr></w:tbl><w:p/>")).document, pageSetup: .letter))))
         XCTAssertNotNil(again.first { $0.name == "word/document.xml" })
     }
+    func testNoNumberingOverAStyleThatNumbersSurvivesSave() throws {
+        var parts = try Zip.read(package(body: "<w:p><w:pPr><w:pStyle w:val=\"Bul\"/><w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"0\"/></w:numPr></w:pPr><w:r><w:t>x</w:t></w:r></w:p>"))
+        let si = try XCTUnwrap(parts.firstIndex { $0.name == "word/styles.xml" })
+        let styles = String(decoding: parts[si].data, as: UTF8.self).replacingOccurrences(of: "</w:styles>",
+            with: "<w:style w:type=\"paragraph\" w:customStyle=\"1\" w:styleId=\"Bul\"><w:name w:val=\"Bul\"/><w:pPr><w:numPr><w:numId w:val=\"1\"/></w:numPr></w:pPr></w:style></w:styles>")
+        parts[si] = ZipEntry(name: "word/styles.xml", data: Data(styles.utf8))
+        parts.append(ZipEntry(name: "word/numbering.xml", data: Data(("<w:numbering xmlns:w=\"\(w)\"><w:abstractNum w:abstractNumId=\"0\"><w:lvl w:ilvl=\"0\"><w:numFmt w:val=\"bullet\"/><w:lvlText w:val=\"o\"/></w:lvl></w:abstractNum><w:num w:numId=\"1\"><w:abstractNumId w:val=\"0\"/></w:num></w:numbering>").utf8)))
+        let out = try resaved(Zip.write(parts))
+        let xml = String(decoding: try XCTUnwrap(out.first { $0.name == "word/document.xml" }).data, as: UTF8.self)
+        XCTAssertTrue(xml.contains("<w:numId w:val=\"0\"/>"), xml)
+    }
 }

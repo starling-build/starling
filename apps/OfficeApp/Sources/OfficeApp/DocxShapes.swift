@@ -245,6 +245,7 @@ extension DocxFormat {
             let onlyPageBreak = DocxFormat.wordOnWindows && p.descendant("w:br").map { $0["w:type"] == "page" } == true
                 && p.descendants("w:t").allSatisfy { $0.text.allSatisfy { $0 == " " || $0 == "\n" } }
                 && p.descendant("w:drawing") == nil && p.descendant("w:pict") == nil && p.descendant("w:tab") == nil
+            if pPr.first("w:numPr")?.first("w:numId")?["w:val"] == "0" { style.numberingOff = true }
             if let (numId, ilvl) = num, !onlyPageBreak {
                 if numId != "0" {
                     style.list = nums[numId]?[ilvl] ?? nums[numId]?[0] ?? .bullet

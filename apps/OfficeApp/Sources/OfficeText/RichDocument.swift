@@ -850,6 +850,8 @@ public struct RichParagraphStyle: Hashable, Codable, Sendable {
     /// Items of one id number on across other paragraphs; nil items number
     /// as a run, restarting after an interruption.
     public var listId: String? = nil
+    /// The paragraph says "no numbering" (numPr numId 0) over a style that numbers: kept so a save says it again.
+    public var numberingOff = false
     /// A list paragraph's OWN left indent, in points, when it states one:
     /// direct formatting that overrides its level's (`ListLevelFormat.
     /// indentLeft`). nil is the level's. bug65649's appendix says left 0
