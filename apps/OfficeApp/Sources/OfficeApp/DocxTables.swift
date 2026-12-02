@@ -1750,6 +1750,8 @@ extension DocxFormat {
                 else if styled?.widowControl == false { pPr += "<w:widowControl/>" }
                 if p.style.list != nil {
                     pPr += "<w:numPr><w:ilvl w:val=\"\(p.style.listLevel)\"/><w:numId w:val=\"\(numIdOf[index])\"/></w:numPr>"
+                } else if p.style.numberingOff {
+                    pPr += "<w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"0\"/></w:numPr>"
                 }
                 // (A paragraph that has neither under a style that has one says
                 // so: its style writes its own now.)
