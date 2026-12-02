@@ -363,6 +363,16 @@ const WASM_NEEDS = [
   ['atomics', 'iOS 15 / Safari 15', [...WASM_H, 1, 4, 1, 0x60, 0, 0, 3, 2, 1, 0, 5, 4, 1, 3, 1, 1, 10, 7, 1, 5, 0, 0xfe, 3, 0, 0x0b]],
 ];
 
+/**
+ * The canvas's pixel ratio: the screen's, except that a phone's 3x screen is drawn at 2x (the canvas, and the
+ * graphics memory behind it, shrink by more than half; memory kills a phone's tab). A phone is a touch screen
+ * whose shorter side is 500 CSS pixels or less.
+ */
+export function canvasRatio({ dpr, coarse, screenWidth, screenHeight }) {
+  const phone = !!coarse && Math.min(screenWidth, screenHeight) <= 500;
+  return Math.min(dpr || 1, phone ? 2 : Infinity);
+}
+
 /** An error naming the missing WebAssembly features, or null when all are there. */
 export function unsupportedBrowser() {
   if (typeof WebAssembly === 'undefined' || !WebAssembly.validate) {
@@ -1157,10 +1167,13 @@ export async function startStarling({ canvas, app, appBrotli, preloaded, immutab
 
   // --- size, before the app mounts, so its first layout is the real one.
   const resize = () => {
-    // A phone's 3x screen is drawn at 2x: the canvas, and the graphics memory
-    // behind it, shrink by more than half (memory kills a phone's tab).
-    const phone = window.matchMedia?.('(pointer: coarse)').matches && Math.min(screen.width, screen.height) <= 500;
-    const ratio = Math.min(window.devicePixelRatio || 1, phone ? 2 : Infinity);
+    const ratio = canvasRatio({
+      dpr: window.devicePixelRatio,
+      coarse: window.matchMedia?.('(pointer: coarse)').matches,
+      // (window.screen: `screen` here is the bitmap renderer's context, see the top of this function.)
+      screenWidth: window.screen.width,
+      screenHeight: window.screen.height,
+    });
     // A phone's keyboard shrinks the visual viewport, not the layout one:
     // size the canvas to what is actually visible so the app lays out
     // above the keyboard instead of under it.
