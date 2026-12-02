@@ -259,6 +259,19 @@ final class SiteShellState: State<StatefulWidget> {
         _load(target, push: push)
     }
 
+    /// The font families the head's runs name (body, East Asian, complex).
+    static func fontFamilies(in document: RichDocument) -> [String] {
+        var seen = Set<String>(), out: [String] = []
+        for p in document.paragraphs {
+            for r in p.runs {
+                for f in [r.style.fontFamily, r.style.eastAsiaFontFamily, r.style.complexFontFamily, r.style.hAnsiFontFamily] {
+                    if let f, !f.isEmpty, seen.insert(f).inserted { out.append(f) }
+                }
+            }
+        }
+        return out
+    }
+
     private func _load(_ slug: String, push: Bool) {
         if _publishing { return }
         if push { _recordPlace() }
@@ -291,6 +304,11 @@ final class SiteShellState: State<StatefulWidget> {
                 self._streaming = !page.chunks.isEmpty
                 self._controller.pageCountText = page.chunks.isEmpty ? nil : "…"
                 self._controller.sectionTable = page.sections
+                #if os(WASI)
+                // Start the fonts the page uses now, in parallel with the
+                // parts that are still downloading.
+                WebFonts.preload(SiteShellState.fontFamilies(in: page.document))
+                #endif
                 self._controller.load(page.document)
                 #if !os(WASI)
                 if let local = self.store as? LocalSiteStore {
@@ -372,7 +390,7 @@ final class SiteShellState: State<StatefulWidget> {
             shell._revealPending(final: true)
         }
         func flush(_ shell: SiteShellState, last: Bool) {
-            if !held.isEmpty { shell._controller.extend(with: held); held = [] }
+            if !held.isEmpty { DocxFormat.registerKeptObjects(in: shell._controller.document, only: held); shell._controller.extend(with: held); held = [] }
             shell._updateOutline()
             if last { finish(shell) } else { shell._revealPending(final: false) }
         }
@@ -396,7 +414,7 @@ final class SiteShellState: State<StatefulWidget> {
                 case .failure:
                     failed = true
                     // What arrived stays; the rest is said to be missing rather than left loading forever.
-                    if !held.isEmpty { self._controller.extend(with: held); held = [] }
+                    if !held.isEmpty { DocxFormat.registerKeptObjects(in: self._controller.document, only: held); self._controller.extend(with: held); held = [] }
                     self._controller.pageCountText = nil
                     self.setState { self._streaming = false; self._status = "Part of this page could not be loaded." }
                     self._revealPending(final: true)

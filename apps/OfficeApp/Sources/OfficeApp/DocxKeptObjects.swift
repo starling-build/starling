@@ -16,7 +16,9 @@ extension DocxFormat {
     /// redoes the same work. The warped text of a WordArt shape is rebuilt
     /// from the shape's own markup and the document's stored styles: a style
     /// the page no longer names reads as Normal, and its numbering is not kept.
-    static func registerKeptObjects(in doc: RichDocument) {
+    /// `only`: a page that arrives in parts registers the drawings of each later part as it comes (the head's
+    /// registration saw only its own paragraphs), against the whole document's kept parts and styles.
+    static func registerKeptObjects(in doc: RichDocument, only: [RichParagraph]? = nil) {
         let parts = doc.keptParts
         var styleIds: [String: String] = doc.styleAliases
         for style in doc.styles.styles where styleIds[style.id] == nil { styleIds[style.id] = style.id }
@@ -47,6 +49,7 @@ extension DocxFormat {
             }
             _registerDrawing(node, &copy, notes, wordArt: wordArt)
         }
+        if let only { visit(only); return }
         visit(doc.paragraphs)
         for hf in doc.headerFooters { visit(hf.paragraphs) }
         for key in doc.footnotes.keys.sorted() { visit(doc.footnotes[key] ?? []) }

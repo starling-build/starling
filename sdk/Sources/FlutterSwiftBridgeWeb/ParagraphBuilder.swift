@@ -29,6 +29,13 @@ extension WebFonts {
     /// because skparagraph consults the collection's default only for an
     /// EMPTY list — with fallbacks alone appended, the first fallback would
     /// become the face of every unstyled run.
+    /// Asks the page to fetch these families now, so their bytes travel
+    /// while the document's parts download, not only when layout first
+    /// draws a run in them. Each family is requested once.
+    public static func preload(_ families: [String]) {
+        _ = familiesWithFallbacks(families)
+    }
+
     static func familiesWithFallbacks(_ families: [String]) -> [String] {
         for family in families where requestedFamilies.insert(family).inserted {
             let bytes = Array(family.utf8)

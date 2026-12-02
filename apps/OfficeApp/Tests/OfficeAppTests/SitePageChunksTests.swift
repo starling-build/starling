@@ -39,6 +39,7 @@ final class SitePageChunksTests: XCTestCase {
         layout.apply(controller.drainChanges(), paragraphCount: controller.document.paragraphs.count)
         layout.ensureLaidOut(controller.document)
         for part in parts {
+            DocxFormat.registerKeptObjects(in: controller.document, only: part)
             controller.extend(with: part)
             layout.apply(controller.drainChanges(), paragraphCount: controller.document.paragraphs.count)
             layout.ensureLaidOut(controller.document)
@@ -141,5 +142,28 @@ final class SitePageChunksTests: XCTestCase {
             checked += 1
         }
         XCTAssertGreaterThan(checked, 20)
+    }
+
+    /// The shape groups of the Office suite post (its "stack at a glance" diagram sits in a later part) are drawn with
+    /// their fills and lines when the page arrives in parts: each part's drawings are registered as it arrives.
+    func testShapeGroupsInLaterPartsAreRegisteredAsTheyArrive() throws {
+        let path = "/data/s/amd-6/blog-demo/site-demo/pages/starling-office-suite-33-pages-written-by-its-agent.json"
+        guard let json = FileManager.default.contents(atPath: path) else { throw XCTSkip("the site-demo post is not here") }
+        let out = try temp()
+        let page = try XCTUnwrap(SiteFiles.decodePage(try SitePageChunks.split(json, into: out, headBytes: 20_000, chunkBytes: 60_000, minRest: 1)))
+        func groups(_ ps: [RichParagraph]) -> [ImageAttachment] {
+            ps.compactMap { $0.image }.filter { ($0.sourceXML ?? "").contains("wpg:wgp") }
+        }
+        XCTAssertTrue(groups(page.document.paragraphs).allSatisfy { WriterGroups.has($0) })
+        var later: [ImageAttachment] = []
+        var parts: [[RichParagraph]] = []
+        for c in page.chunks {
+            let part = try RichDocumentEnvelope.decodeParagraphs(Data(contentsOf: URL(fileURLWithPath: out + "/pages/" + c.file)))
+            later += groups(part); parts.append(part)
+        }
+        XCTAssertFalse(later.isEmpty, "the diagram is in a later part")
+        XCTAssertTrue(later.allSatisfy { !WriterGroups.has($0) }, "the head's registration does not see a later part")
+        for part in parts { DocxFormat.registerKeptObjects(in: page.document, only: part) }
+        XCTAssertTrue(later.allSatisfy { WriterGroups.has($0) }, "every shape group of a later part is registered")
     }
 }
