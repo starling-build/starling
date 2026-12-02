@@ -2080,12 +2080,12 @@ struct SlideContext {
         // at the page's corner, on one line and without insets (c991b42e p25's "Página 25" starts at x 0, 64547fb24d29's "10" the same).
         let frameless = own == nil && fromLayout == nil && fromMaster == nil && inherited.layout != nil
             && ["dt", "ftr", "sldNum"].contains(ph?["type"] ?? "")
-        guard var frame = own ?? fromLayout ?? fromMaster ?? (frameless ? Rect.fromLTWH(0, 0, 0, 0) : nil) else { return nil }
         // A date, footer or slide-number placeholder with no frame of its
         // own and none on the layout is not on the slide for PowerPoint,
         // whatever the master has (the file keeps it; a save does too).
         let hiddenByLayout = own == nil && inherited.layout == nil
             && ["dt", "ftr", "sldNum"].contains(ph?["type"] ?? "")
+        guard var frame = own ?? fromLayout ?? fromMaster ?? (frameless || hiddenByLayout ? Rect.fromLTWH(0, 0, 0, 0) : nil) else { return nil }
         if let t = transform { frame = t(frame) }
         let name = sp.first("p:nvSpPr")?.first("p:cNvPr")?["name"] ?? "Shape"
         let isTextBox = sp.first("p:nvSpPr")?.first("p:cNvSpPr")?["txBox"] == "1"

@@ -63,6 +63,15 @@ final class SlideLayoutTests: XCTestCase {
         XCTAssertEqual(t3!.frame.left, frame.left, accuracy: 0.6)
         XCTAssertEqual(t3?.text?.document.paragraphs.map { $0.text }.joined(separator: "\n"), titleText)
     }
+
+    /// A footer and a slide number the slide carries that its layout has no place for stay on the slide on save (they are hidden, not gone).
+    func testFooterPlaceholdersTheLayoutLacksSurviveSave() throws {
+        let d = try load(try corpus("lo-tdf168835.pptx"))
+        let types = { (d: DeckController) in d.slides[0].shapes.compactMap(\.phType) }
+        XCTAssertTrue(types(d).contains("ftr") && types(d).contains("sldNum"))
+        let again = try roundTrip(d)
+        XCTAssertTrue(types(again).contains("ftr") && types(again).contains("sldNum"))
+    }
 }
 
 /// The Layout menu in the headless Slides shell.
