@@ -42,7 +42,7 @@ final class SiteReviewedPublicationTests: XCTestCase {
                 let web = root.appendingPathComponent("web")
                 try FileManager.default.createDirectory(at: web, withIntermediateDirectories: true)
                 try Data("<html><head></head><body></body></html>".utf8).write(to: web.appendingPathComponent("index.html"))
-                try Data([0, 97, 115, 109]).write(to: web.appendingPathComponent("app.wasm"))
+                try SiteStageSupport.writeCompressed(Data([0, 97, 115, 109]), at: web.appendingPathComponent("app.wasm").path)
                 let remote = root.appendingPathComponent("remote.git").path
                 XCTAssertEqual(LocalSiteStore.git(["init", "--bare", remote], in: root.path).status, 0)
                 for args in [["config", "user.name", "Review Test"], ["config", "user.email", "review@example.test"],
@@ -137,12 +137,10 @@ final class SiteReviewedPublicationTests: XCTestCase {
     func testThePublishedSetEqualsTheBuildOutputIncludingCompressedCopies() throws {
         try fixture { f in
             let fm = FileManager.default
-            let extra = ["app.wasm.br", "app.wasm.gz", "skwasm/skwasm.wasm", "skwasm/skwasm.wasm.br", "skwasm/skwasm.wasm.gz",
-                         "fonts/Face-Regular.ttf", "fonts/Face-Regular.ttf.br", "fonts/Face-Regular.ttf.gz"]
-            for name in extra {
-                let url = URL(fileURLWithPath: f.web + "/" + name)
-                try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-                try Data(name.utf8).write(to: url)
+            var extra = ["app.wasm.gz", "skwasm/skwasm.wasm", "skwasm/skwasm.wasm.gz", "fonts/Face-Regular.ttf", "fonts/Face-Regular.ttf.gz"]
+            if SiteStageSupport.brotli != nil { extra += ["app.wasm.br", "skwasm/skwasm.wasm.br", "fonts/Face-Regular.ttf.br"] }
+            for name in ["skwasm/skwasm.wasm", "fonts/Face-Regular.ttf"] {
+                try SiteStageSupport.writeCompressed(Data(name.utf8), at: f.web + "/" + name)
             }
             XCTAssertNil(try f.publish(f.review()).issue)
             let pushed = Set(LocalSiteStore.git(["ls-tree", "-r", "--name-only", "main"], in: f.remote).output
@@ -155,6 +153,35 @@ final class SiteReviewedPublicationTests: XCTestCase {
             }
             for name in extra { XCTAssertTrue(built.contains(name), "the build copies \(name)"); XCTAssertTrue(pushed.contains(name), "the publication carries \(name)") }
             XCTAssertEqual(pushed, built)
+        }
+    }
+
+    /// A stage still being compressed (or compressed from an older build) must not be published.
+    func testAStageWithMissingStaleOrTruncatedCompressedCopiesIsRefused() throws {
+        try fixture { f in
+            let fm = FileManager.default
+            let gz = f.web + "/app.wasm.gz"
+            let good = try Data(contentsOf: URL(fileURLWithPath: gz))
+            XCTAssertNoThrow(try SiteBuilder.validateWebStage(f.web))
+            // Missing.
+            try fm.removeItem(atPath: gz)
+            XCTAssertThrowsError(try SiteBuilder.validateWebStage(f.web)) { XCTAssertTrue("\($0)".containsSubstring("app.wasm.gz is missing")) }
+            // Cut short (the last four bytes, the size, gone).
+            try good.dropLast(4).write(to: URL(fileURLWithPath: gz))
+            XCTAssertThrowsError(try SiteBuilder.validateWebStage(f.web)) { XCTAssertTrue("\($0)".containsSubstring("does not decode to the size")) }
+            // Describes another module.
+            try SiteStageSupport.writeCompressed(Data("another, longer module".utf8), at: f.web + "/other.wasm")
+            try fm.removeItem(atPath: gz)
+            try fm.copyItem(atPath: f.web + "/other.wasm.gz", toPath: gz)
+            XCTAssertThrowsError(try SiteBuilder.validateWebStage(f.web)) { XCTAssertTrue("\($0)".containsSubstring("does not decode to the size")) }
+            // Older than the module it was made from.
+            try good.write(to: URL(fileURLWithPath: gz))
+            try fm.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -3600)], ofItemAtPath: gz)
+            XCTAssertThrowsError(try SiteBuilder.validateWebStage(f.web)) { XCTAssertTrue("\($0)".containsSubstring("is older than app.wasm")) }
+            // And the build refuses it before copying anything.
+            XCTAssertNotNil(try f.publish(f.review()).issue)
+            try fm.setAttributes([.modificationDate: Date()], ofItemAtPath: gz)
+            XCTAssertNoThrow(try SiteBuilder.validateWebStage(f.web))
         }
     }
 

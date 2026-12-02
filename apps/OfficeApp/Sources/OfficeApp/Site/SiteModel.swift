@@ -386,6 +386,63 @@ enum SiteBuilder {
     }
     #endif
 
+    /// The loader asks for the compressed copies of the app, skwasm and the fonts (Chrome has no brotli
+    /// stream, so it needs the .gz; without it it fetches the raw 61 MB module). A stage still being
+    /// compressed, or compressed from an older build, would be published with copies that are cut short
+    /// or describe another module. Refuses such a stage: every `.gz`/`.br` must be at least as new as its
+    /// original and decode to its size, and the app and skwasm must have a `.gz`.
+    static func validateWebStage(_ web: String) throws {
+        let fm = FileManager.default
+        func size(_ path: String) -> Int? { (try? fm.attributesOfItem(atPath: path))?[.size] as? Int }
+        func mtime(_ path: String) -> Date? { (try? fm.attributesOfItem(atPath: path))?[.modificationDate] as? Date }
+        var problems: [String] = []
+        for rel in ["app.wasm", "skwasm/skwasm.wasm"] where fm.fileExists(atPath: web + "/" + rel) {
+            if !fm.fileExists(atPath: web + "/" + rel + ".gz") { problems.append("\(rel).gz is missing") }
+        }
+        let brotli = ["/usr/bin/brotli", "/usr/local/bin/brotli", "/opt/homebrew/bin/brotli"].first { fm.isExecutableFile(atPath: $0) }
+        guard let walk = fm.enumerator(atPath: web) else { return }
+        for case let rel as String in walk {
+            let isGz = rel.hasSuffix(".gz"), isBr = rel.hasSuffix(".br")
+            guard isGz || isBr else { continue }
+            let original = String(rel.dropLast(3))
+            guard let want = size(web + "/" + original) else { continue }   // a .gz that is itself the file (a tarball): not ours
+            if let t = mtime(web + "/" + rel), let o = mtime(web + "/" + original), t.addingTimeInterval(2) < o {
+                problems.append("\(rel) is older than \(original)"); continue
+            }
+            var got: Int?
+            if isGz {
+                if let h = FileHandle(forReadingAtPath: web + "/" + rel) {
+                    defer { try? h.close() }
+                    let head = h.readData(ofLength: 2)
+                    let total = size(web + "/" + rel) ?? 0
+                    if head.count == 2, head[head.startIndex] == 0x1f, head[head.startIndex + 1] == 0x8b, total > 18 {
+                        try? h.seek(toOffset: UInt64(total - 4))
+                        let t = h.readData(ofLength: 4)
+                        if t.count == 4 { got = t.enumerated().reduce(0) { $0 | Int($1.element) << (8 * $1.offset) } }
+                    }
+                }
+            } else if let brotli {
+                let p = Process()
+                p.executableURL = URL(fileURLWithPath: brotli)
+                p.arguments = ["-dc", web + "/" + rel]
+                let pipe = Pipe()
+                p.standardOutput = pipe
+                p.standardError = FileHandle.nullDevice
+                if (try? p.run()) != nil {
+                    var n = 0
+                    while case let chunk = pipe.fileHandleForReading.readData(ofLength: 1 << 20), !chunk.isEmpty { n += chunk.count }
+                    p.waitUntilExit()
+                    got = p.terminationStatus == 0 ? n : nil
+                }
+            } else { continue }   // no brotli CLI here: its size cannot be read
+            if got != want { problems.append("\(rel) does not decode to the size of \(original)") }
+        }
+        if !problems.isEmpty {
+            throw Failure("the web build's compressed copies are not usable (is build/web-app.sh still running, or did it fail?): "
+                + problems.sorted().prefix(6).joined(separator: "; ") + (problems.count > 6 ? "; and \(problems.count - 6) more" : ""))
+        }
+    }
+
     static func buildContents(input: SitePublicationSnapshot, out: String, web: String?, base: String?, repo: String? = nil) throws -> Summary {
         let fm = FileManager.default
         let config = input.config
@@ -403,6 +460,7 @@ enum SiteBuilder {
         guard let web, fm.fileExists(atPath: web + "/index.html"), fm.fileExists(atPath: web + "/app.wasm") else {
             throw Failure("no web build to ship: pass --web <stage> or set STARLING_WEB_STAGE (build/web-app.sh OfficeApp --package apps/OfficeApp)")
         }
+        try validateWebStage(web)
         // The output is ours to replace, but only when it is ours: a folder
         // with files in it and no manifest is somebody else's.
         var isDir: ObjCBool = false

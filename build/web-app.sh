@@ -365,6 +365,34 @@ if [ -n "${STARLING_ZOPFLI_PYTHON:-}" ]; then
 fi
 
 echo "staged  $STAGE  ($CONFIG, $SWIFT_SDK; $SKWASM_LABEL)"
+# "Build complete" above is swift's, printed before the compressed copies; this is the end of the
+# step. Every copy must decode to its original (the site builder checks the same, and refuses a stage
+# that fails it).
+python3 - "$STAGE" <<'PY' || { echo "error: the staged compressed copies are not usable" >&2; exit 1; }
+import gzip, os, subprocess, sys
+stage, bad = sys.argv[1], []
+for d, _, names in os.walk(stage):
+    for n in names:
+        p = os.path.join(d, n)
+        if not n.endswith(('.gz', '.br')) or not os.path.exists(p[:-3]):
+            continue
+        want = os.path.getsize(p[:-3])
+        try:
+            if n.endswith('.gz'):
+                with gzip.open(p) as f:
+                    got = sum(len(c) for c in iter(lambda: f.read(1 << 20), b''))
+            else:
+                r = subprocess.run(['brotli', '-dc', p], capture_output=True)
+                got = len(r.stdout) if r.returncode == 0 else -1
+        except Exception:
+            got = -1
+        if got != want:
+            bad.append(os.path.relpath(p, stage))
+if bad:
+    print('error: these copies do not decode to their originals:', *bad, file=sys.stderr)
+    sys.exit(1)
+print('stage complete: every compressed copy decodes to its original')
+PY
 if [ "$CHECK" = 1 ]; then
     # A --check without a build has no fresh why-extract; say so rather
     # than pass on a stale one.

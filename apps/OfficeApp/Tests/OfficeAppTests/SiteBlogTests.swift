@@ -179,7 +179,7 @@ final class SiteBlogTests: XCTestCase {
                 let web = root.appendingPathComponent("web")
                 try FileManager.default.createDirectory(at: web, withIntermediateDirectories: true)
                 try Data("<html><head></head><body></body></html>".utf8).write(to: web.appendingPathComponent("index.html"))
-                try Data([0, 97, 115, 109]).write(to: web.appendingPathComponent("app.wasm"))
+                try SiteStageSupport.writeCompressed(Data([0, 97, 115, 109]), at: web.appendingPathComponent("app.wasm").path)
                 // A second post with a picture and a date of its own.
                 let picture = ImageAttachment.inserted(data: self.pngHeader(width: 320, height: 200), name: "p.png", pixelWidth: 320, pixelHeight: 200, maxWidth: 300)
                 let doc = RichDocument(paragraphs: [RichParagraph(text: "Second post"), RichParagraph(image: picture),
