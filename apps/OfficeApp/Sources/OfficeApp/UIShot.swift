@@ -73,6 +73,15 @@ enum UIShot {
             let ui = WidgetTester(FluentApp(theme: theme, home: home, title: "Starling Office"), size: Size(1280, 800))
             ui.pump()
             let t1 = now()
+            // The longest single frame while the document opens is how long the window stops answering.
+            var longest = 0.0, frames = 0
+            for _ in 0 ..< 3000 {
+                guard let editor = ui.state(RichEditableState.self), editor.busyOpening else { break }
+                _ = RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.002))
+                let f0 = now(); ui.pump(); frames += 1
+                longest = max(longest, Double(now() - f0) / 1e6)
+            }
+            if ProcessInfo.processInfo.environment["OPEN_BENCH_FRAMES"] != nil { print("open-bench: \(frames) frames, longest \(Int(longest)) ms") }
             settle(ui)
             let t2 = now()
             ui.dispose()
