@@ -110,4 +110,14 @@ final class DocxSaveLossTests: XCTestCase {
         let xml = String(decoding: try XCTUnwrap(out.first { $0.name == "word/document.xml" }).data, as: UTF8.self)
         XCTAssertTrue(xml.contains("<w:numId w:val=\"0\"/>"), xml)
     }
+
+    func testTrackedMovesStayMovesOnSave() throws {
+        let a = "w:author=\"A\" w:date=\"2021-07-22T14:42:00Z\""
+        let xml = try savedDocumentXML("<w:p><w:moveFromRangeStart w:id=\"1\" \(a) w:name=\"move1\"/><w:moveFrom w:id=\"2\" \(a)><w:r><w:t>gone</w:t></w:r></w:moveFrom><w:moveFromRangeEnd w:id=\"1\"/></w:p>"
+            + "<w:p><w:moveToRangeStart w:id=\"3\" \(a) w:name=\"move1\"/><w:moveTo w:id=\"4\" \(a)><w:r><w:t>gone</w:t></w:r></w:moveTo><w:moveToRangeEnd w:id=\"3\"/></w:p>")
+        XCTAssertTrue(xml.contains("<w:moveFrom ") && xml.contains("<w:moveTo "), xml)
+        XCTAssertTrue(xml.contains("<w:moveFromRangeStart") && xml.contains("w:name=\"move1\""), xml)
+        XCTAssertTrue(xml.contains("<w:moveToRangeStart") && xml.contains("<w:moveToRangeEnd") && xml.contains("<w:moveFromRangeEnd"), xml)
+        XCTAssertFalse(xml.contains("<w:del ") || xml.contains("<w:ins "), xml)
+    }
 }
