@@ -1151,7 +1151,7 @@ extension RichLayout {
                     // fits, and a line starts at the left piece: where its first unit does not fit there it goes under, as in 817e3a79's caption (room 32.2 each side, first line indented 32); the first line clear of the picture is the next row of the page's own pitch.)
                     if theme.wordRules, RichTextTheme.wordWindowsPages, let f = image.float, f.wraps, !f.takesRoom, f.wrapSide == nil,
                        f.verticalFrom == "paragraph", f.verticalAlign == nil, f.horizontalAlign == "center" || f.horizontalAlign == nil, f.horizontalFrom == "column",
-                       _cells[pgs.i] == nil, image.width > 0, image.height > 0, f.horizontalAlign == "center" || (image.data.isEmpty && image.textBox == nil && _px(image.width) > _flowWidth(pgs.i) / 2) {
+                       _cells[pgs.i] == nil, image.width > 0, image.height > 0, f.horizontalAlign == "center" || (!image.hasPicture && image.textBox == nil && _px(image.width) > _flowWidth(pgs.i) / 2) {
                         // (A chart set by an offset from the column, over half the column wide, is held the same way when it leaves no room at one side: pt 79c00839f5's pie chart.)
                         let inner = _flowWidth(pgs.i), w = _px(image.width), x = f.horizontalAlign == nil ? _px(f.x) : (inner - w) / 2
                         let l = x - _px(f.distanceLeft ?? 9), r = inner - (x + w) - _px(f.distanceRight ?? 9)
@@ -1922,11 +1922,11 @@ extension RichLayout {
                     for image in own {
                         guard let float = image.float, float.wraps, !float.wrapsTight, !float.takesRoom, !float.bandsPage, float.verticalAlign == nil,
                               float.heightShare == nil, float.verticalFrom == "margin", float.horizontalFrom == "margin", float.wrapSide == nil,
-                              !image.data.isEmpty || image.outline != nil, _cells[pgs.i] == nil else { continue }
+                              image.hasPicture || image.outline != nil, _cells[pgs.i] == nil else { continue }
                         let r = _floatRect(float, image, geometry(pgs.i), pgs.i)
                         guard max(0, r.left) < _px(24), _flowWidth(pgs.i) - r.right < _px(24) else { continue }
                         let t = _px(float.y)
-                        let line = image.data.isEmpty ? _px(float.effectBottom) : 0
+                        let line = !image.hasPicture ? _px(float.effectBottom) : 0
                         fixedBandsAdd: do {
                             pgs.fixedBands.append((t - _px(float.distanceTop), t + _bodyBoxHeight(image, document) + line + _px(float.distanceBottom), r.left, r.right))
                         }
@@ -1965,12 +1965,12 @@ extension RichLayout {
                     for image in own {
                         guard let float = image.float, float.wraps, !float.takesRoom, float.verticalAlign == nil, float.heightShare == nil,
                               float.verticalFrom == "page" || float.verticalFrom == "margin", float.horizontalFrom != "character",
-                              image.textBox != nil || !image.data.isEmpty || image.outline != nil else { continue }
+                              image.textBox != nil || image.hasPicture || image.outline != nil else { continue }
                         let r = _floatRect(float, image, geometry(pgs.i), pgs.i)
                         let t = _px(float.y) - (float.verticalFrom == "page" ? _pxMarginTop(pgs.page) : 0)
                         // (A line shape of no height, wrapped square from the margin across the column: the line under it is
                         // sent below its stroke, effect extent and all. aab5ab3d's cover rule, Word 10.5pt lower.)
-                        let line = image.outline != nil && image.data.isEmpty && image.textBox == nil ? _px(float.effectBottom) : 0
+                        let line = image.outline != nil && !image.hasPicture && image.textBox == nil ? _px(float.effectBottom) : 0
                         fixed.append((t - _px(float.distanceTop), t + _bodyBoxHeight(image, document) + line + _px(float.distanceBottom), r.left, r.right))
                     }
                     if !fixed.isEmpty {

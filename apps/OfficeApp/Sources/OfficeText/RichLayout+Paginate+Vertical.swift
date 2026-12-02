@@ -61,7 +61,7 @@ extension RichLayout {
                     if filled + anchorOf(image) >= roomLeft() { continue }
                     guard let f = image.float, f.wraps, !f.takesRoom, !f.bandsPage, f.wrapSide == nil,
                           f.horizontalFrom == "margin" || f.horizontalFrom == "page", f.verticalFrom == "margin" || f.verticalFrom == "page",
-                          image.width > 0, image.height > 0, image.textBox != nil || !image.data.isEmpty || image.outline != nil,
+                          image.width > 0, image.height > 0, image.textBox != nil || image.hasPicture || image.outline != nil,
                           abs(image.rotation.truncatingRemainder(dividingBy: 180)) < 0.01 else { continue }
                     // (The turned page: its height is the paper's width, its left margin the paper's top, its top margin the paper's
                     // right, its bottom margin the paper's left.)

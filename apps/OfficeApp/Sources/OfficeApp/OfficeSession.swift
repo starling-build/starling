@@ -153,7 +153,7 @@ final class OfficeSession {
     func isPicture(at index: Int, inline id: String? = nil) -> Bool {
         guard imageTab(at: index, inline: id) == .pictureFormat, index < controller.document.paragraphs.count,
               let image = id.map({ controller.document.paragraphs[index].inlineImages[$0] }) ?? controller.document.paragraphs[index].image,
-              !image.data.isEmpty else { return false }
+              image.hasPicture else { return false }
         let xml = image.sourceXML ?? ""
         return !(xml.containsSubstring("drawingml/2006/chart") || xml.containsSubstring("drawingml/2006/diagram")
                  || xml.containsSubstring("<wps:") || xml.containsSubstring("<wpg:"))

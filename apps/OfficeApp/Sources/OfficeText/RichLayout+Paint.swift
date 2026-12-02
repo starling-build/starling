@@ -38,7 +38,7 @@ extension RichLayout {
 
     func _paintObject(_ image: ImageAttachment, _ rect0: Rect, _ canvas: any Canvas) -> Bool {
         let rect = _insetBox(image, rect0)
-        guard theme.wordRules || Self.drawsObject?(image) == true, image.data.isEmpty || Self.drawsObject?(image) == true, let paint = Self.objectPainter else { return false }
+        guard theme.wordRules || Self.drawsObject?(image) == true, !image.hasPicture || Self.drawsObject?(image) == true, let paint = Self.objectPainter else { return false }
         canvas.save()
         defer { canvas.restore() }
         return paint(image, canvas, rect, theme.pixelsPerPoint * scale)
@@ -212,10 +212,27 @@ extension RichLayout {
     func _ensureDecoded(_ image: ImageAttachment) {
         // (An attachment with no picture in it — a drawn shape kept for
         // the file — is nothing to decode.)
-        if _decoded[image.id] != nil || _decoding.contains(image.id) || image.data.isEmpty { return }
+        if _decoded[image.id] != nil || _decoding.contains(image.id) || !image.hasPicture { return }
         _decoding.insert(image.id)
-        let bytes = [UInt8](image.data)
         let id = image.id
+        if image.data.isEmpty, let file = image.dataFile {
+            // A published page's picture lives in a file next to it: fetch it now that the picture is about to be drawn.
+            guard let fetch = Self.pictureFetcher else { _decoding.remove(id); return }
+            fetch(file) { [weak self] data in
+                guard let self else { return }
+                guard let data, !data.isEmpty else { self._decodeMailbox.put(id: id, image: nil, jpeg: false); self.applyDecodedPictures(); return }
+                self._decodeBytes([UInt8](data), id: id)
+            }
+            return
+        }
+        _decodeBytes([UInt8](image.data), id: id)
+    }
+
+    /// Fetches a picture's file by the name `ImageAttachment.dataFile` holds (the reader sets it for a published page).
+    /// The callback may come on any thread; nil data is a picture that could not be fetched.
+    public nonisolated(unsafe) static var pictureFetcher: ((String, @escaping @Sendable (Data?) -> Void) -> Void)? = nil
+
+    private func _decodeBytes(_ bytes: [UInt8], id: String) {
         let mailbox = _decodeMailbox
         // Off the main queue, and handed over through the mailbox: a picture the main queue is too busy to take
         // (a PDF being written from inside a block of it, which waits for its pictures by spinning the run loop
@@ -2294,7 +2311,7 @@ extension RichLayout {
     func _verticalPagePicture(_ i: Int, _ float: ImageFloat, _ image: ImageAttachment) -> Bool {
         guard theme.wordRules, RichTextTheme.wordWindowsPages, !floatsFrames, _verticalBody(i),
               float.wraps, !float.takesRoom, !float.bandsPage, float.wrapSide == nil, image.width > 0, image.height > 0,
-              image.textBox != nil || !image.data.isEmpty || image.outline != nil, abs(image.rotation.truncatingRemainder(dividingBy: 180)) < 0.01,
+              image.textBox != nil || image.hasPicture || image.outline != nil, abs(image.rotation.truncatingRemainder(dividingBy: 180)) < 0.01,
               float.horizontalFrom == "margin" || float.horizontalFrom == "page",
               float.verticalFrom == "margin" || float.verticalFrom == "page",
               i >= _cells.count || _cells[i] == nil,
