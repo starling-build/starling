@@ -487,6 +487,7 @@ public final class RichEditableState: State<StatefulWidget> {
         _controller.pictureCornerProbe = { [weak self] i, id in self?._pictureCorner(i, id) }
         _layout.scale = _w.zoom
         _layout.pageSetup = _w.pageSetup
+        _layout.fitsWideObjects = _w.pageSetup == nil
         _layout.onNeedsRepaint = { [weak self] in self?._repaint.notifyListeners() }
         _layout.spellChecker = _w.spellChecker
         _painter = _RichEditablePainter(state: self, repaint: _repaint)
@@ -566,6 +567,7 @@ public final class RichEditableState: State<StatefulWidget> {
         }
         if _layout.spellChecker !== _w.spellChecker { _layout.spellChecker = _w.spellChecker }
         if _layout.pageSetup != _w.pageSetup { _layout.pageSetup = _w.pageSetup }
+        _layout.fitsWideObjects = _w.pageSetup == nil
         _repaint.notifyListeners()
     }
 

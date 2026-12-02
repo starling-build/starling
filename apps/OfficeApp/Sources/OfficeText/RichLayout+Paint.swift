@@ -1270,6 +1270,22 @@ extension RichLayout {
 
     /// Paragraph `i`'s own picture (or text box) in `box`.
     func _paintOwnPicture(_ i: Int, _ image: ImageAttachment, _ box: Rect, _ canvas: any Canvas, _ document: RichDocument) {
+        // (A flow's drawing wider than the column, fitted to it (`fitsWideObjects`): drawn at the size the file gives and scaled
+        // down about its corner, so its text and strokes keep their proportions.)
+        if fitsWideObjects, image.float == nil, image.textBox?.growsToFit != true, _decoded[image.id] == nil,
+           case let natural = _px(image.width), natural > 1, box.width < natural - 0.5 {
+            let k = box.width / natural
+            canvas.save()
+            canvas.translate(box.left, box.top)
+            canvas.scale(k, k)
+            _paintOwnPictureAtSize(i, image, Rect.fromLTWH(0, 0, natural, box.height / k), canvas, document)
+            canvas.restore()
+            return
+        }
+        _paintOwnPictureAtSize(i, image, box, canvas, document)
+    }
+
+    private func _paintOwnPictureAtSize(_ i: Int, _ image: ImageAttachment, _ box: Rect, _ canvas: any Canvas, _ document: RichDocument) {
         // (A floating object the file hides, `wp:docPr hidden="1"` (the Selection Pane's eye), is neither shown nor printed.)
         if image.float != nil, image.isHiddenObject { return }
         let turnedBox = _decoded[image.id] == nil && image.textBox != nil && _horizontalBoxOnVerticalPage(i, image)
