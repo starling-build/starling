@@ -333,16 +333,18 @@ public final class KeyboardTraversal {
 
     /// Every control the keyboard can reach now, in reading order.
     public func reachable(inRegion region: String? = nil) -> [KeyStop] {
-        let live = _stops.filter { $0.isEnabled() && $0.origin() != nil }
-        let pool: [KeyStop]
-        if live.contains(where: { $0.modal }) { pool = live.filter { $0.modal } }
-        else if let region { pool = live.filter { $0.region == region } }
-        else { pool = live }
-        return pool.sorted { a, b in
-            let pa = a.place()!, pb = b.place()!
-            let ra = (pa.dy / 10).rounded(), rb = (pb.dy / 10).rounded()
-            return ra != rb ? ra < rb : pa.dx < pb.dx
+        // Each stop is measured once per call (not once per comparison: a sort asks for a corner O(n log n) times).
+        var placed: [(stop: KeyStop, row: Double, x: Double)] = []
+        placed.reserveCapacity(_stops.count)
+        for s in _stops where s.isEnabled() {
+            guard let p = s.place() else { continue }
+            placed.append((s, (p.dy / 10).rounded(), p.dx))
         }
+        let pool: [(stop: KeyStop, row: Double, x: Double)]
+        if placed.contains(where: { $0.stop.modal }) { pool = placed.filter { $0.stop.modal } }
+        else if let region { pool = placed.filter { $0.stop.region == region } }
+        else { pool = placed }
+        return pool.sorted { $0.row != $1.row ? $0.row < $1.row : $0.x < $1.x }.map(\.stop)
     }
 
     private var _modalOpen: Bool { _stops.contains { $0.modal && $0.origin() != nil } }

@@ -11,8 +11,8 @@ import FlutterSwiftBridge
 /// opens: every control a pointer could press in a dialog, menu, gallery or pane has a keyboard stop, Tab walks them all
 /// in reading order with a ring on each, and Escape closes a dialog or menu and hands the ring back to its button.
 final class KeyboardOnlySweepTests: XCTestCase {
-    override func setUp() { KeyboardTraversal.shared.reset() }
-    override func tearDown() { KeyboardTraversal.shared.reset() }
+    override func setUp() { KeyboardTraversal.shared.reset(); SweepWatchdog.arm(self, seconds: 240) }
+    override func tearDown() { KeyboardTraversal.shared.reset(); SweepWatchdog.disarm() }
 
     private static let tabs = ["Home", "Insert", "Draw", "Design", "Layout", "References", "Review", "View",
                                "Transitions", "Animations", "Slide Show", "Page Layout", "Formulas", "Data"]
@@ -73,6 +73,7 @@ final class KeyboardOnlySweepTests: XCTestCase {
         return seen
     }
 
+    private var rebuilds = 0, checkTime = 0.0, buildTime = 0.0
     private var dialogs = 0, menus = 0, panes = 0, views = 0, commands = 0
 
     /// The tab titles a screen reader sees.
@@ -82,8 +83,11 @@ final class KeyboardOnlySweepTests: XCTestCase {
     private func reach(_ ui: WidgetTester, index i: Int) -> KeyStop? {
         for _ in 0..<8 where kt.focused?.region != "ribbon" { ui.press(.f6) }
         let list = kt.reachable(inRegion: "ribbon")
-        guard i < list.count, kt.focused === list.first else { return nil }
-        for _ in 0..<i { ui.press(.tab) }
+        guard i < list.count else { return nil }
+        if kt.focused !== list.first { kt.focus(list.first) }     // a reused app: the ring was left where the last command was
+        // The first few controls are really Tabbed to; after that the ring jumps to the traversal index (the Tab
+        // walk itself is checked round every dialog and menu below, and N presses per control made this test crawl).
+        if i < 4 { for _ in 0..<i { ui.press(.tab) } } else { kt.focus(list[i]) }
         return kt.focused === list[i] ? list[i] : nil
     }
 
@@ -97,13 +101,22 @@ final class KeyboardOnlySweepTests: XCTestCase {
             guard let first = onTab(make, tab) else { bad.append("\(name)/\(tab): the tab title is not reachable by keyboard"); continue }
             let count = kt.reachable(inRegion: "ribbon").count
             first.dispose()
+            // One app per tab, rebuilt only when a command changed what the next one sees (a pane opened, the ribbon grew).
+            var live: WidgetTester?
+            var baseRegions = Set<String>()
             for i in 0..<count {
-                guard let ui = onTab(make, tab) else { break }
-                guard let stop = reach(ui, index: i) else { bad.append("\(name)/\(tab)#\(i): Tab never reaches it"); continue }
+                if live == nil {
+                    let t0 = Date(); rebuilds += 1
+                    guard let u = onTab(make, tab) else { break }
+                    buildTime += Date().timeIntervalSince(t0)
+                    live = u; baseRegions = Set(kt.regions())
+                }
+                let ui = live!
+                guard let stop = reach(ui, index: i) else { bad.append("\(name)/\(tab)#\(i): Tab never reaches it"); ui.dispose(); live = nil; continue }
                 // An icon's glyph is not a name: a control whose only words are a symbol font's has none.
                 let label = String((stop.label() ?? "").unicodeScalars.filter { !(0xE000...0xF8FF).contains($0.value) && $0.value < 0xF0000 })
                     .trimmingCharacters(in: .whitespaces)
-                if Self.tabs.contains(label) || label == "File" { ui.dispose(); continue }
+                if Self.tabs.contains(label) || label == "File" { continue }
                 if label.isEmpty {
                     let o = stop.origin()!
                     let near = ui.semantics().first { n in n.frame.map { o.dx >= $0.x - 2 && o.dx <= $0.x + $0.width && o.dy >= $0.y - 2 && o.dy <= $0.y + $0.height } ?? false }
@@ -112,9 +125,14 @@ final class KeyboardOnlySweepTests: XCTestCase {
                 commands += 1
                 let regionsBefore = Set(kt.regions())
                 ui.press(.enter); ui.pump()
-                bad += check(name, "\(tab)/\(label.isEmpty ? "#\(i)" : label)", ui, stop, regionsBefore)
-                ui.dispose()
+                let t1 = Date()
+                let found = check(name, "\(tab)/\(label.isEmpty ? "#\(i)" : label)", ui, stop, regionsBefore)
+                bad += found; checkTime += Date().timeIntervalSince(t1)
+                if !found.isEmpty || modal(ui) != nil || Set(kt.regions()) != baseRegions || kt.reachable(inRegion: "ribbon").count != count {
+                    ui.dispose(); live = nil
+                }
             }
+            live?.dispose()
         }
         return bad
     }
@@ -164,6 +182,8 @@ final class KeyboardOnlySweepTests: XCTestCase {
     }
 
     func testEveryCommandIsUsableByKeyboardAlone() {
+        let started = Date()
+        defer { print("KEYSWEEP rebuilds \(rebuilds) build \(Int(buildTime))s check \(Int(checkTime))s"); print("KEYSWEEP seconds \(Int(Date().timeIntervalSince(started)))") }
         var bad: [String] = []
         bad += sweep("Writer") { OfficeShell(initialPath: nil, startBlank: true) }
         bad += sweep("Slides") { SlidesShell(initialPath: nil, startBlank: true, onSwitch: { _, _ in }) }

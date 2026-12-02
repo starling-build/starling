@@ -10,6 +10,8 @@ import Flutter
 /// Slides (2026-11-26): base, a bold word in up to 5 text shapes, a shape moved 1 pt.
 /// STARLING_SWEEP_KIND = docx | xlsx | pptx; STARLING_SWEEP_MAX caps the number of files.
 final class EditLossSweepTests: XCTestCase {
+    override func setUp() { SweepWatchdog.arm(self) }
+    override func tearDown() { SweepWatchdog.disarm() }
     private func kind(_ part: String) -> String {
         let n = part.split(separator: "/").last.map(String.init) ?? part
         for k in ["document", "header", "footer", "styles", "numbering", "settings", "theme", "footnotes", "endnotes", "comments",

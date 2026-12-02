@@ -10,6 +10,8 @@ import FlutterSwiftBridge
 /// or the Find bar does not. The sweep presses every control a screen reader can press in the ribbon, the title bar
 /// and the status bar of Writer, Slides and Sheets, on every tab, the way a screen reader presses it.
 final class ModalSemanticsSweepTests: XCTestCase {
+    override func setUp() { SweepWatchdog.arm(self) }
+    override func tearDown() { SweepWatchdog.disarm() }
     private static let tabs = ["Home", "Insert", "Draw", "Design", "Layout", "References", "Review", "View",
                                "Transitions", "Animations", "Slide Show", "Page Layout", "Formulas", "Data"]
 
