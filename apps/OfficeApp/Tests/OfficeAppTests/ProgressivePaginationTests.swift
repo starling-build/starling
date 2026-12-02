@@ -166,4 +166,82 @@ final class ProgressivePaginationTests: XCTestCase {
         XCTAssertEqual(differing, [], "\(checked) files opened progressively")
         XCTAssertGreaterThan(partialFiles, 0, "some of them were drawn before they were laid out")
     }
+
+    /// Time to the first page drawn, progressively and the ordinary way (a measurement, not a gate: set
+    /// PROGRESSIVE_TIMES=1; debug build, so only the ratio means anything).
+    func testOpenTimesOfLargeDocx() throws {
+        guard ProcessInfo.processInfo.environment["PROGRESSIVE_TIMES"] != nil else { throw XCTSkip("a measurement: PROGRESSIVE_TIMES=1") }
+        _ = TestText.icuLoaded
+        _ = OfficeFonts.register()
+        let env = ProcessInfo.processInfo.environment
+        let dir = URL(fileURLWithPath: env["PROGRESSIVE_CORPUS"] ?? NSHomeDirectory() + "/starling-word-check/in")
+        let names = ((try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []).filter { $0.hasSuffix(".docx") }.sorted()
+        func now() -> Double { Double(DispatchTime.now().uptimeNanoseconds) / 1e9 }
+        for name in names {
+            guard let data = try? Data(contentsOf: dir.appendingPathComponent(name)), let parsed = try? DocxFormat.read(data),
+                  parsed.document.paragraphs.count >= RichEditableState.progressiveMinimum else { continue }
+            let setup = parsed.pageSetup ?? .letter
+            func run(progressive: Bool) -> (first: Double, done: Double) {
+                let saved = RichEditableState.progressiveMinimum
+                RichEditableState.progressiveMinimum = progressive ? saved : Int.max
+                defer { RichEditableState.progressiveMinimum = saved }
+                let theme = RichTextTheme(fontFamily: OfficeFonts.defaultFamily)
+                theme.fontFamilyResolver = OfficeFonts.drawn
+                theme.faceResolver = OfficeFonts.face
+                theme.complexFaceResolver = OfficeFonts.complexFace
+                theme.averageCharWidth = OfficeFonts.averageCharWidth
+                theme.wordRules = true
+                let c = RichDocumentController(document: parsed.document)
+                c.readOnly = true
+                var done: Double?
+                var first: Double?
+                let before = richEditablePartialFrames
+                let t0 = now()
+                let ui = WidgetTester(FluentApp(theme: OfficeAppearance.theme(.light),
+                                                home: SizedBox(width: 800, height: 600, child: RichEditable(
+                                                    controller: c, theme: theme, autofocus: false, pageSetup: setup,
+                                                    onLaidOut: { _ in done = now() - t0 })),
+                                                title: "Test"), size: Size(1280, 800))
+                defer { ui.dispose() }
+                for _ in 0 ..< 4000 where done == nil {
+                    ui.pump()
+                    if first == nil, richEditablePartialFrames > before { first = now() - t0 }
+                    RunLoop.main.run(until: Date().addingTimeInterval(0.001))
+                }
+                return (first ?? done ?? -1, done ?? -1)
+            }
+            let a = run(progressive: false), b = run(progressive: true)
+            FileHandle.standardError.write(Data(String(format: "opentimes: %@ %d paragraphs: whole %.2f s to the first page; progressive %.2f s to the first page, %.2f s to the end\n", name, parsed.document.paragraphs.count, a.done, b.first, b.done).utf8))
+        }
+    }
+
+    /// Which documents have a page change after it was final, and what they have in common (a diagnosis: PROGRESSIVE_WHY=1).
+    func testWhichFilesChangeFinalPages() throws {
+        guard ProcessInfo.processInfo.environment["PROGRESSIVE_WHY"] != nil else { throw XCTSkip("a diagnosis: PROGRESSIVE_WHY=1") }
+        _ = TestText.icuLoaded
+        _ = OfficeFonts.register()
+        let env = ProcessInfo.processInfo.environment
+        let dir = URL(fileURLWithPath: env["PROGRESSIVE_CORPUS"] ?? NSHomeDirectory() + "/starling-word-check/in")
+        let names = ((try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []).filter { $0.hasSuffix(".docx") }.sorted()
+        for name in names {
+            guard let data = try? Data(contentsOf: dir.appendingPathComponent(name)), let parsed = try? DocxFormat.read(data),
+                  (RichEditableState.progressiveMinimum ... 2500).contains(parsed.document.paragraphs.count) else { continue }
+            let setup = parsed.pageSetup ?? .letter
+            let theme = RichTextTheme(fontFamily: OfficeFonts.defaultFamily)
+            theme.fontFamilyResolver = OfficeFonts.drawn
+            theme.faceResolver = OfficeFonts.face
+            theme.complexFaceResolver = OfficeFonts.complexFace
+            theme.averageCharWidth = OfficeFonts.averageCharWidth
+            theme.wordRules = true
+            let r = progressive(parsed.document, setup, theme)
+            let ps = parsed.document.paragraphs
+            let sections = ps.filter { $0.style.sectionPage != nil }.count
+            let cols = Set(ps.compactMap { $0.style.sectionPage?.columns }).sorted()
+            let notes = parsed.document.footnotes.count + parsed.document.endnotes.count
+            let floats = ps.filter { $0.image?.float != nil }.count
+            let frames = ps.filter { $0.style.frame != nil }.count
+            let tables = Set(ps.compactMap { $0.cell?.table }).count
+            FileHandle.standardError.write(Data("why: \(name.prefix(8)) \(ps.count)p violations=\(r.changedAfterFinal.count) sections=\(sections) cols=\(cols) notes=\(notes) floats=\(floats) frames=\(frames) tables=\(tables) first=\(r.changedAfterFinal.first ?? "-")\n".utf8))
+        }
+    }
 }

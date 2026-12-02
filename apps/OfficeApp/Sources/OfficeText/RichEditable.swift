@@ -251,7 +251,7 @@ public final class RichEditableState: State<StatefulWidget> {
     /// Nanoseconds a paragraph took to set and place in the last chunk.
     private var _openPace = 300_000.0
     /// Fewer paragraphs than this open in one piece.
-    static let progressiveMinimum = 240
+    nonisolated(unsafe) static var progressiveMinimum = 240
 
     // Viewport state.
     private var _scrollY = 0.0
