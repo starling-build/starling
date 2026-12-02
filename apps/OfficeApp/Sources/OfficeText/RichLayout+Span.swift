@@ -1850,6 +1850,8 @@ extension RichLayout {
                    let fit = Self.objectFitter?(image, textWidth.pinned / (theme.pixelsPerPoint * scale)) {
                     w = _px(fit.width); h = _px(fit.height); fittedBaseline = fit.baseline
                 }
+                // (A flow fits what is still wider than its column to it: `fitsWideObjects`.)
+                if theme.wordRules, _fitsToColumn(image), w > textWidth { h *= textWidth.pinned / w; w = textWidth.pinned }
                 // (A box in the line fitted to its text's height: that tall.)
                 if theme.wordRules, image.float == nil, let box = image.textBox, box.fitsHeight, let inside = _textBox(image, document) {
                     h = inside.layout.totalHeight + _px(box.insetTop + box.insetBottom)

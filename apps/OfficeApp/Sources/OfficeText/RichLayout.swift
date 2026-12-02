@@ -1825,6 +1825,13 @@ public final class RichLayout {
         didSet { if pageSetup != oldValue { _pagesValid = false } }
     }
 
+    /// A flow (a phone's column, no page) sets a drawing wider than the column to the column's width, its shape kept, and
+    /// paints it scaled, its text with it; a page keeps the size the file gives (Word's print runs such a drawing past the
+    /// margin). The editor sets it with `pageSetup == nil`.
+    public var fitsWideObjects = false {
+        didSet { if fitsWideObjects != oldValue { invalidateAll() } }
+    }
+
     var _pages: [[PagePiece]] = []
     /// Every page piece in generation order (paragraph order), and where
     /// each paragraph's pieces start in it — one flat array, not one array
