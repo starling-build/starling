@@ -1490,3 +1490,17 @@ Per card, each overridable in **Page options → Post options…** (`summary`,
 - Date: the page's date, else the document's created date, else the first commit.
 
 Code: `Site/SiteBlog.swift`; tests: `SiteBlogTests`.
+
+### The blog reader's panel, toolbar and zoom (R-SITE-2)
+
+On a blog the reader's left panel lists the posts, newest first, each with its
+title and date; the open one is highlighted. The build writes each post's
+worked-out date into `manifest.json` so the reader can sort without opening
+pages. The panel is 240 px and folds away on a desktop ("Hide panel"); on a
+phone it is a drawer behind the "Posts" button. The big header card is one
+compact toolbar row: panel button, title, zoom, Contents, More.
+
+Zoom is a layout scale, so text stays sharp at every size (`SiteZoom`):
+steps 50, 75, 100, 125, 150, 200, 300 %; Fit width (default on a desktop) and
+Fit page; Ctrl/Cmd + wheel (10 % a notch) and a pinch. The choice is kept
+while scrolling and when moving between posts. Tests: `SiteZoomTests`.

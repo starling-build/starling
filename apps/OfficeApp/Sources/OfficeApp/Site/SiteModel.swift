@@ -487,7 +487,11 @@ enum SiteBuilder {
             .write(toFile: out + "/404.html", atomically: true, encoding: .utf8)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
-        try encoder.encode(manifest).write(to: URL(fileURLWithPath: out + "/" + SiteFiles.manifest), options: .atomic)
+        // A blog's reader lists posts by date: the worked-out dates go in.
+        let published = manifest.isBlog
+            ? manifest.withDates(Dictionary(posts.compactMap { p in p.date.map { (p.slug, $0) } }, uniquingKeysWith: { a, _ in a }))
+            : manifest
+        try encoder.encode(published).write(to: URL(fileURLWithPath: out + "/" + SiteFiles.manifest), options: .atomic)
         try encoder.encode(entries).write(to: URL(fileURLWithPath: out + "/" + SiteFiles.search), options: .atomic)
         // Pages would otherwise run the folder through Jekyll.
         fm.createFile(atPath: out + "/.nojekyll", contents: Data())

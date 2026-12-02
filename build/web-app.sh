@@ -308,14 +308,29 @@ fi
 # A build of ours older than the exports this app calls is refused, not
 # staged: it would load, and quietly lay text out as Google's does.
 OWN="${STARLING_SKWASM_DIR:-$REPO/engine/src/out/wasm_release/flutter_web_sdk/canvaskit}"
+# A machine-wide copy of a good build (STARLING_SKWASM_SHARED, default
+# /data/skwasm-cache): a checkout that has not built skwasm itself, and
+# nobody wants to wait for emsdk, stages this one instead. A build of ours
+# that passes the export check below is copied there for the next checkout.
+SHARED="${STARLING_SKWASM_SHARED:-/data/skwasm-cache}"
+skwasm_ok() {
+    [ -s "$1/skwasm.wasm" ] && [ -s "$1/skwasm.js" ] || return 1
+    for export in pdf_write paragraphStyle_setFractionalLineHeights textStyle_setScaleX textStyle_setBaselineShift paragraphStyle_addLineIndent textStyle_setMetricsOverride paragraph_getGlyphInkBounds paragraph_getGlyphPath paragraphStyle_setFitReserve; do
+        grep -q "$export" "$1/skwasm.js" || return 1
+    done
+}
 if [ "$OWN" != published ]; then
-    if [ ! -s "$OWN/skwasm.wasm" ] || [ ! -s "$OWN/skwasm.js" ]; then
-        echo "no skwasm built at $OWN — build it (docs/BUILDING.md §1.7), or set STARLING_SKWASM_DIR" >&2
+    if skwasm_ok "$OWN"; then
+        if [ -d "$SHARED" ] && [ -w "$SHARED" ] && ! cmp -s "$OWN/skwasm.wasm" "$SHARED/skwasm.wasm"; then
+            install -m 644 "$OWN/skwasm.js" "$OWN/skwasm.wasm" "$SHARED/" 2>/dev/null || true
+        fi
+    elif skwasm_ok "$SHARED"; then
+        echo "no usable skwasm at $OWN: staging the shared build in $SHARED" >&2
+        OWN="$SHARED"
+    else
+        echo "no skwasm built at $OWN (and none usable in $SHARED) — build it (docs/BUILDING.md §1.7), or set STARLING_SKWASM_DIR" >&2
         exit 1
     fi
-    for export in pdf_write paragraphStyle_setFractionalLineHeights textStyle_setScaleX textStyle_setBaselineShift paragraphStyle_addLineIndent textStyle_setMetricsOverride paragraph_getGlyphInkBounds paragraph_getGlyphPath paragraphStyle_setFitReserve; do
-        grep -q "$export" "$OWN/skwasm.js" || { echo "skwasm at $OWN predates $export — rebuild it (docs/BUILDING.md §1.7)" >&2; exit 1; }
-    done
     CACHE="$OWN"
     SKWASM_LABEL="skwasm built here"
 else

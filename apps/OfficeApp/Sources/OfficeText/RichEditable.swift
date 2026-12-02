@@ -87,6 +87,8 @@ public final class RichEditable: StatefulWidget {
     /// Two fingers pinched or spread: the factor to multiply the zoom by (the host changes `zoom`; the view keeps the
     /// point between the fingers where it was). Nil: a pinch does nothing. Touch only.
     public let onPinch: ((Double) -> Void)?
+    /// Ctrl or Cmd held while the wheel turns: the vertical delta (the page does not scroll). Nil: the wheel scrolls as ever.
+    public let onWheelZoom: ((Double) -> Void)?
     /// The page's horizontal scroll changed (a page wider than the view, zoomed in): where it is now, in pixels.
     public let onScrollX: ((Double) -> Void)?
     /// A click (no drag) on a selected plain text box: its paragraph index, inline id and drawn rect in this widget's coordinates.
@@ -138,6 +140,7 @@ public final class RichEditable: StatefulWidget {
                 spellChecker: RichSpellChecker? = nil,
                 scrolls: Bool = true,
                 onPinch: ((Double) -> Void)? = nil,
+                onWheelZoom: ((Double) -> Void)? = nil,
                 onScrollX: ((Double) -> Void)? = nil,
                 onTextBoxEnter: ((Int, String?, Rect) -> Void)? = nil,
                 onBoxRect: ((Rect?) -> Void)? = nil,
@@ -185,6 +188,7 @@ public final class RichEditable: StatefulWidget {
         self.spellChecker = spellChecker
         self.scrolls = scrolls
         self.onPinch = onPinch
+        self.onWheelZoom = onWheelZoom
         self.onScrollX = onScrollX
         super.init(key: key)
     }
@@ -2627,6 +2631,10 @@ public final class RichEditableState: State<StatefulWidget> {
 
     private func _pointerSignal(_ event: PointerSignalEvent) {
         guard let scroll = event as? PointerScrollEvent else { return }
+        if let zoom = _w.onWheelZoom, _chords.control || _chords.meta {
+            zoom(scroll.scrollDelta.dy)
+            return
+        }
         _momentumGeneration += 1   // a wheel tick ends any trackpad glide
         let before = (_scrollX, _scrollY)
         _scrollY += scroll.scrollDelta.dy
