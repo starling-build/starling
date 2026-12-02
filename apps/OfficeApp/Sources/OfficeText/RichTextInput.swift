@@ -39,9 +39,11 @@ public final class RichTextInputConnection {
 
     public var isAttached: Bool { _attached }
 
-    /// Focus gained: become the platform's text-input client.
+    /// Focus gained: become the platform's text-input client. Not for a document that is only read: attaching asks
+    /// the host for its keyboard (the page's field, a phone's keys), and a post that cannot be typed in has none to
+    /// raise (it came up on every tap, and moved the viewport each time).
     public func attach() {
-        guard TextInputChannel.available, !_attached else { return }
+        guard TextInputChannel.available, !_attached, !_controller.readOnly else { return }
         _attached = true
         TextInputChannel.listen(owner: self, client: _clientId) { [weak self] data in self?._handle(data) }
         _send("TextInput.setClient", [_clientId, TextInputChannel.config(multiline: true, prose: true)])
