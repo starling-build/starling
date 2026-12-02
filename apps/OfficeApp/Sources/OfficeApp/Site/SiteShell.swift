@@ -306,21 +306,20 @@ final class SiteShellState: State<StatefulWidget> {
         }
     }
 
-    /// The headings, with the page each starts on when the page is paged:
-    /// a layout of its own, the one the page view makes, asked per heading.
+    /// The headings, at once; the page each starts on when the page is paged comes with the page view's own layout
+    /// (`_fillContentsPages`), as that layout reaches the end. It used to be a second, synchronous layout of the whole
+    /// document here, before the first page showed (1.3 s of a 2.2 s open in a 33-page post, on a fast machine).
     private func _computeContents() {
-        let doc = _controller.document
-        let outline = NavigationPane.outline(doc)
-        var pages: [Int: Int] = [:]
-        if let setup = _pageSetup, !outline.isEmpty {
-            let layout = RichLayout(theme: _theme, paragraphCount: doc.paragraphs.count)
-            layout.scale = 1.0
-            layout.pageSetup = setup
-            layout.width = setup.columnWidth * _theme.pixelsPerPoint
-            layout.ensureLaidOut(doc)
-            for h in outline { if let p = layout.pageNumber(ofParagraph: h.index) { pages[h.index] = p } }
-        }
-        setState { _toc = outline.map { (index: $0.index, level: $0.level, text: $0.text, page: pages[$0.index]) } }
+        let outline = NavigationPane.outline(_controller.document)
+        setState { _toc = outline.map { (index: $0.index, level: $0.level, text: $0.text, page: nil) } }
+    }
+
+    /// The page each heading starts on, from the layout the page view has finished.
+    private func _fillContentsPages(_ layout: RichLayout) {
+        guard !_toc.isEmpty, _pageSetup != nil else { return }
+        let filled = _toc.map { (index: $0.index, level: $0.level, text: $0.text, page: layout.pageNumber(ofParagraph: $0.index)) }
+        guard filled.contains(where: { $0.page != nil }) else { return }
+        setState { _toc = filled }
     }
 
     /// Go to a paragraph: scroll it to the top, and when `select`, select it
@@ -1280,6 +1279,7 @@ final class SiteShellState: State<StatefulWidget> {
                 guard let self, self._pageInfo != (p, n) else { return }
                 self.setState { self._pageInfo = (p, n) }
             },
+            onLaidOut: { [weak self] layout in self?._fillContentsPages(layout) },
             onShortcut: { [weak self] key, mods in self?._shortcut(key, mods) ?? false },
             onLinkActivate: { [weak self] link in self?._followLink(link) })
     }

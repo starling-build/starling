@@ -39,6 +39,10 @@ public final class RichEditable: StatefulWidget {
     /// Called after a paint whenever (caret page, page count) changed —
     /// 1-based, for a status bar.
     public let onPageInfo: ((Int, Int) -> Void)?
+    /// Called once the first layout is complete (after each load, in the slices the opening is laid out in): the
+    /// layout, for what needs the finished pages (a site's contents with page numbers) and is not worth a layout of
+    /// its own.
+    public let onLaidOut: ((RichLayout) -> Void)?
     /// Consulted before the editor's own chords for every key-down with
     /// the platform's accelerator held; return true to claim it (an app's
     /// ⌘S, ⌘O, ⌘F). Also sees Escape.
@@ -120,6 +124,7 @@ public final class RichEditable: StatefulWidget {
                 pageSetup: PageSetup? = nil, pageColor: Color = Color(0xFFFFFFFF),
                 onCaretRect: ((Rect?) -> Void)? = nil,
                 onPageInfo: ((Int, Int) -> Void)? = nil,
+                onLaidOut: ((RichLayout) -> Void)? = nil,
                 onShortcut: ((KeyData, KeyModifiers) -> Bool)? = nil,
                 onCellEdge: ((String, Int, Int, CellSide) -> Void)? = nil,
                 onCellEdgeStroke: ((Bool) -> Void)? = nil,
@@ -167,6 +172,7 @@ public final class RichEditable: StatefulWidget {
         self.pageColor = pageColor
         self.onCaretRect = onCaretRect
         self.onPageInfo = onPageInfo
+        self.onLaidOut = onLaidOut
         self.onShortcut = onShortcut
         self.onCellEdge = onCellEdge
         self.onCellEdgeStroke = onCellEdgeStroke
@@ -258,6 +264,7 @@ public final class RichEditableState: State<StatefulWidget> {
     /// The document's first layout is still running, a slice a frame (see `_syncLayoutSliced`): the page shows
     /// "Opening…" until it is complete. Public for tests and the host's open timing.
     public private(set) var opening = true
+    private var _laidOutReported: (loads: Int, paged: Bool)? = nil
     /// Still opening, or waiting for a file the window is about to read into it: what a screenshot waits out.
     public var busyOpening: Bool { opening || _controller?.awaitingLoad == true }
     /// The controller's `loads` this editor has seen: a newer one (a file opened into the same editor) opens again.
@@ -2720,6 +2727,12 @@ public final class RichEditableState: State<StatefulWidget> {
         }
         _setDeferPage()
         _syncLayout()
+        // The finished layout, once for each load and each paging of it (a site's contents take their page numbers).
+        if let done = _w.onLaidOut, !_layout.isDeferred, _laidOutReported?.loads != _controller.loads || _laidOutReported?.paged != _layout.isPaged {
+            _laidOutReported = (_controller.loads, _layout.isPaged)
+            let layout: RichLayout = _layout
+            DispatchQueue.main.async { done(layout) }
+        }
         let canvasW = _layout.canvasSize.width
         // (Word's markup area: with comments to show, the pages move left to leave their balloons a strip.)
         let threads = _w.pageSetup != nil && _layout.theme.markup == .all && _layout.theme.showComments
