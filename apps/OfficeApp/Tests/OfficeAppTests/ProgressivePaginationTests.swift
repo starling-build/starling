@@ -299,4 +299,31 @@ final class ProgressivePaginationTests: XCTestCase {
             XCTAssertEqual(l.lineDump(doc), flowWhole().lineDump(doc), "step \(step)")
         }
     }
+
+    /// After the first screen is drawn the opening spends long frames while nobody touches the page, and short ones
+    /// from the moment someone scrolls (and for a while after): the page stays under the finger.
+    func testTheOpeningGivesFramesBackWhileTheUserScrolls() throws {
+        let doc = Self.document(paragraphs: 700)
+        let c = RichDocumentController(document: doc)
+        c.readOnly = true
+        let ui = WidgetTester(FluentApp(theme: OfficeAppearance.theme(.light),
+                                        home: SizedBox(width: 360, height: 600, child: RichEditable(
+                                            controller: c, theme: flowTheme(), autofocus: false)),
+                                        title: "Test"), size: Size(360, 640))
+        defer { ui.dispose() }
+        let editor = try XCTUnwrap(ui.elements().first { ($0.widget as? RichEditable)?.controller === c })
+        let st = try XCTUnwrap((editor as? StatefulElement)?.state as? RichEditableState)
+        let before = richEditablePartialFrames
+        for _ in 0 ..< 400 where richEditablePartialFrames == before { ui.pump(); RunLoop.main.run(until: Date().addingTimeInterval(0.002)) }
+        XCTAssertGreaterThan(richEditablePartialFrames, before, "the first screen was drawn")
+        XCTAssertTrue(st.opening, "still opening")
+
+        let now = DispatchTime.now().uptimeNanoseconds
+        XCTAssertEqual(st._openingBudget(now: now), RichEditableState.openingFrameIdle, "long frames while nobody touches the page")
+        ui.scroll(at: Offset(100, 200), delta: Offset(0, 40))
+        let touched = DispatchTime.now().uptimeNanoseconds
+        XCTAssertEqual(st._openingBudget(now: touched), RichEditableState.openingFrame, "short frames the moment the user scrolls")
+        XCTAssertEqual(st._openingBudget(now: touched + RichEditableState.openingInputQuiet / 2), RichEditableState.openingFrame)
+        XCTAssertEqual(st._openingBudget(now: touched + RichEditableState.openingInputQuiet + 1_000_000), RichEditableState.openingFrameIdle, "long again once the page is left alone")
+    }
 }

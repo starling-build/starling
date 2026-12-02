@@ -711,7 +711,7 @@ public final class RichEditableState: State<StatefulWidget> {
             if !keep.isEmpty { _layout.apply(keep, paragraphCount: limit) }
         }
         let started = DispatchTime.now().uptimeNanoseconds
-        let budget: UInt64 = 40_000_000
+        let budget = _openingBudget()
         while true {
             let t0 = DispatchTime.now().uptimeNanoseconds
             let before = limit
@@ -745,11 +745,28 @@ public final class RichEditableState: State<StatefulWidget> {
             limit = next
         }
         if _layout.isPaged { _layout.provisionalFrom = _layout.provisionalPage }
+        _openDrawn = true
         richEditablePartialFrames += 1
         DispatchQueue.main.async { [weak self] in self?._repaint.notifyListeners() }
         return true
     }
     private var _openLast: Int? = nil
+    /// When the user last scrolled, tapped or typed (uptime ns): the opening gives frames back for a while after.
+    private var _openInputAt: UInt64 = 0
+    /// What a frame of the opening may spend setting more paragraphs: short until the first screen is drawn (it comes
+    /// at once), long while nobody is touching the page (fewer repaints, so the whole opens sooner), short again the
+    /// moment someone is (the page stays under the finger).
+    nonisolated(unsafe) static var openingFrame: UInt64 = 40_000_000
+    nonisolated(unsafe) static var openingFrameIdle: UInt64 = 100_000_000
+    nonisolated(unsafe) static var openingInputQuiet: UInt64 = 400_000_000
+    func _openingBudget(now: UInt64 = DispatchTime.now().uptimeNanoseconds) -> UInt64 {
+        guard _openDrawn, now &- _openInputAt >= Self.openingInputQuiet || _openInputAt == 0 else { return Self.openingFrame }
+        return Self.openingFrameIdle
+    }
+    private var _openDrawn = false
+    private func _noteOpeningInput() {
+        if _openLimit != nil { _openInputAt = DispatchTime.now().uptimeNanoseconds }
+    }
 
     private func _syncLayout() {
         let changes = _controller.drainChanges()
@@ -858,6 +875,7 @@ public final class RichEditableState: State<StatefulWidget> {
     // MARK: Keyboard
 
     private func _handleKey(_ keyData: KeyData) -> Bool {
+        _noteOpeningInput()
         _caretHandleShown = false
         let shiftWas = _chords.shift
         // Ctrl pressed and let go alone while the Paste Options button shows opens its menu, as in Word.
@@ -1120,6 +1138,8 @@ public final class RichEditableState: State<StatefulWidget> {
                changes.isEmpty || changes == [.all] {
                 _openFull = doc.paragraphs.count
                 _openLimit = Self._openCut(doc, 40)
+                _openDrawn = false
+                _openInputAt = 0
                 starting = true
             }
         }
@@ -1991,6 +2011,7 @@ public final class RichEditableState: State<StatefulWidget> {
     }
 
     private func _pointerDown(_ event: PointerEvent) {
+        _noteOpeningInput()
         if let b = _pasteButtonRect(), b.contains(_canvasPoint(event.localPosition)) {
             _openPasteOptions()
             return
@@ -2270,6 +2291,7 @@ public final class RichEditableState: State<StatefulWidget> {
     }
 
     private func _pointerMove(_ event: PointerEvent) {
+        _noteOpeningInput()
         if _inkMove(event) { return }
         if _drawFrom != nil { return }
         if let m = _marquee {
@@ -2751,6 +2773,7 @@ public final class RichEditableState: State<StatefulWidget> {
     }
 
     private func _pointerSignal(_ event: PointerSignalEvent) {
+        _noteOpeningInput()
         guard let scroll = event as? PointerScrollEvent else { return }
         _momentumGeneration += 1   // a wheel tick ends any trackpad glide
         let before = (_scrollX, _scrollY)
@@ -2771,6 +2794,7 @@ public final class RichEditableState: State<StatefulWidget> {
     }
 
     private func _panZoomUpdate(_ event: PointerPanZoomUpdateEvent) {
+        _noteOpeningInput()
         let before = (_scrollX, _scrollY)
         _scrollY -= event.panDelta.dy
         _scrollX -= event.panDelta.dx
