@@ -2855,7 +2855,7 @@ extension _ParaFrame {
             // Word's print and 8pt taller than ours was).
             var w = _px(image.width)
             var h = image.float != nil ? _bodyBoxHeight(image, document) : _px(image.height)
-            if w > textWidth, !theme.wordRules || (rl.fitsWideObjects && image.float == nil && image.textBox?.growsToFit != true && image.name != "hr") { h *= textWidth / w; w = textWidth }
+            if w > textWidth, !theme.wordRules || rl._fitsToColumn(image) { h *= textWidth / w; w = textWidth }
             // (Or laid out again to the line's width, where it can be:
             // `objectFitter` — a display equation broken over lines.)
             if theme.wordRules, image.float == nil, image.data.isEmpty, w > textWidth + 0.5, textWidth > 0,

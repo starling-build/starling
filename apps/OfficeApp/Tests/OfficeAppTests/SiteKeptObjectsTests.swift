@@ -176,4 +176,44 @@ final class SiteKeptObjectsTests: XCTestCase {
         XCTAssertGreaterThan(shot.count, 2_000)
         if let dir = ProcessInfo.processInfo.environment["SHOT_DIR"] { try shot.write(to: URL(fileURLWithPath: dir + "/flow-group.png")) }
     }
+
+    /// The same group in a line of text: its line is as tall as the scaled drawing, not the 133 px it is at the file's size, and
+    /// the editor draws it scaled (`SHOT_DIR` keeps the picture).
+    func testAGroupInALineIsFittedToTheColumnAndItsLineFollows() throws {
+        let wide = group.replacingOccurrences(of: "2540000", with: "7620000")
+        let read = try DocxFormat.read(try docx([wide])).document
+        let natural = try XCTUnwrap(read.paragraphs.compactMap(\.image).first { $0.sourceXML?.containsSubstring("wpg:wgp") == true })
+        var p = RichParagraph(text: "see" + RichParagraph.inlineImageCharacter)
+        p.inlineImages[natural.id] = natural
+        p.applyStyle(3 ..< 4) { $0.inlineImage = natural.id }
+        let doc = RichDocument(paragraphs: [p])
+        _ = OfficeFonts.register()
+        func layout(fits: Bool) -> RichLayout {
+            let theme = RichTextTheme(fontFamily: OfficeFonts.defaultFamily)
+            theme.wordRules = true
+            let l = RichLayout(theme: theme, paragraphCount: 1)
+            l.fitsWideObjects = fits
+            l.width = 300
+            l.ensureLaidOut(doc)
+            return l
+        }
+        XCTAssertGreaterThan(layout(fits: false).geometry(0).height, 140, "a page keeps the drawing's 133 px, and the text above it")
+        let fitted = layout(fits: true)
+        // (The text's line, and under it the drawing's: 300 x 50 px, not 800 x 133.)
+        XCTAssertLessThan(fitted.geometry(0).height, 100, "the line follows the scaled drawing")
+        XCTAssertLessThanOrEqual(fitted.geometry(0).painter.width, 300.5)
+
+        let theme = RichTextTheme(fontFamily: OfficeFonts.defaultFamily)
+        theme.wordRules = true
+        theme.fontFamilyResolver = OfficeFonts.drawn
+        let c = RichDocumentController(document: doc)
+        c.readOnly = true
+        let ui = WidgetTester(FluentApp(theme: OfficeAppearance.theme(.light),
+                                        home: SizedBox(width: 393, height: 200, child: RichEditable(controller: c, theme: theme, autofocus: false)),
+                                        title: "Test"), size: Size(393, 200))
+        defer { ui.dispose() }
+        ui.pump()
+        let shot = try XCTUnwrap(ui.png(scale: 2))
+        if let dir = ProcessInfo.processInfo.environment["SHOT_DIR"] { try shot.write(to: URL(fileURLWithPath: dir + "/flow-group-inline.png")) }
+    }
 }

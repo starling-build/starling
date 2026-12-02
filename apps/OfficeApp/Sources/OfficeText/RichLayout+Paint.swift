@@ -1137,6 +1137,18 @@ extension RichLayout {
                 return
             }
         }
+        // (A flow's drawing in a line, wider than the column, drawn at its own size and scaled down about its corner: see
+        // `_paintOwnPicture`.)
+        var fitted = false
+        if _fitsToColumn(image), _decoded[image.id] == nil, case let natural = _px(image.width), natural > 1, rect.width < natural - 0.5 {
+            let k = rect.width / natural
+            canvas.save()
+            canvas.translate(rect.left, rect.top)
+            canvas.scale(k, k)
+            rect = Rect.fromLTWH(0, 0, natural, rect.height / k)
+            fitted = true
+        }
+        defer { if fitted { canvas.restore() } }
         let paint = Paint()
         if theme.wordRules, image.float == nil {
             let room = _pictureRoom(image)
@@ -1268,11 +1280,17 @@ extension RichLayout {
         canvas.restore()
     }
 
+    /// Whether a flow fits `image` to its column when it is wider (`fitsWideObjects`): not a floating one, a box that grows to
+    /// its text, a rule, or an equation (which keeps a baseline of its own).
+    func _fitsToColumn(_ image: ImageAttachment) -> Bool {
+        fitsWideObjects && image.float == nil && image.textBox?.growsToFit != true && image.name != "hr" && image.baseline == nil
+    }
+
     /// Paragraph `i`'s own picture (or text box) in `box`.
     func _paintOwnPicture(_ i: Int, _ image: ImageAttachment, _ box: Rect, _ canvas: any Canvas, _ document: RichDocument) {
         // (A flow's drawing wider than the column, fitted to it (`fitsWideObjects`): drawn at the size the file gives and scaled
         // down about its corner, so its text and strokes keep their proportions.)
-        if fitsWideObjects, image.float == nil, image.textBox?.growsToFit != true, _decoded[image.id] == nil,
+        if _fitsToColumn(image), _decoded[image.id] == nil,
            case let natural = _px(image.width), natural > 1, box.width < natural - 0.5 {
             let k = box.width / natural
             canvas.save()
