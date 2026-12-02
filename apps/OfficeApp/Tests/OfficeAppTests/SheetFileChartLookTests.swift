@@ -20,29 +20,41 @@ final class SheetFileChartLookTests: XCTestCase {
     }
 
     private func lineChart(axis: String) -> String {
-        let cats = (0 ..< 6).map { "<c:pt idx=\"\($0)\"><c:v>\(43466 + $0 * 10)</c:v></c:pt>" }.joined()
-        let vals = [8, 11, 8, 11, 10, 8].enumerated().map { "<c:pt idx=\"\($0.offset)\"><c:v>\($0.element)</c:v></c:pt>" }.joined()
+        let cats = (0 ..< 10).map { "<c:pt idx=\"\($0)\"><c:v>\(43466 + $0 * 10)</c:v></c:pt>" }.joined()
+        let vals = [8, 11, 8, 11, 10, 8, 7, 9, 12, 6].enumerated().map { "<c:pt idx=\"\($0.offset)\"><c:v>\($0.element)</c:v></c:pt>" }.joined()
         return """
         <c:chartSpace \(ns)><c:chart><c:autoTitleDeleted val="1"/><c:plotArea><c:lineChart><c:grouping val="standard"/>
-        <c:ser><c:idx val="0"/><c:order val="0"/><c:cat><c:numRef><c:numCache><c:formatCode>yyyy-mm-dd</c:formatCode><c:ptCount val="6"/>\(cats)</c:numCache></c:numRef></c:cat>
-        <c:val><c:numRef><c:numCache><c:ptCount val="6"/>\(vals)</c:numCache></c:numRef></c:val></c:ser><c:axId val="1"/><c:axId val="2"/></c:lineChart>
+        <c:ser><c:idx val="0"/><c:order val="0"/><c:cat><c:numRef><c:numCache><c:formatCode>yyyy-mm-dd</c:formatCode><c:ptCount val="10"/>\(cats)</c:numCache></c:numRef></c:cat>
+        <c:val><c:numRef><c:numCache><c:ptCount val="10"/>\(vals)</c:numCache></c:numRef></c:val></c:ser><c:axId val="1"/><c:axId val="2"/></c:lineChart>
         \(axis)<c:valAx><c:axId val="2"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:axPos val="l"/><c:crossAx val="1"/></c:valAx></c:plotArea></c:chart></c:chartSpace>
         """
     }
 
-    func testADateAxisDoesNotGetACategoryGridlineAtEveryDate() throws {
-        let date = "<c:dateAx><c:axId val=\"1\"/><c:scaling><c:orientation val=\"minMax\"/></c:scaling><c:axPos val=\"b\"/><c:majorGridlines/><c:crossAx val=\"2\"/><c:baseTimeUnit val=\"days\"/><c:majorUnit val=\"1\"/><c:majorTimeUnit val=\"months\"/></c:dateAx>"
+    /// A date axis whose major unit is one month: its gridlines stand on the first of each month (1 Jan, 1 Feb, 1 Mar, 1 Apr), the 1st of a month
+    /// that falls between two 10-day categories between them, not one line at every date (tdf137917's print).
+    func testADateAxisHasItsGridlinesAtItsMajorUnit() throws {
+        let date = "<c:dateAx><c:axId val=\"1\"/><c:scaling><c:orientation val=\"minMax\"/></c:scaling><c:axPos val=\"b\"/><c:majorGridlines/><c:numFmt formatCode=\"yyyy\\-mm\\-dd\" sourceLinked=\"1\"/><c:crossAx val=\"2\"/><c:auto val=\"1\"/><c:baseTimeUnit val=\"days\"/><c:majorUnit val=\"1\"/><c:majorTimeUnit val=\"months\"/></c:dateAx>"
+        let xs = try paint(lineChart(axis: date)).verticals.sorted()
+        XCTAssertEqual(xs.count, 4, "\(xs)")
+        // 1 Jan is category 0, 1 Apr category 9, 1 Feb 3.1 and 1 Mar 5.9 of the 9 gaps between them.
+        let span = xs[3] - xs[0]
+        XCTAssertEqual((xs[1] - xs[0]) / span, 3.1 / 9, accuracy: 0.001)
+        XCTAssertEqual((xs[2] - xs[0]) / span, 5.9 / 9, accuracy: 0.001)
+    }
+
+    func testADateAxisWithoutGridlinesHasNone() throws {
+        let date = "<c:dateAx><c:axId val=\"1\"/><c:scaling><c:orientation val=\"minMax\"/></c:scaling><c:axPos val=\"b\"/><c:numFmt formatCode=\"yyyy\\-mm\\-dd\" sourceLinked=\"1\"/><c:crossAx val=\"2\"/><c:auto val=\"1\"/><c:baseTimeUnit val=\"days\"/><c:majorUnit val=\"1\"/><c:majorTimeUnit val=\"months\"/></c:dateAx>"
         XCTAssertEqual(try paint(lineChart(axis: date)).verticals.count, 0)
     }
 
     func testACategoryAxisWithGridlinesStillHasThemAtEveryCategory() throws {
         let cat = "<c:catAx><c:axId val=\"1\"/><c:scaling><c:orientation val=\"minMax\"/></c:scaling><c:axPos val=\"b\"/><c:majorGridlines/><c:crossAx val=\"2\"/></c:catAx>"
-        XCTAssertEqual(try paint(lineChart(axis: cat)).verticals.count, 7)
+        XCTAssertEqual(try paint(lineChart(axis: cat)).verticals.count, 11)
     }
 
     func testTickMarkSkipSpacesTheCategoryGridlines() throws {
         let cat = "<c:catAx><c:axId val=\"1\"/><c:scaling><c:orientation val=\"minMax\"/></c:scaling><c:axPos val=\"b\"/><c:majorGridlines/><c:crossAx val=\"2\"/><c:tickMarkSkip val=\"3\"/></c:catAx>"
-        XCTAssertEqual(try paint(lineChart(axis: cat)).verticals.count, 3)
+        XCTAssertEqual(try paint(lineChart(axis: cat)).verticals.count, 4)
     }
 
     func testATrendlineIsDrawnInTheDashTheFileNamesForIt() throws {

@@ -936,6 +936,12 @@ struct Chart: Equatable {
     var categoryGrid = false
     /// `c:tickMarkSkip`: a mark (and a sheet's category gridline) at every so many categories.
     var categoryTickSkip = 1
+    /// A date axis' major gridlines (`c:majorGridlines` with a `c:majorUnit` of `c:majorTimeUnit`): the unit ("days", "months", "years") and
+    /// its count, nil where the axis has none or states no unit; and the categories' dates (day numbers), from the file's cache or, in a
+    /// sheet, the cells (the file's cache may be cut short).
+    var dateGridUnit: String? = nil
+    var dateGridStep = 1
+    var dateSerials: [Double] = []
     /// An axis the file deletes (`c:delete`): no labels, no room for them.
     var valueAxisDeleted = false
     /// The axes' tick marks stand outside them (`c:majorTickMark` "out" or
@@ -2746,6 +2752,17 @@ enum ChartXML {
             if let t = hx.first("c:title") { let text = _titleTexts(t).joined(); if !text.isEmpty { c.categoryAxisTitle = text } }
         }
         c.dateAxis = axes.contains { $0.name == "c:dateAx" }
+        if let da = axes.first(where: { $0.name == "c:dateAx" }), da.first("c:majorGridlines") != nil, !yearsAxis,
+           let step = da.first("c:majorUnit")?["val"].flatMap(Int.init), step > 0,
+           let unit = da.first("c:majorTimeUnit")?["val"], ["days", "months", "years"].contains(unit) {
+            c.dateGridUnit = unit
+            c.dateGridStep = step
+            if let cache = plot.descendant("c:ser")?.first("c:cat"), cache.descendant("c:numCache") != nil {
+                let serials = _points(cache).map { $0.flatMap { Double($0.trimmingWhitespace()) } }
+                let dates = serials.prefix { $0 != nil }.map { $0! }
+                if dates.count > 1 { c.dateSerials = dates }
+            }
+        }
         c.monthBaseDates = axes.contains { $0.name == "c:dateAx" && $0.first("c:baseTimeUnit")?["val"] == "months" && $0.first("c:majorTimeUnit") == nil }
         c.monthNamesSparse = axes.contains { $0.name == "c:dateAx" && $0.first("c:majorTimeUnit")?["val"] == "months" && $0.first("c:auto")?["val"] == "0" }
         // A date axis with its own major unit (`majorUnit` of `majorTimeUnit`: 3 months) names the dates a step apart from the
@@ -7453,6 +7470,14 @@ enum ChartPainter {
         // gridlines' look: chart-fonts slide 2 in PowerPoint's print, five lines for a bar chart's four categories. A line or area
         // chart whose points stand on the axis' marks has them through the points.)
         // (A sheet's file chart on a date axis has them at the axis' major unit, not at every date: tdf137917's months, in Excel's print.)
+        if c.onSheet, c.dateAxis, c.categoryGrid, !horizontal, [.line, .area, .column].contains(c.type), box == .zero, c.categories.count > 1 {
+            // A date axis' gridlines stand at its major unit (a month), the dates between the categories placed by their day.
+            let m = Double(c.categories.count)
+            for g in c.dateGridIndexes() {
+                let x = plot.left + plot.width * (c.onEdges ? g / (m - 1) : (g + 0.5) / m)
+                canvas.drawLine(Offset(x, plot.top), Offset(x, plot.bottom), gridPaint)
+            }
+        }
         if c.onSlide || (c.onSheet && !c.dateAxis), c.categoryGrid, [.column, .bar, .line, .area].contains(c.type), box == .zero, c.categories.count > 0 {
             RuleTrace.hit("slide-category-gridlines-at-every-category-boundary")
             let m = c.categories.count

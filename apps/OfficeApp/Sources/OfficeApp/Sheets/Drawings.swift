@@ -597,6 +597,12 @@ extension SheetChart {
             if let f = ref.name, let cells = shownCells(f), let first = cells.first { c.series[i].name = first }
             if i == 0, let f = ref.cat, let cells = shownCells(f, own: categoryFormat, monthStarts: c.monthBaseDates) { c.categories = cells }
         }
+        // A date axis' gridlines go by the dates in the cells (the file's cache may stop short of them).
+        if c.dateGridUnit != nil, c.type != .scatter, let f = refs.first?.cat, let (si, range) = resolve(f) {
+            // (Its dates, down to the first cell with none: the rows after them hold no points.)
+            let dates = engine.values(si, range, includeEmpty: true).map { $0.number }.prefix { $0 != nil }.map { $0! }
+            if dates.count > 1 { c.dateSerials = dates }
+        }
         // A date axis on a month base unit has a slot for each month from the first date to the last, and each point
         // stands in its own date's month: Excel's print of chart-tdf134118 (dates 10 May to 16 Aug over 14 rows, the
         // last 10 blank) has 4 slots, May to Aug, each named at its first day; we had a slot for each row. A row with
