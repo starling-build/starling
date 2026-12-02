@@ -330,9 +330,9 @@ final class SiteShellState: State<StatefulWidget> {
         setState { _toc = outline.map { (index: $0.index, level: $0.level, text: $0.text, page: known[$0.index]) } }
     }
 
-    /// Fetch the later parts of a page all at once and add them in order. The layout is made again only when
-    /// the loaded paragraphs have doubled (and at the end), so the many small parts cost a few layouts, not one
-    /// each; the end state is the page laid out whole.
+    /// Fetch the later parts of a page all at once and add them in order:
+    /// each part is an append to the loaded paragraphs (the page view lays out a growing prefix and keeps what it
+    /// has laid out); the end state is the page laid out whole.
     private func _stream(_ chunks: [StoredChunk], slug: String, title: String, manifest m: SiteManifest) {
         let generation = _streamGeneration
         var arrived: [Int: [RichParagraph]] = [:]
@@ -366,7 +366,7 @@ final class SiteShellState: State<StatefulWidget> {
                 held += part
                 next += 1
                 let last = next == chunks.count
-                if last || held.count >= shell._controller.document.paragraphs.count { flush(shell, last: last) }
+                flush(shell, last: last)
             }
         }
         for (i, chunk) in chunks.enumerated() {
