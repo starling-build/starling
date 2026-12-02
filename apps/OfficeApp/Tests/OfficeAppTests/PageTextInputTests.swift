@@ -66,6 +66,38 @@ final class PageTextInputTests: XCTestCase {
         XCTAssertEqual(c.document.paragraphs[0].text, "Start 你好!")
     }
 
+    /// A read-only post is read, not typed in: the editor that holds it must not become the plugin's client, because
+    /// attaching asks the page for its keyboard, and a phone then raised the keyboard on every tap in a post (the
+    /// viewport flipped between full and half height nine times in ten seconds).
+    func testAReadOnlyDocumentNeverAsksThePageForItsKeyboard() throws {
+        var shows = 0
+        TextInputChannel.plugin = PageTextInputPlugin(keyboard: { show in if show { shows += 1 } }, caret: { _, _, _, _ in })
+        let plugin = try XCTUnwrap(TextInputChannel.plugin)
+        let c = RichDocumentController(document: RichDocument(paragraphs: [RichParagraph(text: "A post you read")]))
+        c.readOnly = true
+        let ui = WidgetTester(FluentApp(theme: OfficeAppearance.theme(.light),
+                                        home: SizedBox(width: 800, height: 600, child: RichEditable(controller: c, autofocus: true)),
+                                        title: "Test"), size: Size(1280, 800))
+        defer { ui.dispose() }
+        settle(ui)
+        XCTAssertFalse(plugin.isAttached, "a read-only editor is not the plugin's client")
+        XCTAssertEqual(shows, 0, "and the page's keyboard is never asked for")
+    }
+
+    func testAnEditableDocumentStillAsksThePageForItsKeyboard() throws {
+        var shows = 0
+        TextInputChannel.plugin = PageTextInputPlugin(keyboard: { show in if show { shows += 1 } }, caret: { _, _, _, _ in })
+        let plugin = try XCTUnwrap(TextInputChannel.plugin)
+        let c = RichDocumentController(document: RichDocument(paragraphs: [RichParagraph(text: "A page you type in")]))
+        let ui = WidgetTester(FluentApp(theme: OfficeAppearance.theme(.light),
+                                        home: SizedBox(width: 800, height: 600, child: RichEditable(controller: c, autofocus: true)),
+                                        title: "Test"), size: Size(1280, 800))
+        defer { ui.dispose() }
+        settle(ui)
+        XCTAssertTrue(plugin.isAttached)
+        XCTAssertGreaterThan(shows, 0, "typing in a page raises the keyboard, as before")
+    }
+
     func testTheCaretGoesToThePageForTheCandidateWindow() throws {
         let c = RichDocumentController(document: RichDocument(paragraphs: [RichParagraph(text: "One"), RichParagraph(text: "Two")]))
         let ui = WidgetTester(FluentApp(theme: OfficeAppearance.theme(.light),
