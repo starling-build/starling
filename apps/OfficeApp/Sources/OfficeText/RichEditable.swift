@@ -700,6 +700,7 @@ public final class RichEditableState: State<StatefulWidget> {
             }
             if abandon {
                 // An edit during the opening: back to the whole document, laid out in slices.
+                _layout.provisionalFrom = nil
                 _openLimit = nil
                 _openPrefix = nil
                 _layout.apply([.all], paragraphCount: _shownDocument.paragraphs.count)
@@ -721,12 +722,14 @@ public final class RichEditableState: State<StatefulWidget> {
                 _openLimit = nil
                 _openPrefix = nil
                 _openLast = nil
+                _layout.provisionalFrom = nil
                 opening = false
                 _ensureCaretVisible()
                 return true
             }
             let used = DispatchTime.now().uptimeNanoseconds - started
-            if used >= budget, _layout.pageCount >= 3 { break }
+            // (Pages are drawn when the first is final: the prefix's last paragraph begins on a page two on from it.)
+            if used >= budget, _layout.provisionalPage >= 1 { break }
             // The next chunk: what the rest of the frame's time sets, or the next screenful when the frame has none left.
             let left = used >= budget ? 0.0 : Double(budget - used)
             let count = max(16, min(max(48, limit), Int(left / _openPace)))
@@ -735,6 +738,7 @@ public final class RichEditableState: State<StatefulWidget> {
             _layout.apply([.inserted(at: limit, count: next - limit), .changed(limit - 1)], paragraphCount: next)
             limit = next
         }
+        _layout.provisionalFrom = _layout.provisionalPage
         richEditablePartialFrames += 1
         DispatchQueue.main.async { [weak self] in self?._repaint.notifyListeners() }
         return true

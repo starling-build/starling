@@ -3132,6 +3132,8 @@ extension RichLayout {
             let lastPage = page(atCanvasY: visible.bottom)
             for p in firstPage ... lastPage {
                 pageBackground?(p, pageRect(p))
+                // (Pages an append could still change are blank paper: see `provisionalFrom`.)
+                if let f = provisionalFrom, p >= f { continue }
                 _paintPageTile(p, canvas, document)
                 _paintPageBorders(p, canvas, document)
                 _paintHeaderFooter(p, canvas, document)
@@ -3139,8 +3141,14 @@ extension RichLayout {
                 _paintFootnotes(p, canvas, document)
                 _paintColumnLines(p, canvas)
             }
-            _paintEndnotes(canvas, document, pages: firstPage ... lastPage)
+            if provisionalFrom == nil { _paintEndnotes(canvas, document, pages: firstPage ... lastPage) }
         }
+        // (… and nothing of the flow past the last page that is final: its text stands on the pages left blank.)
+        if let f = provisionalFrom, isPaged {
+            canvas.save()
+            canvas.clipRect(Rect.fromLTRB(-1e7, -1e7, 1e7, pageRect(f).top))
+        }
+        defer { if provisionalFrom != nil, isPaged { canvas.restore() } }
         // Three layers: table shading, the selection over it, then the text
         // and rules. (Shading painted with its paragraph covered a selected
         // cell's highlight.)

@@ -78,6 +78,38 @@ final class ProgressivePaginationTests: XCTestCase {
         return (dump ?? "", richEditablePartialFrames - before)
     }
 
+    /// The pieces of page `p`, as text: what drawing it would show.
+    private func signature(_ layout: RichLayout, _ p: Int) -> String {
+        guard p < layout.pieces.count else { return "" }
+        return layout.pieces[p].map { "\($0.paragraph):\($0.part):\($0.flowTop):\($0.flowBottom):\($0.pageY)" }.joined(separator: ";")
+    }
+
+    /// The layout the editor builds while opening, in steps (the same appends), and the pages that changed after they
+    /// were final (`provisionalPage`): none may.
+    private func progressive(_ doc: RichDocument, _ setup: PageSetup, _ theme: RichTextTheme, step: Int = 60) -> (layout: RichLayout, changedAfterFinal: [String]) {
+        var limit = RichEditableState._openCut(doc, 40)
+        var prefix = doc
+        prefix.paragraphs = Array(doc.paragraphs[..<limit])
+        let l = RichLayout(theme: theme, paragraphCount: limit)
+        l.width = setup.columnWidth * l.theme.pixelsPerPoint
+        l.pageSetup = setup
+        l.ensureLaidOut(prefix)
+        var final: [Int: String] = [:]
+        var changed: [String] = []
+        while true {
+            // The pages that were final before this append are as they were.
+            for (p, sig) in final where signature(l, p) != sig { changed.append("page \(p + 1) after \(limit) paragraphs") }
+            for p in 0 ..< l.provisionalPage where final[p] == nil { final[p] = signature(l, p) }
+            if limit >= doc.paragraphs.count { break }
+            let next = RichEditableState._openCut(doc, limit + step)
+            prefix.paragraphs = Array(doc.paragraphs[..<next])
+            l.apply([.inserted(at: limit, count: next - limit), .changed(limit - 1)], paragraphCount: next)
+            l.ensureLaidOut(prefix)
+            limit = next
+        }
+        return (l, changed)
+    }
+
     func testTheFinishedLayoutIsTheWholeDocumentsAndItWasDrawnAPrefixAtATime() throws {
         let doc = Self.document()
         let result = opened(doc)
@@ -85,6 +117,17 @@ final class ProgressivePaginationTests: XCTestCase {
         let expected = whole(doc).lineDump(doc)
         XCTAssertFalse(result.dump.isEmpty)
         XCTAssertEqual(result.dump, expected)
+    }
+
+    /// A page drawn while the document is still opening never changes afterwards: only the pages an append could
+    /// still change (`provisionalPage`) are left blank.
+    func testAPageThatWasFinalNeverChangesWhenMoreIsAppended() {
+        let doc = Self.document()
+        for step in [17, 60, 200] {
+            let r = progressive(doc, .letter, theme(), step: step)
+            XCTAssertEqual(r.changedAfterFinal, [], "step \(step)")
+            XCTAssertEqual(r.layout.lineDump(doc), whole(doc).lineDump(doc), "step \(step)")
+        }
     }
 
     /// Large Word files (a folder of .docx, PROGRESSIVE_CORPUS or ~/starling-word-check/in; skipped when there is none):
@@ -96,11 +139,13 @@ final class ProgressivePaginationTests: XCTestCase {
         let dir = URL(fileURLWithPath: env["PROGRESSIVE_CORPUS"] ?? NSHomeDirectory() + "/starling-word-check/in")
         let names = ((try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []).filter { $0.hasSuffix(".docx") }.sorted()
         guard !names.isEmpty else { throw XCTSkip("no corpus folder") }
-        let limit = Int(env["PROGRESSIVE_DOCS"] ?? "") ?? 12
+        let limit = Int(env["PROGRESSIVE_DOCS"] ?? "") ?? 40
+        // (A document of fourteen thousand paragraphs takes a quarter of an hour to set twice: opt in.)
+        let maxParagraphs = Int(env["PROGRESSIVE_MAX_PARAGRAPHS"] ?? "") ?? 2500
         var checked = 0, partialFiles = 0, differing: [String] = []
         for name in names where checked < limit {
-            guard let data = try? Data(contentsOf: dir.appendingPathComponent(name)), data.count > 60_000,
-                  let parsed = try? DocxFormat.read(data), parsed.document.paragraphs.count >= RichEditableState.progressiveMinimum else { continue }
+            guard let data = try? Data(contentsOf: dir.appendingPathComponent(name)), let parsed = try? DocxFormat.read(data),
+                  (RichEditableState.progressiveMinimum ... maxParagraphs).contains(parsed.document.paragraphs.count) else { continue }
             let setup = parsed.pageSetup ?? .letter
             let theme = RichTextTheme(fontFamily: OfficeFonts.defaultFamily)
             theme.fontFamilyResolver = OfficeFonts.drawn
@@ -111,6 +156,8 @@ final class ProgressivePaginationTests: XCTestCase {
             checked += 1
             let result = opened(parsed.document, setup, theme)
             if result.partial > 0 { partialFiles += 1 }
+            let steps = progressive(parsed.document, setup, theme)
+            if !steps.changedAfterFinal.isEmpty { differing.append("\(name): \(steps.changedAfterFinal.prefix(3))") }
             let expected = whole(parsed.document, setup, theme).lineDump(parsed.document)
             FileHandle.standardError.write(Data("progressive: \(name) \(parsed.document.paragraphs.count) paragraphs, \(result.partial) partial frames, \(result.dump == expected ? "same" : "DIFFERENT")\n".utf8))
             if result.dump != expected { differing.append("\(name) (\(parsed.document.paragraphs.count) paragraphs, \(result.partial) partial frames)") }
