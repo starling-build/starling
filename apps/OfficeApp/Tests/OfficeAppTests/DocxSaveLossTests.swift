@@ -120,4 +120,11 @@ final class DocxSaveLossTests: XCTestCase {
         XCTAssertTrue(xml.contains("<w:moveToRangeStart") && xml.contains("<w:moveToRangeEnd") && xml.contains("<w:moveFromRangeEnd"), xml)
         XCTAssertFalse(xml.contains("<w:del ") || xml.contains("<w:ins "), xml)
     }
+
+    func testPageBreakParagraphBeforeATableKeepsItsBreak() throws {
+        let xml = try savedDocumentXML("<w:p><w:r><w:t>a</w:t></w:r></w:p><w:p><w:r><w:br w:type=\"page\"/></w:r></w:p>"
+            + "<w:tbl><w:tr><w:tc><w:p><w:r><w:t>cell</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p/>")
+        XCTAssertTrue(xml.contains("<w:br w:type=\"page\"/>"), xml)
+        XCTAssertFalse(xml.contains("pageBreakBefore"), xml)
+    }
 }
