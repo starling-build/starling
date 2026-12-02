@@ -1638,7 +1638,9 @@ extension DocxFormat {
             guard i > 0, i < doc.paragraphs.count else { return false }
             let p = doc.paragraphs[i], prev = doc.paragraphs[i - 1]
             let sameCell = p.cell?.table == prev.cell?.table && p.cell?.row == prev.cell?.row && p.cell?.column == prev.cell?.column
-            return p.style.pageBreakBefore && p.style.breakEndsPrevious && !p.style.pageBreakInline && sameCell
+            // (A break character ends its paragraph where the file had it, a table's first cell after it too: a break in
+            // a cell is Word's to ignore, but this one is in the paragraph outside, before the table.)
+            return p.style.pageBreakBefore && p.style.breakEndsPrevious && !p.style.pageBreakInline && (sameCell || prev.cell == nil)
                 && prev.image == nil && prev.keptTable == nil && p.keptTable == nil
         }
         // Block-level content controls (W-RV-3): written only when the start and the end are both still there, start first.
