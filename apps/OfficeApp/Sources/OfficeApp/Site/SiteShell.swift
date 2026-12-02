@@ -274,6 +274,7 @@ final class SiteShellState: State<StatefulWidget> {
                 self._streamGeneration += 1
                 self._streaming = !page.chunks.isEmpty
                 self._controller.pageCountText = page.chunks.isEmpty ? nil : "…"
+                self._controller.sectionTable = page.sections
                 self._controller.load(page.document)
                 #if !os(WASI)
                 if let local = self.store as? LocalSiteStore {

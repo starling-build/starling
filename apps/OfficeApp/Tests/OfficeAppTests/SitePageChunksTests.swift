@@ -66,6 +66,22 @@ final class SitePageChunksTests: XCTestCase {
         XCTAssertEqual(all.map { $0.text }, whole.document.paragraphs.map { $0.text }, "the parts in order are the page")
     }
 
+    func testTheHeadListsEverySectionOfTheWholePage() throws {
+        var doc = bigDocument()
+        var landscape = PageSetup.letter
+        landscape.width = 792; landscape.height = 612
+        doc.paragraphs[150].style.sectionPage = landscape
+        doc.paragraphs[150].style.sectionXML = "<w:sectPr/>"
+        doc.paragraphs[300].style.sectionBreaksPage = true
+        doc.paragraphs[300].style.sectionXML = "<w:sectPr/>"
+        let json = try RichDocumentEnvelope.encode(doc, pageSetup: .letter)
+        let page = try XCTUnwrap(SiteFiles.decodePage(try SitePageChunks.split(json, into: try temp())))
+        XCTAssertLessThan(page.document.paragraphs.count, 150, "the section ends are in later parts")
+        XCTAssertEqual(page.sections.map { $0.endsAtParagraph }.prefix(2), [150, 300])
+        XCTAssertEqual(page.sections[0].setup, landscape)
+        XCTAssertEqual(page.sections[1].breaksPage, true)
+    }
+
     func testASmallPageStaysWhole() throws {
         let json = try RichDocumentEnvelope.encode(bigDocument(30), pageSetup: .letter)
         let out = try temp()

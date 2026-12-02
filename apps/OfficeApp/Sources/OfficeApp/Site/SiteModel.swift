@@ -105,6 +105,8 @@ struct SitePage {
     var pageSetup: PageSetup?
     /// A page published in parts (R-WEB-6): `document` holds the first paragraphs, these files hold the rest, in order.
     var chunks: [StoredChunk] = []
+    /// With `chunks`: every section of the whole page, from the head.
+    var sections: [StoredSection] = []
 }
 
 /// One line of `search.json`.
@@ -186,7 +188,7 @@ enum SiteFiles {
         guard let envelope = try? RichDocumentEnvelope.decodeEnvelope(data) else { return nil }
         // (Its drawing groups and charts drawn as the .docx reader would: the stored form keeps their markup and parts.)
         DocxFormat.registerKeptObjects(in: envelope.document)
-        return SitePage(document: envelope.document, pageSetup: envelope.pageSetup, chunks: envelope.chunks ?? [])
+        return SitePage(document: envelope.document, pageSetup: envelope.pageSetup, chunks: envelope.chunks ?? [], sections: envelope.sections ?? [])
     }
 }
 

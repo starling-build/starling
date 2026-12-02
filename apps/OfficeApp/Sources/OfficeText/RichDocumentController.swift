@@ -615,6 +615,10 @@ public final class RichDocumentController: ChangeNotifier {
     /// A page that arrives in parts (R-WEB-6): what `{NUMPAGES}` shows while the last part is not here ("…"); nil once it is.
     public var pageCountText: String? = nil
 
+    /// A page that arrives in parts: every section of the whole page, known from its head (see `StoredSection`);
+    /// empty for a document loaded whole.
+    public var sectionTable: [StoredSection] = []
+
     /// The next part of a page that arrives in parts: its paragraphs go after the ones shown. The reader's view
     /// (selection, scroll) stays; the layout is made again for the longer document, so a page that has all its
     /// parts is laid out exactly as one that was loaded whole.
