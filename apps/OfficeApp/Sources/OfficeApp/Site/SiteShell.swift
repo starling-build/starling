@@ -115,6 +115,10 @@ final class SiteShellState: State<StatefulWidget> {
     private var _aboutPublication = false
     private var _renameOpen = false
     private let _renameField = TextEditingController()
+    private var _postOpen = false
+    private let _postSummary = TextEditingController()
+    private let _postCover = TextEditingController()
+    private let _postDate = TextEditingController()
     private var _confirmDelete = false
     private var _confirmHome: (slug: String, previous: String)?
 
@@ -247,6 +251,7 @@ final class SiteShellState: State<StatefulWidget> {
         _confirmHome = nil
         _confirmDelete = false
         _renameOpen = false
+        _postOpen = false
         guard let m = _manifest else { return }
         if _editing { _cancelEdit(reload: false) }
         guard m.node(slug) != nil else {
@@ -726,6 +731,16 @@ final class SiteShellState: State<StatefulWidget> {
         }
     }
 
+    private func _savePostOptions() {
+        guard let slug = _slug else { return }
+        store.setPostOptions(slug, summary: _postSummary.text, cover: _postCover.text, date: _postDate.text) { [weak self] message in
+            guard let self else { return }
+            if let message { self.setState { self._status = message }; return }
+            self.setState { self._postOpen = false; self._status = "Post options saved locally. Publish to show them on the front page." }
+            self._refreshManifest { }
+        }
+    }
+
     private func _movePage(by: Int) {
         guard let slug = _slug else { return }
         store.move(slug, by: by) { [weak self] message in
@@ -995,6 +1010,11 @@ final class SiteShellState: State<StatefulWidget> {
             Chrome.gap(10), Text(_manifest?.title ?? "Site", style: WikiAppearance.text(23, bold: true)),
             Expanded(child: SizedBox(width: 0, height: 0, child: nil)),
         ]
+        if let m = _manifest, m.isBlog, !store.canEdit {
+            // The front page is its own plain page: a full page load, in this tab.
+            items.append(Button(onPressed: { hostOpenURL?(m.base) }, child: Text(_compact ? "← Posts" : "← Back to all posts")))
+            items.append(Chrome.gap(8))
+        }
         if _compact {
             items.append(Button(onPressed: { [weak self] in
                 guard let self else { return }
@@ -1164,6 +1184,19 @@ final class SiteShellState: State<StatefulWidget> {
                 items.append(Button(onPressed: { [weak self] in self?.setState { self?._confirmDelete = false } }, child: Text("Keep")))
                 items.append(Chrome.gap(8))
                 items.append(FilledButton(onPressed: { [weak self] in self?._deletePage() }, child: Text("Delete")))
+            } else if _postOpen {
+                items.append(SizedBox(width: _compact ? 220 : 300, height: 46, child:
+                    WikiAppearance.field(_postSummary, placeholder: "Abstract (empty: automatic)", autofocus: true, onSubmitted: { [weak self] _ in self?._savePostOptions() })))
+                items.append(Chrome.gap(8))
+                items.append(SizedBox(width: _compact ? 220 : 240, height: 46, child:
+                    WikiAppearance.field(_postCover, placeholder: "Cover: pages/…", onSubmitted: { [weak self] _ in self?._savePostOptions() })))
+                items.append(Chrome.gap(8))
+                items.append(SizedBox(width: 150, height: 46, child:
+                    WikiAppearance.field(_postDate, placeholder: "Date 2026-12-02", onSubmitted: { [weak self] _ in self?._savePostOptions() })))
+                items.append(Chrome.gap(8))
+                items.append(Button(onPressed: { [weak self] in self?.setState { self?._postOpen = false } }, child: Text("Cancel")))
+                items.append(Chrome.gap(8))
+                items.append(FilledButton(onPressed: { [weak self] in self?._savePostOptions() }, child: Text("Save post options")))
             } else if _renameOpen {
                 items.append(SizedBox(width: _compact ? 220 : 320, height: 46, child:
                     WikiAppearance.field(_renameField, placeholder: "Title", autofocus: true, onSubmitted: { [weak self] _ in self?._rename() })))
@@ -1211,6 +1244,14 @@ final class SiteShellState: State<StatefulWidget> {
                         self._renameField.text = self._slug.flatMap { self._manifest?.node($0)?.title } ?? ""
                         self.setState { self._renameOpen = true }
                     }, child: Text("Rename")))
+                    items.append(Chrome.gap(8))
+                    items.append(Button(onPressed: { [weak self] in
+                        guard let self, let node = self._slug.flatMap({ self._manifest?.node($0) }) else { return }
+                        self._postSummary.text = node.summary ?? ""
+                        self._postCover.text = node.cover ?? ""
+                        self._postDate.text = node.date ?? ""
+                        self.setState { self._postOpen = true }
+                    }, child: Text("Post options…")))
                     items.append(Chrome.gap(8))
                     items.append(Button(onPressed: { [weak self] in self?.setState { self?._confirmDelete = true } }, child: Text("Delete")))
                     items.append(Chrome.gap(8))

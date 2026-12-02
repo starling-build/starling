@@ -12,8 +12,14 @@ struct SitePublicationDetails: Codable, Equatable {
     var edition: String? = nil
     var language: String? = nil
     var rights: String? = nil
+    /// "blog": the home route is a plain HTML front page of the pages as
+    /// posts (the short description is its intro); nil is the reader.
+    var layout: String? = nil
 
-    var hasContent: Bool { [byline, summary, edition, language, rights].contains { $0?.isEmpty == false } }
+    static let blogLayout = "blog"
+    var isBlog: Bool { layout == Self.blogLayout }
+
+    var hasContent: Bool { [byline, summary, edition, language, rights, layout].contains { $0?.isEmpty == false } }
 
     func validated() throws -> Self {
         guard version == 1 else { throw SiteError("These publication details need a newer version of Starling.") }
@@ -25,6 +31,10 @@ struct SitePublicationDetails: Codable, Equatable {
             return text
         }
         var result = self
+        guard layout == nil || layout?.isEmpty == true || layout == Self.blogLayout else {
+            throw SiteError("The layout must be \"blog\" or empty.")
+        }
+        result.layout = layout?.isEmpty == true ? nil : layout
         result.byline = try field(byline, name: "Byline", limit: 200)
         result.summary = try field(summary, name: "Description", limit: 300)
         result.edition = try field(edition, name: "Edition label", limit: 120)
@@ -74,6 +84,7 @@ enum SitePublicationDetailsStore {
         saved["edition"] = details.edition
         saved["language"] = details.language
         saved["rights"] = details.rights
+        saved["layout"] = details.layout
         object["details"] = saved
         object["home"] = expected.config.resolvedHome
         try JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys]).write(to: path, options: .atomic)
