@@ -537,9 +537,29 @@ public final class RichEditableState: State<StatefulWidget> {
         _controller.addListener({ [weak self] in self?._onControllerChanged() }, owner: self)
         SystemFontsNotifier.shared.addListener({ [weak self] in
             guard let self else { return }
+            // (A prefix being opened is set again, and only as far as the reader has got: a screen and a half past what is on
+            // view. The rest comes back as the opening goes on, a slice a frame.)
+            if let limit = self._openLimit, self._layout.count > 0 {
+                let seen = self._layout.paragraphIndex(atY: self._scrollY + self._viewport.height * 2.5)
+                let doc = self._controller.document
+                let keep = Self._openCut(doc, max(14, seen + 1))
+                if keep < limit {
+                    self._layout.invalidateForFonts()
+                    self._openLimit = keep
+                    self._openPrefix = nil
+                    self._openLast = nil
+                    self._layout.apply([.all], paragraphCount: keep)
+                    self._repaint.notifyListeners()
+                    return
+                }
+            }
             self._layout.invalidateForFonts()
-            self._syncLayout()
-            self._ensureCaretVisible()
+            // (While the first layout is still running its slices set what a face changed again, a slice a frame: a
+            // whole-document pass here took 23 s of a phone's browser with no JIT, with the page blank throughout.)
+            if !self.opening {
+                self._syncLayout()
+                self._ensureCaretVisible()
+            }
             self._repaint.notifyListeners()
         }, owner: self)
         if RichTextInputConnection.enabled { _textInput = RichTextInputConnection(controller: _controller) }
@@ -729,7 +749,18 @@ public final class RichEditableState: State<StatefulWidget> {
             let spent = Double(Self.openingNow() - t0)
             if before > 0 { _openPace = max(20_000, 0.5 * _openPace + 0.5 * spent / Double(max(1, limit - (_openLast ?? 0)))) }
             _openLast = limit
+            if limit >= full, _controller.pageCountText != nil {
+                // Caught up with the parts that are here; more are coming. What is laid out is drawn, and the next part
+                // (the controller's notification) comes back through here.
+                _openLimit = limit
+                if _layout.isPaged { _layout.provisionalFrom = _layout.provisionalPage }
+                _openDrawn = true
+                richEditablePartialFrames += 1
+                SiteTiming.mark("partial-frame-caught-up limit=\(limit)")
+                return true
+            }
             if limit >= full {
+                SiteTiming.mark("progressive-done paragraphs=\(limit)")
                 _openLimit = nil
                 _openPrefix = nil
                 _openLast = nil
@@ -743,11 +774,16 @@ public final class RichEditableState: State<StatefulWidget> {
             // (Pages are drawn when the first is final: the prefix's last paragraph begins on a page two on from it.)
             // (A flow has no pages: it is drawn once the prefix is a screen and a half tall; only its last paragraph can
             // still change, and it is painted as it stands.)
-            let ready = _layout.isPaged ? _layout.provisionalPage >= 1 : _layout.canvasSize.height >= max(_viewport.height, 700) * 1.5
+            // (The first draw of a flow waits for one screen of text, no more: where a paragraph takes a tenth of a second to
+            // set, the screen and a half before it was another second of nothing.)
+            let flowNeed = _openDrawn ? max(_viewport.height, 700) * 1.5 : max(_viewport.height, 200) * 1.1
+            let ready = _layout.isPaged ? _layout.provisionalPage >= 1 : _layout.canvasSize.height >= flowNeed
             if used >= budget, ready { break }
             // The next chunk: what the rest of the frame's time sets, or the next screenful when the frame has none left.
             let left = used >= budget ? 0.0 : Double(budget - used)
-            let count = max(16, min(max(48, limit), Int(left / _openPace)))
+            // (A frame with time in it takes what fits, two paragraphs at least: at a paragraph a tenth of a second it is
+            // 16 of them that fill two seconds of a page nobody can scroll.)
+            let count = max(left > 0 ? 2 : 16, min(max(48, limit), Int(left / _openPace)))
             let next = Self._openCut(_controller.document, limit + count)
             _openLimit = next
             _layout.apply([.inserted(at: limit, count: next - limit), .changed(limit - 1)], paragraphCount: next)
@@ -756,6 +792,7 @@ public final class RichEditableState: State<StatefulWidget> {
         if _layout.isPaged { _layout.provisionalFrom = _layout.provisionalPage }
         _openDrawn = true
         richEditablePartialFrames += 1
+        SiteTiming.mark("partial-frame limit=\(limit) pages=\(_layout.pageCount)")
         DispatchQueue.main.async { [weak self] in self?._repaint.notifyListeners() }
         return true
     }
@@ -1149,10 +1186,13 @@ public final class RichEditableState: State<StatefulWidget> {
         if _openLimit == nil, !_openTried, _layout.width > 0 {
             _openTried = true
             let doc = _controller.document
-            if doc.paragraphs.count >= Self.progressiveMinimum, _layout.theme.markup != .original,
+            // (A page that arrives in parts counts the parts still to come: its head alone may be a screen or two.)
+            let expected = max(doc.paragraphs.count, _controller.paragraphsExpected)
+            if expected >= Self.progressiveMinimum, _layout.theme.markup != .original,
                changes.isEmpty || changes == [.all] {
-                _openFull = doc.paragraphs.count
-                _openLimit = Self._openCut(doc, 40)
+                _openFull = expected
+                // (A flow's first screen is a dozen paragraphs; a page's first sheet takes forty.)
+                _openLimit = Self._openCut(doc, _w.pageSetup == nil ? 14 : 40)
                 _openDrawn = false
                 _openInputAt = 0
                 starting = true

@@ -195,9 +195,12 @@ enum SiteFiles {
     static func decodePage(_ data: Data) -> SitePage? {
         let text = String(decoding: data, as: UTF8.self)
         if text.trimmingWhitespace() == emptyBody { return SitePage(document: RichDocument(), pageSetup: nil) }
+        SiteTiming.mark("decode-start \(data.count)")
         guard let envelope = try? RichDocumentEnvelope.decodeEnvelope(data) else { return nil }
+        SiteTiming.mark("decode-done")
         // (Its drawing groups and charts drawn as the .docx reader would: the stored form keeps their markup and parts.)
         DocxFormat.registerKeptObjects(in: envelope.document)
+        SiteTiming.mark("decode-kept-registered")
         return SitePage(document: envelope.document, pageSetup: envelope.pageSetup, chunks: envelope.chunks ?? [], sections: envelope.sections ?? [])
     }
 }
