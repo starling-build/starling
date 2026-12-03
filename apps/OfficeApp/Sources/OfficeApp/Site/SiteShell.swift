@@ -80,6 +80,8 @@ final class SiteShellState: State<StatefulWidget> {
     // on a phone, and flow always for a page with no page setup.
     private var _viewPages: Bool?
     private var _pageInfo = (page: 1, count: 1)
+    /// A reader with no pages (a phone's): what only a page means is left out of the text.
+    private var _flowReading: Bool { _compact && !store.canEdit }
     private var showPages: Bool { _pageSetup != nil && (_viewPages ?? !_compact) }
 
     // Contents: the headings, each with the page it starts on in page view.
@@ -92,6 +94,8 @@ final class SiteShellState: State<StatefulWidget> {
     private var _wantsSlim = false
     private var _fingers = 0
     private var _pageReading = false
+    /// A picture the reader opened full-screen (a finger tapped it).
+    private var _viewing: ImageAttachment?
     /// A paragraph the route named (`#p=<id>`), revealed once its page is open.
     /// The place in the page to open at once it loads: a route's `#…`
     /// (`p=<id>` a paragraph, else a bookmark name), and whether to select
@@ -324,7 +328,7 @@ final class SiteShellState: State<StatefulWidget> {
                 WebFonts.preload(SiteShellState.fontFamilies(in: page.document))
                 #endif
                 SiteTiming.mark("fonts-preloaded")
-                self._controller.load(page.document)
+                self._controller.load(self._flowReading ? SiteFlowView.hidingPageNumbers(page.document) : page.document)
                 self._controller.paragraphsExpected = page.chunks.isEmpty ? 0 : page.document.paragraphs.count + page.chunks.reduce(0) { $0 + $1.count }
                 SiteTiming.mark("controller-loaded")
                 #if !os(WASI)
@@ -412,7 +416,7 @@ final class SiteShellState: State<StatefulWidget> {
         }
         func flush(_ shell: SiteShellState, last: Bool) {
             SiteTiming.mark("flush-start \(held.count)")
-            if !held.isEmpty { DocxFormat.registerKeptObjects(in: shell._controller.document, only: held); SiteTiming.mark("flush-registered"); shell._controller.extend(with: held); held = [] }
+            if !held.isEmpty { DocxFormat.registerKeptObjects(in: shell._controller.document, only: held); SiteTiming.mark("flush-registered"); shell._controller.extend(with: shell._flowReading ? SiteFlowView.hidingPageNumbers(held) : held); held = [] }
             SiteTiming.mark("flush-extended")
             shell._updateOutline()
             SiteTiming.mark("flush-outline")
@@ -439,7 +443,7 @@ final class SiteShellState: State<StatefulWidget> {
                 case .failure:
                     failed = true
                     // What arrived stays; the rest is said to be missing rather than left loading forever.
-                    if !held.isEmpty { DocxFormat.registerKeptObjects(in: self._controller.document, only: held); self._controller.extend(with: held); held = [] }
+                    if !held.isEmpty { DocxFormat.registerKeptObjects(in: self._controller.document, only: held); self._controller.extend(with: self._flowReading ? SiteFlowView.hidingPageNumbers(held) : held); held = [] }
                     self._controller.pageCountText = nil
                     self.setState { self._streaming = false; self._status = "Part of this page could not be loaded." }
                     self._revealPending(final: true)
@@ -1042,10 +1046,13 @@ final class SiteShellState: State<StatefulWidget> {
             _viewHeight = view.physicalSize.height / view.devicePixelRatio
         }
         // (640 is the page's own phone rule.)
-        let slim = _scrolledIn && _showsPosts && viewWidth <= 640 && !_editing && !_aboutPublication
-        if slim != _pageReading {
-            _pageReading = slim
-            hostSetPageReading?(slim)
+        let phone = Self.isPhone(width: viewWidth, height: _viewHeight)
+        let slim = _showsPosts && !_editing && !_aboutPublication && Self.isSlim(scrolledIn: _scrolledIn, width: viewWidth, height: _viewHeight)
+        // (A picture open full-screen hides the page's own masthead and footer too.)
+        let barsAway = slim || _viewing != nil
+        if barsAway != _pageReading {
+            _pageReading = barsAway
+            hostSetPageReading?(barsAway)
         }
         // Editing: the whole Writer, nothing of the site's chrome around it.
         if _editing, let writer = _writer { return writer }
@@ -1168,9 +1175,36 @@ final class SiteShellState: State<StatefulWidget> {
             row.append(Expanded(child: main))
             content = Row(crossAxisAlignment: .stretch, children: row)
         }
-        return ColoredBox(color: _showsPosts ? Self.blogBackground : WikiAppearance.paper, child: Column(crossAxisAlignment: .stretch, children: [
-            _showsPosts ? SizedBox(width: 0, height: 0, child: nil) : _brandHeader(), Expanded(child: content),
+        // A phone's page lays its masthead and footer over the canvas, which stays one size (see SiteBlog's CSS): leave their room.
+        let inset = _showsPosts && phone && !barsAway ? Self.pageInsets() : (top: 0.0, bottom: 0.0)
+        let screen = ColoredBox(color: _showsPosts ? Self.blogBackground : WikiAppearance.paper, child: Column(crossAxisAlignment: .stretch, children: [
+            _showsPosts ? SizedBox(width: 0, height: inset.top) : _brandHeader(), Expanded(child: content),
+            SizedBox(width: 0, height: inset.bottom),
         ]))
+        guard let picture = _viewing else { return screen }
+        return Stack(children: [
+            screen,
+            Positioned(left: 0, top: 0, right: 0, bottom: 0, child: SitePictureViewer(
+                key: ValueKey("picture-\(picture.id)"), image: picture, theme: _theme, onClose: { [weak self] in self?.setState { self?._viewing = nil } })),
+        ])
+    }
+
+    /// A phone: narrow, or held sideways (the page's own phone rules, SiteBlog's CSS, say the same).
+    static func isPhone(width: Double, height: Double) -> Bool { width <= 640 || height <= shortViewport }
+
+    /// Whether a phone's reader shows its slim bar in place of the post header: once it is scrolled in; a phone held sideways
+    /// is only 338 points high, and the header would leave the reader a sliver, so there it is slim from the start.
+    static func isSlim(scrolledIn: Bool, width: Double, height: Double) -> Bool {
+        isPhone(width: width, height: height) && (scrolledIn || height <= shortViewport)
+    }
+
+    /// A view this short (points) is a phone on its side; the page's own phone rules (SiteBlog's CSS) apply to it too.
+    static let shortViewport = 500.0
+
+    /// How much of the canvas the page's own masthead (top) and footer (bottom) cover, where the page lays them over it.
+    static func pageInsets() -> (top: Double, bottom: Double) {
+        guard let inset = hostPageInset else { return (0, 0) }
+        return (inset(0), inset(1))
     }
 
     /// The visitor asked for the dark scheme (the page passes `--dark`): the post page's own header goes dark.
@@ -1629,6 +1663,7 @@ final class SiteShellState: State<StatefulWidget> {
         theme.caretColor = theme.textColor
         theme.selectionColor = WikiAppearance.blue.withOpacity(0.20)
         let paged = showPages ? _pageSetup : nil
+        theme.flowDropsLeadingSpace = paged == nil && !store.canEdit
         // A page wider than the room it has is shown smaller, whole.
         var zoom = 1.0
         if let setup = paged {
@@ -1654,6 +1689,7 @@ final class SiteShellState: State<StatefulWidget> {
             onLaidOut: { [weak self] layout in self?._fillContentsPages(layout) },
             onShortcut: { [weak self] key, mods in self?._shortcut(key, mods) ?? false },
             onLinkActivate: { [weak self] link in self?._followLink(link) },
+            onPictureActivate: store.canEdit ? nil : { [weak self] image in self?.setState { self?._viewing = image } },
             onPinch: { [weak self] factor in
                 guard let self else { return }
                 self.setState { self._zoomMode = .percent(SiteZoom.pinched(from: self._scale, by: factor)) }

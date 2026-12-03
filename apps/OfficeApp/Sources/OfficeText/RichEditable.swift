@@ -59,6 +59,8 @@ public final class RichEditable: StatefulWidget {
     public let onLinkHover: ((String?) -> Void)?
     /// ⌘-click on a link. Nil opens it through the host.
     public let onLinkActivate: ((String) -> Void)?
+    /// Reading, a finger tapped a picture (not a link): the published reader opens it full-screen. Touch only.
+    public let onPictureActivate: ((ImageAttachment) -> Void)?
     /// Whether ⌘ (Ctrl off the Mac) is held where this editor's own keys cannot see it: a slide's text that is not open for
     /// typing yet, whose ⌘-click still follows a link (PowerPoint's).
     public let linkChordHeld: (() -> Bool)?
@@ -135,6 +137,7 @@ public final class RichEditable: StatefulWidget {
                 onDrawTable: ((DrawCell?, Double, Double) -> Void)? = nil,
                 onLinkHover: ((String?) -> Void)? = nil,
                 onLinkActivate: ((String) -> Void)? = nil,
+                onPictureActivate: ((ImageAttachment) -> Void)? = nil,
                 linkChordHeld: (() -> Bool)? = nil,
                 onNoteActivate: ((NoteReference, Rect) -> Void)? = nil,
                 onCommentActivate: ((String, Rect) -> Void)? = nil,
@@ -185,6 +188,7 @@ public final class RichEditable: StatefulWidget {
         self.onDrawTable = onDrawTable
         self.onLinkHover = onLinkHover
         self.onLinkActivate = onLinkActivate
+        self.onPictureActivate = onPictureActivate
         self.linkChordHeld = linkChordHeld
         self.onNoteActivate = onNoteActivate
         self.onCommentActivate = onCommentActivate
@@ -1676,6 +1680,25 @@ public final class RichEditableState: State<StatefulWidget> {
         return best?.i
     }
 
+    /// The picture under a point (editable coordinates), one the reader can open: in line, floating or on a line of its own.
+    func _picture(at local: Offset) -> ImageAttachment? {
+        guard _layout.width > 0, _layout.count > 0 else { return nil }
+        _syncLayoutIfNeeded()
+        let doc = _shownDocument
+        func openable(_ image: ImageAttachment) -> Bool {
+            // (A drawing or a chart has no bytes of its own, only its markup: the layout draws it.)
+            !image.isHiddenObject && image.name != "table" && image.textBox == nil && (image.hasPicture || image.sourceXML != nil)
+        }
+        if let k = _floatingImage(at: local), let image = doc.paragraphs[k].image, openable(image) { return image }
+        if let hit = _inlineImage(at: local), let image = doc.paragraphs[hit.paragraph].inlineImages[hit.id], openable(image) { return image }
+        let canvasPoint = _canvasPoint(local)
+        let pos = _layout.canvasPosition(at: canvasPoint, doc)
+        guard doc.paragraphs.indices.contains(pos.paragraph), let image = doc.paragraphs[pos.paragraph].image, openable(image),
+              _controller.pictureWrap(at: pos.paragraph) == nil, let rect = _layout.imageRect(pos.paragraph),
+              rect.contains(_layout.flowPoint(canvasPoint)) else { return nil }
+        return image
+    }
+
     /// Where a floating object stands in the paint's stack: behind-text ones under all others, then by height.
     static func _stackKey(_ image: ImageAttachment) -> Int64 {
         let z = RichLayout._stackHeight(image)
@@ -2678,6 +2701,10 @@ public final class RichEditableState: State<StatefulWidget> {
                 // card the caret under a link raises is how it is opened, edited or removed), as a click does.
                 if _controller.readOnly, let link = _link(at: event.localPosition) {
                     if let activate = _w.onLinkActivate { activate(link) } else { hostOpenURL?(link) }
+                    return
+                }
+                if _controller.readOnly, let open = _w.onPictureActivate, let image = _picture(at: event.localPosition) {
+                    open(image)
                     return
                 }
                 if !_controller.readOnly, let box = _checkBox(at: event.localPosition) {

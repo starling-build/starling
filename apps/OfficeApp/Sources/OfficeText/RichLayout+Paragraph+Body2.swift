@@ -317,7 +317,8 @@ extension _ParaFrame {
                 topRaise = _px(0.8 * (h - 12))
             }
         }
-        before = (theme.wordRules ? (cellBreakLead ? 0 : spacing.before) + bTop : (spacing.before + bTop).rounded()) + _px(frameGap) - topRaise + _sectionEndnotesHeight(before: i, document)
+        let spaceAbove = theme.flowDropsLeadingSpace && i == 0 ? 0 : spacing.before
+        before = (theme.wordRules ? (cellBreakLead ? 0 : spaceAbove) + bTop : (spaceAbove + bTop).rounded()) + _px(frameGap) - topRaise + _sectionEndnotesHeight(before: i, document)
         after = spacing.after + bBottom
         // Where the engine put the baseline (a strut's even leading) is
         // not where Word has it: the text is drawn from as much lower.

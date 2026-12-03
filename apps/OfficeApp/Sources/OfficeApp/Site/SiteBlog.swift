@@ -501,7 +501,11 @@ enum SiteBlog {
     body.blogpost canvas{outline:none}
     html.keyboard body.blogpost canvas:focus{outline:3px solid var(--accent);outline-offset:-3px}
     /* A phone reader scrolled into the post: the reader draws a slim bar; the masthead and footer stay for crawlers and screen readers only. */
-    @media (max-width:640px){body.blogpost.reading .masthead,body.blogpost.reading .colophon{position:absolute;width:1px;height:1px;margin:0;overflow:hidden;clip-path:inset(50%);border:0}}
+    /* A phone keeps the canvas the size of the window, always: it never resizes when the slim bar comes and goes (a resize
+       redraws the whole document, and a slow phone shows that as a jump and a blank flash). The masthead and the footer lie
+       over it, and the reader leaves their room (starling_host_page_inset). */
+    @media (max-width:640px),(max-height:500px){body.blogpost canvas{position:fixed;left:0;top:0;width:100%;height:100vh;height:100dvh;flex:none}body.blogpost .masthead,body.blogpost .colophon{position:fixed;left:0;right:0;z-index:1;background:var(--bg)}body.blogpost .masthead{top:0}body.blogpost .colophon{bottom:0}}
+    @media (max-width:640px),(max-height:500px){body.blogpost.reading .masthead,body.blogpost.reading .colophon{position:absolute;width:1px;height:1px;margin:0;overflow:hidden;clip-path:inset(50%);border:0}}
     @media (min-width:900px){.wrap{padding-left:32px;padding-right:32px}.masthead .wrap{padding-top:22px;padding-bottom:22px}main.wrap{padding-top:44px}.feature .text{padding-top:32px}}
     """
 

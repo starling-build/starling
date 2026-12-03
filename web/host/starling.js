@@ -676,6 +676,14 @@ export async function startStarling({ canvas, app, appBrotli, preloaded, immutab
     set_reading(on) {
       document.body.classList.toggle('reading', !!on);
     },
+    // A phone's blog post keeps its canvas the size of the window and lays the page's masthead and footer over it
+    // (see the blog page's CSS): the app asks how much to leave. 0 when they are tucked away, or not overlaid.
+    page_inset(edge) {
+      if (!document.body.classList.contains('blogpost') || document.body.classList.contains('reading')) return 0;
+      if (!window.matchMedia('(max-width:640px),(max-height:500px)').matches) return 0;
+      const bar = document.querySelector(edge === 0 ? '.masthead' : '.colophon');
+      return bar ? bar.getBoundingClientRect().height : 0;
+    },
     set_title(pointer, length) {
       document.title = utf8.decode(appBytes().subarray(pointer, pointer + length));
       // Office marks unsaved work in its title ("Name • — Writer", "… — Slides")

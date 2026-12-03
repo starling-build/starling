@@ -54,6 +54,11 @@ public nonisolated(unsafe) var hostSetWindowTitle: ((String) -> Void)? = nil
 /// own header can step aside; nil on every host with no page around the app.
 public nonisolated(unsafe) var hostSetPageReading: ((Bool) -> Void)? = nil
 
+/// How much of the canvas's top (edge 0) or bottom (edge 1) the page's own header or footer covers, in points. A
+/// web page that keeps its canvas one size (resizing it redraws everything, which a slow phone shows as a flash)
+/// lays its header over the canvas, and the app leaves that room; nil, and 0 for a page that does not, mean none.
+public nonisolated(unsafe) var hostPageInset: ((Int) -> Double)? = nil
+
 /// The window's application id: its Wayland app_id and X11 WM_CLASS, which
 /// a desktop matches to the `.desktop` entry (its file name, or its
 /// `StartupWMClass`) to pick the dock icon. The APP sets it before
