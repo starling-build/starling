@@ -18,6 +18,10 @@ enum WikiAppearance {
     static func text(_ size: Double = 15, bold: Bool = false, color: Color = ink) -> Flutter.TextStyle {
         Flutter.TextStyle(color: color, fontSize: size, fontWeight: bold ? .w700 : .w400, fontFamily: "Carlito")
     }
+    /// The blog's text face (the same Libre Franklin the front page uses).
+    static func franklin(_ size: Double, bold: Bool = false, color: Color = ink) -> Flutter.TextStyle {
+        Flutter.TextStyle(color: color, fontSize: size, fontWeight: bold ? .w700 : .w400, fontFamily: "Libre Franklin")
+    }
     static var theme: FluentThemeData {
         FluentThemeData(brightness: .light, typography: Typography(
             title: text(30, bold: true), subtitle: text(22, bold: true),
@@ -41,6 +45,27 @@ enum WikiAppearance {
             padding: WidgetStatePropertyAll<EdgeInsets?>(EdgeInsets(horizontal: 16, vertical: 11)),
             shape: WidgetStatePropertyAll<(any ShapeBorder)?>(RoundedRectangleBorder(
                 side: BorderSide(color: line), borderRadius: BorderRadius.circular(7))))
+    }
+    /// The blog reader's toolbar: quiet, so the post and its document come first. `dark` follows the visitor's
+    /// colour scheme (the page's header and footer are dark too; the document itself stays white paper).
+    static func quietButton(dark: Bool, active: Bool = false) -> ButtonStyle {
+        let fg = dark ? Color(0xFFB4BBC6) : Color(0xFF4A5565)
+        let line = dark ? Color(0xFF2B323C) : Color(0xFFDAD7CF)
+        let hover = dark ? Color(0xFF1C222A) : Color(0xFFF1EFE9)
+        let on = dark ? Color(0xFF232B38) : Color(0xFFE9ECF8)
+        return ButtonStyle(
+            textStyle: WidgetStatePropertyAll<Flutter.TextStyle?>(Flutter.TextStyle(color: fg, fontSize: 14, fontWeight: .w500, fontFamily: "Libre Franklin")),
+            backgroundColor: WidgetStatePropertyHelper.resolveWith { states -> Color? in
+                if states.isHovered || states.isPressed { return hover }
+                return active ? on : Color(0x00000000)
+            },
+            foregroundColor: WidgetStatePropertyHelper.resolveWith { states -> Color? in states.isDisabled ? fg.withOpacity(0.45) : fg },
+            padding: WidgetStatePropertyAll<EdgeInsets?>(EdgeInsets(horizontal: 12, vertical: 8)),
+            shape: WidgetStatePropertyAll<(any ShapeBorder)?>(RoundedRectangleBorder(
+                side: BorderSide(color: line), borderRadius: BorderRadius.circular(8))))
+    }
+    static func quietButtons(dark: Bool) -> ButtonThemeData {
+        ButtonThemeData(defaultButtonStyle: quietButton(dark: dark), filledButtonStyle: quietButton(dark: dark, active: true))
     }
     static let buttons = ButtonThemeData(defaultButtonStyle: button(), filledButtonStyle: button(primary: true))
     static func field(_ controller: TextEditingController, placeholder: String, obscure: Bool = false,

@@ -658,6 +658,9 @@ export async function startStarling({ canvas, app, appBrotli, preloaded, immutab
       document.body.appendChild(frame);
       setTimeout(() => URL.revokeObjectURL(url), 600000);
     },
+    set_reading(on) {
+      document.body.classList.toggle('reading', !!on);
+    },
     set_title(pointer, length) {
       document.title = utf8.decode(appBytes().subarray(pointer, pointer + length));
       // Office marks unsaved work in its title ("Name • — Writer", "… — Slides")

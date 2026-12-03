@@ -26,6 +26,11 @@ struct SiteNode: Codable, Equatable {
     var summary: String? = nil
     var cover: String? = nil
     var date: String? = nil
+    /// Worked out by the build and written into the published manifest only
+    /// (never into site.json): the post's author and its reading time in
+    /// minutes, for the post header the reader draws above the document.
+    var author: String? = nil
+    var minutes: Int? = nil
 }
 
 /// `site.json`.
@@ -509,6 +514,7 @@ enum SiteBuilder {
             let text = SiteFiles.plainText(doc)
             if !hasCJK, text.unicodeScalars.contains(where: { $0.value >= 0x2E80 }) { hasCJK = true }
             entries.append(SiteSearchEntry(slug: node.slug, title: node.title, text: text))
+            var blogHead: SiteBlog.PostHead?
             var description = node.slug == manifest.home ? (config.details?.summary ?? SiteFiles.summary(doc)) : SiteFiles.summary(doc)
             if manifest.isBlog {
                 let abstract = SiteBlog.abstract(node: node, doc: doc)
@@ -518,9 +524,16 @@ enum SiteBuilder {
                     coverName = "cover." + cover.ext
                     try cover.data.write(to: URL(fileURLWithPath: out + "/" + node.slug + "/" + coverName!), options: .atomic)
                 }
-                posts.append(SiteBlog.Post(slug: node.slug, title: node.title,
-                                           date: SiteBlog.date(node: node, doc: doc, firstCommit: repo.flatMap { Self.firstCommitDay(repo: $0, slug: node.slug) }),
-                                           abstract: abstract, cover: coverName))
+                let author = SiteBlog.authorName(creator: doc.property("creator"), byline: config.details?.byline, blog: SiteBlog.name(manifest.title))
+                let day = SiteBlog.date(node: node, doc: doc, firstCommit: repo.flatMap { Self.firstCommitDay(repo: $0, slug: node.slug) })
+                let post = SiteBlog.Post(slug: node.slug, title: node.title, date: day, abstract: abstract, cover: coverName,
+                                         minutes: SiteBlog.readingMinutes(text), author: author)
+                posts.append(post)
+                blogHead = SiteBlog.PostHead(name: SiteBlog.name(manifest.title), post: post,
+                                             image: post.cover.flatMap { SiteBlog.absolute(SitePublicAddress.url(website: config.url, route: manifest.base), base: manifest.base, path: node.slug + "/" + $0) },
+                                             tagline: config.details?.summary ?? "",
+                                             year: SiteBlog.copyrightYear(posts: [post], fallback: 2026),
+                                             rights: config.details?.rights, byline: config.details?.byline)
             }
             let html = SiteShellPage.render(template: template, base: manifest.base, route: manifest.route(node.slug),
                                             title: node.title, siteTitle: manifest.title,
@@ -531,7 +544,7 @@ enum SiteBuilder {
                                             canonical: SitePublicAddress.url(website: config.url, route: manifest.route(node.slug)),
                                             readerText: SiteReaderText(document: doc, route: manifest.base + node.slug + "/"),
                                             history: manifest.historyURL(node.slug),
-                                            allPosts: manifest.isBlog ? manifest.base : nil)
+                                            allPosts: manifest.isBlog ? manifest.base : nil, blog: blogHead)
             if node.slug == manifest.home && !manifest.isBlog {
                 try html.write(toFile: out + "/index.html", atomically: true, encoding: .utf8)
             }
@@ -542,6 +555,10 @@ enum SiteBuilder {
             try SiteBlog.frontPage(base: manifest.base, title: manifest.title, details: config.details, posts: posts,
                                    canonical: SitePublicAddress.url(website: config.url, route: manifest.base))
                 .write(toFile: out + "/index.html", atomically: true, encoding: .utf8)
+            try SiteBlog.feed(base: manifest.base, title: manifest.title, details: config.details, posts: posts,
+                              canonical: SitePublicAddress.url(website: config.url, route: manifest.base))
+                .write(toFile: out + "/feed.xml", atomically: true, encoding: .utf8)
+            try SiteBlog.favicon.write(toFile: out + "/favicon.svg", atomically: true, encoding: .utf8)
         }
         // Unknown routes remain navigable even when the app cannot load.
         try SiteShellPage.render(template: template, base: manifest.base, route: manifest.base, title: manifest.title,
@@ -553,7 +570,10 @@ enum SiteBuilder {
         encoder.outputFormatting = [.sortedKeys]
         // A blog's reader lists posts by date: the worked-out dates go in.
         let published = manifest.isBlog
-            ? manifest.withDates(Dictionary(posts.compactMap { p in p.date.map { (p.slug, $0) } }, uniquingKeysWith: { a, _ in a }))
+            ? manifest.withDates(Dictionary(posts.compactMap { p in p.date.map { (p.slug, $0) } }, uniquingKeysWith: { a, _ in a }),
+                                 authors: Dictionary(posts.compactMap { p in p.author.map { (p.slug, $0) } }, uniquingKeysWith: { a, _ in a }),
+                                 minutes: Dictionary(posts.map { ($0.slug, $0.minutes) }, uniquingKeysWith: { a, _ in a }),
+                                 summaries: Dictionary(posts.filter { !$0.abstract.isEmpty }.map { ($0.slug, $0.abstract) }, uniquingKeysWith: { a, _ in a }))
             : manifest
         try encoder.encode(published).write(to: URL(fileURLWithPath: out + "/" + SiteFiles.manifest), options: .atomic)
         try encoder.encode(entries).write(to: URL(fileURLWithPath: out + "/" + SiteFiles.search), options: .atomic)
@@ -628,9 +648,9 @@ enum SiteShellPage {
                        nav: [(title: String, route: String, depth: Int)] = [],
                        downloads: (pdf: String, docx: String)? = nil, details: SitePublicationDetails? = nil,
                        canonical: URL? = nil, indexable: Bool = true, readerText: SiteReaderText? = nil,
-                       history: String? = nil, allPosts: String? = nil) -> String {
+                       history: String? = nil, allPosts: String? = nil, blog: SiteBlog.PostHead? = nil) -> String {
         let desc = String(description.replacingAll("\n", with: " ").prefix(300))
-        let full = title == siteTitle ? title : "\(title) — \(siteTitle)"
+        let full = title == siteTitle ? title : "\(title) — \(blog?.name ?? siteTitle)"
         var meta = """
         <meta property="og:type" content="article">
         <meta property="og:site_name" content="\(escape(siteTitle))">
@@ -646,6 +666,7 @@ enum SiteShellPage {
             meta += "<link rel=\"canonical\" href=\"\(address)\">\n<meta property=\"og:url\" content=\"\(address)\">\n"
         }
         if let byline = details?.byline { meta += "<meta name=\"author\" content=\"\(escape(byline))\">\n" }
+        if let blog { meta += blog.headTags(base: base, title: title, description: desc) }
         if let edition = details?.edition { meta += "<meta name=\"starling-edition\" content=\"\(escape(edition))\">\n" }
         if let rights = details?.rights { meta += "<meta name=\"copyright\" content=\"\(escape(rights))\">\n" }
         var html = template
@@ -693,8 +714,18 @@ enum SiteShellPage {
             let backHTML = allPosts.map { "<p class=\"starling-allposts\"><a href=\"" + escape($0) + "\">← Back to all posts</a></p>\n" } ?? ""
             let detailFields = [details?.byline, details?.summary, details?.edition, details?.rights].compactMap { $0 }
             let detailsHTML = detailFields.isEmpty ? "" : "<aside aria-label=\"About this publication\">" + detailFields.map { "<p>" + escape($0) + "</p>" }.joined() + "</aside>\n"
-            html.replaceSubrange(r, with: "<body class=\"starling-publication\">\n" + SiteReaderFallback.markup + "<main id=\"starling-text\" class=\"starling-sr\" aria-label=\"" + escape(siteTitle) + "\">\n" + backHTML + navHTML
+            let bodyClass: String = blog == nil ? "" : " blog blogpost"
+            let masthead: String = blog?.top(base: base) ?? ""
+            html.replaceSubrange(r, with: "<body class=\"starling-publication" + bodyClass + "\">\n" + masthead + SiteReaderFallback.markup + "<main id=\"starling-text\" class=\"starling-sr\" aria-label=\"" + escape(siteTitle) + "\">\n" + backHTML + navHTML
                 + detailsHTML + "<article id=\"starling-article\" aria-label=\"" + escape(title) + "\">\n" + downloadsHTML + elements + "\n</article>\n</main>")
+        }
+        if let blog {
+            if let r = html.rangeOfSubstring("</head>") { html.replaceSubrange(r, with: blog.style(base: base) + "</head>") }
+            if let r = html.rangeOfSubstring("<canvas id=\"starling\"></canvas>") { html.replaceSubrange(r, with: "<canvas id=\"starling\"></canvas>\n" + blog.bottom(base: base)) }
+            // The reader draws its own header and toolbar: tell it the visitor's colour scheme.
+            if let r = html.rangeOfSubstring("args: ['--site', '\(escape(base))'],") {
+                html.replaceSubrange(r, with: "args: ['--site', '\(escape(base))'].concat(window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches ? ['--dark'] : []),")
+            }
         }
         return html
     }
