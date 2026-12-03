@@ -81,6 +81,9 @@ HOST(fonts_pending) int32_t starling_host_fonts_pending(void);
 // The tab's title (UTF-8, in OUR memory).
 HOST(set_title) void starling_host_set_title(const void* utf8, uint32_t length);
 
+// The app is showing its compact reading chrome: the page tucks its own away.
+HOST(set_reading) void starling_host_set_reading(int32_t on);
+
 // Files, the browser's way. open_file shows the picker for the given
 // extensions ("docx,rtf,md,txt", UTF-8 in OUR memory); the page answers
 // through our exported starling_file_opened(name, nameLength, bytes,

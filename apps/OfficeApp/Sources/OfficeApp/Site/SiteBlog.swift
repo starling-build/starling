@@ -487,6 +487,8 @@ enum SiteBlog {
     body.blogpost .colophon{margin-top:0;flex:none}
     body.blogpost .colophon .wrap{padding-top:10px;padding-bottom:10px;font-size:13px}
     body.blogpost .masthead{flex:none}
+    /* A phone reader scrolled into the post: the reader draws a slim bar, and the masthead stays for crawlers and screen readers only. */
+    @media (max-width:640px){body.blogpost.reading .masthead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);border:0}body.blogpost canvas{outline:none}}
     @media (min-width:900px){.wrap{padding-left:32px;padding-right:32px}.masthead .wrap{padding-top:22px;padding-bottom:22px}main.wrap{padding-top:44px}.feature .text{padding-top:32px}}
     """
 

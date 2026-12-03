@@ -50,6 +50,10 @@ public nonisolated(unsafe) var hostScheduleEngineFrame: (() -> Void)? = nil
 /// title channel over the DMA-BUF socket is the plan's Phase 3 item).
 public nonisolated(unsafe) var hostSetWindowTitle: ((String) -> Void)? = nil
 
+/// Tells a web page the app is in its compact reading chrome, so the page's
+/// own header can step aside; nil on every host with no page around the app.
+public nonisolated(unsafe) var hostSetPageReading: ((Bool) -> Void)? = nil
+
 /// The window's application id: its Wayland app_id and X11 WM_CLASS, which
 /// a desktop matches to the `.desktop` entry (its file name, or its
 /// `StartupWMClass`) to pick the dock icon. The APP sets it before

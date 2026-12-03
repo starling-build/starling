@@ -12,6 +12,15 @@ final class SiteBlogLookTests: XCTestCase {
         SiteBlog.Post(slug: slug, title: title, date: day, abstract: "About \(title) & more.", cover: cover, minutes: minutes, author: "Ada")
     }
 
+    /// A phone reader scrolled into a post gets a slim bar: the masthead leaves the screen but not the page.
+    func testScrolledPhoneHidesMastheadFromViewOnly() {
+        let rule = SiteBlog.css.components(separatedBy: "\n").first { $0.contains("blogpost.reading .masthead") } ?? ""
+        XCTAssertTrue(rule.hasPrefix("@media (max-width:640px)"))
+        XCTAssertTrue(rule.contains("clip-path:inset(50%)"))
+        XCTAssertFalse(rule.contains("display:none"))
+        XCTAssertFalse(rule.contains("visibility:hidden"))
+    }
+
     func testReadingTime() {
         XCTAssertEqual(SiteBlog.readingMinutes(""), 1)
         XCTAssertEqual(SiteBlog.readingMinutes("one two three"), 1)

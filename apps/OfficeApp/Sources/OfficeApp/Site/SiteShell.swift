@@ -85,6 +85,13 @@ final class SiteShellState: State<StatefulWidget> {
     // Contents: the headings, each with the page it starts on in page view.
     private var _toc: [(index: Int, level: Int, text: String, page: Int?)] = []
     private var _tocOpen = false
+    // A blog post on a phone: once the reader is into the document the page's
+    // masthead and the post header give way to one slim bar. It changes only
+    // with no finger down, since it moves the canvas under the finger.
+    private var _scrolledIn = false
+    private var _wantsSlim = false
+    private var _fingers = 0
+    private var _pageReading = false
     /// A paragraph the route named (`#p=<id>`), revealed once its page is open.
     /// The place in the page to open at once it loads: a route's `#…`
     /// (`p=<id>` a paragraph, else a bookmark name), and whether to select
@@ -300,6 +307,8 @@ final class SiteShellState: State<StatefulWidget> {
                     self._loading = false
                     self._status = nil
                     self._pageInfo = (1, 1)
+                    self._wantsSlim = false
+                    self._scrolledIn = false
                     if self._compact { self._navigationOpen = false }
                 }
                 self._streamGeneration += 1
@@ -1017,6 +1026,12 @@ final class SiteShellState: State<StatefulWidget> {
             _compact = viewWidth < 900
             _viewHeight = view.physicalSize.height / view.devicePixelRatio
         }
+        // (640 is the page's own phone rule.)
+        let slim = _scrolledIn && _showsPosts && viewWidth <= 640 && !_editing && !_aboutPublication
+        if slim != _pageReading {
+            _pageReading = slim
+            hostSetPageReading?(slim)
+        }
         // Editing: the whole Writer, nothing of the site's chrome around it.
         if _editing, let writer = _writer { return writer }
         if _aboutPublication, let details = _manifest?.details {
@@ -1108,8 +1123,12 @@ final class SiteShellState: State<StatefulWidget> {
             main = Align(alignment: Alignment.topCenter, child: ConstrainedBox(constraints: BoxConstraints(maxWidth: 1080), child:
                 Padding(padding: EdgeInsets(left: _compact ? 8 : 32, top: 0, right: _compact ? 8 : 32, bottom: _compact ? 8 : 16),
                         child: Column(crossAxisAlignment: .stretch, children: [
-                            ButtonTheme(data: WikiAppearance.quietButtons(dark: Self.dark), child: _header(fluent)),
-                            Expanded(child: card)]))))
+                            ButtonTheme(data: WikiAppearance.quietButtons(dark: Self.dark), child: slim ? _slimBar() : _header(fluent)),
+                            Expanded(child: Listener(
+                                onPointerDown: { [weak self] _ in self?._fingers += 1 },
+                                onPointerUp: { [weak self] _ in self?._fingerLifted() },
+                                onPointerCancel: { [weak self] _ in self?._fingerLifted() },
+                                behavior: .translucent, child: card))]))))
         } else {
             main = Padding(padding: EdgeInsets(all: _compact ? 8 : (store.canEdit ? 24 : 10)), child: DecoratedBox(
                 decoration: BoxDecoration(color: WikiAppearance.white, border: Border.all(color: WikiAppearance.line),
@@ -1279,14 +1298,7 @@ final class SiteShellState: State<StatefulWidget> {
                 items.append(Chrome.gap(8))
             }
             if !_toc.isEmpty {
-                items.append(Button(onPressed: { [weak self] in
-                    guard let self else { return }
-                    // On a phone the panel takes the reader's place: where
-                    // the reader is goes into the history now, while it is
-                    // still on screen to ask.
-                    if !self._tocOpen, self._compact { self._recordPlace() }
-                    self.setState { self._tocOpen.toggle() }
-                }, child: Text(_tocOpen ? "Hide contents" : "Contents")))
+                items.append(Button(onPressed: { [weak self] in self?._toggleContents() }, child: Text(_tocOpen ? "Hide contents" : "Contents")))
                 items.append(Chrome.gap(8))
             }
             if !store.canEdit, !tools {
@@ -1476,6 +1488,49 @@ final class SiteShellState: State<StatefulWidget> {
     }
 
     /// A blog post's header, above the document: title, the abstract as a dek, then the author, date and reading time.
+    private func _toggleContents() {
+        // On a phone the panel takes the reader's place: where the reader is
+        // goes into the history now, while it is still on screen to ask.
+        if !_tocOpen, _compact { _recordPlace() }
+        setState { _tocOpen.toggle() }
+    }
+
+    private func _readerScrolled(_ y: Double) {
+        // (Only a document well longer than the screen: a short one would fit
+        // once the header went, scroll back to the top and bring it back.)
+        if y <= 1 { _wantsSlim = false }
+        else if y > 8, (_editable?.contentHeight ?? 0) > _viewHeight * 2 { _wantsSlim = true }
+        _applySlim()
+    }
+
+    private func _fingerLifted() {
+        _fingers = max(0, _fingers - 1)
+        _applySlim()
+    }
+
+    private func _applySlim() {
+        guard _fingers == 0, _wantsSlim != _scrolledIn else { return }
+        setState { _scrolledIn = _wantsSlim }
+    }
+
+    /// The blog's name and the post's title, one line each, then the zoom and Contents.
+    private func _slimBar() -> Widget {
+        let ink = Self.dark ? Color(0xFFF1F3F6) : Color(0xFF16191D)
+        let muted = Self.dark ? Color(0xFF97A0AB) : Color(0xFF666E79)
+        let title = _slug.flatMap { _manifest?.node($0)?.title } ?? ""
+        var items: [Widget] = [
+            Expanded(child: Column(mainAxisSize: .min, crossAxisAlignment: .start, children: [
+                Text(_manifest?.title ?? "", style: WikiAppearance.franklin(12, color: muted), softWrap: false, overflow: .ellipsis),
+                Text(title, style: WikiAppearance.franklin(14, bold: true, color: ink), softWrap: false, overflow: .ellipsis),
+            ])),
+            Chrome.gap(8), _zoomControl(),
+        ]
+        if !_toc.isEmpty {
+            items += [Chrome.gap(6), Button(onPressed: { [weak self] in self?._toggleContents() }, child: Text(_tocOpen ? "Close" : "Contents"))]
+        }
+        return Padding(padding: EdgeInsets(left: 8, top: 6, right: 2, bottom: 6), child: Row(children: items))
+    }
+
     private func _postHeader(_ post: SiteNode) -> Widget {
         let ink = Self.dark ? Color(0xFFF1F3F6) : Color(0xFF16191D), text = Self.dark ? Color(0xFFCFD4DB) : Color(0xFF2A2F36)
         let muted = Self.dark ? Color(0xFF97A0AB) : Color(0xFF666E79)
@@ -1591,7 +1646,8 @@ final class SiteShellState: State<StatefulWidget> {
             onWheelZoom: { [weak self] dy in
                 guard let self else { return }
                 self.setState { self._zoomMode = .percent(SiteZoom.wheeled(from: self._scale, deltaY: dy)) }
-            })
+            },
+            onScrollY: { [weak self] y in self?._readerScrolled(y) })
         return paperZoom == 1.0 ? editable : SiteScaledBox(scale: paperZoom, child: editable)
     }
 

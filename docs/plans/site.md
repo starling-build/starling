@@ -1528,3 +1528,11 @@ The demo repository moved from site-demo to blog and keeps only the Office
 suite post, whose `cover` is set to its stack diagram. Headless Chromium
 ignores the dark preference: for dark screenshots, build a copy with the
 media query forced (`@media all`) and matchMedia replaced by `true`.
+
+### The slim bar on a phone (2026-12-03)
+
+At 640 px wide or less, once the reader of a post is scrolled past the top, the masthead and post header give way to one bar: blog name, post title cut short, zoom, Contents. They come back at the top.
+
+- The swap waits until no finger is down: hiding the HTML masthead moves the canvas, which would move the page under a drag. The top line of text stays the top line; more shows below it.
+- Only for a document more than twice the screen's height, so a short one cannot collapse, snap back to the top and restore in a loop.
+- The page learns of it through the host call `set_reading` (body class `reading`). The masthead is clipped away, not removed, so crawlers and screen readers keep it. The footer stays.

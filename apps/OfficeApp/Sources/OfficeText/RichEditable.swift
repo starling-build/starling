@@ -94,6 +94,8 @@ public final class RichEditable: StatefulWidget {
     /// Ctrl or Cmd held while the wheel turns: the vertical delta (the page does not scroll). Nil: the wheel scrolls as ever.
     public let onWheelZoom: ((Double) -> Void)?
     /// The page's horizontal scroll changed (a page wider than the view, zoomed in): where it is now, in pixels.
+    /// The reader scrolled: how far down the view now is (reported after the frame, like `onScrollX`).
+    public let onScrollY: ((Double) -> Void)?
     public let onScrollX: ((Double) -> Void)?
     /// A click (no drag) on a selected plain text box: its paragraph index, inline id and drawn rect in this widget's coordinates.
     public let onTextBoxEnter: ((Int, String?, Rect) -> Void)?
@@ -146,6 +148,7 @@ public final class RichEditable: StatefulWidget {
                 scrolls: Bool = true,
                 onPinch: ((Double) -> Void)? = nil,
                 onWheelZoom: ((Double) -> Void)? = nil,
+                onScrollY: ((Double) -> Void)? = nil,
                 onScrollX: ((Double) -> Void)? = nil,
                 onTextBoxEnter: ((Int, String?, Rect) -> Void)? = nil,
                 onBoxRect: ((Rect?) -> Void)? = nil,
@@ -195,6 +198,7 @@ public final class RichEditable: StatefulWidget {
         self.scrolls = scrolls
         self.onPinch = onPinch
         self.onWheelZoom = onWheelZoom
+        self.onScrollY = onScrollY
         self.onScrollX = onScrollX
         super.init(key: key)
     }
@@ -267,6 +271,7 @@ public final class RichEditableState: State<StatefulWidget> {
     private var _lastMaxScrollX = 0.0
     private var _maxScrollX = 0.0
     private var _originBaseX = 0.0
+    private var _reportedScrollY = 0.0
     private var _reportedScrollX = 0.0
     /// A finger scrolling: where it took the page sideways from.
     private var _touchX: (start: Double, scrollStart: Double)? = nil
@@ -2923,6 +2928,11 @@ public final class RichEditableState: State<StatefulWidget> {
             _settleLayout()
         }
         _originX = _originBaseX - (_maxScrollX > 0 ? _scrollX : 0)
+        if _scrollY != _reportedScrollY {
+            _reportedScrollY = _scrollY
+            let y = _scrollY
+            FrameCallbackScheduler.shared.addPostFrameCallback { [weak self] _ in self?._w.onScrollY?(y) }
+        }
         if _scrollX != _reportedScrollX {
             _reportedScrollX = _scrollX
             let x = _scrollX
