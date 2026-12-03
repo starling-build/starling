@@ -322,3 +322,19 @@ test('the reader\'s languages pick the CJK script to fetch early', () => {
   assert.equal(cjkScriptOf(['jam']), null);
   assert.equal(cjkScriptOf(undefined), null);
 });
+
+test('the change names the families that arrived, and none for a script or fallback file', async () => {
+  const told = [];
+  const list = [
+    { url: 'late.ttf', lazy: true, families: ['Late Face'] },
+    { url: 'cjk.ttc', lazy: true, scripts: ['cjk-sc'], faces: [{ index: 0, family: 'Noto Sans CJK SC' }] },
+    { url: 'fb.ttf', lazy: true, fallback: true, order: 1, families: ['Fallback Sans'] },
+  ];
+  const loader = createFontLoader(list, {
+    fetchBytes: async () => new Uint8Array([1]), register() {}, registerFile() {}, changed: families => told.push(families),
+  });
+  await loader.load('Late Face');
+  await loader.load('Noto Sans CJK SC');
+  await loader.load('Fallback Sans');
+  assert.deepEqual(told, [['Late Face'], null, null]);
+});
