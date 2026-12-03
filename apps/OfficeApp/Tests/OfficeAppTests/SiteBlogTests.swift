@@ -196,7 +196,7 @@ final class SiteBlogTests: XCTestCase {
                 let front = try String(contentsOfFile: out + "/index.html", encoding: .utf8)
                 XCTAssertFalse(front.containsSubstring("app.wasm"))
                 XCTAssertFalse(front.containsSubstring("<script"))
-                XCTAssertTrue(front.containsSubstring("<h1><a href=\"/notes/\">Field Notes</a></h1>"))
+                XCTAssertTrue(front.containsSubstring("<h1 class=\"name\"><a href=\"/notes/\">Field Notes</a></h1>"))
                 XCTAssertTrue(front.containsSubstring("Short notes &amp; photos."))
                 XCTAssertTrue(front.containsSubstring("The welcome abstract."))
                 XCTAssertTrue(front.containsSubstring("It rained &lt;all&gt; day &amp; we stayed in."))

@@ -91,6 +91,30 @@ final class SiteBlogLookTests: XCTestCase {
         XCTAssertGreaterThan(html.range(of: "Older one")!.lowerBound, html.range(of: "Earlier posts")!.lowerBound)
     }
 
+    func testAuthorIsTheBylineThenARealLookingName() {
+        XCTAssertEqual(SiteBlog.authorName(creator: "starling", byline: nil, blog: "Starling blog"), "Starling blog")
+        XCTAssertEqual(SiteBlog.authorName(creator: "Ada Lovelace", byline: nil, blog: "Starling blog"), "Ada Lovelace")
+        XCTAssertEqual(SiteBlog.authorName(creator: "ada@example.org", byline: nil, blog: "B"), "B")
+        XCTAssertEqual(SiteBlog.authorName(creator: "Ada Lovelace", byline: "The Starling team", blog: "B"), "The Starling team")
+        XCTAssertEqual(SiteBlog.authorName(creator: "Office 365", byline: "  ", blog: "B"), "B")
+    }
+
+    func testPostPageHasTheFrontPagesMastheadAndFooterAndDarkFlag() {
+        let p = post("a", "A post", day: "2026-03-04")
+        var head = SiteBlog.PostHead(name: "Starling blog", post: p, image: nil)
+        head.tagline = "Notes from the team"
+        head.year = 2026
+        let page = SiteShellPage.render(template: "<html><head><title>x</title></head><body><canvas id=\"starling\"></canvas>\nargs: [],</body></html>", base: "/blog/", route: "/blog/a/",
+                                        title: "A post", siteTitle: "Starling blog", description: "d", text: "t", blog: head)
+        XCTAssertTrue(page.contains("<p class=\"name\"><a href=\"/blog/\">Starling blog</a></p>"))
+        XCTAssertTrue(page.contains("<p class=\"tagline\">Notes from the team</p>"))
+        XCTAssertTrue(page.contains("<footer class=\"colophon\">"))
+        XCTAssertTrue(page.contains("Libre Franklin"))
+        XCTAssertTrue(page.contains("prefers-color-scheme: dark"))
+        XCTAssertTrue(page.contains("class=\"starling-publication blog blogpost\""))
+        XCTAssertFalse(page.contains("<h1 class=\"name\">"))
+    }
+
     func testPostPageHeadCarriesTitleImageAndFeed() {
         let p = post("a", "A post", day: "2026-03-04")
         let head = SiteBlog.PostHead(name: "Starling blog", post: p, image: "https://example.github.io/blog/a/cover.png")

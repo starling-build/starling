@@ -216,6 +216,20 @@ enum SiteBlog {
 
     /// Whole minutes to read `text`: about 230 words a minute, and 400
     /// characters a minute for Chinese, Japanese and Korean text; at least 1.
+    /// The byline: the publication's own author setting, else the document's author when it looks like a
+    /// person's name (two or more capitalised words, no digits or "@"), else the blog name.
+    static func authorName(creator: String, byline: String?, blog: String) -> String {
+        let b = (byline ?? "").trimmingWhitespace()
+        if !b.isEmpty { return b }
+        let c = creator.trimmingWhitespace()
+        let words = c.split(separator: " ").map(String.init)
+        let looksReal = words.count >= 2 && words.allSatisfy { w in
+            guard let f = w.unicodeScalars.first else { return false }
+            return f.properties.isUppercase && !w.unicodeScalars.contains(where: { $0.value >= 0x30 && $0.value <= 0x39 || $0 == "@" })
+        }
+        return looksReal ? c : blog
+    }
+
     static func readingMinutes(_ text: String) -> Int {
         var cjk = 0, words = 0, inWord = false
         for u in text.unicodeScalars {
@@ -293,6 +307,20 @@ enum SiteBlog {
         """
     }
 
+    /// The masthead, the same on the front page and on a post's page: the name (a link home), an optional
+    /// tagline, and plain text links.
+    static func masthead(name: String, tagline: String, base: String, current: Bool) -> String {
+        let esc = SiteShellPage.escape
+        // (The front page's heading is the blog's name; on a post's page the heading is the post's title.)
+        let tag = current ? "h1" : "p"
+        return """
+        <header class="masthead"><div class="wrap">
+        <div class="brand"><\(tag) class="name"><a href="\(esc(base))">\(esc(name))</a></\(tag)>\(tagline.isEmpty ? "" : "\n<p class=\"tagline\">\(esc(tagline))</p>")</div>
+        <nav aria-label="Blog"><a href="\(esc(base))"\(current ? " aria-current=\"page\"" : "")>Home</a><a href="\(esc(base))feed.xml">Feed</a></nav>
+        </div></header>
+        """
+    }
+
     // MARK: A post's page
 
     /// What a post's own page says about itself in its `<head>`.
@@ -300,6 +328,17 @@ enum SiteBlog {
         var name: String
         var post: Post
         var image: String?      // absolute address of the cover
+        var tagline = ""
+        var year = 2026
+        var rights: String?
+        var byline: String?
+
+        /// The page's own masthead, above the reader: the same one the front page has.
+        func top(base: String) -> String { SiteBlog.masthead(name: name, tagline: tagline, base: base, current: false) }
+        /// The footer under the reader: the same one the front page has.
+        func bottom(base: String) -> String { SiteBlog.footer(name: name, base: base, year: year, rights: rights, byline: byline) }
+        /// The type, the colours (light and dark) and the layout of the two.
+        func style(base: String) -> String { SiteBlog.fontFaces(base: base) + "<style>" + SiteBlog.css + "</style>\n" }
 
         func headTags(base: String, title: String, description: String) -> String {
             let esc = SiteShellPage.escape
@@ -370,10 +409,7 @@ enum SiteBlog {
         \(head)<style>\(css)</style>
         </head>
         <body class="blog">
-        <header class="masthead"><div class="wrap">
-        <div class="brand"><h1><a href="\(esc(base))">\(esc(name))</a></h1>\(tagline.isEmpty ? "" : "\n<p class=\"tagline\">\(esc(tagline))</p>")</div>
-        <nav aria-label="Blog"><a href="\(esc(base))" aria-current="page">Home</a><a href="\(esc(base))feed.xml">Feed</a></nav>
-        </div></header>
+        \(masthead(name: name, tagline: tagline, base: base, current: true))
         <main class="wrap" id="posts" aria-label="Posts">
         \(main)</main>
         \(footer(name: name, base: base, year: year, rights: details?.rights, byline: details?.byline))</body>
@@ -404,8 +440,8 @@ enum SiteBlog {
     a:focus-visible{outline:3px solid var(--accent);outline-offset:3px;border-radius:4px}
     .masthead{border-bottom:1px solid var(--line)}
     .masthead .wrap{display:flex;align-items:center;justify-content:space-between;gap:16px;padding-top:18px;padding-bottom:18px}
-    .brand h1{margin:0;font-size:22px;line-height:1.2;font-weight:700;letter-spacing:-.015em;color:var(--ink)}
-    .brand h1 a{text-decoration:none}
+    .brand .name{margin:0;font-size:22px;line-height:1.2;font-weight:700;letter-spacing:-.015em;color:var(--ink)}
+    .brand .name a{text-decoration:none}
     .tagline{margin:3px 0 0;font-size:14px;line-height:1.4;color:var(--muted)}
     .masthead nav{display:flex;gap:4px;flex:none}
     .masthead nav a{font-size:15px;font-weight:500;color:var(--muted);text-decoration:none;padding:8px 12px;border-radius:8px}
@@ -442,7 +478,15 @@ enum SiteBlog {
     .colophon .links{display:flex;gap:18px}
     .colophon a{color:var(--muted);text-decoration:underline;text-underline-offset:3px}
     .colophon a:hover{color:var(--ink)}
-    @media (max-width:640px){.thumb{width:92px}.feature .cover{border-radius:10px}.masthead .wrap{padding-top:14px;padding-bottom:14px}main.wrap{padding-top:20px}.item{gap:14px}.abstract{-webkit-line-clamp:2}}
+    @media (max-width:640px){.masthead .wrap{flex-direction:column;align-items:flex-start;gap:4px}.masthead nav{margin-left:-12px}.thumb{width:92px}.feature .cover{border-radius:10px}.masthead .wrap{padding-top:14px;padding-bottom:14px}main.wrap{padding-top:20px}.item{gap:14px}.abstract{-webkit-line-clamp:2}}
+    body.starling-publication.blogpost{display:flex;flex-direction:column;height:100vh;height:100dvh;min-height:0;overflow:hidden;background:var(--bg);color:var(--text)}
+    body.blogpost .masthead a,body.blogpost .colophon a{color:inherit}
+    body.blogpost .masthead nav a{color:var(--muted)}
+    body.blogpost .colophon a{color:var(--muted)}
+    body.blogpost canvas{flex:1 1 0;min-height:0;width:100%;height:auto}
+    body.blogpost .colophon{margin-top:0;flex:none}
+    body.blogpost .colophon .wrap{padding-top:10px;padding-bottom:10px;font-size:13px}
+    body.blogpost .masthead{flex:none}
     @media (min-width:900px){.wrap{padding-left:32px;padding-right:32px}.masthead .wrap{padding-top:22px;padding-bottom:22px}main.wrap{padding-top:44px}.feature .text{padding-top:32px}}
     """
 

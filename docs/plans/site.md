@@ -1511,12 +1511,20 @@ Any site with `details.layout = "blog"` gets a masthead (the site title,
 default "Starling blog", the publication summary as tagline, Home and Feed),
 a front page with the newest post as a large feature (cover, title, abstract,
 date, reading time) and older posts as a list, and a footer (name, year,
-"Made with Starling Office", Feed). A post page has a header above the Word
-view: author from the document's core properties, date, reading time, title,
-abstract as dek. The build also writes `feed.xml` (Atom), `favicon.svg`, Open
+"Made with Starling Office", Feed). A post page has the same
+masthead and footer as the front page, written as plain HTML around the
+reader's canvas, and a header above the Word view: author, date, reading time,
+title, abstract as dek. The author is the publication's byline if set, else
+the document's creator if it reads as a person's name (two or more
+capitalised words, no digits or @), else the blog name. The build also writes `feed.xml` (Atom), `favicon.svg`, Open
 Graph and Twitter tags with the cover as image, canonical URLs, and the page
 title "Post title — Blog name". Type is Libre Franklin (OFL), bundled under
-`fonts/`. The front page has light and dark themes; the in-app reader chrome
-is light only. Reading time is words / 230 per minute (CJK 400 characters).
+`fonts/`. Light and dark follow the visitor. The web host reports light to the app, so
+the post page passes `--dark` to the reader from `matchMedia`; the reader's
+header and quiet toolbar go dark and the document stays white paper. The
+shell page's own publication CSS comes later in the document, so blog rules
+for a post page need the higher specificity (`body.blogpost …`). Reading time is words / 230 per minute (CJK 400 characters).
 The demo repository moved from site-demo to blog and keeps only the Office
-suite post.
+suite post, whose `cover` is set to its stack diagram. Headless Chromium
+ignores the dark preference: for dark screenshots, build a copy with the
+media query forced (`@media all`) and matchMedia replaced by `true`.

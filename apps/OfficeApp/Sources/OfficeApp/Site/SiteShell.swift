@@ -1095,14 +1095,29 @@ final class SiteShellState: State<StatefulWidget> {
         #endif
         var body: [Widget] = [Expanded(child: _reader(viewWidth: viewWidth))]
         if _tocOpen, !_compact { body.append(_contents(fluent)) }
-        let main = Padding(padding: EdgeInsets(all: _compact ? 8 : (store.canEdit ? 24 : 10)), child: DecoratedBox(
-            decoration: BoxDecoration(color: WikiAppearance.white, border: Border.all(color: WikiAppearance.line),
-                                      borderRadius: BorderRadius.circular(10)),
-            child: Column(crossAxisAlignment: .stretch, children: [
-                _header(fluent),
-                Expanded(child: _tocOpen && _compact ? _contents(fluent) : Row(crossAxisAlignment: .stretch, children: body)),
-                _statusBar(fluent),
-            ])))
+        let reading = Expanded(child: _tocOpen && _compact ? _contents(fluent) : Row(crossAxisAlignment: .stretch, children: body))
+        let main: Widget
+        if _showsPosts {
+            // A blog post: the page's own header on the page colour, then the document on its white paper.
+            let card = DecoratedBox(
+                decoration: BoxDecoration(color: WikiAppearance.white, border: Border.all(color: Self.dark ? Color(0xFF262C35) : WikiAppearance.line),
+                                          borderRadius: BorderRadius.circular(10)),
+                // (A phone shows no page count; with nothing to say there is no empty strip under the document.)
+                child: Column(crossAxisAlignment: .stretch, children: _statusLine.isEmpty ? [reading] : [reading, _statusBar(fluent)]))
+            // (The same 1080-wide column as the masthead above and the footer below, so the edges line up.)
+            main = Align(alignment: Alignment.topCenter, child: ConstrainedBox(constraints: BoxConstraints(maxWidth: 1080), child:
+                Padding(padding: EdgeInsets(left: _compact ? 8 : 32, top: 0, right: _compact ? 8 : 32, bottom: _compact ? 8 : 16),
+                        child: Column(crossAxisAlignment: .stretch, children: [
+                            ButtonTheme(data: WikiAppearance.quietButtons(dark: Self.dark), child: _header(fluent)),
+                            Expanded(child: card)]))))
+        } else {
+            main = Padding(padding: EdgeInsets(all: _compact ? 8 : (store.canEdit ? 24 : 10)), child: DecoratedBox(
+                decoration: BoxDecoration(color: WikiAppearance.white, border: Border.all(color: WikiAppearance.line),
+                                          borderRadius: BorderRadius.circular(10)),
+                child: Column(crossAxisAlignment: .stretch, children: [
+                    _header(fluent), reading, _statusBar(fluent),
+                ])))
+        }
         let content: Widget
         if _compact && _navigationOpen && _hasPanel {
             // A drawer over the reader, behind a scrim that closes it.
@@ -1119,32 +1134,15 @@ final class SiteShellState: State<StatefulWidget> {
             row.append(Expanded(child: main))
             content = Row(crossAxisAlignment: .stretch, children: row)
         }
-        return ColoredBox(color: WikiAppearance.paper, child: Column(crossAxisAlignment: .stretch, children: [
-            _brandHeader(), Expanded(child: content),
-        ] + (_showsPosts ? [_blogFooter()] : [])))
+        return ColoredBox(color: _showsPosts ? Self.blogBackground : WikiAppearance.paper, child: Column(crossAxisAlignment: .stretch, children: [
+            _showsPosts ? SizedBox(width: 0, height: 0, child: nil) : _brandHeader(), Expanded(child: content),
+        ]))
     }
 
-    /// The blog's footer, the same words as the front page's: the name and year, what made it, and the feed.
-    private func _blogFooter() -> Widget {
-        guard let m = _manifest else { return SizedBox(width: 0, height: 0, child: nil) }
-        let year = m.postsNewestFirst().compactMap { $0.date.map { String($0.prefix(4)) } }.max()
-        let muted = Color(0xFF666E79)
-        let style = WikiAppearance.text(13, color: muted)
-        let link = WikiAppearance.text(13, color: muted)
-        let name = m.title.isEmpty ? "Starling blog" : m.title
-        let title = Text(name + (year.map { " © " + $0 } ?? ""), style: WikiAppearance.text(13, bold: true, color: WikiAppearance.ink))
-        let made = Text("Made with Starling Office", style: style, softWrap: false, overflow: .ellipsis)
-        let buttons: [Widget] = [
-            Button(onPressed: { hostOpenURL?("https://github.com/starling-build/starling") }, child: Text("Project", style: link)),
-            Chrome.gap(4),
-            Button(onPressed: { hostOpenURL?(m.base + "feed.xml") }, child: Text("Feed", style: link)),
-        ]
-        // (On a phone the credit goes under the name: one row is too narrow for both.)
-        let left: [Widget] = _compact
-            ? [Expanded(child: Column(mainAxisAlignment: .center, crossAxisAlignment: .start, children: [title, Chrome.vgap(2), made]))]
-            : [title, Chrome.gap(16), Expanded(child: made)]
-        return SizedBox(height: _compact ? 58 : 44, child: Padding(padding: EdgeInsets(horizontal: _compact ? 20 : 32), child: Row(children: left + buttons)))
-    }
+    /// The visitor asked for the dark scheme (the page passes `--dark`): the post page's own header goes dark.
+    /// The document stays white paper.
+    static let dark = CommandLine.arguments.contains("--dark")
+    static var blogBackground: Color { dark ? Color(0xFF101318) : Color(0xFFFBFAF7) }
 
     private func _brandHeader() -> Widget {
         var items: [Widget] = [
@@ -1479,19 +1477,20 @@ final class SiteShellState: State<StatefulWidget> {
 
     /// A blog post's header, above the document: title, the abstract as a dek, then the author, date and reading time.
     private func _postHeader(_ post: SiteNode) -> Widget {
-        let ink = Color(0xFF16191D), text = Color(0xFF2A2F36), muted = Color(0xFF666E79)
+        let ink = Self.dark ? Color(0xFFF1F3F6) : Color(0xFF16191D), text = Self.dark ? Color(0xFFCFD4DB) : Color(0xFF2A2F36)
+        let muted = Self.dark ? Color(0xFF97A0AB) : Color(0xFF666E79)
         var parts: [String] = []
         if let a = post.author ?? _manifest?.details?.byline, !a.isEmpty { parts.append(a) }
         if let d = post.date { parts.append(SiteDay.display(d)) }
         if let m = post.minutes { parts.append("\(m) min read") }
         var col: [Widget] = []
-        if !parts.isEmpty { col += [Text(parts.joined(separator: "  ·  "), style: WikiAppearance.text(_compact ? 13 : 14, color: muted)), Chrome.vgap(10)] }
-        col += [Text(post.title, style: WikiAppearance.text(_compact ? 26 : 34, bold: true, color: ink))]
+        if !parts.isEmpty { col += [Text(parts.joined(separator: "  ·  "), style: WikiAppearance.franklin(_compact ? 13 : 14, color: muted)), Chrome.vgap(10)] }
+        col += [Text(post.title, style: WikiAppearance.franklin(_compact ? 26 : 34, bold: true, color: ink))]
         if let dek = post.summary, !dek.isEmpty {
-            col += [Chrome.vgap(_compact ? 8 : 10), Text(dek, style: WikiAppearance.text(_compact ? 16 : 17, color: text), overflow: .ellipsis, maxLines: _compact ? 3 : 2)]
+            col += [Chrome.vgap(_compact ? 8 : 10), Text(dek, style: WikiAppearance.franklin(_compact ? 16 : 17, color: text), overflow: .ellipsis, maxLines: _compact ? 3 : 2)]
         }
         return Align(alignment: Alignment.topLeft, child: ConstrainedBox(constraints: BoxConstraints(maxWidth: 860), child:
-            Padding(padding: EdgeInsets(left: _compact ? 20 : 40, top: _compact ? 16 : 24, right: _compact ? 20 : 40, bottom: _compact ? 8 : 12),
+            Padding(padding: EdgeInsets(left: _compact ? 12 : 0, top: _compact ? 18 : 30, right: _compact ? 12 : 0, bottom: _compact ? 12 : 16),
                     child: Column(crossAxisAlignment: .start, children: col))))
     }
 
@@ -1534,7 +1533,9 @@ final class SiteShellState: State<StatefulWidget> {
         var items: [Widget] = [
             Button(onPressed: { [weak self] in guard let self else { return }; set(.percent(SiteZoom.zoomedOut(from: self._scale))) }, child: Text("−")),
             Chrome.gap(4),
-            SizedBox(width: 48, height: nil, child: Center(child: Text(SiteZoom.label(_scale), style: WikiAppearance.text(14, bold: true)))),
+            SizedBox(width: 48, height: nil, child: Center(child: Text(SiteZoom.label(_scale), style: _showsPosts
+                ? WikiAppearance.franklin(14, bold: false, color: Color(Self.dark ? 0xFFB4BBC6 : 0xFF4A5565))
+                : WikiAppearance.text(14, bold: true)))),
             Chrome.gap(4),
             Button(onPressed: { [weak self] in guard let self else { return }; set(.percent(SiteZoom.zoomedIn(from: self._scale))) }, child: Text("+")),
         ]
@@ -1669,14 +1670,18 @@ final class SiteShellState: State<StatefulWidget> {
         if let open = hostOpenURL { open(link) } else { setState { _status = link } }
     }
 
-    private func _statusBar(_ fluent: FluentThemeData) -> Widget {
+    private var _statusLine: String {
         var parts: [String] = []
         if showPages { parts.append("Page \(_pageInfo.page) of \(_pageInfo.count == 0 || _streaming ? "…" : String(_pageInfo.count))") }
         if let s = _status { parts.append(s) }
         else if store.canEdit { parts.append("Local draft preview — edit and review here, then publish when ready.") }
+        return parts.joined(separator: " · ")
+    }
+
+    private func _statusBar(_ fluent: FluentThemeData) -> Widget {
         return DecoratedBox(
             decoration: BoxDecoration(border: Border(top: BorderSide(color: WikiAppearance.line, width: 1))),
             child: Padding(padding: EdgeInsets(left: 20, top: 10, right: 20, bottom: 10),
-                           child: Text(parts.joined(separator: " · "), style: fluent.typography.caption?.copyWith(color: WikiAppearance.muted), softWrap: false, overflow: .ellipsis)))
+                           child: Text(_statusLine, style: fluent.typography.caption?.copyWith(color: WikiAppearance.muted), softWrap: false, overflow: .ellipsis)))
     }
 }

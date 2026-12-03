@@ -524,13 +524,16 @@ enum SiteBuilder {
                     coverName = "cover." + cover.ext
                     try cover.data.write(to: URL(fileURLWithPath: out + "/" + node.slug + "/" + coverName!), options: .atomic)
                 }
-                let author = doc.property("creator").trimmingWhitespace()
+                let author = SiteBlog.authorName(creator: doc.property("creator"), byline: config.details?.byline, blog: SiteBlog.name(manifest.title))
                 let day = SiteBlog.date(node: node, doc: doc, firstCommit: repo.flatMap { Self.firstCommitDay(repo: $0, slug: node.slug) })
                 let post = SiteBlog.Post(slug: node.slug, title: node.title, date: day, abstract: abstract, cover: coverName,
-                                         minutes: SiteBlog.readingMinutes(text), author: author.isEmpty ? config.details?.byline : author)
+                                         minutes: SiteBlog.readingMinutes(text), author: author)
                 posts.append(post)
                 blogHead = SiteBlog.PostHead(name: SiteBlog.name(manifest.title), post: post,
-                                             image: post.cover.flatMap { SiteBlog.absolute(SitePublicAddress.url(website: config.url, route: manifest.base), base: manifest.base, path: node.slug + "/" + $0) })
+                                             image: post.cover.flatMap { SiteBlog.absolute(SitePublicAddress.url(website: config.url, route: manifest.base), base: manifest.base, path: node.slug + "/" + $0) },
+                                             tagline: config.details?.summary ?? "",
+                                             year: SiteBlog.copyrightYear(posts: [post], fallback: 2026),
+                                             rights: config.details?.rights, byline: config.details?.byline)
             }
             let html = SiteShellPage.render(template: template, base: manifest.base, route: manifest.route(node.slug),
                                             title: node.title, siteTitle: manifest.title,
@@ -711,8 +714,18 @@ enum SiteShellPage {
             let backHTML = allPosts.map { "<p class=\"starling-allposts\"><a href=\"" + escape($0) + "\">← Back to all posts</a></p>\n" } ?? ""
             let detailFields = [details?.byline, details?.summary, details?.edition, details?.rights].compactMap { $0 }
             let detailsHTML = detailFields.isEmpty ? "" : "<aside aria-label=\"About this publication\">" + detailFields.map { "<p>" + escape($0) + "</p>" }.joined() + "</aside>\n"
-            html.replaceSubrange(r, with: "<body class=\"starling-publication\">\n" + SiteReaderFallback.markup + "<main id=\"starling-text\" class=\"starling-sr\" aria-label=\"" + escape(siteTitle) + "\">\n" + backHTML + navHTML
+            let bodyClass: String = blog == nil ? "" : " blog blogpost"
+            let masthead: String = blog?.top(base: base) ?? ""
+            html.replaceSubrange(r, with: "<body class=\"starling-publication" + bodyClass + "\">\n" + masthead + SiteReaderFallback.markup + "<main id=\"starling-text\" class=\"starling-sr\" aria-label=\"" + escape(siteTitle) + "\">\n" + backHTML + navHTML
                 + detailsHTML + "<article id=\"starling-article\" aria-label=\"" + escape(title) + "\">\n" + downloadsHTML + elements + "\n</article>\n</main>")
+        }
+        if let blog {
+            if let r = html.rangeOfSubstring("</head>") { html.replaceSubrange(r, with: blog.style(base: base) + "</head>") }
+            if let r = html.rangeOfSubstring("<canvas id=\"starling\"></canvas>") { html.replaceSubrange(r, with: "<canvas id=\"starling\"></canvas>\n" + blog.bottom(base: base)) }
+            // The reader draws its own header and toolbar: tell it the visitor's colour scheme.
+            if let r = html.rangeOfSubstring("args: ['--site', '\(escape(base))'],") {
+                html.replaceSubrange(r, with: "args: ['--site', '\(escape(base))'].concat(window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches ? ['--dark'] : []),")
+            }
         }
         return html
     }
