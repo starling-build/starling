@@ -374,6 +374,14 @@ export function canvasRatio({ dpr, coarse, screenWidth, screenHeight }) {
 }
 
 /** An error naming the missing WebAssembly features, or null when all are there. */
+/// The canvas height a phone's on-screen keyboard asks for: the visible height, or null to leave the canvas to its CSS.
+/// The visual viewport also shrinks when the READER pinches the page (scale > 1): that is a zoom, not a keyboard, and
+/// resizing the canvas under it reflows the document and scrolls it to the top mid-gesture.
+export function keyboardCanvasHeight({ readingText, visualHeight, innerHeight, scale }) {
+  if (readingText || !visualHeight || (scale ?? 1) > 1.01) return null;
+  return visualHeight < innerHeight - 1 ? visualHeight : null;
+}
+
 export function unsupportedBrowser() {
   if (typeof WebAssembly === 'undefined' || !WebAssembly.validate) {
     return new Error('This browser has no WebAssembly. Update iOS or Safari (iOS 15 or later is needed), or use a current Chrome, Edge or Firefox.');
@@ -477,6 +485,21 @@ export async function startStarling({ canvas, app, appBrotli, preloaded, immutab
     fontManifest.then(entries => {
       for (const entry of entries) {
         if (!entry.firstPaint || !entry.scripts?.includes(typedScript)) continue;
+        const bytes = fetchFontBytes(entry);
+        bytes.catch(() => {}); // the loader fetches again if it failed
+        earlyFonts.set(entry.url, bytes);
+      }
+    }).catch(() => {});
+  }
+  // A site's shell page names the families its first paragraphs use (`<meta name="starling-fonts">`): their faces are
+  // fetched now, beside the app, not once the app has run far enough to ask (on a phone with no JIT that is seconds).
+  const namedFonts = (document.querySelector('meta[name="starling-fonts"]')?.content ?? '')
+    .split(',').map(name => name.trim().toLowerCase()).filter(Boolean);
+  if (namedFonts.length) {
+    fontManifest.then(entries => {
+      for (const entry of entries) {
+        if (!entry.lazy || entry.faces || entry.scripts || earlyFonts.has(entry.url)) continue;
+        if (!entry.families?.some(family => namedFonts.includes(family.toLowerCase()))) continue;
         const bytes = fetchFontBytes(entry);
         bytes.catch(() => {}); // the loader fetches again if it failed
         earlyFonts.set(entry.url, bytes);
@@ -657,6 +680,17 @@ export async function startStarling({ canvas, app, appBrotli, preloaded, immutab
       };
       document.body.appendChild(frame);
       setTimeout(() => URL.revokeObjectURL(url), 600000);
+    },
+    set_reading(on) {
+      document.body.classList.toggle('reading', !!on);
+    },
+    // A phone's blog post keeps its canvas the size of the window and lays the page's masthead and footer over it
+    // (see the blog page's CSS): the app asks how much to leave. 0 when they are tucked away, or not overlaid.
+    page_inset(edge) {
+      if (!document.body.classList.contains('blogpost') || document.body.classList.contains('reading')) return 0;
+      if (!window.matchMedia('(max-width:640px),(max-height:500px)').matches) return 0;
+      const bar = document.querySelector(edge === 0 ? '.masthead' : '.colophon');
+      return bar ? bar.getBoundingClientRect().height : 0;
     },
     set_title(pointer, length) {
       document.title = utf8.decode(appBytes().subarray(pointer, pointer + length));
@@ -1121,7 +1155,14 @@ export async function startStarling({ canvas, app, appBrotli, preloaded, immutab
     },
     register: registerFont,
     registerFile,
-    changed: () => swift.starling_fonts_changed(),
+    changed: families => {
+      if (!families?.length || !swift.starling_fonts_changed_for) return swift.starling_fonts_changed();
+      const names = encoder.encode(families.join('\n'));
+      const pointer = swift.starling_alloc(names.length);
+      appBytes().set(names, pointer);
+      swift.starling_fonts_changed_for(pointer, names.length);
+      swift.starling_free(pointer);
+    },
     status: state => { fontsPending = state.pending.length; onFontStatus?.(state); },
   });
   // The glyph-fallback chain of the script fonts, declared now in table order
@@ -1184,8 +1225,11 @@ export async function startStarling({ canvas, app, appBrotli, preloaded, immutab
     const visual = window.visualViewport;
     const readingText = document.body.classList.contains('starling-publication')
       && !document.body.classList.contains('starling-interactive');
-    if (!readingText && visual && visual.height < window.innerHeight - 1) {
-      canvas.style.height = `${visual.height}px`;
+    const keyboardHeight = visual ? keyboardCanvasHeight({
+      readingText, visualHeight: visual.height, innerHeight: window.innerHeight, scale: visual.scale,
+    }) : null;
+    if (keyboardHeight !== null) {
+      canvas.style.height = `${keyboardHeight}px`;
       window.scrollTo(0, 0);
     } else {
       canvas.style.height = '';
@@ -1221,7 +1265,7 @@ export async function startStarling({ canvas, app, appBrotli, preloaded, immutab
     } else if (event !== LEAVE) {
       lastAt.set(dom.pointerId, [x, y]);
     }
-    if (event === DOWN) canvas.setPointerCapture(dom.pointerId);
+    if (event === DOWN) { try { canvas.setPointerCapture(dom.pointerId); } catch (_) { /* a pointer the page no longer has (a synthetic or already-lifted one) */ } }
     swift.starling_pointer(event, dom.pointerId, KINDS[dom.pointerType] ?? 1, x, y, dom.buttons, dom.timeStamp);
     dom.preventDefault();
   };

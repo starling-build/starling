@@ -896,9 +896,9 @@ child's route does not include its parent's).
 The build is ~60 MB on disk (the app, fonts, skwasm); Pages serves it
 gzipped: app.wasm is 7.8 MB over the wire, skwasm.wasm 1.6 MB.
 
-**The demo: https://starling-build.github.io/site-demo/** (repository
-starling-build/site-demo, made 2026-10-18 from examples/site with
-`"base": "/site-demo/"`, published with `--site-publish`, Pages set to
+**The blog: https://starling-build.github.io/blog/** (repository
+starling-build/blog, renamed from site-demo 2026-12-02; made 2026-10-18 from examples/site with
+`"base": "/site-demo/"` (now `"/blog/"`), published with `--site-publish`, Pages set to
 main `/docs` through the API; the first deploy took 32 s and the site
 answered 45 s after the push). Measured from a cold headless Chrome on the
 dev Mac: app.wasm downloads in 1.3 s, the app is running before 3 s, the
@@ -1013,7 +1013,7 @@ are still only on the canvas, which is the next accessibility step.
 
 **Crawlers (2026-10-19):** with `"url"` in `site.json` the build writes
 `sitemap.xml` (every route) and `robots.txt`; the demo has
-`https://starling-build.github.io/site-demo`.
+`https://starling-build.github.io/blog`.
 
 **Word and History (2026-10-19):** the reader's Word button downloads the
 page as .docx (the source document, for a reader who wants Word); with
@@ -1062,8 +1062,8 @@ after the page loads: the editable lays the new document out on its next
 frame, and a reveal before that has no layout to measure against and was
 lost (the paragraph selected but not scrolled to).
 
-**Where it stands, end of 2026-10-19:** the demo at
-https://starling-build.github.io/site-demo/ has the welcome pitch and
+**Where it stands, end of 2026-10-19:** the demo (now the blog) at
+https://starling-build.github.io/blog/ has the welcome pitch and
 three published documents; a visitor gets pages or flow, contents with
 page numbers, find, paragraph links that copy, static PDF and Word
 downloads, a History link into git, a hidden text layer with every page
@@ -1504,3 +1504,36 @@ Zoom is a layout scale, so text stays sharp at every size (`SiteZoom`):
 steps 50, 75, 100, 125, 150, 200, 300 %; Fit width (default on a desktop) and
 Fit page; Ctrl/Cmd + wheel (10 % a notch) and a pinch. The choice is kept
 while scrolling and when moving between posts. Tests: `SiteZoomTests`.
+
+## The blog look (R-SITE-3, 2026-12-02)
+
+Any site with `details.layout = "blog"` gets a masthead (the site title,
+default "Starling blog", the publication summary as tagline, Home and Feed),
+a front page with the newest post as a large feature (cover, title, abstract,
+date, reading time) and older posts as a list, and a footer (name, year,
+"Made with Starling Office", Feed). A post page has the same
+masthead and footer as the front page, written as plain HTML around the
+reader's canvas, and a header above the Word view: author, date, reading time,
+title, abstract as dek. The author is the publication's byline if set, else
+the document's creator if it reads as a person's name (two or more
+capitalised words, no digits or @), else the blog name. The build also writes `feed.xml` (Atom), `favicon.svg`, Open
+Graph and Twitter tags with the cover as image, canonical URLs, and the page
+title "Post title — Blog name". Type is Libre Franklin (OFL), bundled under
+`fonts/`. Light and dark follow the visitor. The web host reports light to the app, so
+the post page passes `--dark` to the reader from `matchMedia`; the reader's
+header and quiet toolbar go dark and the document stays white paper. The
+shell page's own publication CSS comes later in the document, so blog rules
+for a post page need the higher specificity (`body.blogpost …`). Reading time is words / 230 per minute (CJK 400 characters).
+The demo repository moved from site-demo to blog and keeps only the Office
+suite post, whose `cover` is set to its stack diagram. Headless Chromium
+ignores the dark preference: for dark screenshots, build a copy with the
+media query forced (`@media all`) and matchMedia replaced by `true`.
+
+### The slim bar on a phone (2026-12-03)
+
+At 640 px wide or less, once the reader of a post is scrolled past the top, the masthead and post header give way to one bar: blog name, post title cut short, zoom, Contents. They come back at the top.
+
+- The swap waits until no finger is down: hiding the HTML masthead moves the canvas, which would move the page under a drag. The top line of text stays the top line; more shows below it.
+- Only for a document more than twice the screen's height, so a short one cannot collapse, snap back to the top and restore in a loop.
+- The page learns of it through the host call `set_reading` (body class `reading`). The masthead is clipped away, not removed, so crawlers and screen readers keep it. The footer goes the same way and comes back with the full header.
+- The reader's focus ring shows only for keyboard focus (`html.keyboard`, set by Tab, cleared by a click or touch). `:focus-visible` is not enough: the canvas is focused by script.

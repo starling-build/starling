@@ -52,6 +52,18 @@ public final class SystemFontsNotifier: Listenable {
     ///
     /// **Dart Source:** `binding.dart:191-195`
     public func notifyListeners() {
+        notifyListeners(families: nil)
+    }
+
+    /// The families whose faces arrived, while their listeners run: nil when it is not known which (a script's fallback
+    /// faces, or a host that does not say), so a listener must treat every family as changed. A text editor sets again
+    /// only the paragraphs that use these.
+    nonisolated(unsafe) public private(set) var changedFamilies: [String]?
+
+    /// Notifies the listeners that the faces of `families` arrived (nil: not known which).
+    public func notifyListeners(families: [String]?) {
+        changedFamilies = families
+        defer { changedFamilies = nil }
         _lock.lock()
         let listeners = _listeners
         _lock.unlock()
