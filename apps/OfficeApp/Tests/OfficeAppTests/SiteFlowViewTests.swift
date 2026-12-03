@@ -122,4 +122,35 @@ final class SiteFlowViewTests: XCTestCase {
         ui.tap(at: Offset(180, 320))
         XCTAssertEqual(closed, 1, "a tap with the picture at its fit leaves the viewer")
     }
+
+    func testADrawingThatCarriesTextIsAPictureTheReaderOpens() throws {
+        // A published diagram is a w:drawing with markup and its own text (a text box), and no bytes.
+        var image = ImageAttachment(data: Data(), width: 300, height: 200, name: "w:drawing")
+        image.sourceXML = "<w:drawing xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><wp:inline xmlns:wp=\"http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing\"/></w:drawing>"
+        image.textBox = RichTextBox(paragraphs: [RichParagraph(text: "A box")])
+        var doc = RichDocument()
+        var p = RichParagraph(text: "")
+        p.image = image
+        doc.paragraphs = [RichParagraph(text: "Before"), p, RichParagraph(text: "After")]
+        let c = RichDocumentController(document: doc)
+        c.readOnly = true
+        var opened: ImageAttachment?
+        let theme = RichTextTheme(fontFamily: OfficeFonts.defaultFamily)
+        theme.fontFamilyResolver = OfficeFonts.substitute
+        theme.faceResolver = OfficeFonts.face
+        let ui = WidgetTester(FluentApp(theme: OfficeAppearance.theme(.light),
+                                        home: SizedBox(width: 360, height: 600, child: RichEditable(
+                                            controller: c, theme: theme, autofocus: false, onPictureActivate: { opened = $0 })),
+                                        title: "Test"), size: Size(360, 640))
+        defer { ui.dispose() }
+        for _ in 0 ..< 60 { ui.pump(); RunLoop.main.run(until: Date().addingTimeInterval(0.003)) }
+        let element = try XCTUnwrap(ui.elements().first { ($0.widget as? RichEditable)?.controller === c })
+        let state = try XCTUnwrap((element as? StatefulElement)?.state as? RichEditableState)
+        // Somewhere down the column the drawing stands: some point of a coarse grid hits it, and the first line (text) does not.
+        var found = false
+        for y in stride(from: 20.0, to: 600.0, by: 10.0) where state._picture(at: Offset(180, y)) != nil { found = true }
+        XCTAssertTrue(found, "the drawing with text is a picture to open")
+        XCTAssertNil(state._picture(at: Offset(30, 8)), "text is not")
+        _ = opened
+    }
 }

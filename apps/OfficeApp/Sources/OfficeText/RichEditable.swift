@@ -1686,8 +1686,8 @@ public final class RichEditableState: State<StatefulWidget> {
         _syncLayoutIfNeeded()
         let doc = _shownDocument
         func openable(_ image: ImageAttachment) -> Bool {
-            // (A drawing or a chart has no bytes of its own, only its markup: the layout draws it.)
-            !image.isHiddenObject && image.name != "table" && image.textBox == nil && (image.hasPicture || image.sourceXML != nil)
+            // (A drawing or a chart has no bytes of its own, only its markup: the layout draws it, its own text too.)
+            !image.isHiddenObject && image.name != "table" && (image.hasPicture || image.sourceXML != nil)
         }
         if let k = _floatingImage(at: local), let image = doc.paragraphs[k].image, openable(image) { return image }
         if let hit = _inlineImage(at: local), let image = doc.paragraphs[hit.paragraph].inlineImages[hit.id], openable(image) { return image }

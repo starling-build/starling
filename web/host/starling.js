@@ -1254,7 +1254,7 @@ export async function startStarling({ canvas, app, appBrotli, preloaded, immutab
     } else if (event !== LEAVE) {
       lastAt.set(dom.pointerId, [x, y]);
     }
-    if (event === DOWN) canvas.setPointerCapture(dom.pointerId);
+    if (event === DOWN) { try { canvas.setPointerCapture(dom.pointerId); } catch (_) { /* a pointer the page no longer has (a synthetic or already-lifted one) */ } }
     swift.starling_pointer(event, dom.pointerId, KINDS[dom.pointerType] ?? 1, x, y, dom.buttons, dom.timeStamp);
     dom.preventDefault();
   };

@@ -92,7 +92,7 @@ final class SitePictureViewerState: State<StatefulWidget> {
 
     override func build(_ context: any BuildContext) -> Widget {
         let close = picture.onClose
-        return ColoredBox(color: Color(0xF2101318), child: Stack(children: [
+        return ColoredBox(color: Color(0xFF101318), child: Stack(children: [
             Positioned(left: 0, top: 0, right: 0, bottom: 0, child: GestureDetector(
                 onTap: { [weak self] in if (self?._view.scale ?? 1) <= 1.0001 { close() } },
                 onScaleStart: { [weak self] d in
