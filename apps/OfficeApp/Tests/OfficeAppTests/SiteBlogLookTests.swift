@@ -15,10 +15,18 @@ final class SiteBlogLookTests: XCTestCase {
     /// A phone reader scrolled into a post gets a slim bar: the masthead leaves the screen but not the page.
     func testScrolledPhoneHidesMastheadFromViewOnly() {
         let rule = SiteBlog.css.components(separatedBy: "\n").first { $0.contains("blogpost.reading .masthead") } ?? ""
+        XCTAssertTrue(rule.contains("blogpost.reading .colophon"))
         XCTAssertTrue(rule.hasPrefix("@media (max-width:640px)"))
         XCTAssertTrue(rule.contains("clip-path:inset(50%)"))
         XCTAssertFalse(rule.contains("display:none"))
         XCTAssertFalse(rule.contains("visibility:hidden"))
+    }
+
+    func testReaderFocusRingIsForTheKeyboardOnly() {
+        XCTAssertTrue(SiteBlog.css.contains("body.blogpost canvas{outline:none}"))
+        XCTAssertTrue(SiteBlog.css.contains("html.keyboard body.blogpost canvas:focus{outline:3px"))
+        XCTAssertTrue(SiteBlog.focusScript.contains("e.key === 'Tab'"))
+        XCTAssertTrue(SiteBlog.focusScript.contains("'pointerdown'"))
     }
 
     func testReadingTime() {

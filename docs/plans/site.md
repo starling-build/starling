@@ -1535,4 +1535,5 @@ At 640 px wide or less, once the reader of a post is scrolled past the top, the 
 
 - The swap waits until no finger is down: hiding the HTML masthead moves the canvas, which would move the page under a drag. The top line of text stays the top line; more shows below it.
 - Only for a document more than twice the screen's height, so a short one cannot collapse, snap back to the top and restore in a loop.
-- The page learns of it through the host call `set_reading` (body class `reading`). The masthead is clipped away, not removed, so crawlers and screen readers keep it. The footer stays.
+- The page learns of it through the host call `set_reading` (body class `reading`). The masthead is clipped away, not removed, so crawlers and screen readers keep it. The footer goes the same way and comes back with the full header.
+- The reader's focus ring shows only for keyboard focus (`html.keyboard`, set by Tab, cleared by a click or touch). `:focus-visible` is not enough: the canvas is focused by script.

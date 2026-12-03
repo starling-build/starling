@@ -293,6 +293,15 @@ enum SiteBlog {
     }
 
     /// The footer: the blog's name and year, what made it, and the feed.
+    /// `html.keyboard` while the keyboard is in use: Tab sets it, a mouse button or a finger clears it.
+    static let focusScript = """
+        <script>
+        addEventListener('keydown', e => { if (e.key === 'Tab') document.documentElement.classList.add('keyboard'); }, true);
+        addEventListener('pointerdown', () => document.documentElement.classList.remove('keyboard'), true);
+        </script>
+
+        """
+
     static func footer(name: String, base: String, year: Int, rights: String?, byline: String?) -> String {
         let esc = SiteShellPage.escape
         var extra = ""
@@ -336,7 +345,7 @@ enum SiteBlog {
         /// The page's own masthead, above the reader: the same one the front page has.
         func top(base: String) -> String { SiteBlog.masthead(name: name, tagline: tagline, base: base, current: false) }
         /// The footer under the reader: the same one the front page has.
-        func bottom(base: String) -> String { SiteBlog.footer(name: name, base: base, year: year, rights: rights, byline: byline) }
+        func bottom(base: String) -> String { SiteBlog.footer(name: name, base: base, year: year, rights: rights, byline: byline) + SiteBlog.focusScript }
         /// The type, the colours (light and dark) and the layout of the two.
         func style(base: String) -> String { SiteBlog.fontFaces(base: base) + "<style>" + SiteBlog.css + "</style>\n" }
 
@@ -487,8 +496,12 @@ enum SiteBlog {
     body.blogpost .colophon{margin-top:0;flex:none}
     body.blogpost .colophon .wrap{padding-top:10px;padding-bottom:10px;font-size:13px}
     body.blogpost .masthead{flex:none}
-    /* A phone reader scrolled into the post: the reader draws a slim bar, and the masthead stays for crawlers and screen readers only. */
-    @media (max-width:640px){body.blogpost.reading .masthead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);border:0}body.blogpost canvas{outline:none}}
+    /* The reader's focus ring is for the keyboard only. The page script focuses the canvas itself, which the browser
+       counts as focus-visible even after a click or a touch, so the page notes which was used last. */
+    body.blogpost canvas{outline:none}
+    html.keyboard body.blogpost canvas:focus{outline:3px solid var(--accent);outline-offset:-3px}
+    /* A phone reader scrolled into the post: the reader draws a slim bar; the masthead and footer stay for crawlers and screen readers only. */
+    @media (max-width:640px){body.blogpost.reading .masthead,body.blogpost.reading .colophon{position:absolute;width:1px;height:1px;margin:0;overflow:hidden;clip-path:inset(50%);border:0}}
     @media (min-width:900px){.wrap{padding-left:32px;padding-right:32px}.masthead .wrap{padding-top:22px;padding-bottom:22px}main.wrap{padding-top:44px}.feature .text{padding-top:32px}}
     """
 
