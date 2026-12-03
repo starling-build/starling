@@ -374,6 +374,14 @@ export function canvasRatio({ dpr, coarse, screenWidth, screenHeight }) {
 }
 
 /** An error naming the missing WebAssembly features, or null when all are there. */
+/// The canvas height a phone's on-screen keyboard asks for: the visible height, or null to leave the canvas to its CSS.
+/// The visual viewport also shrinks when the READER pinches the page (scale > 1): that is a zoom, not a keyboard, and
+/// resizing the canvas under it reflows the document and scrolls it to the top mid-gesture.
+export function keyboardCanvasHeight({ readingText, visualHeight, innerHeight, scale }) {
+  if (readingText || !visualHeight || (scale ?? 1) > 1.01) return null;
+  return visualHeight < innerHeight - 1 ? visualHeight : null;
+}
+
 export function unsupportedBrowser() {
   if (typeof WebAssembly === 'undefined' || !WebAssembly.validate) {
     return new Error('This browser has no WebAssembly. Update iOS or Safari (iOS 15 or later is needed), or use a current Chrome, Edge or Firefox.');
@@ -1217,8 +1225,11 @@ export async function startStarling({ canvas, app, appBrotli, preloaded, immutab
     const visual = window.visualViewport;
     const readingText = document.body.classList.contains('starling-publication')
       && !document.body.classList.contains('starling-interactive');
-    if (!readingText && visual && visual.height < window.innerHeight - 1) {
-      canvas.style.height = `${visual.height}px`;
+    const keyboardHeight = visual ? keyboardCanvasHeight({
+      readingText, visualHeight: visual.height, innerHeight: window.innerHeight, scale: visual.scale,
+    }) : null;
+    if (keyboardHeight !== null) {
+      canvas.style.height = `${keyboardHeight}px`;
       window.scrollTo(0, 0);
     } else {
       canvas.style.height = '';

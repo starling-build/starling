@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 // starling.js registers page-level listeners as it loads; the stubs let node import it for its pure functions.
 globalThis.window ??= { addEventListener() {}, matchMedia: () => ({ matches: false }) };
 globalThis.document ??= { addEventListener() {} };
-const { canvasRatio } = await import('../../web/host/starling.js');
+const { canvasRatio, keyboardCanvasHeight } = await import('../../web/host/starling.js');
 
 test('a 3x phone draws at 2x', () => {
   assert.equal(canvasRatio({ dpr: 3, coarse: true, screenWidth: 393, screenHeight: 852 }), 2);
@@ -30,4 +30,16 @@ test('a tablet and a desktop keep the screen ratio', () => {
 
 test('a missing ratio is 1', () => {
   assert.equal(canvasRatio({ dpr: undefined, coarse: false, screenWidth: 1000, screenHeight: 700 }), 1);
+});
+
+test('a keyboard shrinks the canvas to the visible height, and a text reader or a full view does not', () => {
+  assert.equal(keyboardCanvasHeight({ readingText: false, visualHeight: 400, innerHeight: 714, scale: 1 }), 400);
+  assert.equal(keyboardCanvasHeight({ readingText: true, visualHeight: 400, innerHeight: 714, scale: 1 }), null);
+  assert.equal(keyboardCanvasHeight({ readingText: false, visualHeight: 714, innerHeight: 714, scale: 1 }), null);
+});
+
+test('a pinch-zoomed page is not a keyboard: the canvas keeps its height (R-WEB-8)', () => {
+  // Zoomed 2x, the visual viewport is half the window: the canvas must not become half its size, reflowing the post.
+  assert.equal(keyboardCanvasHeight({ readingText: false, visualHeight: 357, innerHeight: 714, scale: 2 }), null);
+  assert.equal(keyboardCanvasHeight({ readingText: false, visualHeight: 600, innerHeight: 714, scale: 1.19 }), null);
 });
