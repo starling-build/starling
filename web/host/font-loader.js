@@ -182,7 +182,9 @@ export function createFontLoader(entries, { register, registerFile, changed, sta
       pending.delete(key); report();
       // After the pending flag clears: the relayout asks scriptPending, and a
       // script still marked pending is drawn clear, with nothing to redraw it.
-      if (loaded.has(key)) changed();
+      // (Which families arrived, for an editor that sets again only the text in them; none for a script's files, whose
+      // glyphs any text may draw, and for the fallback chain.)
+      if (loaded.has(key)) changed(group.some(entry => entry.fallback || entry.scripts?.length) ? null : [...new Set(group.flatMap(entry => facesOf(entry).map(face => face.family)))]);
     });
     pending.set(key, promise);
     failed.delete(key);

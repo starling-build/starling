@@ -613,7 +613,13 @@ public final class RichDocumentController: ChangeNotifier {
     }
 
     /// A page that arrives in parts (R-WEB-6): what `{NUMPAGES}` shows while the last part is not here ("…"); nil once it is.
-    public var pageCountText: String? = nil
+    public var pageCountText: String? = nil {
+        didSet { if oldValue != nil, pageCountText == nil { notifyListeners() } }
+    }
+
+    /// A page that arrives in parts: how many paragraphs it will have once every part is here (0: not known). The page
+    /// view decides on opening a long document a prefix at a time by this, not by the head alone.
+    public var paragraphsExpected = 0
 
     /// A page that arrives in parts: every section of the whole page, known from its head (see `StoredSection`);
     /// empty for a document loaded whole.

@@ -542,9 +542,33 @@ public final class RichEditableState: State<StatefulWidget> {
         _controller.addListener({ [weak self] in self?._onControllerChanged() }, owner: self)
         SystemFontsNotifier.shared.addListener({ [weak self] in
             guard let self else { return }
-            self._layout.invalidateForFonts()
-            self._syncLayout()
-            self._ensureCaretVisible()
+            SiteTiming.mark("fonts-changed opening=\(self.opening) limit=\(String(describing: self._openLimit)) count=\(self._layout.count) families=\(SystemFontsNotifier.shared.changedFamilies.map { $0.joined(separator: "|") } ?? "-")")
+            // (A prefix being opened is set again, and only as far as the reader has got: a screen and a half past what is on
+            // view. The rest comes back as the opening goes on, a slice a frame.)
+            if let limit = self._openLimit, self._layout.count > 0 {
+                let seen = self._layout.paragraphIndex(atY: self._scrollY + self._viewport.height * 2.5)
+                let doc = self._controller.document
+                let keep = Self._openCut(doc, max(14, seen + 1))
+                if keep < limit {
+                    self._layout.invalidateForFonts()
+                    self._openLimit = keep
+                    self._openPrefix = nil
+                    self._openLast = nil
+                    self._layout.apply([.all], paragraphCount: keep)
+                    self._repaint.notifyListeners()
+                    return
+                }
+            }
+            // (While the first layout is still running its slices set what a face changed again, a slice a frame: a
+            // whole-document pass here took 23 s of a phone's browser with no JIT, with the page blank throughout.)
+            if self.opening {
+                self._layout.invalidateForFonts()
+            } else {
+                // (After it, only the paragraphs that use what arrived are set again, a few a frame and those nearest the
+                // screen first; the rest keep the lines they have, drawn as before, until their turn.)
+                self._layout.forgetNestedLayouts()
+                self._queueFontRelay(families: SystemFontsNotifier.shared.changedFamilies)
+            }
             self._repaint.notifyListeners()
         }, owner: self)
         if RichTextInputConnection.enabled { _textInput = RichTextInputConnection(controller: _controller) }
@@ -626,7 +650,7 @@ public final class RichEditableState: State<StatefulWidget> {
 
     private func _onControllerChanged() {
         // (While opening, the next slice takes the change: a full pass here would undo the slicing.)
-        if _controller.loads != _seenLoads { _seenLoads = _controller.loads; opening = true; _openTried = false; _openLimit = nil; _openPrefix = nil }
+        if _controller.loads != _seenLoads { _seenLoads = _controller.loads; _fontRelay = []; opening = true; _openTried = false; _openLimit = nil; _openPrefix = nil }
         if opening { _repaint.notifyListeners(); _textInput?.sync(); return }
         let t0 = Self._perf ? DispatchTime.now().uptimeNanoseconds : 0
         _interim += 1
@@ -734,7 +758,18 @@ public final class RichEditableState: State<StatefulWidget> {
             let spent = Double(Self.openingNow() - t0)
             if before > 0 { _openPace = max(20_000, 0.5 * _openPace + 0.5 * spent / Double(max(1, limit - (_openLast ?? 0)))) }
             _openLast = limit
+            if limit >= full, _controller.pageCountText != nil {
+                // Caught up with the parts that are here; more are coming. What is laid out is drawn, and the next part
+                // (the controller's notification) comes back through here.
+                _openLimit = limit
+                if _layout.isPaged { _layout.provisionalFrom = _layout.provisionalPage }
+                _openDrawn = true
+                richEditablePartialFrames += 1
+                SiteTiming.mark("partial-frame-caught-up limit=\(limit)")
+                return true
+            }
             if limit >= full {
+                SiteTiming.mark("progressive-done paragraphs=\(limit)")
                 _openLimit = nil
                 _openPrefix = nil
                 _openLast = nil
@@ -748,11 +783,16 @@ public final class RichEditableState: State<StatefulWidget> {
             // (Pages are drawn when the first is final: the prefix's last paragraph begins on a page two on from it.)
             // (A flow has no pages: it is drawn once the prefix is a screen and a half tall; only its last paragraph can
             // still change, and it is painted as it stands.)
-            let ready = _layout.isPaged ? _layout.provisionalPage >= 1 : _layout.canvasSize.height >= max(_viewport.height, 700) * 1.5
+            // (The first draw of a flow waits for one screen of text, no more: where a paragraph takes a tenth of a second to
+            // set, the screen and a half before it was another second of nothing.)
+            let flowNeed = _openDrawn ? max(_viewport.height, 700) * 1.5 : max(_viewport.height, 200) * 1.1
+            let ready = _layout.isPaged ? _layout.provisionalPage >= 1 : _layout.canvasSize.height >= flowNeed
             if used >= budget, ready { break }
             // The next chunk: what the rest of the frame's time sets, or the next screenful when the frame has none left.
             let left = used >= budget ? 0.0 : Double(budget - used)
-            let count = max(16, min(max(48, limit), Int(left / _openPace)))
+            // (A frame with time in it takes what fits, two paragraphs at least: at a paragraph a tenth of a second it is
+            // 16 of them that fill two seconds of a page nobody can scroll.)
+            let count = max(left > 0 ? 2 : 16, min(max(48, limit), Int(left / _openPace)))
             let next = Self._openCut(_controller.document, limit + count)
             _openLimit = next
             _layout.apply([.inserted(at: limit, count: next - limit), .changed(limit - 1)], paragraphCount: next)
@@ -761,6 +801,7 @@ public final class RichEditableState: State<StatefulWidget> {
         if _layout.isPaged { _layout.provisionalFrom = _layout.provisionalPage }
         _openDrawn = true
         richEditablePartialFrames += 1
+        SiteTiming.mark("partial-frame limit=\(limit) pages=\(_layout.pageCount)")
         DispatchQueue.main.async { [weak self] in self?._repaint.notifyListeners() }
         return true
     }
@@ -784,6 +825,57 @@ public final class RichEditableState: State<StatefulWidget> {
     private var _openDrawn = false
     private func _noteOpeningInput() {
         if _openLimit != nil { _openInputAt = Self.openingNow() }
+    }
+
+    /// Paragraphs whose face arrived after the opening and that are still to be set again, farthest from the screen last.
+    private var _fontRelay: [Int] = []
+    private var _fontRelayBatch = 1
+    /// The most paragraphs one frame sets again for an arrived face (a test narrows it).
+    nonisolated(unsafe) static var fontRelayMaxBatch = 64
+    var fontRelayPending: Int { _fontRelay.count }
+
+    /// Whether `p` may be drawn in a face of `families` (lowercased): by name, by inheriting the document's, or, when it is
+    /// not known which arrived (`nil`), by any text a fallback face may supply. Conservative: when unsure, yes.
+    private func _usesFace(_ p: RichParagraph, _ families: Set<String>?) -> Bool {
+        guard let families else { return p.text.unicodeScalars.contains { $0.value >= 0x80 } }
+        if p.image != nil || p.cell != nil || p.style.list != nil { return true }
+        let resolver = _layout.theme.fontFamilyResolver
+        func hit(_ name: String?) -> Bool {
+            guard let name else { return false }
+            return families.contains(name.lowercased()) || families.contains((resolver?(name) ?? name).lowercased())
+        }
+        for run in p.runs {
+            let s = run.style
+            guard s.fontFamily != nil else { return true }
+            if hit(s.fontFamily) || hit(s.complexFontFamily) || hit(s.eastAsiaFontFamily) { return true }
+        }
+        return false
+    }
+
+    private func _queueFontRelay(families: [String]?) {
+        let doc = _controller.document
+        guard _layout.count == doc.paragraphs.count else { _layout.invalidateAll(); return }
+        let names = families.map { Set($0.map { $0.lowercased() }) }
+        let around = _layout.count > 0 ? _layout.paragraphIndex(atY: _scrollY + _viewport.height / 2) : 0
+        var pending = Set(_fontRelay)
+        for i in doc.paragraphs.indices where _usesFace(doc.paragraphs[i], names) { pending.insert(i) }
+        _fontRelay = pending.sorted { abs($0 - around) < abs($1 - around) || (abs($0 - around) == abs($1 - around) && $0 < $1) }
+    }
+
+    /// One frame's share of the paragraphs a face arrived for, within the frame's budget; true while some are left.
+    private func _relayFontBatch() {
+        guard !_fontRelay.isEmpty, _layout.width > 0 else { return }
+        let n = _shownDocument.paragraphs.count
+        let k = min(_fontRelay.count, max(1, min(_fontRelayBatch, Self.fontRelayMaxBatch)))
+        let batch = _fontRelay.prefix(k).filter { $0 < n }
+        _fontRelay.removeFirst(k)
+        let t0 = Self.openingNow()
+        _layout.apply(batch.map { .changed($0) }, paragraphCount: n)
+        _syncLayout()
+        let spent = max(1, Double(Self.openingNow() - t0))
+        // The next frame takes as many as fit the budget at the rate this one went.
+        _fontRelayBatch = max(1, min(Self.fontRelayMaxBatch, Int(Double(k) * Double(Self.openingFrame) / spent)))
+        if !_fontRelay.isEmpty { DispatchQueue.main.async { [weak self] in self?._repaint.notifyListeners() } }
     }
 
     private func _syncLayout() {
@@ -1148,16 +1240,22 @@ public final class RichEditableState: State<StatefulWidget> {
     }
 
     private func _syncLayoutSliced() -> Bool {
+        SiteTiming.mark("sliced limit=\(String(describing: _openLimit)) tried=\(_openTried) width=\(_layout.width) docs=\(_controller.document.paragraphs.count) expected=\(_controller.paragraphsExpected) paged=\(_w.pageSetup != nil)")
         _layout.pageCountText = _controller.pageCountText
         var changes = _controller.drainChanges()
         var starting = false
         if _openLimit == nil, !_openTried, _layout.width > 0 {
             _openTried = true
             let doc = _controller.document
-            if doc.paragraphs.count >= Self.progressiveMinimum, _layout.theme.markup != .original,
-               changes.isEmpty || changes == [.all] {
-                _openFull = doc.paragraphs.count
-                _openLimit = Self._openCut(doc, 40)
+            // (A page that arrives in parts counts the parts still to come: its head alone may be a screen or two.)
+            let expected = max(doc.paragraphs.count, _controller.paragraphsExpected)
+            // (Whatever the change log holds, starting sets the prefix again from nothing: a part of a streamed page may
+            // arrive before the first frame after the load, as it does where the frames are slow, and `extend` logs an
+            // insertion and a change.)
+            if expected >= Self.progressiveMinimum, _layout.theme.markup != .original {
+                _openFull = expected
+                // (A flow's first screen is a dozen paragraphs; a page's first sheet takes forty.)
+                _openLimit = Self._openCut(doc, _w.pageSetup == nil ? 14 : 40)
                 _openDrawn = false
                 _openInputAt = 0
                 starting = true
@@ -2895,6 +2993,7 @@ public final class RichEditableState: State<StatefulWidget> {
         if _openLimit == nil {
             _setDeferPage()
             _syncLayout()
+            _relayFontBatch()
         }
         // The finished layout, once for each load and each paging of it (a site's contents take their page numbers).
         if let done = _w.onLaidOut, !opening, !_layout.isDeferred, _laidOutReported?.loads != _controller.loads || _laidOutReported?.paged != _layout.isPaged {

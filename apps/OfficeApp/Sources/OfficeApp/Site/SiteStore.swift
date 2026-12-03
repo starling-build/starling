@@ -96,7 +96,8 @@ final class StaticSiteStore: SiteStore {
             switch r {
             case .failure(let e): done(.failure(e))
             case .success(let data):
-                if let p = try? RichDocumentEnvelope.decodeParagraphs(data) { done(.success(p)) }
+                SiteTiming.mark("chunk-fetched \(file) \(data.count)")
+                if let p = try? RichDocumentEnvelope.decodeParagraphs(data) { SiteTiming.mark("chunk-decoded \(file)"); done(.success(p)) }
                 else { done(.failure(SiteError("A part of this page cannot be read."))) }
             }
         }
@@ -119,6 +120,7 @@ final class StaticSiteStore: SiteStore {
 
     func page(_ slug: String, _ done: @escaping (Result<SitePage, SiteError>) -> Void) {
         fetch(SiteFiles.pagePath(slug)) { r in
+            SiteTiming.mark("page-fetched")
             done(r.flatMap { data in
                 SiteFiles.decodePage(data).map { .success($0) } ?? .failure(SiteError("This page's content cannot be read by this build."))
             })

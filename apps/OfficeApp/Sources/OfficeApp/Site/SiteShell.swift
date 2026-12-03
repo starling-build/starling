@@ -170,7 +170,9 @@ final class SiteShellState: State<StatefulWidget> {
     override func initState() {
         super.initState()
         _editOnNextLoad = (widget as! SiteShell).startEditing
+        SiteTiming.mark("initState")
         _ = OfficeFonts.register()
+        SiteTiming.mark("fonts-registered")
         _previousMetrics = PlatformDispatcher.instance.onMetricsChanged
         PlatformDispatcher.instance.onMetricsChanged = { [weak self] in
             self?._previousMetrics?()
@@ -301,6 +303,7 @@ final class SiteShellState: State<StatefulWidget> {
             guard let self else { return }
             switch r {
             case .success(let page):
+                SiteTiming.mark("page-callback")
                 self.setState {
                     self._slug = slug
                     self._pageSetup = page.pageSetup
@@ -320,7 +323,10 @@ final class SiteShellState: State<StatefulWidget> {
                 // parts that are still downloading.
                 WebFonts.preload(SiteShellState.fontFamilies(in: page.document))
                 #endif
+                SiteTiming.mark("fonts-preloaded")
                 self._controller.load(page.document)
+                self._controller.paragraphsExpected = page.chunks.isEmpty ? 0 : page.document.paragraphs.count + page.chunks.reduce(0) { $0 + $1.count }
+                SiteTiming.mark("controller-loaded")
                 #if !os(WASI)
                 if let local = self.store as? LocalSiteStore {
                     SiteRecent().remember(repo: local.repo, slug: slug)
@@ -333,6 +339,7 @@ final class SiteShellState: State<StatefulWidget> {
                 // page's did before the app started.
                 let title = m.node(slug)?.title ?? slug
                 hostSetWindowTitle?(title == m.title ? title : "\(title) — \(m.title)")
+                SiteTiming.mark("outline-done")
                 #if os(WASI)
                 if push { WebHistory.push(m.route(slug)) }
                 // The text layer for screen readers follows the page.
@@ -344,6 +351,7 @@ final class SiteShellState: State<StatefulWidget> {
                     WebAccessibility.setDocumentText(SiteTextLayer.lines(of: page.document), downloads: downloads)
                 }
                 #endif
+                SiteTiming.mark("reader-text-set")
                 if page.chunks.isEmpty { self._revealPending(final: true) }
                 else { self._revealPending(final: false); self._stream(page.chunks, slug: slug, title: title, manifest: m) }
                 if self._editOnNextLoad {
@@ -388,6 +396,7 @@ final class SiteShellState: State<StatefulWidget> {
         func finish(_ shell: SiteShellState) {
             shell._controller.pageCountText = nil
             shell.setState { shell._streaming = false }
+            SiteTiming.mark("finish-start")
             #if os(WASI)
             let downloads = m.exports == true ? m.exportPaths(slug) : nil
             let page = shell._controller.document
@@ -398,11 +407,15 @@ final class SiteShellState: State<StatefulWidget> {
                 WebAccessibility.setDocumentText(SiteTextLayer.lines(of: page), downloads: downloads)
             }
             #endif
+            SiteTiming.mark("finish-done")
             shell._revealPending(final: true)
         }
         func flush(_ shell: SiteShellState, last: Bool) {
-            if !held.isEmpty { DocxFormat.registerKeptObjects(in: shell._controller.document, only: held); shell._controller.extend(with: held); held = [] }
+            SiteTiming.mark("flush-start \(held.count)")
+            if !held.isEmpty { DocxFormat.registerKeptObjects(in: shell._controller.document, only: held); SiteTiming.mark("flush-registered"); shell._controller.extend(with: held); held = [] }
+            SiteTiming.mark("flush-extended")
             shell._updateOutline()
+            SiteTiming.mark("flush-outline")
             if last { finish(shell) } else { shell._revealPending(final: false) }
         }
         func drain(_ shell: SiteShellState) {
@@ -420,6 +433,7 @@ final class SiteShellState: State<StatefulWidget> {
                 guard let self, self._streamGeneration == generation, !failed else { return }
                 switch r {
                 case .success(let paragraphs):
+                    SiteTiming.mark("part-arrived \(i)")
                     arrived[i] = paragraphs
                     drain(self)
                 case .failure:
@@ -444,6 +458,7 @@ final class SiteShellState: State<StatefulWidget> {
 
     /// The page each heading starts on, from the layout the page view has finished.
     private func _fillContentsPages(_ layout: RichLayout) {
+        SiteTiming.mark("layout-complete")
         guard !_toc.isEmpty, _pageSetup != nil else { return }
         let filled = _toc.map { (index: $0.index, level: $0.level, text: $0.text, page: layout.pageNumber(ofParagraph: $0.index)) }
         guard filled.contains(where: { $0.page != nil }) else { return }

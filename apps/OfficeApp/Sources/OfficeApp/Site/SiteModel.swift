@@ -200,9 +200,12 @@ enum SiteFiles {
     static func decodePage(_ data: Data) -> SitePage? {
         let text = String(decoding: data, as: UTF8.self)
         if text.trimmingWhitespace() == emptyBody { return SitePage(document: RichDocument(), pageSetup: nil) }
+        SiteTiming.mark("decode-start \(data.count)")
         guard let envelope = try? RichDocumentEnvelope.decodeEnvelope(data) else { return nil }
+        SiteTiming.mark("decode-done")
         // (Its drawing groups and charts drawn as the .docx reader would: the stored form keeps their markup and parts.)
         DocxFormat.registerKeptObjects(in: envelope.document)
+        SiteTiming.mark("decode-kept-registered")
         return SitePage(document: envelope.document, pageSetup: envelope.pageSetup, chunks: envelope.chunks ?? [], sections: envelope.sections ?? [])
     }
 }
@@ -544,7 +547,9 @@ enum SiteBuilder {
                                             canonical: SitePublicAddress.url(website: config.url, route: manifest.route(node.slug)),
                                             readerText: SiteReaderText(document: doc, route: manifest.base + node.slug + "/"),
                                             history: manifest.historyURL(node.slug),
-                                            allPosts: manifest.isBlog ? manifest.base : nil, blog: blogHead)
+                                            allPosts: manifest.isBlog ? manifest.base : nil, blog: blogHead,
+                                            preload: [SiteFiles.manifest, SiteFiles.pagePath(node.slug)],
+                                            fontFamilies: Self.headFontFamilies(doc))
             if node.slug == manifest.home && !manifest.isBlog {
                 try html.write(toFile: out + "/index.html", atomically: true, encoding: .utf8)
             }
@@ -595,6 +600,18 @@ enum SiteBuilder {
         // manifest entry.
         if !hasCJK { try pruneFonts(in: out, matching: "NotoSansSC") }
         return Summary(pages: count, out: out, base: manifest.base)
+    }
+
+    /// The families the page's head names, as the document spells them and as the app will ask for them (a face the
+    /// font manifest has under either name is fetched early).
+    static func headFontFamilies(_ doc: RichDocument) -> [String] {
+        var head = doc
+        head.paragraphs = Array(doc.paragraphs.prefix(40))
+        var out: [String] = []
+        // (A run that names no face takes the document's, which most of a page's text does.)
+        let named = [OfficeFonts.defaultFamily] + SiteShellState.fontFamilies(in: head)
+        for f in named + named.map(OfficeFonts.substitute) where !out.contains(f) { out.append(f) }
+        return out
     }
 
     /// The date of the commit that first added a page's file, "2026-12-02"; nil when the site has no history.
@@ -648,7 +665,8 @@ enum SiteShellPage {
                        nav: [(title: String, route: String, depth: Int)] = [],
                        downloads: (pdf: String, docx: String)? = nil, details: SitePublicationDetails? = nil,
                        canonical: URL? = nil, indexable: Bool = true, readerText: SiteReaderText? = nil,
-                       history: String? = nil, allPosts: String? = nil, blog: SiteBlog.PostHead? = nil) -> String {
+                       history: String? = nil, allPosts: String? = nil, blog: SiteBlog.PostHead? = nil,
+                       preload: [String] = [], fontFamilies: [String] = []) -> String {
         let desc = String(description.replacingAll("\n", with: " ").prefix(300))
         let full = title == siteTitle ? title : "\(title) — \(blog?.name ?? siteTitle)"
         var meta = """
@@ -679,7 +697,13 @@ enum SiteShellPage {
             html.replaceSubrange(range, with: tag)
         }
 #endif
-        if let r = html.rangeOfSubstring("<head>") { html.replaceSubrange(r, with: "<head>\n<base href=\"\(escape(base))\">") }
+        // What the app asks for first, named in the page so the browser fetches it beside the app itself (the manifest and
+        // the page's head are what it asks for once it runs: on a phone with no JIT that is 1.5 s later than they could
+        // have been here), and the fonts the head's text names, which the app's loader takes from the page's early downloads.
+        var early = ""
+        for href in preload { early += "<link rel=\"preload\" as=\"fetch\" crossorigin=\"anonymous\" href=\"\(escape(href))\">\n" }
+        if !fontFamilies.isEmpty { early += "<meta name=\"starling-fonts\" content=\"\(escape(fontFamilies.joined(separator: ",")))\">\n" }
+        if let r = html.rangeOfSubstring("<head>") { html.replaceSubrange(r, with: "<head>\n<base href=\"\(escape(base))\">\n" + early) }
         if let r = html.rangeOfSubstring("<title>") { html.replaceSubrange(r, with: meta + "<title>") }
         else if let r = html.rangeOfSubstring("</head>") { html.replaceSubrange(r, with: meta + "</head>") }
 #if !os(WASI)
