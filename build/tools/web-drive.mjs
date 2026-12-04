@@ -64,6 +64,7 @@
 // page before its own scripts, e.g. stand-in pickers),
 // OPEN_MS (document-open timeout, default 30000), FONT_WAIT_MS (settle
 // timeout, default 60000), SETTLE_MS (font-quiet interval, default 800),
+// CPU=20 runs the page's processor that many times slower (a phone without a JIT).
 // THROTTLE=slow4g (or a JSON Network.emulateNetworkConditions object) slows the
 // network from the start; NETLOG=FILE writes each finished font/wasm request
 // (time from navigation in ms, encoded bytes, URL) to FILE,
@@ -146,6 +147,7 @@ if (process.env.CLIPBOARD === '1') {
     permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] });
 }
 const navStart = Date.now();
+if (process.env.CPU) await send('Emulation.setCPUThrottlingRate', { rate: Number(process.env.CPU) });
 if (process.env.THROTTLE || process.env.NETLOG) {
   await send('Network.enable');
   if (process.env.THROTTLE) {

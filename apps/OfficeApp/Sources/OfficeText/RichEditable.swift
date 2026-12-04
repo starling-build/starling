@@ -547,6 +547,10 @@ public final class RichEditableState: State<StatefulWidget> {
         SystemFontsNotifier.shared.addListener({ [weak self] in
             guard let self else { return }
             SiteTiming.mark("fonts-changed opening=\(self.opening) limit=\(String(describing: self._openLimit)) count=\(self._layout.count) families=\(SystemFontsNotifier.shared.changedFamilies.map { $0.joined(separator: "|") } ?? "-")")
+            // (A face the document does not draw — the reader's own header has one of its own — changes no line of it:
+            // setting the opening prefix again for it threw away seconds of a phone's layout.)
+            if let arrived = SystemFontsNotifier.shared.changedFamilies,
+               !Self.documentDraws(self._controller.document, families: arrived, theme: self._layout.theme) { return }
             // (A prefix being opened is set again, and only as far as the reader has got: a screen and a half past what is on
             // view. The rest comes back as the opening goes on, a slice a frame.)
             if let limit = self._openLimit, self._layout.count > 0 {
@@ -852,6 +856,39 @@ public final class RichEditableState: State<StatefulWidget> {
             let s = run.style
             guard s.fontFamily != nil else { return true }
             if hit(s.fontFamily) || hit(s.complexFontFamily) || hit(s.eastAsiaFontFamily) { return true }
+        }
+        return false
+    }
+
+    /// Whether any text of `doc` is set in one of `families`, by its name or the one it is drawn under: the theme's
+    /// face, a run's, a list marker's, a note's. Content whose faces are not on its runs (a text box, an equation)
+    /// counts as drawing any.
+    static func documentDraws(_ doc: RichDocument, families: [String], theme: RichTextTheme) -> Bool {
+        let names = Set(families.map { $0.lowercased() })
+        let resolver = theme.fontFamilyResolver
+        func hit(_ name: String?) -> Bool {
+            guard let name, !name.isEmpty else { return false }
+            return names.contains(name.lowercased()) || names.contains((resolver?(name) ?? name).lowercased())
+        }
+        if hit(theme.fontFamily) || hit(doc.defaultFontFamily) { return true }
+        func draws(_ p: RichParagraph) -> Bool {
+            if let image = p.image, image.textBox != nil || image.mathSize > 0 { return true }
+            if hit(p.style.bulletFontFamily) || hit(p.style.bulletStandInFamily) { return true }
+            return p.runs.contains { run in
+                let s = run.style
+                return hit(s.fontFamily) || hit(s.complexFontFamily) || hit(s.eastAsiaFontFamily)
+                    || hit(s.hAnsiFontFamily) || hit(s.symbolFont)
+            }
+        }
+        if doc.paragraphs.contains(where: draws) { return true }
+        if doc.footnotes.values.contains(where: { $0.contains(where: draws) }) { return true }
+        if doc.endnotes.values.contains(where: { $0.contains(where: draws) }) { return true }
+        // (A list level's marker names its face in the level's run properties, kept as the file's XML.)
+        for levels in doc.listFormats.values {
+            for level in levels.values {
+                guard let xml = level.numberRPrXML?.lowercased() else { continue }
+                if names.contains(where: { xml.containsSubstring("\"" + $0 + "\"") }) { return true }
+            }
         }
         return false
     }

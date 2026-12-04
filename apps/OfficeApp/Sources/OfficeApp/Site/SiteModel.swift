@@ -494,6 +494,7 @@ enum SiteBuilder {
             #endif
         }
 
+        let faces = fm.contents(atPath: web + "/fonts/manifest.json").map(SiteFaces.faces(manifest:)) ?? []
         var entries: [SiteSearchEntry] = []
         var posts: [SiteBlog.Post] = []
         var count = 0
@@ -548,8 +549,11 @@ enum SiteBuilder {
                                             readerText: SiteReaderText(document: doc, route: manifest.base + node.slug + "/"),
                                             history: manifest.historyURL(node.slug),
                                             allPosts: manifest.isBlog ? manifest.base : nil, blog: blogHead,
-                                            preload: [SiteFiles.manifest, SiteFiles.pagePath(node.slug)],
-                                            fontFamilies: Self.headFontFamilies(doc))
+                                            preload: [SiteFiles.manifest, SiteFiles.pagePath(node.slug)]
+                                                + (faces.isEmpty ? [] : ["fonts/manifest.json"]),
+                                            fontFamilies: Self.headFontFamilies(doc),
+                                            faces: SiteFaces.postFaces(Self.head(of: doc), faces: faces, header: blogHead != nil),
+                                            laterFaces: SiteFaces.laterFaces(doc, head: Self.head(of: doc), faces: faces))
             if node.slug == manifest.home && !manifest.isBlog {
                 try html.write(toFile: out + "/index.html", atomically: true, encoding: .utf8)
             }
@@ -599,14 +603,21 @@ enum SiteBuilder {
         // text somewhere; a site without any gets neither the file nor its
         // manifest entry.
         if !hasCJK { try pruneFonts(in: out, matching: "NotoSansSC") }
+        try SiteSubset.apply(out: out)
         return Summary(pages: count, out: out, base: manifest.base)
+    }
+
+    /// The paragraphs the page draws first.
+    static func head(of doc: RichDocument) -> RichDocument {
+        var head = doc
+        head.paragraphs = Array(doc.paragraphs.prefix(40))
+        return head
     }
 
     /// The families the page's head names, as the document spells them and as the app will ask for them (a face the
     /// font manifest has under either name is fetched early).
     static func headFontFamilies(_ doc: RichDocument) -> [String] {
-        var head = doc
-        head.paragraphs = Array(doc.paragraphs.prefix(40))
+        let head = head(of: doc)
         var out: [String] = []
         // (A run that names no face takes the document's, which most of a page's text does.)
         let named = [OfficeFonts.defaultFamily] + SiteShellState.fontFamilies(in: head)
@@ -666,7 +677,8 @@ enum SiteShellPage {
                        downloads: (pdf: String, docx: String)? = nil, details: SitePublicationDetails? = nil,
                        canonical: URL? = nil, indexable: Bool = true, readerText: SiteReaderText? = nil,
                        history: String? = nil, allPosts: String? = nil, blog: SiteBlog.PostHead? = nil,
-                       preload: [String] = [], fontFamilies: [String] = []) -> String {
+                       preload: [String] = [], fontFamilies: [String] = [], faces: [String] = [],
+                       laterFaces: [String] = []) -> String {
         let desc = String(description.replacingAll("\n", with: " ").prefix(300))
         let full = title == siteTitle ? title : "\(title) — \(blog?.name ?? siteTitle)"
         var meta = """
@@ -703,6 +715,8 @@ enum SiteShellPage {
         var early = ""
         for href in preload { early += "<link rel=\"preload\" as=\"fetch\" crossorigin=\"anonymous\" href=\"\(escape(href))\">\n" }
         if !fontFamilies.isEmpty { early += "<meta name=\"starling-fonts\" content=\"\(escape(fontFamilies.joined(separator: ",")))\">\n" }
+        if !faces.isEmpty { early += "<meta name=\"starling-faces\" content=\"\(escape(faces.joined(separator: ",")))\">\n" }
+        if !laterFaces.isEmpty { early += "<meta name=\"starling-faces-later\" content=\"\(escape(laterFaces.joined(separator: ",")))\">\n" }
         if let r = html.rangeOfSubstring("<head>") { html.replaceSubrange(r, with: "<head>\n<base href=\"\(escape(base))\">\n" + early) }
         if let r = html.rangeOfSubstring("<title>") { html.replaceSubrange(r, with: meta + "<title>") }
         else if let r = html.rangeOfSubstring("</head>") { html.replaceSubrange(r, with: meta + "</head>") }

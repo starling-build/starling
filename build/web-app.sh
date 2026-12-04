@@ -209,6 +209,7 @@ if [ -d "$REPO/$PACKAGE/Sources/$TARGET/Resources/fonts" ]; then
                 WorkSans-*) family="Work Sans?" ;;
                 LibreFranklin-Medium*) family="Libre Franklin Medium?" ;;
                 LibreFranklin-*) family="Libre Franklin?" ;;
+                RobotoSlab-ExtraBold*) family="Roboto Slab ExtraBold?" ;;
                 SelawikDoc-Light*) family="Selawik Doc Light?" ;;
                 SelawikDoc-Semilight*) family="Selawik Doc Semilight?" ;;
                 SelawikDoc-Semibold*) family="Selawik Doc Semibold?" ;;

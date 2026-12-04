@@ -36,9 +36,13 @@ extension WebFonts {
         _ = familiesWithFallbacks(families)
     }
 
-    static func familiesWithFallbacks(_ families: [String]) -> [String] {
-        for family in families where requestedFamilies.insert(family).inserted {
-            let bytes = Array(family.utf8)
+    /// `style` is the face the text takes: 1 bold, 2 italic. A page that
+    /// fetches faces one at a time (a site post) wants it.
+    static func familiesWithFallbacks(_ families: [String], style: Int = 0) -> [String] {
+        for family in families {
+            let request = style == 0 ? family : "\(family)\u{1F}\(style)"
+            guard requestedFamilies.insert(request).inserted else { continue }
+            let bytes = Array(request.utf8)
             bytes.withUnsafeBytes { buffer in
                 starling_host_request_font(buffer.baseAddress, UInt32(buffer.count))
             }
@@ -106,7 +110,7 @@ private struct ResolvedTextStyle {
         if hasFontStyle { textStyle_setFontStyle(style, weight, slant) }
         if let baseline { textStyle_setTextBaseline(style, baseline) }
 
-        withSkStrings(WebFonts.familiesWithFallbacks(families)) {
+        withSkStrings(WebFonts.familiesWithFallbacks(families, style: (weight >= 600 ? 1 : 0) | (slant != 0 ? 2 : 0))) {
             textStyle_addFontFamilies(style, $0, $1)
         }
 

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createFontLoader, fetchFontBytes, fetchAssetResponse, cmapCodepoints, cjkScriptOf } from '../../web/host/font-loader.js';
+import { createFontLoader, fetchFontBytes, fetchAssetResponse, cmapCodepoints, cjkScriptOf, postManifest } from '../../web/host/font-loader.js';
 import { brotliCompressSync, createBrotliDecompress, gzipSync, createGunzip } from 'node:zlib';
 import { readFileSync } from 'node:fs';
 import { Duplex } from 'node:stream';
@@ -337,4 +337,71 @@ test('the change names the families that arrived, and none for a script or fallb
   await loader.load('Noto Sans CJK SC');
   await loader.load('Fallback Sans');
   assert.deepEqual(told, [['Late Face'], null, null]);
+});
+
+// The stage's plain faces, as build/web-app.sh lists them.
+const stageFaces = [
+  { url: 'fonts/Selawik-Regular.ttf', families: ['Selawik'] },
+  { url: 'fonts/Selawik-Semibold.ttf', families: ['Selawik Semibold', 'Selawik'] },
+  { url: 'fonts/DejaVuSans.ttf', families: ['DejaVu Sans'], fallback: true },
+  { url: 'fonts/CupertinoIcons.ttf', families: ['CupertinoIcons'] },
+  ...['Bold', 'BoldItalic', 'Italic', 'Regular'].map(s => ({ url: `fonts/Carlito-${s}.ttf`, families: ['Carlito'] })),
+  ...['Bold', 'BoldItalic', 'Italic', 'Regular'].map(s => ({ url: `fonts/LiberationMono-${s}.ttf`, families: ['Liberation Mono'], lazy: true })),
+];
+const postFaces = ['Carlito-Regular', 'Carlito-Bold', 'LiberationMono-Regular'];
+const eagerOf = list => list.filter(e => !e.lazy).map(e => e.url.slice(6, -4));
+
+test('a post page starts with only the faces it names, Carlito first', () => {
+  assert.deepEqual(eagerOf(postManifest(stageFaces, postFaces)), ['Carlito-Regular', 'Carlito-Bold', 'LiberationMono-Regular']);
+  assert.equal(postManifest(stageFaces, []), stageFaces, 'any other page is unchanged');
+});
+
+test('a post page fetches one style at a time, when text asks for it', async () => {
+  const fetched = [];
+  const loader = createFontLoader(postManifest(stageFaces, postFaces), {
+    fetchBytes: async url => { fetched.push(url.slice(6, -4)); return new Uint8Array([1]); }, register() {}, changed() {},
+  });
+  await loader.load('Carlito', 0);
+  await loader.load('Carlito', 1);
+  assert.deepEqual(fetched, [], 'registered before the app started');
+  await loader.load('Carlito', 2);
+  assert.deepEqual(fetched.splice(0), ['Carlito-Italic']);
+  await loader.load('Selawik', 3);
+  assert.deepEqual(fetched.splice(0), ['Selawik-Semibold'], 'the nearest style the family has');
+  await loader.load('CupertinoIcons', 1);
+  assert.deepEqual(fetched.splice(0), ['CupertinoIcons']);
+  await loader.loadScript('symbols');
+  assert.deepEqual(fetched.splice(0), ['DejaVuSans']);
+});
+
+test('elsewhere a family still arrives whole', async () => {
+  const fetched = [];
+  const loader = createFontLoader(stageFaces, {
+    fetchBytes: async url => { fetched.push(url); return new Uint8Array([1]); }, register() {}, changed() {},
+  });
+  await loader.load('Liberation Mono', 1);
+  assert.equal(fetched.length, 4);
+});
+
+test('a character a cut face lacks brings the whole face, not the symbols', async () => {
+  const fetched = [];
+  const manifest = postManifest([
+    { url: 'fonts/LibreFranklin-Regular.0a1b.ttf', families: ['Libre Franklin'], subset: true },
+    { url: 'fonts/LibreFranklin-Regular.ttf', families: ['Libre Franklin Full'], scripts: ['subset'], weight: 400, fallback: true, order: 1, lazy: true },
+    { url: 'fonts/DejaVuSans.ttf', families: ['DejaVu Sans'], fallback: true },
+  ], ['LibreFranklin-Regular.0a1b']);
+  const loader = createFontLoader(manifest, {
+    fetchBytes: async url => { fetched.push(url.slice(6, -4)); return new Uint8Array([1]); }, register() {}, changed() {},
+  });
+  assert.deepEqual(loader.fallbackChain(), ['Libre Franklin Full']);
+  // The cut face's cmap (here unreadable: it draws nothing) lacks U+0104.
+  loader.covers(manifest.find(e => e.subset), new Uint8Array([1]));
+  loader.covers({ url: 'fonts/Carlito-Regular.ttf', perStyle: true }, new Uint8Array(readFileSync(new URL('../../apps/OfficeApp/Sources/OfficeApp/Resources/fonts/Carlito-Regular.ttf', import.meta.url))));
+  // Invisible characters are in no face and draw nothing: no file for them.
+  for (const point of ['200b', '2029', '2060', 'feff']) loader.requestScript(`char:${point}`);
+  await new Promise(resolve => setTimeout(resolve, 5));
+  assert.deepEqual(fetched, []);
+  loader.requestScript('char:104');
+  await new Promise(resolve => setTimeout(resolve, 5));
+  assert.deepEqual(fetched, ['LibreFranklin-Regular']);
 });
