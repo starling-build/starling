@@ -32,14 +32,33 @@ public enum ScriptFonts {
         }
     }
 
+    private nonisolated(unsafe) static var asked: Set<UInt32> = []
+
+    /// A character a text face may lack: Latin beyond Latin-1 to Armenian,
+    /// phonetics, symbols. A page that left faces to be fetched (a site post:
+    /// DejaVu Sans, the whole of a face cut to the site's characters) is told
+    /// which one it is; any other page has them and ignores this.
+    static func mayLack(_ value: UInt32) -> Bool {
+        switch value {
+        case 0x2010 ... 0x2027, 0x2030 ... 0x203A, 0x20AC, 0x2122: return false  // (everyday punctuation)
+        case 0x0100 ... 0x058F, 0x1D00 ... 0x2BFF: return true
+        default: return false
+        }
+    }
+
+    private static func ask(_ name: String) {
+        let bytes = Array(name.utf8)
+        bytes.withUnsafeBytes { starling_host_request_script($0.baseAddress, UInt32($0.count)) }
+    }
+
     /// Asks the page, once per script, for the file(s) behind any script in `text`.
     public static func request(for text: String) {
         // (ASCII is nearly all of it; skip the scan.)
         if text.utf8.allSatisfy({ $0 < 0x80 }) { return }
         for scalar in text.unicodeScalars {
+            if mayLack(scalar.value), asked.insert(scalar.value).inserted { ask("char:" + String(scalar.value, radix: 16)) }
             guard scalar.value >= 0x0590, let name = script(of: scalar.value), requested.insert(name).inserted else { continue }
-            let bytes = Array(name.utf8)
-            bytes.withUnsafeBytes { starling_host_request_script($0.baseAddress, UInt32($0.count)) }
+            ask(name)
         }
     }
 

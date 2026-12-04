@@ -27,6 +27,36 @@ export async function fetchAssetResponse(url, immutable = false) {
   return response;
 }
 
+// A plain face's style from its file name: 1 bold (or semibold), 2 italic.
+export function styleOf(url) {
+  const name = url.split('/').pop().split('?')[0].replace(/\.[^.]*$/, '');
+  const suffix = name.slice(name.indexOf('-') + 1);
+  return (/bold/i.test(suffix) ? 1 : 0) | (/italic|oblique/i.test(suffix) ? 2 : 0);
+}
+
+// A site post's page names the faces it draws (`<meta name="starling-faces">`,
+// file names without the extension). Those are fetched before the app starts;
+// every other plain face, the UI's included, waits until text asks for its
+// family, and then only the style asked for. Script files and collections keep
+// their own rules. With no names (not a post) the manifest is unchanged.
+export function postManifest(entries, faces) {
+  if (!faces.length) return entries;
+  const listed = new Set(faces);
+  const out = entries.map(entry => {
+    if (entry.faces || entry.scripts || entry.firstPaint || !entry.families?.length) return entry;
+    const name = entry.url.split('/').pop().replace(/\.[^.]*$/, '');
+    const post = { ...entry, perStyle: true, style: styleOf(entry.url), lazy: !listed.has(name) };
+    // The eager glyph fallback (DejaVu Sans: arrows, box drawing, ⌘) comes
+    // when a symbol is first drawn; the app declares its name at start-up.
+    if (entry.fallback && !entry.lazy && post.lazy) Object.assign(post, { scripts: ['symbols'], weight: 400, siteFallback: true });
+    return post;
+  });
+  // The first eager face is also what a style with no family gets.
+  const first = out.findIndex(entry => !entry.lazy && entry.url.endsWith('/Carlito-Regular.ttf'));
+  if (first > 0) out.unshift(...out.splice(first, 1));
+  return out;
+}
+
 // A plain font: the Brotli copy when the entry has one and the browser can
 // inflate it, else the gzip copy (`gzipped`: Chrome 158 has no Brotli
 // DecompressionStream, and GitHub Pages sends a .ttc uncompressed), else the
@@ -127,6 +157,25 @@ export function createFontLoader(entries, { register, registerFile, changed, sta
   const lazy = entries.filter(entry => entry.lazy);
   const facesOf = entry => entry.faces ?? entry.families.map(family => ({ index: -1, family }));
   const families = new Map(), scripts = new Map(), firstPaints = new Map();
+  // Per family, the styles whose faces were registered before the app started.
+  const early = new Map();
+  for (const entry of entries) {
+    if (entry.lazy || !entry.perStyle) continue;
+    for (const { family } of facesOf(entry)) {
+      const key = family.toLowerCase();
+      if (!early.has(key)) early.set(key, new Set());
+      early.get(key).add(entry.style);
+    }
+  }
+  // What each text face a post page has registered draws (for `char:` below).
+  const drawn = [];
+  const covers = (entry, bytes) => {
+    if (!entry.perStyle || entry.siteFallback || /Icons/.test(entry.url)) return;
+    // A file this cannot read counts as drawing nothing: the fallback is fetched.
+    let points;
+    try { points = cmapCodepoints(bytes); } catch { points = new Set(); }
+    drawn.push({ points, subset: !!entry.subset });
+  };
   // Code points a loaded first-paint file draws.
   const painted = new Set();
   for (const entry of lazy) {
@@ -157,6 +206,7 @@ export function createFontLoader(entries, { register, registerFile, changed, sta
         const raw = await fetchBytes(entry.gzip ? entry.url + '.gz' : entry.url, entry);
         const bytes = entry.gzip ? await inflate(raw) : raw;
         if (entry.firstPaint) for (const point of cmapCodepoints(bytes)) painted.add(point);
+        covers(entry, bytes);
         if (entry.faces && registerFile) registerFile(bytes, entry.faces);
         else for (const { family, index } of facesOf(entry)) register(bytes, family, index);
       })().catch(error => { files.delete(entry.url); throw error; });
@@ -192,7 +242,21 @@ export function createFontLoader(entries, { register, registerFile, changed, sta
     return promise;
   }
 
-  const load = family => { const key = family.toLowerCase(); return run(key, families.get(key)); };
+  // The files a request for `family` in `style` fetches, and the key they are
+  // tracked by: the whole family, unless its faces are fetched one at a time.
+  function wantedFor(family, style) {
+    const key = family.toLowerCase();
+    const all = families.get(key);
+    if (!all?.some(entry => entry.perStyle)) return [key, all];
+    // The nearest style the family has: this one, its weight alone, Regular.
+    for (const near of [style, style & 1, 0]) {
+      if (early.get(key)?.has(near)) return [`${key}|${near}`, []];
+      const group = all.filter(entry => entry.style === near);
+      if (group.length) return [`${key}|${near}`, group];
+    }
+    return [key, all];
+  }
+  const load = (family, style = 0) => run(...wantedFor(family, style));
   // Every file that is the fallback for `script` (Regular; Bold when asked).
   const loadScript = (script, { bold = false } = {}) => {
     const all = scripts.get(script) ?? [];
@@ -226,10 +290,32 @@ export function createFontLoader(entries, { register, registerFile, changed, sta
     hasScript: script => scripts.has(script),
     // Layout may ask repeatedly while a download is failing. Retry only on an
     // explicit user action, rather than turning every frame into a new request.
-    request(family) {
-      if (!failed.has(family.toLowerCase())) load(family).catch(error => console.warn('starling: font download failed', error));
+    request(family, style = 0) {
+      if (!failed.has(wantedFor(family, style)[0])) load(family, style).catch(error => console.warn('starling: font download failed', error));
     },
+    // A face the page registered itself, before the app started.
+    covers,
     requestScript(script, options) {
+      // "char:2192": a character a text face may lack. A face the site cut to
+      // its own characters (`subset`) that lacks it brings the whole faces; any
+      // other face that lacks it brings the symbol fallback.
+      if (script.startsWith('char:')) {
+        const point = parseInt(script.slice(5), 16);
+        // A zero-width space, a joiner, a line or paragraph separator draws
+        // nothing: a face without it lacks nothing, and no file is fetched.
+        if (/[\p{Default_Ignorable_Code_Point}\u2028\u2029]/u.test(String.fromCodePoint(point))) return;
+        const lacks = face => !face.points.has(point);
+        if (scripts.has('subset') && drawn.some(face => face.subset && lacks(face))) {
+          for (const bold of [false, true]) {
+            if (!failed.has(`script:subset${bold ? ':bold' : ''}`)) {
+              loadScript('subset', { bold }).catch(error => console.warn('starling: font download failed', error));
+            }
+          }
+        }
+        const whole = drawn.filter(face => !face.subset);
+        if (!scripts.has('symbols') || (drawn.length && !whole.some(lacks))) return;
+        script = 'symbols';
+      }
       const key = `script:${script}${options?.bold ? ':bold' : ''}`;
       if (!failed.has(key)) loadScript(script, options).catch(error => console.warn('starling: font download failed', error));
     },

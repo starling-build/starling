@@ -12,7 +12,7 @@
 // as, ask the browser where text may break, and drive frames and input.
 
 // The query versions the new helper export for cached standalone deployments.
-import { createFontLoader, fetchFontBytes, fetchAssetResponse, cjkScriptOf } from './font-loader.js?v=cjk-first-paint-1';
+import { createFontLoader, fetchFontBytes, fetchAssetResponse, cjkScriptOf, postManifest } from './font-loader.js?v=post-faces-2';
 import { PHYSICAL, LOGICAL, LOGICAL_BY_LOCATION } from './keymap.js';
 import { createA11y } from './a11y.js';
 
@@ -469,12 +469,15 @@ export async function startStarling({ canvas, app, appBrotli, preloaded, immutab
   const skwasmModule = compileModule(new URL(`${skwasmBase}skwasm.wasm`, document.baseURI), skwasmBrotli, 'skwasm');
   // Compile independently: only instantiation needs the renderer's imports.
   const appModule = compileModule(app, appBrotli, 'app');
-  const fontManifest = typeof fonts === 'string'
+  // A site post's page names the faces it draws (font-loader.js postManifest).
+  const postFaces = (document.querySelector('meta[name="starling-faces"]')?.content ?? '')
+    .split(',').map(name => name.trim()).filter(Boolean);
+  const fontManifest = (typeof fonts === 'string'
     ? (preloaded?.[new URL(fonts, document.baseURI).href]
       ?? fetchAssetResponse(fonts, immutableAssets)).then(response => {
         if (!response.ok) throw new Error(`starling: ${fonts}: ${response.status}`);
         return response.json();
-      }) : Promise.resolve(fonts);
+      }) : Promise.resolve(fonts)).then(entries => postManifest(entries, postFaces));
   // A reader whose browser speaks Chinese, Japanese or Korean is likely to
   // type it: the small first-paint cut of the CJK face is fetched now, beside
   // the app (2 MB; on a slow line it would take seconds after it), so the
@@ -495,7 +498,7 @@ export async function startStarling({ canvas, app, appBrotli, preloaded, immutab
   // fetched now, beside the app, not once the app has run far enough to ask (on a phone with no JIT that is seconds).
   const namedFonts = (document.querySelector('meta[name="starling-fonts"]')?.content ?? '')
     .split(',').map(name => name.trim().toLowerCase()).filter(Boolean);
-  if (namedFonts.length) {
+  if (namedFonts.length && !postFaces.length) {
     fontManifest.then(entries => {
       for (const entry of entries) {
         if (!entry.lazy || entry.faces || entry.scripts || earlyFonts.has(entry.url)) continue;
@@ -506,6 +509,20 @@ export async function startStarling({ canvas, app, appBrotli, preloaded, immutab
       }
     }).catch(() => {});
   }
+  // The faces only later pages draw are fetched once the app itself is down, so they do not share the line with it,
+  // and registered as soon as it runs: arriving mid-way through the layout, one sets the pages again. Those already
+  // here when the app is about to start go in before it: the first screen is not set twice for them.
+  const laterHere = new Set();
+  const laterFaces = (document.querySelector('meta[name="starling-faces-later"]')?.content ?? '')
+    .split(',').map(name => name.trim()).filter(Boolean);
+  const later = Promise.all([fontManifest, appModule]).then(([entries]) => entries.filter(entry => entry.perStyle && entry.lazy
+    && laterFaces.includes(entry.url.split('/').pop().replace(/\.[^.]*$/, ''))).map(entry => {
+    const bytes = fetchFontBytes(entry);
+    bytes.then(() => laterHere.add(entry), () => {}); // the loader fetches again if it failed
+    earlyFonts.set(entry.url, bytes);
+    return entry;
+  }));
+  later.catch(() => {});
   const fontFiles = fontManifest.then(entries => Promise.all(entries.filter(entry => !entry.lazy).map(async entry => {
     return { ...entry, bytes: await fetchFontBytes(entry) };
   })));
@@ -1044,8 +1061,9 @@ export async function startStarling({ canvas, app, appBrotli, preloaded, immutab
   // for 0, since a line is laid out again when its face arrives.
   let fontsPending = 0;
   host.request_font = (pointer, length) => {
-    const family = utf8.decode(appBytes().subarray(pointer, pointer + length));
-    fontLoader.request(family);
+    // "family", or "family\x1fN" for a bold (1) or italic (2) face.
+    const [family, style] = utf8.decode(appBytes().subarray(pointer, pointer + length)).split('\x1f');
+    fontLoader.request(family, Number(style) || 0);
   };
   // Characters of a script the app's text has no face for: fonts.tsv's script
   // name ("cjk-sc", "arabic"). A manifest without that script ignores it.
@@ -1147,6 +1165,8 @@ export async function startStarling({ canvas, app, appBrotli, preloaded, immutab
   if (manifest.some(entry => entry.faces) && !swift.starling_font_face_loaded) {
     throw new Error('starling: script fonts require a rebuilt app.wasm');
   }
+  // Before main there is nothing to lay out again.
+  let running = false;
   fontLoader = createFontLoader(manifest, {
     fetchBytes: (url, entry) => {
       const early = earlyFonts.get(url);
@@ -1156,6 +1176,7 @@ export async function startStarling({ canvas, app, appBrotli, preloaded, immutab
     register: registerFont,
     registerFile,
     changed: families => {
+      if (!running) return;
       if (!families?.length || !swift.starling_fonts_changed_for) return swift.starling_fonts_changed();
       const names = encoder.encode(families.join('\n'));
       const pointer = swift.starling_alloc(names.length);
@@ -1165,6 +1186,8 @@ export async function startStarling({ canvas, app, appBrotli, preloaded, immutab
     },
     status: state => { fontsPending = state.pending.length; onFontStatus?.(state); },
   });
+  // What the faces already in draw, for a character they may lack.
+  if (postFaces.length) for (const font of fonts) fontLoader.covers(font, font.bytes);
   // The glyph-fallback chain of the script fonts, declared now in table order
   // (not as files arrive): a family nobody has loaded yet resolves to nothing
   // and is skipped, so which face a character gets never depends on timing.
@@ -1175,6 +1198,8 @@ export async function startStarling({ canvas, app, appBrotli, preloaded, immutab
     swift.starling_font_fallback(pointer, name.length);
     swift.starling_free(pointer);
   }
+  // After the chain: a whole face behind a subset comes before the symbols.
+  for (const entry of manifest) if (entry.siteFallback) registerFallback(entry.families[0]);
   // The early first-paint download (above) joins the loader now, and the
   // full face follows it.
   if (typedScript && fontLoader.hasFirstPaint(typedScript)) {
@@ -1244,9 +1269,13 @@ export async function startStarling({ canvas, app, appBrotli, preloaded, immutab
   window.visualViewport?.addEventListener('resize', resize);
 
   // --- the app's main. It mounts the widget tree and returns.
+  await Promise.all([...laterHere].flatMap(entry => entry.families.map(family => fontLoader.load(family, entry.style).catch(() => {}))));
   stage('first-frame');
   onPhase?.('Drawing document…');
+  running = true;
   swift.__main_argc_argv(0, 0);
+  later.then(entries => { for (const entry of entries) for (const family of entry.families) fontLoader.request(family, entry.style); })
+    .catch(() => {});
 
   // --- input. Event numbers are WebHost.PointerEvent's.
   const MOVE = 0, DOWN = 1, UP = 2, LEAVE = 3, CANCEL = 4;
