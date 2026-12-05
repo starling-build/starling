@@ -99,4 +99,32 @@ final class DocxSaveLossTests: XCTestCase {
         let again = try resaved(Zip.write(Zip.read(DocxFormat.write(DocxFormat.read(package(body: "<w:tbl><w:tr>\(cell)</w:tr></w:tbl><w:p/>")).document, pageSetup: .letter))))
         XCTAssertNotNil(again.first { $0.name == "word/document.xml" })
     }
+    func testNoNumberingOverAStyleThatNumbersSurvivesSave() throws {
+        var parts = try Zip.read(package(body: "<w:p><w:pPr><w:pStyle w:val=\"Bul\"/><w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"0\"/></w:numPr></w:pPr><w:r><w:t>x</w:t></w:r></w:p>"))
+        let si = try XCTUnwrap(parts.firstIndex { $0.name == "word/styles.xml" })
+        let styles = String(decoding: parts[si].data, as: UTF8.self).replacingOccurrences(of: "</w:styles>",
+            with: "<w:style w:type=\"paragraph\" w:customStyle=\"1\" w:styleId=\"Bul\"><w:name w:val=\"Bul\"/><w:pPr><w:numPr><w:numId w:val=\"1\"/></w:numPr></w:pPr></w:style></w:styles>")
+        parts[si] = ZipEntry(name: "word/styles.xml", data: Data(styles.utf8))
+        parts.append(ZipEntry(name: "word/numbering.xml", data: Data(("<w:numbering xmlns:w=\"\(w)\"><w:abstractNum w:abstractNumId=\"0\"><w:lvl w:ilvl=\"0\"><w:numFmt w:val=\"bullet\"/><w:lvlText w:val=\"o\"/></w:lvl></w:abstractNum><w:num w:numId=\"1\"><w:abstractNumId w:val=\"0\"/></w:num></w:numbering>").utf8)))
+        let out = try resaved(Zip.write(parts))
+        let xml = String(decoding: try XCTUnwrap(out.first { $0.name == "word/document.xml" }).data, as: UTF8.self)
+        XCTAssertTrue(xml.contains("<w:numId w:val=\"0\"/>"), xml)
+    }
+
+    func testTrackedMovesStayMovesOnSave() throws {
+        let a = "w:author=\"A\" w:date=\"2021-07-22T14:42:00Z\""
+        let xml = try savedDocumentXML("<w:p><w:moveFromRangeStart w:id=\"1\" \(a) w:name=\"move1\"/><w:moveFrom w:id=\"2\" \(a)><w:r><w:t>gone</w:t></w:r></w:moveFrom><w:moveFromRangeEnd w:id=\"1\"/></w:p>"
+            + "<w:p><w:moveToRangeStart w:id=\"3\" \(a) w:name=\"move1\"/><w:moveTo w:id=\"4\" \(a)><w:r><w:t>gone</w:t></w:r></w:moveTo><w:moveToRangeEnd w:id=\"3\"/></w:p>")
+        XCTAssertTrue(xml.contains("<w:moveFrom ") && xml.contains("<w:moveTo "), xml)
+        XCTAssertTrue(xml.contains("<w:moveFromRangeStart") && xml.contains("w:name=\"move1\""), xml)
+        XCTAssertTrue(xml.contains("<w:moveToRangeStart") && xml.contains("<w:moveToRangeEnd") && xml.contains("<w:moveFromRangeEnd"), xml)
+        XCTAssertFalse(xml.contains("<w:del ") || xml.contains("<w:ins "), xml)
+    }
+
+    func testPageBreakParagraphBeforeATableKeepsItsBreak() throws {
+        let xml = try savedDocumentXML("<w:p><w:r><w:t>a</w:t></w:r></w:p><w:p><w:r><w:br w:type=\"page\"/></w:r></w:p>"
+            + "<w:tbl><w:tr><w:tc><w:p><w:r><w:t>cell</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p/>")
+        XCTAssertTrue(xml.contains("<w:br w:type=\"page\"/>"), xml)
+        XCTAssertFalse(xml.contains("pageBreakBefore"), xml)
+    }
 }
