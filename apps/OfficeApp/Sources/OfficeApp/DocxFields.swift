@@ -1831,6 +1831,8 @@ extension DocxFormat {
         var seenComments = Set<String>()
         /// Counts the comment references met: two deletions with one between them are two balloons in Word's print.
         var commentReferences = 0
+        /// The name on the last move range start met (the next `w:moveFrom` / `w:moveTo` is that move's end).
+        var pendingMoveName = ""
         /// Comments some text of the body carries: a range that covers an
         /// anchored picture alone carries none, and is anchored at its end.
         var carriedComments = Set<String>()

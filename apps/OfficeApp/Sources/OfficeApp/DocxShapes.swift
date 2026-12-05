@@ -245,6 +245,7 @@ extension DocxFormat {
             let onlyPageBreak = DocxFormat.wordOnWindows && p.descendant("w:br").map { $0["w:type"] == "page" } == true
                 && p.descendants("w:t").allSatisfy { $0.text.allSatisfy { $0 == " " || $0 == "\n" } }
                 && p.descendant("w:drawing") == nil && p.descendant("w:pict") == nil && p.descendant("w:tab") == nil
+            if pPr.first("w:numPr")?.first("w:numId")?["w:val"] == "0" { style.numberingOff = true }
             if let (numId, ilvl) = num, !onlyPageBreak {
                 if numId != "0" {
                     style.list = nums[numId]?[ilvl] ?? nums[numId]?[0] ?? .bullet
@@ -2002,13 +2003,16 @@ extension DocxFormat {
                                             nested: child.name == "w:del" && revision?.moved == true && revision?.kind == .inserted,
                                             segment: child.name == "w:del" ? notes.commentReferences : 0)
                     walkInline(child, link: link, revision: mark)
+                case "w:moveFromRangeStart", "w:moveToRangeStart":
+                    notes.pendingMoveName = child["w:name"] ?? ""
                 case "w:moveTo", "w:moveFrom":
                     // Moved text: at its new place an insertion, at its old
                     // one a deletion, as Word shows them (Tika-792's; they
                     // were skipped, and the text was gone from the page and
                     // from a save).
-                    let mark = RevisionMark(kind: child.name == "w:moveTo" ? .inserted : .deleted,
+                    var mark = RevisionMark(kind: child.name == "w:moveTo" ? .inserted : .deleted,
                                             author: child["w:author"] ?? "", date: child["w:date"] ?? "", moved: true)
+                    mark.moveName = notes.pendingMoveName
                     walkInline(child, link: link, revision: mark)
                 case "w:fldSimple" where Self._preservesField(child["w:instr"] ?? "") || notes.inHeaderFooter && DocxFormat._isPageField(child["w:instr"] ?? ""):
                     notes.fieldCount += 1
