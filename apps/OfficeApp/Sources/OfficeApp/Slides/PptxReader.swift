@@ -427,6 +427,8 @@ struct LevelStyle {
     /// `u`'s kind as Word names it (`RichTextTheme.drawingMLUnderline`): "double", "wave"...; nil for single.
     var underlineKind: String?
     var strike: Bool?
+    /// `strike="dblStrike"`.
+    var strikeDouble: Bool?
     var font: String?
     /// `a:cs`: the face for complex-script (Hebrew, Arabic, Thai) text.
     var csFont: String?
@@ -486,6 +488,7 @@ struct LevelStyle {
         s.italic = s.italic ?? lower.italic
         if s.underline == nil { s.underline = lower.underline; s.underlineKind = lower.underlineKind }
         s.strike = s.strike ?? lower.strike
+        s.strikeDouble = s.strikeDouble ?? lower.strikeDouble
         s.font = s.font ?? lower.font
         if s.csFont == nil { s.csArabicCharset = lower.csArabicCharset }
         s.csFont = s.csFont ?? lower.csFont
@@ -655,6 +658,7 @@ struct LevelStyle {
         s.underline = r["u"].map { $0 != "none" }
         s.underlineKind = RichTextTheme.drawingMLUnderline(r["u"])
         s.strike = r["strike"].map { $0 != "noStrike" }
+        s.strikeDouble = r["strike"].map { $0 == "dblStrike" }
         s.caps = r["cap"]
         s.baseline = r["baseline"].flatMap(Double.init)
         s.spc = r["spc"].flatMap(Double.init).map { $0 / 100 }

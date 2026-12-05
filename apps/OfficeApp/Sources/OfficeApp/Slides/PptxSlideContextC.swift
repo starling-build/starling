@@ -364,6 +364,7 @@ extension SlideContext {
                                    fontFamily: _font(s.font, lang: s.lang, altLang: s.altLang), fontSize: ((s.size ?? 18) * 10).rounded() / 10,
                                    color: s.color ?? tx1)
                 if s.underline == true { cs.underlineKind = s.underlineKind }
+                cs.doubleStrike = s.strikeDouble ?? false
                 if let b = s.baseline { cs.script = b > 0 ? .superscript : b < 0 ? .subscript : .normal }
                 if let spc = s.spc, spc != 0 { cs.letterSpacing = spc }
                 // Kerned from the size `kern` says up (PowerPoint's own
@@ -996,6 +997,7 @@ extension SlideContext {
                         st.underline = r["u"].map { $0 != "none" } ?? false
                         st.underlineKind = RichTextTheme.drawingMLUnderline(r["u"])
                         st.strikethrough = r["strike"].map { $0 != "noStrike" } ?? false
+                        st.doubleStrike = r["strike"] == "dblStrike"
                         st.fontSize = r["sz"].flatMap(Double.init).map { $0 / 100 }
                         if let f = r.first("a:latin")?["typeface"], !f.hasPrefix("+") { st.fontFamily = f }
                         if let fill = r.first("a:solidFill") { st.color = colors.color(in: fill) }

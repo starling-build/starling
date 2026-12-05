@@ -58,6 +58,8 @@ final class ControlSweepTests: XCTestCase {
         "Direction of the text in the shape", "Top, middle or bottom of the shape", "Columns in the shape", "Text Options",
         // Nothing to select on a fresh blank slide (an icon-only button of the Editing group once that group gives way).
         "Select All",
+        // Greyed, as PowerPoint's: the Font dialog acts on text being edited or a selected shape, and a blank slide has neither.
+        "Font… (⌘T)",
         // Already the paragraph's state in the fixture (left, no indent, no formatting): idempotent.
         "Align Left", "Decrease Indent", "Clear All Formatting", "Left-to-Right Text Direction",
     ].map(\.keys))
@@ -65,7 +67,7 @@ final class ControlSweepTests: XCTestCase {
     private static let slidesFormatting: Set<String> = Set([
         "Align Left", "Align Right", "Center", "Justify", "Bold (⌘B)", "Italic (⌘I)", "Underline (⌘U)",
         "Strikethrough", "Subscript", "Superscript", "Bullets", "Numbering", "Increase Indent", "Decrease Indent",
-        "Clear All Formatting",
+        "Clear All Formatting", "Font… (⌘T)",
     ].map(\.keys))
 
     private func names(_ l: [String]) -> Set<String> { Set(l.map { String($0.split(separator: "/", maxSplits: 2)[2]) }) }

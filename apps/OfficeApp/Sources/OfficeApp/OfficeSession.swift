@@ -495,6 +495,8 @@ final class OfficeSession {
     var onMoreShapeColor: ((Bool) -> Void)?
     var onParagraphDialog: (() -> Void)?
     var onFontDialog: (() -> Void)?
+    /// The chord that opens it, as the Font button's tip names it (⌘D in Writer; PowerPoint's own is ⌘T, ⌘D being Duplicate).
+    var fontDialogKeys = "⌘D"
     var onPageSetupDialog: (() -> Void)?
     /// Layout > Columns > More Columns.
     var onColumnsDialog: (() -> Void)?

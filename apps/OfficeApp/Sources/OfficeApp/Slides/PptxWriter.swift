@@ -2349,8 +2349,10 @@ enum PptxText {
         if inherit == nil || level > 0 || size != s.size { a += " sz=\"\(Int((size * 100).rounded()))\"" }
         if inherit == nil || c.bold != inherit!.bold { a += c.bold ? " b=\"1\"" : " b=\"0\"" }
         if inherit == nil || c.italic != inherit!.italic { a += c.italic ? " i=\"1\"" : " i=\"0\"" }
-        if inherit == nil || c.underline { a += c.underline ? " u=\"sng\"" : " u=\"none\"" }
-        if inherit == nil || c.strikethrough { a += c.strikethrough ? " strike=\"sngStrike\"" : " strike=\"noStrike\"" }
+        if inherit == nil || c.underline { a += c.underline ? " u=\"\(RichTextTheme.drawingMLUnderlineValue(c.underlineKind))\"" : " u=\"none\"" }
+        if inherit == nil || c.strikethrough || c.doubleStrike {
+            a += c.doubleStrike ? " strike=\"dblStrike\"" : c.strikethrough ? " strike=\"sngStrike\"" : " strike=\"noStrike\""
+        }
         if c.caps { a += " cap=\"all\"" } else if c.smallCaps { a += " cap=\"small\"" }
         switch c.script {
         case .superscript: a += " baseline=\"30000\""

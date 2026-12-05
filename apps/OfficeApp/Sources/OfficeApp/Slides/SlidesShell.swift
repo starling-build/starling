@@ -191,6 +191,8 @@ final class SlidesShellState: State<StatefulWidget> {
     private var _listSymbolPick: ((String, String?) -> Void)? = nil
     private var _numberingValueOpen = false
     private var _bulletLookOpen = false
+    /// Home > Font… (⌘T): the Font dialog for the text being edited (S-TX-3).
+    private var _fontOpen = false
     private var _printOpen = false
     private var _shortcutsOpen = false
     private let _findQuery = TextEditingController()
@@ -360,6 +362,13 @@ final class SlidesShellState: State<StatefulWidget> {
             }
             self.setState { self.session.summary = self._summarize() }
         }
+        session.onFontDialog = { [weak self] in
+            // (With shapes selected and no caret the ribbon's controller holds all their text, and hands the result to the deck.)
+            guard let self, self._active?.text != nil || self._notesActive || !self.deck.selection.isEmpty else { return }
+            self.session.controller.breakUndoCoalescing()
+            self.setState { self._fontOpen = true }
+        }
+        session.fontDialogKeys = "⌘T"
         session.onParagraphDialog = { [weak self] in
             guard let self, self._active?.text != nil || self._notesActive else { return }
             self.session.controller.breakUndoCoalescing()
@@ -2023,6 +2032,7 @@ final class SlidesShellState: State<StatefulWidget> {
         case "g" where shapes && !typing && mods.contains(.shift): deck.ungroupSelection()
         case "g" where shapes && !typing:
             if let why = deck.groupRefusal { _flash(why) } else { deck.groupSelection() }
+        case "t" where !mods.contains(.shift): session.onFontDialog?()   // PowerPoint's Font chord
         case "d" where shapes: deck.duplicateSelection()
         case "d" where !typing: deck.duplicateSelectedSlides()
         case "m" where !mods.contains(.shift) && !mods.contains(.alt): _endEditing(); deck.addSlide()
@@ -2241,6 +2251,20 @@ final class SlidesShellState: State<StatefulWidget> {
                 Positioned(left: 0, top: 0, right: 0, bottom: 0, child: FindReplaceDialog(
                     initialQuery: _findQuery.text, hooks: _findHooks,
                     onClose: { [weak self] in self?.setState { self?._findOpen = false } })),
+            ])
+        }
+        if _fontOpen {
+            let initial = RichDocumentController.CharFormat(session.controller.currentCharStyle)
+            return Stack(children: [
+                IgnorePointer(ignoring: true, child: window),
+                Positioned(left: 0, top: 0, right: 0, bottom: 0, child: FontDialog(
+                    initial: initial, slides: true,
+                    onOK: { [weak self] f, _ in
+                        guard let self else { return }
+                        DeckController.setFontFormat(f, from: initial, in: self.session.controller)
+                        self.setState { self._fontOpen = false }
+                    },
+                    onCancel: { [weak self] in self?.setState { self?._fontOpen = false } })),
             ])
         }
         if _paragraphOpen {

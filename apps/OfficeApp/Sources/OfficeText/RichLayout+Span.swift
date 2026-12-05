@@ -2476,14 +2476,22 @@ extension RichLayout {
                     if under {
                         if word || own != nil {
                             Self._paintUnderline(own?.kind, canvas, rulePaint, left: origin.dx + left, right: origin.dx + right,
-                                                 top: origin.dy + line.baseline - m.up * size, size: size)
+                                                 top: origin.dy + line.baseline - m.up * size, size: size, plain: word ? nil : m.ut * size)
                         } else {
                             canvas.drawRect(Rect.fromLTWH(origin.dx + left, origin.dy + line.baseline - m.up * size, right - left, m.ut * size), paint)
                         }
                     }
                     if strike {
                         let t = m.st * size
-                        canvas.drawRect(Rect.fromLTWH(origin.dx + left, origin.dy + line.baseline - m.sp * size, right - left, t), paint)
+                        let top = origin.dy + line.baseline - m.sp * size
+                        if st.doubleStrike {
+                            // (PowerPoint's double strike, 18 pt Calibri: two lines the single's thickness, a thickness clear of the
+                            // single's top each side, so their tops stand two thicknesses apart about its centre.)
+                            canvas.drawRect(Rect.fromLTWH(origin.dx + left, top - t, right - left, t), paint)
+                            canvas.drawRect(Rect.fromLTWH(origin.dx + left, top + t, right - left, t), paint)
+                        } else {
+                            canvas.drawRect(Rect.fromLTWH(origin.dx + left, top, right - left, t), paint)
+                        }
                     }
                 }
             }
@@ -2495,9 +2503,25 @@ extension RichLayout {
     /// One underline of a kind (`w:u w:val`) from `left` to `right`, `top` where the face sets a plain one, in Word's sizes:
     /// measured on Word's print of Aptos 12 pt (lab ulkinds, 2026-11-27) in units of a fiftieth of the size (0.24 pt there),
     /// a single rule one unit thick. Dashes and waves start at the segment's left end.
-    static func _paintUnderline(_ kind: String?, _ canvas: any Canvas, _ paint: Paint, left: Double, right: Double, top: Double, size: Double) {
+    /// `plain` is, outside Word's rules (Slides), the face's own underline thickness: a double is then two lines half of it
+    /// thick, and a dotted is square dots of it, as PowerPoint sets them (its print of 18 pt Calibri, 2026-12-01).
+    static func _paintUnderline(_ kind: String?, _ canvas: any Canvas, _ paint: Paint, left: Double, right: Double, top: Double, size: Double,
+                                plain: Double? = nil) {
         let u = size / 50
         let k = kind ?? "single"
+        if let t = plain, k == "double" {
+            canvas.drawRect(Rect.fromLTRB(left, top - t, right, top - t / 2), paint)
+            canvas.drawRect(Rect.fromLTRB(left, top + t / 2, right, top + t), paint)
+            return
+        }
+        if let t = plain, k == "dotted", t > 0 {
+            var x = left
+            while x < right {
+                canvas.drawRect(Rect.fromLTRB(x, top, min(right, x + t), top + t), paint)
+                x += 2 * t
+            }
+            return
+        }
         let heavy = k == "thick" || k.hasSuffix("Heavy")
         // A heavy rule fills 4.5 units from one unit over a plain rule's top.
         let y = heavy ? top - u : top
