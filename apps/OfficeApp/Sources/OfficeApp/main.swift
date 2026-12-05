@@ -1161,6 +1161,40 @@ CocoaOpenFiles.setHandler { paths in
     scene.focusWindow()
 }
 
+// File > Open, Save As and Export through the Mac's own panels (the in-app one stays on Linux, Windows and the web).
+// Open goes where a Finder double-click goes (the window switches to the editor of the file's kind, a file another
+// window holds is brought forward, and the document's own Recent entry is made when it loads); Save As hands the path
+// to the editor, which saves there as the in-app panel's Save As does; Export writes a copy and leaves the document.
+// A driven or test run (it has a state directory of its own) and OFFICE_IN_APP_PANELS=1 keep the in-app panels: no
+// in-app driver can tap a system panel. OFFICE_NATIVE_PANELS=1 asks for the system's anyway (to look at them).
+let panelEnv = ProcessInfo.processInfo.environment
+if panelEnv["OFFICE_NATIVE_PANELS"] == "1" || (officeStateDirectory() == nil && panelEnv["OFFICE_IN_APP_PANELS"] != "1") {
+    let scene = OfficeScene.main
+    scene.openRequested = {
+        NativeFilePanels.open { path in
+            guard let path else { return }
+            DispatchQueue.main.async {
+                NativeFilePanels.noteRecent(path)
+                OfficeScene.openChosen(path, in: scene)
+            }
+        }
+        return true
+    }
+    scene.exportRequested = { name, prepare, _, done in
+        NativeFilePanels.save(name: name) { path in
+            guard let path else { done(nil); return }
+            prepare(path) { ok in
+                if ok { NativeFilePanels.noteRecent(path) }
+                done(ok ? path : nil)
+            }
+        }
+    }
+    scene.pickRequested = { folder, extensions, start, done in
+        if folder { NativeFilePanels.folder(start: start, done: done) }
+        else { NativeFilePanels.open(extensions: extensions, start: start, done: done) }
+    }
+}
+
 // The window's close button and ⌘Q end the process (the Cocoa host terminates after its last window): what the
 // editors have not saved is written first, as on iPad. Without it a Sheets workbook (no AutoSave) lost every edit
 // since the last ⌘S, and a document lost what its 2-second AutoSave timer had not yet written. Both the window's
