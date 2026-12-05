@@ -81,6 +81,13 @@ HOST(fonts_pending) int32_t starling_host_fonts_pending(void);
 // The tab's title (UTF-8, in OUR memory).
 HOST(set_title) void starling_host_set_title(const void* utf8, uint32_t length);
 
+// The app is showing its compact reading chrome: the page tucks its own away.
+HOST(set_reading) void starling_host_set_reading(int32_t on);
+
+// How far the page's own header (edge 0) or footer (edge 1) reaches into the canvas, in CSS pixels: the canvas
+// is the whole window and never changes size when they come and go, so the app leaves that room itself.
+HOST(page_inset) double starling_host_page_inset(int32_t edge);
+
 // Files, the browser's way. open_file shows the picker for the given
 // extensions ("docx,rtf,md,txt", UTF-8 in OUR memory); the page answers
 // through our exported starling_file_opened(name, nameLength, bytes,

@@ -199,6 +199,10 @@ public final class RichTextTheme {
     /// out as the engine sets it (and PowerPoint's indent places the
     /// bullet, which `markersAtHang` handles).
     public var wordRules = false
+    /// A document read in flow, with no page around it (the published reader): the space the first paragraph asks for
+    /// above itself is dropped. A title page sets its title far down the page (160pt of space above, here and in
+    /// Word); with no page that is only a first screen of nothing.
+    public var flowDropsLeadingSpace = false
     /// W-PG-3: draw the page colour and page borders whatever fonts are in use. The editor's own window sets it (Word
     /// shows both on screen); a headless render leaves them to `wordWindowsPages`, as before.
     public var drawsPageDesign = false

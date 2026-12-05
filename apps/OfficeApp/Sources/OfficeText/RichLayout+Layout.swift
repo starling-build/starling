@@ -169,13 +169,18 @@ extension RichLayout {
     /// as well, whose own layouts are kept by size and would stay as they were
     /// (CJK text in a box drawn as boxes).
     public func invalidateForFonts() {
+        forgetNestedLayouts()
+        invalidateAll()
+    }
+
+    /// The text boxes', headers', footers' and notes' own layouts, made again when next wanted.
+    public func forgetNestedLayouts() {
         for hf in _textBoxCache.values { hf.layout.invalidateAll() }
         for hf in _headerFooterCache.values { hf.layout.invalidateAll() }
         for hf in _noteCache.values { hf.layout.invalidateAll() }
         _textBoxCache = [:]
         _headerFooterCache = [:]
         _noteCache = [:]
-        invalidateAll()
     }
 
     /// Every paragraph is placed and paginated again, but the painters already

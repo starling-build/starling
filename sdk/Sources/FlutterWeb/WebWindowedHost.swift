@@ -16,6 +16,8 @@ public enum WebWindowedHost {
             print("[\(title)] Starting (web host)")
             setTitle(title)
             hostSetWindowTitle = setTitle
+            hostSetPageReading = { starling_host_set_reading($0 ? 1 : 0) }
+            hostPageInset = { starling_host_page_inset(Int32($0)) }
             WebHost.shared.mountWidget(root)
         }
         hostPeriodicTimerInstall = { seconds, tick in
