@@ -4606,8 +4606,8 @@ enum ChartPainter {
                             p.style = .stroke
                             p.strokeWidth = 2.25 * lk
                             p.color = colour
-                            canvas.drawLine(Offset(x + lead - 21.2 * lk, keyY), Offset(x + lead - 2 * lk, keyY), p)
-                            Self._mark(l, at: Offset(x + lead - 11.6 * lk, keyY), k: lk, colour: colour, canvas)
+                            Self._unwidened(canvas).drawLine(Offset(x + lead - 21.2 * lk, keyY), Offset(x + lead - 2 * lk, keyY), p)
+                            Self._mark(l, at: Offset(x + lead - 11.6 * lk, keyY), k: lk, colour: colour, Self._unwidened(canvas))
                             e.tp.paint(canvas, Offset(x + lead, sheetGridSlot != nil ? y : y + (lineH - e.tp.height) / 2))
                             x += sheetGridW ?? wordGridPitch ?? (lead + e.tp.width + spacing)
                             continue
@@ -4623,7 +4623,7 @@ enum ChartPainter {
                                 if l.lineTail > 0 { canvas.drawCircle(Offset(x + key + (wideKeys ? 0 : 2 * k), mid.dy), l.lineTail * 2.25 * k / 2, p) }
                             }
                         }
-                        Self._mark(l, at: mid, k: k, colour: colour, canvas)
+                        Self._mark(l, at: mid, k: k, sizeK: c.onSheet ? k * 4 / 3 : nil, colour: colour, canvas)
                         e.tp.paint(canvas, Offset(x + key + gap, sheetGridSlot != nil ? y : y + (lineH - e.tp.height) / 2))
                         let lineAdvance: Double = key + gap + e.tp.width + spacing
                         x += sheetGridW ?? wordGridPitch ?? lineAdvance
@@ -4634,11 +4634,11 @@ enum ChartPainter {
                         : lineKeys ? c.lineColor(series: e.i, accents: theme.accents) : c.color(series: e.i, accents: theme.accents)
                     if lineKeys, !pie, e.i < c.series.count, c.series[e.i].lineHidden {
                         // (A series with no line: its mark alone, if any.)
-                        Self._mark(c.series[e.i], at: Offset(x + lead - 11.6 * lk, keyY), k: lk, colour: p.color, canvas)
+                        Self._mark(c.series[e.i], at: Offset(x + lead - 11.6 * lk, keyY), k: lk, colour: p.color, Self._unwidened(canvas))
                     } else if lineKeys {
                         p.style = .stroke
                         p.strokeWidth = 2.25 * lk
-                        canvas.drawLine(Offset(x + lead - 21.2 * lk, keyY), Offset(x + lead - 2 * lk, keyY), p)
+                        Self._unwidened(canvas).drawLine(Offset(x + lead - 21.2 * lk, keyY), Offset(x + lead - 2 * lk, keyY), p)
                         // (A scatter's key has its dot on the line: lo-c4c60fcb's in Word's print.)
                         if c.type == .scatter {
                             p.style = .fill
@@ -7911,7 +7911,7 @@ enum ChartPainter {
                 }
                 for i in 0 ..< n where !l.unmarked.contains(i) {
                     guard let q = at(i) else { continue }
-                    Self._mark(l, at: q, k: k, colour: colour, canvas)
+                    Self._mark(l, at: q, k: k, sizeK: c.onSheet ? k * 4 / 3 : nil, colour: colour, canvas)
                 }
                 // Its values above its points, in its labels' look,
                 // single ones moved where the file moves them: each
@@ -8442,7 +8442,7 @@ enum ChartPainter {
                     // (Its line none: its marks alone, where it has any.)
                     for i in 0 ..< n {
                         guard let v = tops[j][i] else { continue }
-                        Self._mark(c.series[j], at: Offset(xAt(i), vpos(v)), k: k, colour: color, canvas)
+                        Self._mark(c.series[j], at: Offset(xAt(i), vpos(v)), k: k, sizeK: c.onSheet ? k * 4 / 3 : nil, colour: color, canvas)
                     }
                 } else {
                     let p = Paint()
@@ -8476,7 +8476,7 @@ enum ChartPainter {
                     if c.type == .line {
                         for i in 0 ..< n where !c.series[j].unmarked.contains(i) {
                             guard let v = tops[j][i] else { continue }
-                            Self._mark(c.series[j], at: Offset(xAt(i), vpos(v)), k: k, colour: color, canvas)
+                            Self._mark(c.series[j], at: Offset(xAt(i), vpos(v)), k: k, sizeK: c.onSheet ? k * 4 / 3 : nil, colour: color, canvas)
                         }
                     }
                 }
@@ -9632,9 +9632,12 @@ extension ChartPainter {
 
     /// A line series' mark at `q`: its symbol at its size, filled and
     /// outlined in its colours.
-    static func _mark(_ l: ChartSeries, at q: Offset, k: Double, colour: Color, _ canvas: any Canvas) {
+    /// The canvas with no stroke widening (`PointStrokeCanvas`): for what the painter already sizes in page points (a sheet legend's line key).
+    static func _unwidened(_ canvas: any Canvas) -> any Canvas { (canvas as? PointStrokeCanvas)?.base ?? canvas }
+
+    static func _mark(_ l: ChartSeries, at q: Offset, k: Double, sizeK: Double? = nil, colour: Color, _ canvas: any Canvas) {
         guard let symbol = l.marker, symbol != "none" else { return }
-        let r = max(1, l.markerSize * k / 2)
+        let r = max(1, l.markerSize * (sizeK ?? k) / 2)
         let shape = Path()
         switch symbol {
         case "square": shape.addRect(Rect.fromLTRB(q.dx - r, q.dy - r, q.dx + r, q.dy + r))

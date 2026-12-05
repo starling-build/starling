@@ -1259,7 +1259,8 @@ final class SheetGridState: State<StatefulWidget>, TextInputClient {
             if !chart.series.isEmpty {
                 canvas.save()
                 canvas.clipRect(r)
-                ChartPainter.paint(stated, canvas, r, pxPerPt: scale * 0.75, theme: theme)
+                // (Strokes in points on the page: see `PointStrokeCanvas`; markers' size too.)
+                ChartPainter.paint(stated, PointStrokeCanvas(canvas), r, pxPerPt: scale * 0.75, theme: theme)
                 canvas.restore()
             }
         }
