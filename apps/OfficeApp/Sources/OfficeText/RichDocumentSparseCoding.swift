@@ -72,7 +72,7 @@ extension RichParagraphStyle {
         case sectionBreaksPage
         case rightToLeft
         case tabStops
-        case markRevision
+        case markRevision, numberingOff
         case lineSpacingUnstated
         case ownGridOff
         case pageBreakTwice
@@ -172,6 +172,7 @@ extension RichParagraphStyle {
         rightToLeft = try c.decodeIfPresent(Bool.self, forKey: .rightToLeft) ?? d.rightToLeft
         tabStops = try c.decodeIfPresent([TabStop].self, forKey: .tabStops) ?? d.tabStops
         markRevision = try c.decodeIfPresent(RevisionMark.self, forKey: .markRevision) ?? d.markRevision
+        numberingOff = try c.decodeIfPresent(Bool.self, forKey: .numberingOff) ?? d.numberingOff
         lineSpacingUnstated = try c.decodeIfPresent(Bool.self, forKey: .lineSpacingUnstated) ?? d.lineSpacingUnstated
         ownGridOff = try c.decodeIfPresent(Bool.self, forKey: .ownGridOff) ?? d.ownGridOff
         pageBreakTwice = try c.decodeIfPresent(Bool.self, forKey: .pageBreakTwice) ?? d.pageBreakTwice
@@ -270,6 +271,7 @@ extension RichParagraphStyle {
         if rightToLeft != d.rightToLeft { try c.encode(rightToLeft, forKey: .rightToLeft) }
         if tabStops != d.tabStops { try c.encode(tabStops, forKey: .tabStops) }
         if markRevision != d.markRevision, let v = markRevision { try c.encode(v, forKey: .markRevision) }
+        if numberingOff != d.numberingOff { try c.encode(numberingOff, forKey: .numberingOff) }
         if lineSpacingUnstated != d.lineSpacingUnstated { try c.encode(lineSpacingUnstated, forKey: .lineSpacingUnstated) }
         if ownGridOff != d.ownGridOff { try c.encode(ownGridOff, forKey: .ownGridOff) }
         if pageBreakTwice != d.pageBreakTwice { try c.encode(pageBreakTwice, forKey: .pageBreakTwice) }
