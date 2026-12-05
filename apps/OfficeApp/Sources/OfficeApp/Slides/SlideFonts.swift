@@ -106,7 +106,28 @@ enum SlideFonts {
         ["ms pgothic", "ｍｓ ｐゴシック"].contains(windowsName(family))
     }
 
+    /// `windowsName` answers by family name from state that changes rarely (the installed faces, the deck's embedded
+    /// ones, its Chinese variant), and a deck asks it for every run: the answers are kept until one of those moves.
+    private static let windowsNameLock = RegistryLock()
+    nonisolated(unsafe) private static var windowsNames: [String: String] = [:]
+    nonisolated(unsafe) private static var windowsNamesGen = -1
+
     static func windowsName(_ family: String) -> String {
+        let gen = OfficeFonts.faceGen &* 31 &+ (simplifiedDeck ? 1 : 0) &+ embeddedGen &* 1_000_003
+        windowsNameLock.lock()
+        if gen != windowsNamesGen { windowsNames = [:]; windowsNamesGen = gen }
+        let known = windowsNames[family]
+        windowsNameLock.unlock()
+        if let known { return known }
+        let name = _windowsName(family)   // (not under the lock: it asks other font questions)
+        windowsNameLock.lock()
+        if windowsNamesGen == gen { windowsNames[family] = name }
+        windowsNameLock.unlock()
+        return name
+    }
+    nonisolated(unsafe) private static var embeddedGen = 0
+
+    private static func _windowsName(_ family: String) -> String {
         let n = family.trimmingWhitespace().lowercased()
         if missingRoman.contains(n), OfficeFonts.installed(family) == nil, embeddedFamily(family) == nil { return "palatino linotype" }
         // (Arial's PostScript name, "ArialMT" or "Arial MT", is Arial in the print: 5ddc3269 sets "Arial MT" 20pt at Arial's widths, where
@@ -194,6 +215,7 @@ enum SlideFonts {
     nonisolated(unsafe) private static var embedded: [String: String] = [:]
 
     static func noteEmbedded(_ faces: [String: String]) {
+        embeddedGen &+= 1
         embedded = Dictionary(faces.map { ($0.key.trimmingWhitespace().lowercased(), $0.value) }, uniquingKeysWith: { a, _ in a })
     }
     /// Each embedded face's Windows descent share (OS/2 winDescent over winAscent + winDescent), by lower-case typeface name. PowerPoint
