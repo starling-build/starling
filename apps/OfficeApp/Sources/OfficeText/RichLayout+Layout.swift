@@ -214,6 +214,7 @@ extension RichLayout {
 
     public func invalidateAll() {
         _sliceLeft = nil
+        _tableScanShifts = nil
         _deferred = []
         _settleFirst = nil
         _settleLast = 0
@@ -243,6 +244,12 @@ extension RichLayout {
         if !changes.isEmpty { _spanCacheRev &+= 1 }
         for change in changes {
             if case .changed(let i) = change { _tableScanEdits?.insert(i) } else { _tableScanEdits = nil }
+            switch change {
+            case .inserted(let at, let n): _tableScanShifts?.append((at, n))
+            case .removed(let at, let n): _tableScanShifts?.append((at, -n))
+            case .changed(let i): if i >= 0, i < _wasCell.count, _wasCell[i] { _tableScanShifts = nil }
+            default: _tableScanShifts = nil
+            }
             _mirrorParagraphs.note(change)
             _pageBoxParagraphs.note(change)
             switch change {
@@ -327,6 +334,7 @@ extension RichLayout {
                 _firstDirty = min(_firstDirty ?? at, at)
                 _lastDirty = Int.max
                 _dropAbove(at, below: at + n)
+                _shiftSectionOf(at, inserted: n)
             case .removed(let at, let n):
                 _mirrored.removeAll()
                 _cellMins.removeAll(); _cellFitMins.removeAll(); _spanCache.removeAll(); _detachedMemo.removeAll()
@@ -374,6 +382,7 @@ extension RichLayout {
                 _lastDirty = Int.max
                 _listValid = false
                 _dropAbove(at, below: at)
+                _shiftSectionOf(at, removed: n)
             }
             _topsValid = false
             _pagesValid = false
@@ -1410,7 +1419,8 @@ extension RichLayout {
     /// cell re-laid out.
     func _updateTables(_ document: RichDocument) {
         var columns: [String: Int] = [:]
-        defer { _tableScanEdits = []; _tableScanColumns = columns }
+        defer { _tableScanEdits = []; _tableScanShifts = []; _tableScanColumns = columns }
+        let oldCells = _tableScanCells, shifts = _tableScanShifts
         if let cells = _tableScanCells, let edits = _tableScanEdits, !edits.isEmpty, cells.count == document.paragraphs.count,
            edits.allSatisfy({ $0 >= 0 && $0 < cells.count && cells[$0] == document.paragraphs[$0].cell }) {
             columns = _tableScanColumns
@@ -1443,6 +1453,9 @@ extension RichLayout {
             for (table, sides) in rightSides {
                 for r in sides where r.end >= columns[table] ?? 1 && r.side.width > _tableOwnRight[table]?.width ?? 0 { _tableOwnRight[table] = r.side }
             }
+            // (Paragraphs put in or taken out that are no cell, with every cell as it was: the tables stand as they were set,
+            // indices and all re-found above; W-BUG-2, bug65649 spent 2 s of every Enter in this loop's widths.)
+            if let shifts, !shifts.isEmpty, let old = oldCells, Self._shifted(old, shifts) == _tableScanCells { columns = _tableScanColumns; return }
         }
         var widths: [String: [Double]] = [:]
         _tableFlowWidth = [:]
@@ -4668,5 +4681,38 @@ extension RichLayout {
             _firstDirty = min(_firstDirty ?? k, k)
             _cellMins[k] = nil; _cellFitMins[k] = nil
         }
+    }
+}
+
+extension RichLayout {
+    /// (Paragraphs put in or taken out move the ones below them along the sections' list: the list is moved the same way, so
+    /// that the sections read again compare with it as they stand, and only a section that really changed sets everything
+    /// again. bug65649's 14,000 paragraphs were all laid out again, 13 s, by every Enter and Backspace at a paragraph's edge.)
+    func _shiftSectionOf(_ at: Int, inserted n: Int) {
+        guard _sectionOf.count == _painters.count - n, at >= 0, at <= _sectionOf.count else { return }
+        // (A paragraph put in takes the section of the one above it, unless that one ends its section.)
+        let v = at > 0 && !_sectionAt.contains(at - 1) ? _sectionOf[at - 1] : at < _sectionOf.count ? _sectionOf[at] : (_sectionOf.last ?? 0)
+        _sectionOf.insert(contentsOf: Array(repeating: v, count: n), at: at)
+    }
+    func _shiftSectionOf(_ at: Int, removed n: Int) {
+        guard _sectionOf.count == _painters.count + n, at >= 0, at + n <= _sectionOf.count else { return }
+        _sectionOf.removeSubrange(at ..< at + n)
+    }
+}
+
+extension RichLayout {
+    /// The cells a scan kept, moved by the paragraphs put in (as no cell) or taken out since; nil where one was out of range.
+    static func _shifted(_ cells: [CellRef?], _ shifts: [(at: Int, n: Int)]) -> [CellRef?]? {
+        var out = cells
+        for (at, n) in shifts {
+            if n >= 0 {
+                guard at >= 0, at <= out.count else { return nil }
+                out.insert(contentsOf: Array(repeating: nil, count: n), at: at)
+            } else {
+                guard at >= 0, at - n <= out.count else { return nil }
+                out.removeSubrange(at ..< at - n)
+            }
+        }
+        return out
     }
 }
