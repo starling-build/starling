@@ -17,6 +17,8 @@ final class FormatCellsDialog: StatefulWidget {
     let onClose: () -> Void
     /// The tab to open on (3 is Border).
     var startTab = 0
+    /// What the Number tab's sample shows: the active cell's value (nil for an empty cell, which shows a stand-in).
+    var sample: CellValue? = nil
     init(start: CellFormatEdit.Values, onApply: @escaping (CellFormatEdit) -> Void, onClose: @escaping () -> Void) {
         self.start = start; self.onApply = onApply; self.onClose = onClose
         super.init()
@@ -27,12 +29,6 @@ final class FormatCellsDialog: StatefulWidget {
     static let fieldGap = 8.0
     static let groupGap = 12.0
 
-    static let numberFormats: [(String, String)] = [
-        ("General", "General"), ("Number", "0.00"), ("Currency", "$#,##0.00"),
-        ("Percentage", "0.00%"), ("Scientific", "0.00E+00"), ("Text", "@"),
-        ("Thousands", "#,##0"), ("Negative red", "#,##0.00;[Red]-#,##0.00"), ("Fraction", "# ?/?"),
-        ("Date", "yyyy-mm-dd"), ("Time", "h:mm:ss"), ("Date and time", "yyyy-mm-dd h:mm"), ("Elapsed", "[h]:mm:ss"),
-    ]
     /// The line styles a side can take (the names the file format uses).
     static let lineKinds: [(String, String)] = [
         ("Thin", "thin"), ("Medium", "medium"), ("Thick", "thick"), ("Double", "double"),
@@ -56,11 +52,16 @@ final class FormatCellsDialogState: State<StatefulWidget> {
     private let _code = TextEditingController()
     /// Why the typed code cannot be kept (nil when it can); OK waits until it can.
     private(set) var codeProblem: String?
+    /// The Number tab's choices: the category and its options. `.custom` is a code no category makes.
+    private(set) var spec = NumberSpec()
+    /// Custom was picked from the list: it stays selected while a code is typed, even one a category makes.
+    private var _forceCustom = false
 
     override func initState() {
         super.initState()
         values = _w.start
         _code.text = values.numberFormat
+        if let d = NumberSpec.detect(values.numberFormat) { spec = d } else { spec.category = .custom }
         _fontName.text = values.fontName ?? ""
         _fontSize.text = values.fontSize.map { $0 == $0.rounded() ? String(Int($0)) : String($0) } ?? ""
     }
@@ -90,7 +91,7 @@ final class FormatCellsDialogState: State<StatefulWidget> {
                 DialogTab(title: "Fill", page: _fillPage(fluent)),
                 DialogTab(title: "Protection", page: _protectionPage(fluent)),
             ],
-            width: 480, onOK: { [weak self] in self?._ok() }, onCancel: { [weak self] in self?._w.onClose() })
+            width: 600, onOK: { [weak self] in self?._ok() }, onCancel: { [weak self] in self?._w.onClose() })
         shell.startTab = _w.startTab
         return shell
     }
@@ -116,36 +117,146 @@ final class FormatCellsDialogState: State<StatefulWidget> {
         SizedBox(width: Chrome.labelWidth(130), child: _check(id, label, on, set))
     }
 
-    /// Picking a ready-made format also fills the code box, so it can be edited from there.
-    private func _pickFormat(_ c: String) {
+    /// The category the list shows selected.
+    var category: NumberCategory { _forceCustom ? .custom : spec.category }
+
+    /// Writes the choices' code into the value and the code box (inside a `setState`).
+    private func _writeSpec() {
+        let c = spec.code
         _code.text = c
-        setState { codeProblem = nil; values.numberFormat = c }
+        codeProblem = nil
+        values.numberFormat = c
     }
 
-    private func _typeCode(_ t: String) {
+    private func _pickCategory(_ c: NumberCategory) {
         setState {
-            codeProblem = NumberFormat.problem(t)
-            if codeProblem == nil { values.numberFormat = t }
+            _forceCustom = c == .custom
+            if c == .custom { spec.category = .custom; return }
+            spec.category = c
+            spec.type = min(spec.type, max(0, NumberSpec.typeCount(c) - 1))
+            _writeSpec()
         }
     }
 
+    /// An option changed: the choices make a new code.
+    private func _option(_ change: @escaping (inout NumberSpec) -> Void) {
+        setState {
+            if spec.category == .custom || spec.category == .general { return }
+            change(&spec)
+            spec.decimals = min(max(spec.decimals, 0), NumberSpec.maxDecimals)
+            _writeSpec()
+        }
+    }
+
+    /// A code typed in the box: kept if it can be, and the list follows it to the category that makes it (Custom if none).
+    private func _typeCode(_ t: String) {
+        setState {
+            codeProblem = NumberFormat.problem(t)
+            guard codeProblem == nil else { return }
+            values.numberFormat = t
+            if let d = NumberSpec.detect(t) { spec = d } else { spec.category = .custom }
+        }
+    }
+
+    /// 14 March 2012, 13:30:55: what the date and time lists show.
+    private static let sampleStamp: Double = {
+        let day: Double = Double(ExcelDate.serial(2012, 3, 14))
+        let seconds: Double = 13.0 * 3600.0 + 30.0 * 60.0 + 55.0
+        return day + seconds / 86400.0
+    }()
+
     private func _numberPage(_ fluent: FluentThemeData) -> Widget {
-        let code = values.numberFormat
-        func sample(_ v: CellValue) -> String { NumberFormat.display(v, code).text }
-        let named = FormatCellsDialog.numberFormats.first { $0.1 == code }?.0
-        return _column([
-            Text("Category", style: fluent.typography.bodyStrong),
-            Wrap(spacing: 4, runSpacing: 2, children: FormatCellsDialog.numberFormats.map { name, c in
-                SizedBox(width: Chrome.labelWidth(140), child: _choice("fc-num-\(name)", name, selected: code == c) { [weak self] in self?._pickFormat(c) })
-            }),
+        let caption = fluent.typography.caption
+        let cat = category
+        let value = _w.sample
+        func shown(_ code: String, _ v: CellValue) -> String { NumberFormat.display(v, code).text }
+        let sampleText = shown(values.numberFormat, value ?? .number(1234.5678))
+        var options: [Widget] = []
+
+        func stepper() -> Widget {
             Row(children: [
-                SizedBox(width: 90, child: Text("Format code")),
-                SizedBox(key: ValueKey("fc-num-code"), width: 300, height: Chrome.fieldHeight, child: FluentTextBox(controller: _code, onChanged: { [weak self] t in self?._typeCode(t) })),
-            ]),
-            Text(codeProblem ?? (named == nil ? "Custom format" : "Ready-made format: \(named!)"), style: fluent.typography.caption),
-            Text("Positive: \(sample(.number(1234.5678)))    Negative: \(sample(.number(-1234.5678)))", style: fluent.typography.caption),
-            Text("Zero: \(sample(.number(0)))    Text: \(sample(.text("abc")))", style: fluent.typography.caption),
-        ])
+                SizedBox(width: Chrome.labelWidth(110), child: Text("Decimal places")),
+                SizedBox(key: ValueKey("fc-num-dec-less"), width: nil, height: Chrome.tap(28), child: FlatButton(child: Text("−"), checked: false, width: Chrome.tap(32), height: Chrome.tap(28), action: { [weak self] in self?._option { $0.decimals -= 1 } })),
+                SizedBox(key: ValueKey("fc-num-dec"), width: 40, child: Center(child: Text("\(spec.decimals)"))),
+                SizedBox(key: ValueKey("fc-num-dec-more"), width: nil, height: Chrome.tap(28), child: FlatButton(child: Text("+"), checked: false, width: Chrome.tap(32), height: Chrome.tap(28), action: { [weak self] in self?._option { $0.decimals += 1 } })),
+            ])
+        }
+        func symbols() -> Widget {
+            Row(children: [
+                SizedBox(width: Chrome.labelWidth(110), child: Text("Symbol")),
+                SizedBox(width: 160, child: ComboBox<Int>(
+                    key: ValueKey("fc-num-symbol"), value: spec.symbol,
+                    items: NumberSpec.symbols.enumerated().map { ComboBoxItem<Int>(value: $0.offset, child: Text($0.element.label)) },
+                    onChanged: { [weak self] v in if let v { self?._option { $0.symbol = v } } }, semanticLabel: "Symbol")),
+            ])
+        }
+        func negatives() -> Widget {
+            var rows: [Widget] = [Text("Negative numbers", style: fluent.typography.bodyStrong)]
+            for i in 0 ..< 4 {
+                var probe = spec; probe.negative = i
+                let r = NumberFormat.display(.number(-1234.1), probe.code)
+                rows.append(_choice("fc-num-neg-\(i)", r.text + (r.color != nil ? "  (red)" : ""), selected: spec.negative == i) { [weak self] in self?._option { $0.negative = i } })
+            }
+            return Column(crossAxisAlignment: .start, children: rows)
+        }
+        func types(_ labels: [String]) -> Widget {
+            var items: [Widget] = []
+            for (i, l) in labels.enumerated() {
+                items.append(SizedBox(width: 190, child: _choice("fc-num-type-\(i)", l, selected: spec.type == i) { [weak self] in self?._option { $0.type = i } }))
+            }
+            return Column(crossAxisAlignment: .start, children: [Text("Type", style: fluent.typography.bodyStrong), Wrap(spacing: 4, runSpacing: 0, children: items)])
+        }
+        func locales() -> Widget {
+            Row(children: [
+                SizedBox(width: Chrome.labelWidth(110), child: Text("Locale")),
+                SizedBox(width: 200, child: ComboBox<Int>(
+                    key: ValueKey("fc-num-locale"), value: spec.locale,
+                    items: NumberSpec.locales.enumerated().map { ComboBoxItem<Int>(value: $0.offset, child: Text($0.element.label)) },
+                    onChanged: { [weak self] v in if let v { self?._option { $0.locale = v } } }, semanticLabel: "Locale")),
+            ])
+        }
+
+        switch cat {
+        case .general: options = [Text("General cells have no specific number format.", style: caption)]
+        case .number:
+            options = [stepper(), Checkbox(key: ValueKey("fc-num-thousands"), checked: spec.thousands, onChanged: { [weak self] on in self?._option { $0.thousands = on ?? false } }, content: Text("Use 1000 Separator (,)")), negatives()]
+        case .currency: options = [stepper(), symbols(), negatives()]
+        case .accounting:
+            options = [stepper(), symbols(), Text("Lines up the currency symbols and decimal points in a column.", style: caption)]
+        case .date: options = [types(NumberSpec.typeLabels(.date, sample: Self.sampleStamp)), locales(),
+                               Text("* follows the date setting of the computer.", style: caption)]
+        case .time: options = [types(NumberSpec.typeLabels(.time, sample: Self.sampleStamp)), locales(),
+                               Text("* follows the time setting of the computer.", style: caption)]
+        case .percentage: options = [stepper(), Text("Multiplies the cell value by 100 and shows a percent sign.", style: caption)]
+        case .fraction: options = [types(NumberSpec.typeLabels(.fraction, sample: 0))]
+        case .scientific: options = [stepper()]
+        case .text: options = [Text("Text cells show what was typed, even a number.", style: caption)]
+        case .special: options = [types(NumberSpec.typeLabels(.special, sample: 0))]
+        case .custom:
+            var hint = "Type a format code, or pick a category and change its options."
+            if let d = NumberSpec.detect(values.numberFormat), d.category != .custom { hint = "This is also the \(d.category.rawValue) category." }
+            options = [Text(codeProblem ?? hint, style: caption)]
+        }
+
+        var categoryRows: [Widget] = []
+        for c in NumberCategory.allCases {
+            categoryRows.append(SizedBox(width: Chrome.labelWidth(120), child: _choice("fc-num-cat-\(c.rawValue)", c.rawValue, selected: cat == c) { [weak self] in self?._pickCategory(c) }))
+        }
+        var rightRows: [Widget] = [
+            Text("Sample", style: fluent.typography.bodyStrong),
+            SizedBox(key: ValueKey("fc-num-sample"), width: 300, height: Chrome.fieldHeight, child: Text(sampleText)),
+            SizedBox(height: FormatCellsDialog.fieldGap),
+        ]
+        for option in options {
+            rightRows.append(option)
+            rightRows.append(SizedBox(height: FormatCellsDialog.fieldGap))
+        }
+        let codeBox: Widget = SizedBox(key: ValueKey("fc-num-code"), width: 220, height: Chrome.fieldHeight, child: FluentTextBox(controller: _code, onChanged: { [weak self] t in self?._typeCode(t) }))
+        rightRows.append(Row(children: [SizedBox(width: Chrome.labelWidth(90), child: Text("Format code")), codeBox]))
+        if let problem = codeProblem, cat != .custom { rightRows.append(Text(problem, style: caption)) }
+        let list: Widget = Column(crossAxisAlignment: .start, children: categoryRows)
+        let right: Widget = Expanded(child: Column(crossAxisAlignment: .start, children: rightRows))
+        return _column([Row(crossAxisAlignment: .start, children: [list, SizedBox(width: FormatCellsDialog.groupGap), right])])
     }
 
     /// Indent steps: more or fewer; text that is not yet aligned to a side moves to the left, as Excel does.
