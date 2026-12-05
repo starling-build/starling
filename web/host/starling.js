@@ -483,6 +483,21 @@ export async function startStarling({ canvas, app, appBrotli, preloaded, immutab
       }
     }).catch(() => {});
   }
+  // A site's shell page names the families its first paragraphs use (`<meta name="starling-fonts">`): their faces are
+  // fetched now, beside the app, not once the app has run far enough to ask (on a phone with no JIT that is seconds).
+  const namedFonts = (document.querySelector('meta[name="starling-fonts"]')?.content ?? '')
+    .split(',').map(name => name.trim().toLowerCase()).filter(Boolean);
+  if (namedFonts.length) {
+    fontManifest.then(entries => {
+      for (const entry of entries) {
+        if (!entry.lazy || entry.faces || entry.scripts || earlyFonts.has(entry.url)) continue;
+        if (!entry.families?.some(family => namedFonts.includes(family.toLowerCase()))) continue;
+        const bytes = fetchFontBytes(entry);
+        bytes.catch(() => {}); // the loader fetches again if it failed
+        earlyFonts.set(entry.url, bytes);
+      }
+    }).catch(() => {});
+  }
   const fontFiles = fontManifest.then(entries => Promise.all(entries.filter(entry => !entry.lazy).map(async entry => {
     return { ...entry, bytes: await fetchFontBytes(entry) };
   })));
@@ -1121,7 +1136,14 @@ export async function startStarling({ canvas, app, appBrotli, preloaded, immutab
     },
     register: registerFont,
     registerFile,
-    changed: () => swift.starling_fonts_changed(),
+    changed: families => {
+      if (!families?.length || !swift.starling_fonts_changed_for) return swift.starling_fonts_changed();
+      const names = encoder.encode(families.join('\n'));
+      const pointer = swift.starling_alloc(names.length);
+      appBytes().set(names, pointer);
+      swift.starling_fonts_changed_for(pointer, names.length);
+      swift.starling_free(pointer);
+    },
     status: state => { fontsPending = state.pending.length; onFontStatus?.(state); },
   });
   // The glyph-fallback chain of the script fonts, declared now in table order

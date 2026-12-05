@@ -419,6 +419,21 @@ func starlingFontsChanged() {
     WebHost.shared.scheduleFrame()
 }
 
+/// The same, naming the families that arrived (UTF-8, newline between, in OUR memory), or none when it is not known
+/// which: a text editor sets again only the paragraphs that use them, a slice a frame, instead of the whole document.
+@_expose(wasm, "starling_fonts_changed_for")
+@_cdecl("starling_fonts_changed_for")
+func starlingFontsChangedFor(_ names: UnsafePointer<UInt8>?, _ length: Int32) {
+    let families = names.flatMap { pointer in
+        length > 0
+            ? String(decoding: UnsafeBufferPointer(start: pointer, count: Int(length)), as: UTF8.self)
+                .split(separator: "\n").map(String.init)
+            : nil
+    }
+    SystemFontsNotifier.shared.notifyListeners(families: families)
+    WebHost.shared.scheduleFrame()
+}
+
 /// The page decoded an image (or could not: `skImage` 0).
 @_expose(wasm, "starling_image_decoded")
 @_cdecl("starling_image_decoded")
